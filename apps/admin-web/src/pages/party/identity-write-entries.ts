@@ -32,3 +32,8 @@ export function identityMayBeDeactivated(row: DeactivationCarrier): boolean {
 export function identityTakesRevisions(row: DeactivationCarrier): boolean {
   return !deactivationRegistered(row);
 }
+
+/** 保存公司资料时，服务端要核对身份上的注册地，且不接受已登记停用的主体。 */
+export function canReviseCompanyProfile(row: DeactivationCarrier & { identityLayerRegistered: boolean }) {
+  return identityTakesRevisions(row) && row.identityLayerRegistered;
+}

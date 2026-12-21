@@ -1,6 +1,10 @@
 import { X } from 'lucide-react';
 import { Button, Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@idpxyz/ui-primitives';
-import type { GroupLegalEntityRecord } from './api';
+import { useState } from 'react';
+import { commercialPolicyConditions, listCommercialPolicyPage, listSupplierAgreements, type GroupLegalEntityRecord } from './api';
+import { collectPages } from './legal-entity-intake';
+import { useIntakeRead } from './legal-entity-intake-reads';
+import { policyPeriods, inUseCount, supplierAgreementsOfLegalEntity } from './legal-entity-references';
 import { IdentityDeactivationForm } from './IdentityDeactivationForm';
 import { nounOf } from '../../vocabulary/objects';
 
@@ -23,23 +27,31 @@ export function LegalEntityDeactivationDialog({
   /** 登记册答 `DEACTIVATED` 后回调；对话框已先关掉，页面借它重取列表让「已停用」立刻可见。 */
   onDeactivated: () => void;
 }) {
+  const [refresh, setRefresh] = useState(0);
+  const counts = useIntakeRead(readImpact, row.legalEntityId, refresh, 0, open);
   const name = row.partyNameKnown && row.partyName ? row.partyName : row.legalEntityId;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="xl" className="max-h-[85vh] overflow-y-auto">
         <DialogHeader className="items-start">
           <div>
-            <DialogTitle>停用{nounOf('companyEntity')} {name}</DialogTitle>
-            <DialogDescription className="mt-1">从停用时间起，新的签约、开票不再用它；已有记录保留，停用后不能撤回。</DialogDescription>
+            <DialogTitle>
+              停用{nounOf('companyEntity')} {name}
+            </DialogTitle>
+            <DialogDescription className="mt-1">
+              从停用时间起，新的签约、开票不再用它；已有记录保留，停用后不能撤回。
+            </DialogDescription>
           </div>
           <Button type="button" variant="ghost" size="icon" aria-label="关闭" onClick={() => onOpenChange(false)}>
             <X className="h-4 w-4" aria-hidden="true" />
           </Button>
         </DialogHeader>
         <DialogBody>
+          <DeactivationImpact id={row.legalEntityId} counts={counts} retry={() => setRefresh((value) => value + 1)} />
           <IdentityDeactivationForm
+            company={row}
+            checkingImpact={counts === undefined}
             key={row.legalEntityId}
-            // 参与方册的答案只在种类为业务参与方时用得上；这里种类锁死为法人，法人册由表单自己读一次（候选与版本号建议同一份）。
             parties={null}
             locked={{ kind: 'LEGAL_ENTITY', id: row.legalEntityId }}
             // 确认框里只说「公司主体」：词表的「责任法人」只在解释概念时出现（spec 统一用语）。
@@ -52,5 +64,68 @@ export function LegalEntityDeactivationDialog({
         </DialogBody>
       </DialogContent>
     </Dialog>
+  );
+}
+
+async function readImpact(id: string) {
+  const counts = await Promise.all(
+    (['SETTLEMENT_POLICY', 'CREDIT_POLICY', 'ACCEPTANCE_RULE_PACKAGE'] as const).map(async (kind) => {
+      const conditions = commercialPolicyConditions(kind, { pageSize: 200 });
+      const rows = await collectPages(
+        (after) => listCommercialPolicyPage(conditions, after),
+        (body) =>
+          body.kind === kind
+            ? body.policies.map(({ legalEntity, effectiveStartsAt, effectiveEndsAt }) => ({
+                legalEntity,
+                effectiveStartsAt,
+                effectiveEndsAt,
+              }))
+            : null,
+      );
+      return rows === null
+        ? null
+        : policyPeriods(
+            rows.filter((row) => row.legalEntity === id),
+            Date.now(),
+          );
+    }),
+  );
+  const agreements = await collectPages(
+    (after) => listSupplierAgreements({ pageSize: 200 }, after),
+    (body) => body.agreements,
+  );
+  const related = agreements && supplierAgreementsOfLegalEntity(id, agreements);
+  return [related ? related.length + ' 版，当前生效 ' + inUseCount(related) + ' 版' : null, ...counts];
+}
+
+function DeactivationImpact({
+  id,
+  counts,
+  retry,
+}: {
+  id: string;
+  counts: Awaited<ReturnType<typeof readImpact>> | null | undefined;
+  retry: () => void;
+}) {
+  return (
+    <section className="mb-4 rounded border border-idpxyz-border bg-idpxyz-editor p-3 type-body">
+      <h3 className="font-semibold">停用前核对关联业务 · {id}</h3>
+      <div className="my-2 grid gap-2 sm:grid-cols-2">
+        {['供应商协议', '结算政策', '信用政策', '接单规则包'].map((name, index) => (
+          <p key={name}>
+            {name}　{counts === undefined ? '核对中…' : (counts?.[index] ?? '未能读取')}
+          </p>
+        ))}
+      </div>
+      <p className="text-idpxyz-breadcrumb">协议按生效状态统计，政策和规则包按登记有效期统计。请核实在用业务是否已安排接替主体。</p>
+      {(counts === null || counts?.includes(null)) && (
+        <p role="alert">
+          部分关联未能核实，请先核对相关业务。　
+          <button className="text-idpxyz-accent" onClick={retry}>
+            重新核对
+          </button>
+        </p>
+      )}
+    </section>
   );
 }

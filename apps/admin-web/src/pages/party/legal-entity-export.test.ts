@@ -82,7 +82,7 @@ test('资料读不到或没有生效版的照样出一行，资料各列空着�
   const [header, unreadable, unregistered] = lines(csv);
   equal(header, lines(full)[0]);
   ok(unreadable.startsWith('SYN-LE-02,SYN 读不到,生效中,中国（CN）,合成注册号 SYN-ID-0001,2026-01-01,读不到,,'));
-  ok(unregistered.includes(',未登记资料,,'));
+  ok(unregistered.includes(',暂无生效资料,,'));
   equal(unreadable.split(',').length, header.split(',').length);
 });
 

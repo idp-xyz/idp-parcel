@@ -494,8 +494,8 @@ export interface LegalEntityProfileStatus {
 }
 
 /**
- * 资料状态的词与一句说明，词照 company-subject-ux spec「统一用语」：可开票 / 资料不全 / 未登记资料 / 主体未生效 / 主体已停用。
- * 资料不全是明确的非成功——开立方据此拒开，这里不拿默认值补齐，说明句直接说后果。
+ * 资料状态的词与一句说明，词照 company-subject-ux spec「统一用语」：可开票 / 缺开票抬头 / 暂无生效资料 / 主体未生效 / 主体已停用。
+ * 缺开票抬头是明确的非成功——开立方据此拒开，这里不拿默认值补齐，说明句直接说后果。
  */
 export function legalEntityProfileStatusOf(
   resolution: Pick<LegalEntityProfileResolutionResponseBody, 'outcome' | 'incompleteCause' | 'effectiveRevision'>,
@@ -512,15 +512,15 @@ export function legalEntityProfileStatusOf(
   }
   if (resolution.outcome === 'PROFILE_INCOMPLETE') {
     if (resolution.incompleteCause === 'NO_EFFECTIVE_REVISION') {
-      return { label: '未登记资料', tone: 'warn', description: '这个日期没有生效的资料。' };
+      return { label: '暂无生效资料', tone: 'warn', description: '这个日期没有生效的资料。' };
     }
     if (resolution.incompleteCause === 'NO_INVOICING_DETAILS') {
       if (resolution.effectiveRevision === undefined) {
-        return { label: '状态未识别', tone: 'bad', description: '资料不全的查询结果没有返回对应的生效版本。' };
+        return { label: '状态未识别', tone: 'bad', description: '缺开票抬头的查询结果没有返回对应的生效版本。' };
       }
-      return { label: '资料不全', tone: 'warn', description: '缺开票抬头，开票会被拒：生效的那一版没有开票抬头。' };
+      return { label: '缺开票抬头', tone: 'warn', description: '请在当前资料中补充主抬头，生效后方可用于开票。' };
     }
-    return { label: '状态未识别', tone: 'bad', description: '资料不全的查询结果没有返回可识别原因。' };
+    return { label: '状态未识别', tone: 'bad', description: '资料查询没有返回可识别的缺失原因。' };
   }
   if (resolution.outcome === 'LEGAL_ENTITY_NOT_EFFECTIVE') {
     return { label: '主体未生效', tone: 'info', description: '公司主体在这个日期还没有生效。' };

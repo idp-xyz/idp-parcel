@@ -1,3 +1,4 @@
+import { useProfileRevisionGuard } from './use-company-profiles';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, ConfirmDialog, Input } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
@@ -26,7 +27,6 @@ import {
   legalEntityProfileStatusOf,
   problemsWithMissing,
   profileComparisonContentOf,
-  suggestedProfileRevision,
   type LegalEntityProfileDraft,
 } from './legal-entity-profile';
 import { useLegalEntityRead } from './legal-entity-reads';
@@ -131,10 +131,11 @@ function SectionForm({
     return addRow ? draftWithNewRow(section, timed) : { draft: timed, focusPath: null as string | null };
   }, [legalEntityId, current, section, addRow, timeZone]);
   const { addToast } = useToast();
+  const guard = useProfileRevisionGuard(legalEntityId, known, current?.revision, onRetryKnown);
   const form = useRegistrationForm<LegalEntityProfileDraft>({
     kind,
     empty: () => opening.draft,
-    suggestion: () => suggestedProfileRevision(known, legalEntityId),
+    suggestion: () => guard.revision,
     localProblems: legalEntityProfileLocalProblems,
     payloadOf: legalEntityProfilePayloadOf,
     landedOutcome: 'REGISTERED',
@@ -174,9 +175,10 @@ function SectionForm({
     setPreview(compareLegalEntityProfiles(current, profileComparisonContentOf(sendingDraft, timeZone), typeNameOf));
   };
   const send = () =>
-    form.sendVia((sending, submitDraft) =>
-      submitDraft(legalEntityProfilePayloadOf(useAutoBasis ? { ...sending, basis: autoBasis } : sending, timeZone), sending),
-    );
+    form.sendVia(async (sending, submitDraft) => {
+      if (!await guard.check()) return null;
+      return submitDraft(legalEntityProfilePayloadOf(useAutoBasis ? { ...sending, basis: autoBasis } : sending, timeZone), sending);
+    });
 
   const [advancedChoice, setAdvancedChoice] = useState<boolean | null>(null);
   const advancedOpen = advancedGroupOpen(advancedChoice, problems, ['profiles[0].effectiveFrom'], false);
@@ -282,6 +284,7 @@ function SectionForm({
               其他分区还有必填未填：{outsideMissing.map((field) => field.label).join('、')}。请先用「更新公司资料」整张表单补齐。
             </p>
           ) : null}
+          {guard.conflict && <p role="alert" className="text-idpxyz-danger">{guard.conflict}</p>}
           <RegistrationAnswerNote state={form.state} owner={info.owner} outcomeLabels={legalEntityProfileOutcomeLabels} problemNote={problemNote} />
           {!changed && preview === null && form.state.kind === 'idle' ? <p className="text-idpxyz-breadcrumb">没有改动，不用保存。</p> : null}
         </div>

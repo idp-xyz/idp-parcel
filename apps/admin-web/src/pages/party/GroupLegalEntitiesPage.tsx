@@ -1,3 +1,4 @@
+import { canReviseCompanyProfile } from './identity-write-entries';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMarkUnsavedInput } from '../../templates/unsaved-input';
 import { useOwnAddressChange } from '../../templates/use-own-address-change';
@@ -30,7 +31,7 @@ import { catalogueViewState } from '../catalogue-view';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { pastFirstPage } from '../shipment-request/cursor-pager';
-import { useAnswer } from '../../query/answers';
+import { invalidateAnswers, useAnswer } from '../../query/answers';
 import { useToast } from '@idpxyz/ui-theme-runtime';
 import { partyAnswersDomain } from './party-writes';
 import { useAddressKeyword } from '../../templates/use-address-keyword';
@@ -82,7 +83,8 @@ import { legalEntityReadVersion, neighborsOf, prefetchLegalEntityReads } from '.
 import { useCurrentLegalEntityProfile } from './CurrentLegalEntityProfile';
 import { CompanyLogoMark } from './CompanyLogoMark';
 import { ProfileStatusValue } from './LegalEntityHeaderParts';
-import { profileStatusCellOf } from './legal-entity-references';
+import { useCompanyProfiles } from './use-company-profiles';
+import { readCompanyById } from './legal-entity-intake-reads';
 import { useLoaded } from './PublicationFormFields';
 
 // 列表取回后预读右栏的前几行：一行三个很小的读，二十行是六十个请求，再多就只读选中行的邻行。
@@ -190,8 +192,18 @@ const contentWidth = '1%';
 
 /** 列表上的资料状态。读的是当前资料，与右栏同一键，预读命中时不再现问。 */
 function ListProfileStatus({ row }: { row: GroupLegalEntityRecord }) {
-  const query = useCurrentLegalEntityProfile(row.legalEntityId, legalEntityReadVersion(row));
-  const cell = profileStatusCellOf(query.answer, row.legalEntityId);
+  const [cell] = useCompanyProfiles([row]);
+  const mayWrite = useMayWriteRegistry();
+  if (cell.kind === 'unavailable') return <button className="text-idpxyz-accent" onClick={event => {
+    event.stopPropagation();
+    invalidateAnswers([partyAnswersDomain, 'legal-entity', row.legalEntityId]);
+  }}>无法判断 · 重试</button>;
+  if (mayWrite && canReviseCompanyProfile(row) && cell.kind === 'status' && cell.needsInvoice) {
+    return <button type="button" className="whitespace-nowrap hover:underline" title={cell.status.description + ' 点击完善资料'}
+      onClick={event => { event.stopPropagation(); window.location.hash = profileEditHash(objectHash(row.legalEntityId), true); }}>
+      <ProfileStatusValue cell={cell} />
+    </button>;
+  }
   const title = cell.kind === 'status' ? cell.status.description : undefined;
   return (
     <span className="whitespace-nowrap" title={title}>
@@ -248,7 +260,7 @@ function columnsOf(typeNameOf: RegistrationNumberTypeNameOf): WorkbenchColumn<Gr
   },
   {
     key: 'status',
-    header: '状态',
+    header: '主体状态',
     width: contentWidth,
     // 已停用行标出停用时点：停用只自其时点起不再支持新的商业决定，时点是这格状态的内容而不是装饰。
     // 三个时刻都只显到日期（spec 公司主体 UX「统一用语」）：生效 / 登记 / 停用对运营是「哪一天」，完整时刻在悬停里。
@@ -256,7 +268,7 @@ function columnsOf(typeNameOf: RegistrationNumberTypeNameOf): WorkbenchColumn<Gr
       <div className="flex flex-col items-start gap-1">
         <StatusPill code={row.status} />
         {row.deactivatedAt ? (
-          <span className="font-mono type-body text-idpxyz-breadcrumb">
+          <span className="whitespace-nowrap font-mono type-body text-idpxyz-breadcrumb">
             自 <Instant value={row.deactivatedAt} precision="day" />
           </span>
         ) : null}
@@ -288,29 +300,7 @@ function columnsOf(typeNameOf: RegistrationNumberTypeNameOf): WorkbenchColumn<Gr
   ];
 }
 
-/**
- * 集团与法人（party-commercial）。行对象是责任法人的最新登记修订：法人钉在稳定的业务参与方身份上
- * （ADR-0003 三级边界的第二级），名称从参与方册转写；身份登记按修订版本化不可覆盖，停用形成新修订而不是删除。
- *
- * 形态照 idp-prism 采购订单工作台（票 admin-web-group-legal-entities/15，用户令「完全参考」，取代 spec「不做」里
- * 「不改两签结构」那一条）：搜索栏旁的状态胶囊可点即筛、表头点排序、单击行在右栏开详情（可拖宽）、
- * 详情栏「更多」或对象地址开整页对象标签、↑/↓ 换行 Esc 收栏 `/` 检索。登记从页头主动作进登记视图，不再是第二个签。
- *
- * 读口已迁到 ADR-0144（票 catalogue-read-pagination-rollout/11）：检索词、状态、注册地与表头排序下推（legal-entity-list.ts），
- * 翻页走游标，换条件回第一页，翻页条在工具位右端。「待处理」读口筛不了，在到手的那一页上筛；胶囊计数只在整册一页装得下时给，
- * 那时「待处理」也是精确的，装不下时它标「只筛本页」（complete-register.ts）。参照页有而这里没有的，都是因为册上
- * 没有对应的事实或端点：批量勾选（没有批量命令端点）、收货 / 证据 / 协作（法人册不承载）。
- *
- * 没有行级编辑或删除面：更正占下一个修订号翻旧插新，停用形成新修订。停用留在业务参与方页——那一页读得最全，
- * 快照收 deactivations 数组、kind 在每一项上，按身份切签就得让每页拒收非本页那种 kind，等于管理台编一条
- * 服务端没有的约束。墙降之前登记必然答 403「接入渠道未配置」，那是诚实答案。
- *
- * 列表状态（检索、筛选、排序、选中行）记在标签的视图状态与地址上：进登记视图再回来还在。
- *
- * 登记视图住在地址上（`?register=1`，判读在 group-legal-entities-address.ts；票 group-legal-entities-uiux/04）：刷新仍停在
- * 登记视图，浏览器后退回列表。草稿有没提交的输入时，页内「返回列表」先确认，刷新与关页由 beforeunload 拦；浏览器后退
- * 不拦——拦它得改写历史栈，壳层按 hashchange 记每张标签的地址，改写会让两边对不上。
- */
+// 主体生命周期按目录筛选。身份和开票资料需结合读出的记录判断，目录有多页时明确标出本页范围。
 export function GroupLegalEntitiesPage() {
   // 页名里的「集团」是 ADR-0003 三级边界的第一级，即本会话绑定的租户（票 group-legal-entities-uiux/11）。答不出就不显，
   // 不拿列表行上的 tenantId 顶：空册时那一格根本没有，有时有、有时没有的页头比不显更让人疑惑。
@@ -327,9 +317,10 @@ export function GroupLegalEntitiesPage() {
   // 从列表压进登记视图的用后退回列表，不再压一条；刷新、深链、或压完之后地址被别处动过的（切过标签）那时后退一格不一定是
   // 列表，改用替换——判法在 usePushedAddress。
   const pushedRegister = usePushedAddress();
+  const [configuring, setConfiguring] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [registerUnsaved, setRegisterUnsaved] = useState(false);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
-  // 登记视图的修订号建议取不带条件的那一页（取数层缓存，列表视图的计数读同一份）；对象页按标识检索，不问它。
   const register = useRegisterList(listGroupLegalEntities, { enabled: view.kind !== 'object' });
   // 注册号类型目录读一次，给「注册地与注册号」列把类型码译成名。读不到（未配置、拒绝、故障）就按码显，不报错、不挡列表：
   // 译名是锦上添花，号本身在答复里。与资料版本的对比表同一份缓存（useLoaded 按读函数认），再开这一页时译名与表同一帧出来。
@@ -396,30 +387,32 @@ export function GroupLegalEntitiesPage() {
   // 地址里的登记视图可能是别人发来的链接：没有登记写授予时不进，落回列表。
   if (view.kind === 'register' && mayWrite) {
     // 列表没取到（加载中 / 未配置 / 出错）传 null：登记表单那边建议修订号一律为 1，不拿空数组冒充「册上没有」。
-    const knownEntities = register.answer?.kind === 'outcome' ? register.answer.body.entities : null;
+
     return (
-      <div className="flex flex-1 flex-col overflow-hidden bg-idpxyz-editor">
-        <div className="flex shrink-0 items-center gap-4 border-b border-idpxyz-border px-6 py-3">
-          <Button variant="ghost" size="sm" className="type-body text-idpxyz-breadcrumb" onClick={requestLeaveRegister}>
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-idpxyz-editor">
+        {!configuring && <div className="flex shrink-0 items-center gap-4 border-b border-idpxyz-border px-6 py-3">
+          <Button variant="ghost" size="sm" className="type-body text-idpxyz-breadcrumb" disabled={busy} onClick={requestLeaveRegister}>
             <ArrowLeft className="mr-1.5 h-4 w-4" aria-hidden="true" />
             返回列表
           </Button>
           <div className="min-w-0">
             <h1 className="type-title font-semibold leading-tight text-idpxyz-textBright">新增公司主体</h1>
             <p className="truncate type-body text-idpxyz-breadcrumb">
-              我们自己签约、开票用的公司；先填注册地与注册号，保存后接着填地址、开票资料和联系人
+              登记我方公司及注册号，完成后可继续完善开票资料
             </p>
           </div>
-        </div>
+        </div>}
         <LegalEntityRegistrationForm
-          knownEntities={knownEntities}
+          onConfiguringChange={setConfiguring}
+          onCancel={requestLeaveRegister}
+          onBusyChange={setBusy}
           onRegistered={(legalEntityId) => {
             register.retry();
             // 身份登上了，资料还空着：直接进这家公司的资料表单，不让人回列表再找一遍。先把本标签从登记视图替换回列表、再去
             // 对象页（它在壳层是另一张标签）——与 exitProfileEdit「退出后还要去别处时一律替换再走」同一个做法，后退不会回到
             // 一张已经提交过的登记表单。
             if (legalEntityId) {
-              addToast({ type: 'success', title: '公司主体已登记，接着填地址、开票资料和联系人' });
+              addToast({ type: 'success', title: '主体已登记，请完善开票资料并核对生效时间' });
               pushedRegister.forget();
               const list = registerViewHash(window.location.hash, false);
               window.location.replace(list);
@@ -467,7 +460,7 @@ function LegalEntityObjectView({
   onExitProfileEdit: (then?: () => void) => void;
 }) {
   const lookup = useAnswer([partyAnswersDomain, 'group-legal-entity-by-id', legalEntityId], () =>
-    listGroupLegalEntities({ q: legalEntityId }),
+    readCompanyById(legalEntityId),
   );
   const row =
     lookup.answer?.kind === 'outcome'
@@ -506,7 +499,9 @@ function LegalEntityListView({
   const [search, setSearch] = useAddressKeyword();
   const [status, setStatus] = useTabViewState<LegalEntityStatusFilter>('legal-entities.status', 'ALL');
   const [registrationCountry, setRegistrationCountry] = useTabViewState('legal-entities.registration-country', 'ALL');
-  const [attentionOnly, setAttentionOnly] = useTabViewState('legal-entities.attention-only', false);
+  const [task, setTask] = useTabViewState<'all' | 'identity' | 'invoice'>('legal-entities.task', 'all');
+  const attentionOnly = task === 'identity';
+  const invoiceOnly = task === 'invoice';
   const [helpOpen, setHelpOpen] = useState(false);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
   const [storedSort, setSort] = useTabViewState<WorkbenchSort>('legal-entities.sort', defaultLegalEntitySort);
@@ -530,9 +525,16 @@ function LegalEntityListView({
   const { answer, pagination, retry } = useCatalogueCursor(conditions, listGroupLegalEntities);
   const pageEntities = answer?.kind === 'outcome' ? answer.body.entities : null;
   const entities = pageEntities ?? [];
-  const visible = attentionOnly ? entities.filter(legalEntityNeedsAttention) : entities;
-  // 不带条件的那一页（取数层缓存，登记表单与引用名目录读的同一份）：整册一页装得下时按它计数，「待处理」这时也是精确的
-  // （complete-register.ts）；装不下就不显计数，「待处理」标「只筛本页」。
+  const readiness = useCompanyProfiles(invoiceOnly ? entities : []);
+  const visible = attentionOnly ? entities.filter(legalEntityNeedsAttention) : invoiceOnly
+    ? entities.filter((_, index) => {
+        const cell = readiness[index];
+        return cell.kind === 'status' && cell.needsInvoice;
+      })
+    : entities;
+  const unknown = readiness.filter(cell => cell.kind === 'unavailable').length;
+  const pending = readiness.some(cell => cell.kind === 'pending');
+  // 只有不带条件的目录完整时才显示整册计数。
   const unfiltered = useRegisterList(listGroupLegalEntities);
   const completeEntities = completeRegisterRows(
     unfiltered.answer?.kind === 'outcome' ? unfiltered.answer.body : null,
@@ -586,36 +588,43 @@ function LegalEntityListView({
     for (const entity of neighborsOf(ordered, (row) => row.legalEntityId, selectedKey)) prefetchLegalEntityReads(entity);
   }, [selectedKey, pageEntities, attentionOnly]);
 
-  const toggleStatus = (code: LegalEntityStatusFilter) => setStatus(status === code ? 'ALL' : code);
+  const toggleStatus = (code: LegalEntityStatusFilter) => {
+    setTask('all');
+    setStatus(status === code ? 'ALL' : code);
+  };
   const allFilter: LegalEntityFilterItem = {
     label: '全部',
     count: counts?.total,
-    active: status === 'ALL' && !attentionOnly,
+    active: status === 'ALL' && task === 'all',
     disabled: false,
     onClick: () => {
       setStatus('ALL');
-      setAttentionOnly(false);
+      setTask('all');
     },
   };
-  const attentionFilter: LegalEntityFilterItem = counts
-    ? { label: '待处理', count: counts.attention, active: attentionOnly, title: attentionFilterTitle, onClick: () => setAttentionOnly(!attentionOnly) }
-    : {
-        label: '待处理（只筛本页）',
-        active: attentionOnly,
-        title: `${attentionFilterTitle}。读口筛不了这一项，只在当前这一页上筛，翻页后照新的一页再筛。`,
-        onClick: () => setAttentionOnly(!attentionOnly),
-      };
+  // 无筛选目录与工作台的页大小可能不同，筛选范围只能看实际展示的这一份。
+  const pageComplete = completeRegisterRows(answer?.kind === 'outcome' ? answer.body : null, body => body.entities) !== null;
+  const localSuffix = pageComplete ? '' : '（本页）';
+  const attentionFilter: LegalEntityFilterItem = {
+    label: '身份待补' + localSuffix, count: pageComplete ? counts?.attention : undefined, active: attentionOnly, title: attentionFilterTitle,
+    onClick: () => { setStatus('ALL'); setTask(attentionOnly ? 'all' : 'identity'); },
+  };
+  const invoiceFilter: LegalEntityFilterItem = {
+    label: '开票资料待补' + localSuffix, active: invoiceOnly, title: '已生效且未登记资料或缺开票抬头的公司',
+    onClick: () => { setStatus('ALL'); setTask(invoiceOnly ? 'all' : 'invoice'); },
+  };
+  const empty = counts?.total === 0 && !search && task === 'all' && registrationCountry === 'ALL' && status === 'ALL';
   const statusItems: LegalEntityFilterItem[] = [
     { label: '待生效', count: counts?.byStatus.REGISTERED, active: status === 'REGISTERED', onClick: () => toggleStatus('REGISTERED') },
     { label: '已生效', count: counts?.byStatus.EFFECTIVE, active: status === 'EFFECTIVE', onClick: () => toggleStatus('EFFECTIVE') },
     { label: '已停用', count: counts?.byStatus.DEACTIVATED, active: status === 'DEACTIVATED', onClick: () => toggleStatus('DEACTIVATED') },
   ];
-  const hasActiveFilters = search.length > 0 || status !== 'ALL' || registrationCountry !== 'ALL' || attentionOnly;
+  const hasActiveFilters = search.length > 0 || status !== 'ALL' || registrationCountry !== 'ALL' || task !== 'all';
   const clearFilters = () => {
     setSearch('');
     setStatus('ALL');
     setRegistrationCountry('ALL');
-    setAttentionOnly(false);
+    setTask('all');
   };
 
   return (
@@ -623,11 +632,12 @@ function LegalEntityListView({
       <WorkbenchPageTemplate<GroupLegalEntityRecord>
       title={info.title}
       viewStateKey="legal-entities"
-      savedModuleId="group-legal-entities"
+      savedModuleId={empty ? undefined : 'group-legal-entities'}
       subtitle="我们自己签约、开票、结算用的公司"
       onRefresh={() => {
         retry();
         unfiltered.retry();
+        invalidateAnswers([partyAnswersDomain, 'legal-entity']);
       }}
       refreshing={answer === null}
       primaryAction={
@@ -653,13 +663,18 @@ function LegalEntityListView({
           ) : null}
         </>
       }
-      search={{ value: search, onChange: setSearch, placeholder: '搜索公司名称、编码或注册号…' }}
+      search={empty ? undefined : { value: search, onChange: setSearch, placeholder: '搜索公司名称、编码或注册号…' }}
       // 胶囊与注册地常摆：筛空了也要能点回「全部」。
-      extraFilters={
+      extraFilters={empty ? undefined :
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <LegalEntityFilterButton item={allFilter} />
-          <div role="group" aria-label="待处理事项筛选" className="flex items-center">
+          <div role="group" aria-label="待处理事项筛选" className="flex flex-wrap items-center gap-3">
             <LegalEntityFilterButton item={attentionFilter} />
+            <LegalEntityFilterButton item={invoiceFilter} />
+            {pending && <span role="status" className="type-body text-idpxyz-breadcrumb">正在核对资料…</span>}
+            {unknown > 0 && <button className="type-body text-idpxyz-accent" onClick={() => invalidateAnswers([partyAnswersDomain, 'legal-entity'])}>
+              {unknown} 家无法判断 · 重试
+            </button>}
           </div>
           <LegalEntityStatusFilters items={statusItems} />
           <select
@@ -702,8 +717,10 @@ function LegalEntityListView({
       sort={sort}
       onSort={(key) => setSort(toggleWorkbenchSort(sort, key))}
       noMatchText={
-        counts === null && attentionOnly && entities.length > 0
-          ? '这一页上没有待处理的公司主体；只筛本页的条件不看其余几页，翻页看看'
+        invoiceOnly ? pending ? '正在核对开票资料…' : unknown ? '部分公司的开票资料未能核对，请重试' :
+          pageComplete ? '当前条件下没有待补开票资料的公司' : '本页没有待补开票资料的公司，可翻页查看' :
+        !pageComplete && attentionOnly && entities.length > 0
+          ? '本页没有身份待补的公司，可翻页查看'
           : legalEntityNoMatchNote
       }
       onClearFilters={clearFilters}
@@ -727,7 +744,7 @@ function LegalEntityListView({
         module: info,
         endpoint: 'GET /commercial-group-legal-entities',
         emptyTitle: '还没有登记任何公司主体',
-        emptyDescription: `登记公司主体后，就可以用这家公司的名义签约、开票和结算。${entryHint(mayWrite, '')}`,
+        emptyDescription: `先登记公司主体，再补充注册地址和开票抬头，核对「可开票」状态。${entryHint(mayWrite, '')}`,
         emptyAction: mayWrite ? { label: '登记第一家公司', onClick: onOpenRegister } : undefined,
         narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
       })}
@@ -769,15 +786,15 @@ function LegalEntityListView({
               <h3 className="font-semibold text-idpxyz-textBright">状态与待处理</h3>
               <ul className="mt-1 list-disc space-y-1 pl-4">
                 <li>待生效：已经登记，生效日期还没到。</li>
-                <li>已生效：现在可以用它签约、开票。</li>
+                <li>已生效表示主体身份已生效。开票还需当前生效的公司资料中有开票主抬头。</li>
                 <li>已停用：从停用日期起不再用它签新约、开新票，之前的单据不受影响。</li>
-                <li>待处理：{attentionFilterTitle}；打开详情看怎么补。</li>
+                <li>身份待补表示{attentionFilterTitle}。开票资料待补可直接点击资料状态补录主抬头。</li>
               </ul>
             </section>
             <section>
               <h3 className="font-semibold text-idpxyz-textBright">资料怎么维护</h3>
               <p className="mt-1">
-                注册地、注册号改了不覆盖旧的，每保存一次就多一版登记记录。开票抬头、监管登记号、收款账户、地址和联系人叫公司资料，在详情里点
+                录错注册地或注册号时，在更多动作中选择「更正主体信息」并填写依据。更换法人要新增公司主体。开票抬头、监管登记号、收款账户、地址和联系人叫公司资料，在详情里点
                 「更新公司资料」登记，也是一版一版留着；开票时按日期取当天生效的那一版。
               </p>
             </section>

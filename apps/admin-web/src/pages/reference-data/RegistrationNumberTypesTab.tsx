@@ -11,6 +11,7 @@ import type { ApiResult } from '../catalogue-api';
 import { catalogueConditionsNarrow, type CatalogueConditions } from '../catalogue-query';
 import { catalogueViewState, formatInstant } from '../catalogue-view';
 import { currentDisplayTimeZone, wallTimeOf, wallTimeToRfc3339 } from '../moment';
+import { readTypes, useIntakeRead } from '../party/legal-entity-intake-reads';
 import { RegisterView } from '../party/RegisterView';
 import { selectClass } from '../party/PublicationFormFields';
 import {
@@ -18,7 +19,6 @@ import {
   listRegistrationNumberTypeReferences,
   listRegistrationNumberTypes,
   registerRegistrationNumberType,
-  type RegistrationNumberTypeListResponseBody,
   type RegistrationNumberTypeRecord,
   type RegistrationNumberTypeReferenceListResponseBody,
 } from '../party/api';
@@ -152,18 +152,19 @@ function EffectiveFromField({ time, label = '从什么时候起可以用' }: { t
 // —— 从产品参考表采用 ——
 
 function AdoptForm({
+  initialCountry = '',
   references,
   onLanded,
 }: {
+  initialCountry?: string;
   references: ApiResult<RegistrationNumberTypeReferenceListResponseBody> | null;
   onLanded: () => void;
 }) {
   useRefdataNames();
   // 只给启用着的国家 / 地区加类型（启用范围管住新登记）。null 是还在读或读不到：那时照参考表全列，由服务端去答。
   const enabled = enabledCodesFromAnswer(useLoaded(listCountryEnablements, { fresh: true }));
-  const [country, setCountry] = useState('');
+  const [country, setCountry] = useState(initialCountry);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
-  const [existing, setExisting] = useState<ApiResult<RegistrationNumberTypeListResponseBody> | null>(null);
   const [existingToken, setExistingToken] = useState(0);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<{ name: string; answer: TypeWriteAnswer }[]>([]);
@@ -175,39 +176,23 @@ function AdoptForm({
     setResults([]);
   }, [country]);
 
-  // 选了国家、或刚采用过，就读一遍本公司目录里这个国家已有的类型：已有的在候选里勾不动。一国的类型是个位数，一页读得完。
-  // 采用之后重读不清结果——那几行「已登记」要留在眼前。
-  useEffect(() => {
-    setExisting(null);
-    if (country === '') return;
-    let cancelled = false;
-    void listRegistrationNumberTypes({ filters: { countryCode: [country] }, pageSize: 200 }).then((answer) => {
-      if (!cancelled) setExisting(answer);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [country, existingToken]);
-
+  const existing = useIntakeRead(readTypes, country, existingToken);
   if (references === null) return <p className="type-body text-idpxyz-breadcrumb">正在读产品参考表…</p>;
   if (references.kind !== 'outcome') {
     return <p className="type-body text-idpxyz-breadcrumb">产品参考表这会儿读不到。可以稍后再来，或者先在下面自己登记一类。</p>;
   }
   const referenceCountries = referenceCountriesOf(references.body.references);
   const countries = enabled === null ? referenceCountries : referenceCountries.filter((code) => enabled.includes(code));
-  const candidates = country === '' ? [] : adoptionCandidatesOf(references.body.references, country);
-  const existingKeys = new Set(
-    existing?.kind === 'outcome' ? existing.body.registrationNumberTypes.map((row) => typeKeyOf(row.countryCode, row.typeCode)) : [],
-  );
-  const existingKnown = existing?.kind === 'outcome';
-  const upgradable = new Set(
-    existing?.kind === 'outcome'
-      ? existing.body.registrationNumberTypes
-          .filter((row) => row.status !== 'DEACTIVATED' && referenceUpgradeOf(references.body.references, row) !== null)
-          .map((row) => row.typeCode)
-      : [],
-  );
-  const payloads = time.instant === null ? [] : adoptionPayloads(candidates, chosen, existingKeys, time.instant);
+  const candidates = country === '' ? [] : adoptionCandidatesOf(references.body.references, country).filter(row => !initialCountry || row.layer === 'IDENTITY');
+  if (initialCountry && !candidates.length) {
+    return <p className="type-body text-idpxyz-breadcrumb">{countryLabel(initialCountry)}的参考表没有公司注册号类型。请在下方按实际登记文件添加。</p>;
+  }
+  const existingKeys = new Set((existing ?? []).map(row => typeKeyOf(row.countryCode, row.typeCode)));
+  const existingKnown = !!existing;
+  const upgradable = new Set((existing ?? [])
+    .filter(row => row.status !== 'DEACTIVATED' && referenceUpgradeOf(references.body.references, row) !== null)
+    .map(row => row.typeCode));
+  const payloads = !existingKnown || time.instant === null ? [] : adoptionPayloads(candidates, chosen, existingKeys, time.instant);
   const toggle = (typeCode: string) =>
     setChosen((current) => {
       const next = new Set(current);
@@ -249,7 +234,7 @@ function AdoptForm({
               : `只列本公司已启用、参考表里也有的国家 / 地区（参考表共 ${referenceCountries.length} 个）。要用别的国家，${enableCountriesHint}；参考表里没有的，在下面自己登记。`
         }
       >
-        <select className={selectClass} value={country} onChange={(event) => setCountry(event.target.value)}>
+        <select className={selectClass} value={country} disabled={!!initialCountry || busy} onChange={(event) => setCountry(event.target.value)}>
           <option value="">选一个国家 / 地区</option>
           {countries.map((code) => (
             <option key={code} value={code}>
@@ -261,7 +246,8 @@ function AdoptForm({
       {country !== '' ? (
         <fieldset className="flex flex-col gap-1.5">
           <legend className={`mb-1 type-body ${fieldLabel}`}>这个国家 / 地区的各类号</legend>
-          {!existingKnown ? <p className="type-caption text-idpxyz-breadcrumb">正在核对目录里已经有哪几类…</p> : null}
+          {existing === null ? <button className="type-body text-idpxyz-accent" onClick={() => setExistingToken(value => value + 1)}>目录读取失败，重新核对</button>
+            : !existingKnown ? <p className="type-caption text-idpxyz-breadcrumb">正在核对目录里已经有哪几类…</p> : null}
           {candidates.map((candidate) => {
             const has = existingKeys.has(typeKeyOf(candidate.countryCode, candidate.typeCode));
             return (
@@ -484,7 +470,7 @@ function FormatField({
   );
 }
 
-function CustomForm({ correcting, onLanded }: { correcting: RegistrationNumberTypeRecord | null; onLanded: () => void }) {
+function CustomForm({ correcting, onLanded, initialCountry = '' }: { initialCountry?: string; correcting: RegistrationNumberTypeRecord | null; onLanded: () => void }) {
   const names = useRefdataNames();
   // 新登一类只给启用着的国家 / 地区（启用范围管住新登记）；更正在册的类型不受这一条管，国家那一格本来就锁着。
   const enabled = enabledCodesFromAnswer(useLoaded(listCountryEnablements, { fresh: true }));
@@ -499,7 +485,7 @@ function CustomForm({ correcting, onLanded }: { correcting: RegistrationNumberTy
           checkDigit: correcting.checkDigit ?? '',
           basis: '',
         }
-      : { countryCode: '', typeCode: '', name: '', layer: '', format: '', checkDigit: '', basis: '' },
+      : { countryCode: initialCountry, typeCode: '', name: '', layer: initialCountry ? 'IDENTITY' : '', format: '', checkDigit: '', basis: '' },
   );
   // 新登一类从逐段搭起步、一段都不预填（预填一个「8 位数字」会被人原样登上去）；更正时旧格式搭得出来才回到逐段搭。
   const [segments, setSegments] = useState<FormatSegment[] | null>(() => (correcting ? buildableSegmentsOf(correcting.formatPattern) : []));
@@ -552,7 +538,7 @@ function CustomForm({ correcting, onLanded }: { correcting: RegistrationNumberTy
                 : `只列本公司已启用的；要用别的国家，${enableCountriesHint}。`
           }
         >
-          <select className={selectClass} value={draft.countryCode} disabled={correcting !== null} onChange={(event) => set({ countryCode: event.target.value })}>
+          <select className={selectClass} value={draft.countryCode} disabled={!!initialCountry || correcting !== null} onChange={(event) => set({ countryCode: event.target.value })}>
             <option value="">选一个国家 / 地区</option>
             {correcting && !countries.includes(correcting.countryCode) ? <option value={correcting.countryCode}>{correcting.countryCode}</option> : null}
             {countries.map((code) => (
@@ -569,7 +555,7 @@ function CustomForm({ correcting, onLanded }: { correcting: RegistrationNumberTy
           <Input className="type-body" value={draft.name} onChange={(event) => set({ name: event.target.value })} placeholder="如 商业登记号" />
         </Field>
         <Field label="用在哪" note={draft.layer in layerWords ? layerWords[draft.layer].sentence : '登记后不能改。'}>
-          <select className={selectClass} value={draft.layer} disabled={correcting !== null} onChange={(event) => set({ layer: event.target.value })}>
+          <select className={selectClass} value={draft.layer} disabled={!!initialCountry || correcting !== null} onChange={(event) => set({ layer: event.target.value })}>
             <option value="">选一个</option>
             {Object.entries(layerWords).map(([code, words]) => (
               <option key={code} value={code}>
@@ -638,7 +624,7 @@ function CustomForm({ correcting, onLanded }: { correcting: RegistrationNumberTy
   );
 }
 
-function AddView({ correcting, onBack, onLanded }: { correcting: RegistrationNumberTypeRecord | null; onBack: () => void; onLanded: () => void }) {
+export function AddRegistrationType({ correcting, onBack, onLanded, initialCountry = '' }: { initialCountry?: string; correcting: RegistrationNumberTypeRecord | null; onBack: () => void; onLanded: () => void }) {
   const [references, setReferences] = useState<ApiResult<RegistrationNumberTypeReferenceListResponseBody> | null>(null);
   useEffect(() => {
     if (correcting) return;
@@ -666,20 +652,20 @@ function AddView({ correcting, onBack, onLanded }: { correcting: RegistrationNum
     );
   }
   return (
-    <RegisterView title="添加注册号类型" subtitle="从产品参考表里采用，或者自己登记一类" onBack={onBack}>
+    <RegisterView backLabel={initialCountry ? "返回公司主体" : "返回列表"} title="添加注册号类型" subtitle="从产品参考表里采用，或者自己登记一类" onBack={onBack}>
       <div className="flex flex-1 flex-col gap-4 overflow-auto p-4">
         <section className={card}>
           <h2 className="type-value font-semibold text-idpxyz-textBright">从产品参考表采用</h2>
           <p className="type-body text-idpxyz-textMuted">
-            产品随附了各国家 / 地区常见的注册号、税号格式，都取自公开的编码规则。选国家、勾上要用的几类即可，名称和格式不用自己填。
+            {initialCountry ? '这里仅列公司注册号。没有适用的类型时，请按公司注册文件在下方自行登记。税号请在公司资料中维护。' : '选择国家或地区，勾选适用的注册号或税号类型，名称和格式由参考表提供。'}
           </p>
-          <AdoptForm references={references} onLanded={onLanded} />
+          <AdoptForm initialCountry={initialCountry} references={references} onLanded={onLanded} />
         </section>
         <section className={card}>
-          <details>
-            <summary className="cursor-pointer select-none type-value font-semibold text-idpxyz-textBright">参考表里没有？自己登记一类</summary>
+          <details open={initialCountry && references?.kind === 'outcome' && !adoptionCandidatesOf(references.body.references, initialCountry).some(row => row.layer === 'IDENTITY') || undefined}>
+            <summary className="cursor-pointer select-none type-value font-semibold text-idpxyz-textBright">自行登记注册号类型</summary>
             <div className="mt-3">
-              <CustomForm correcting={null} onLanded={onLanded} />
+              <CustomForm initialCountry={initialCountry} correcting={null} onLanded={onLanded} />
             </div>
           </details>
         </section>
@@ -1062,7 +1048,7 @@ export function RegistrationNumberTypesTab() {
   }, [adding, landedAway]);
 
   if (adding !== null) {
-    return <AddView correcting={adding.correcting} onBack={() => setAdding(null)} onLanded={() => setLandedAway(true)} />;
+    return <AddRegistrationType correcting={adding.correcting} onBack={() => setAdding(null)} onLanded={() => setLandedAway(true)} />;
   }
 
   const chip = (id: string, label: string, active: string, select: (value: string) => void): WorkbenchChip => ({

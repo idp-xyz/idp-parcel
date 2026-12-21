@@ -264,7 +264,7 @@ test('读出的地址行：照录入次序、剔空行与空白、不含国家',
   equal(addressCopyText({ country: '', lines: ['SYN 一行'] }, ''), 'SYN 一行');
 });
 
-test('资料状态按当前查询结果区分未登记资料、资料不全与可开票，词照统一用语', () => {
+test('资料状态按当前查询结果区分暂无生效资料、缺开票抬头与可开票，词照统一用语', () => {
   deepEqual(legalEntityProfileStatusOf({ outcome: 'RESOLVED', effectiveRevision: revision({}) }), {
     label: '可开票',
     tone: 'good',
@@ -272,7 +272,7 @@ test('资料状态按当前查询结果区分未登记资料、资料不全与�
   });
   equal(
     legalEntityProfileStatusOf({ outcome: 'PROFILE_INCOMPLETE', incompleteCause: 'NO_EFFECTIVE_REVISION' }).label,
-    '未登记资料',
+    '暂无生效资料',
   );
   equal(legalEntityProfileStatusOf({ outcome: 'LEGAL_ENTITY_NOT_EFFECTIVE' }).label, '主体未生效');
   equal(
@@ -281,7 +281,7 @@ test('资料状态按当前查询结果区分未登记资料、资料不全与�
       incompleteCause: 'NO_INVOICING_DETAILS',
       effectiveRevision: revision({}),
     }).label,
-    '资料不全',
+    '缺开票抬头',
   );
   equal(legalEntityProfileStatusOf({ outcome: 'LEGAL_ENTITY_DEACTIVATED' }).label, '主体已停用');
   equal(legalEntityProfileStatusOf({ outcome: 'PROFILE_INCOMPLETE', incompleteCause: 'UNKNOWN' }).label, '状态未识别');

@@ -56,6 +56,8 @@ export function LegalEntityProfileFields({
   hideTitleOf,
   registeredAddressOptional = false,
   taxNumberCountry,
+  companyName,
+  registrationCountry,
 }: {
   draft: LegalEntityProfileDraft;
   patch: (change: Partial<LegalEntityProfileDraft>) => void;
@@ -74,6 +76,8 @@ export function LegalEntityProfileFields({
   registeredAddressOptional?: boolean;
   /** 监管登记号的类型候选按哪个国家 / 地区取；不给按注册地址国家。往来单位带注册国家时由调用方交它。 */
   taxNumberCountry?: string;
+  companyName?: string;
+  registrationCountry?: string;
 }) {
   const show = (group: ProfileFieldGroupId) => groups === undefined || groups.includes(group);
   const titleHidden = (group: ProfileFieldGroupId) => hideTitleOf?.includes(group) ?? false;
@@ -188,7 +192,7 @@ export function LegalEntityProfileFields({
                   />
                 ) : (
                   <SearchableSelect
-                    options={enabledCountryOptions(enabledCountries, refdataNames)}
+                    options={enabledCountryOptions(registrationCountry && path === 'registeredAddress' ? enabledCountries.filter(c => c === registrationCountry) : enabledCountries, refdataNames)}
                     value={draft[country]}
                     disabled={locked}
                     onChange={(value) => patch({ [country]: value })}
@@ -313,8 +317,9 @@ export function LegalEntityProfileFields({
       <FormGroup
         title="税务与开票"
         titleHidden={titleHidden('invoicing')}
-        description="开票抬头留空表示此版本不带开票资料；其他语言的抬头挂在它上面，哪种语言印到单据上由开单方按收件方定。"
+        description="开票时使用主抬头，留空会使本版资料无法用于开票。其他语言的抬头可按需添加。"
       >
+        <div>
         <Field label="开票抬头" path="profiles[0].invoiceTitle" problems={problems}>
           <Input
             aria-label="开票抬头"
@@ -323,6 +328,11 @@ export function LegalEntityProfileFields({
             onChange={(event) => patch({ invoiceTitle: event.target.value })}
           />
         </Field>
+          {companyName && draft.invoiceTitle !== companyName && <button type="button" disabled={locked}
+            className="mt-1 type-body text-idpxyz-accent hover:underline" onClick={() => patch({ invoiceTitle: companyName })}>
+            使用公司法定名称
+          </button>}
+        </div>
         <Field label="主抬头语言" path="profiles[0].invoiceTitleLanguage" problems={problems}>
           <Input
             list={languageListId}

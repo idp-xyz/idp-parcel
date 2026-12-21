@@ -6,12 +6,14 @@
 // 客户合同与客户账户不在这里：两册的读口上都没有责任法人一格（customerContractBody 不透出法人，账户只钉客户参与方），
 // 在已取回的行上关联不出来，列一行永远的「—」只是噪音。合同经结算政策的「合同」一格间接可见；后端透出之后再接。
 
+import { formatInstant } from '../moment';
 import type { ApiResult } from '../catalogue-api';
 import type {
   BusinessPartyListResponseBody,
   CommercialPolicyKind,
   CreditPolicyRecord,
   LegalEntityProfileResolutionResponseBody,
+  LegalEntityProfileRevisionListResponseBody,
   RulePackageRecord,
   SettlementPolicyRecord,
   SupplierAgreementRecord,
@@ -172,6 +174,7 @@ export type ProfileStatusCell =
   | {
       kind: 'status';
       status: LegalEntityProfileStatus;
+      needsInvoice?: boolean;
       /** 这一刻生效的那一版资料的版本号（事实行「资料版本」格）；没有生效版本时缺席。 */
       effectiveRevision?: number;
     };
@@ -188,4 +191,40 @@ export function profileStatusCellOf(
     status: legalEntityProfileStatusOf(answer.body),
     ...(effectiveRevision === undefined ? {} : { effectiveRevision }),
   };
+}
+
+export function companyProfileCell(
+  answer: ApiResult<LegalEntityProfileResolutionResponseBody> | null, id: string,
+  history: ApiResult<LegalEntityProfileRevisionListResponseBody> | null,
+): ProfileStatusCell {
+  const cell = profileStatusCellOf(answer, id);
+  if (cell.kind === 'status' && cell.status.tone === 'bad') return { kind: 'unavailable' };
+  if (cell.kind !== 'status' || answer?.kind !== 'outcome' || answer.body.outcome !== 'PROFILE_INCOMPLETE') return cell;
+  if (answer.body.incompleteCause === 'NO_INVOICING_DETAILS' && answer.body.effectiveRevision) {
+    return { ...cell, needsInvoice: true };
+  }
+  if (answer.body.incompleteCause !== 'NO_EFFECTIVE_REVISION') return cell;
+  if (history === null) return { kind: 'pending' };
+  if (history.kind !== 'outcome' || history.body.legalEntityId !== id) return { kind: 'unavailable' };
+  if (!history.body.revisions.length) {
+    return { kind: 'status', needsInvoice: true, status: { label: '待补开票资料', tone: 'warn', description: '请补充注册地址和开票主抬头，资料生效后核对开票状态。' } };
+  }
+  const first = history.body.revisions.map(row => Date.parse(row.effectiveFrom)).sort((a, b) => a - b)[0];
+  if (!(first > Date.parse(answer.body.at))) return { kind: 'unavailable' };
+  return { kind: 'status', status: { label: '资料待生效', tone: 'info', description: '首个资料版本将于 ' + formatInstant(new Date(first).toISOString()) + ' 生效，请届时核对开票状态。' } };
+}
+
+// 政策和规则包没有协议的生效状态。只统计登记有效期，不能从日期推断当前业务使用情况。
+export function policyPeriods(rows: { effectiveStartsAt: string; effectiveEndsAt?: string }[], at: number) {
+  if (rows.length === 0) return '0 版';
+  let future = 0, past = 0;
+  for (const row of rows) {
+    const start = Date.parse(row.effectiveStartsAt);
+    const end = row.effectiveEndsAt ? Date.parse(row.effectiveEndsAt) : Infinity;
+    if (!Number.isFinite(start) || !(end > start)) return null;
+    if (at < start) future++;
+    else if (at >= end) past++;
+  }
+  return ['有效期内 ' + (rows.length - future - past) + ' 版', past && '已过期 ' + past + ' 版', future && '未到期 ' + future + ' 版']
+    .filter(Boolean).join('，');
 }

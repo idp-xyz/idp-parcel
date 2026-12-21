@@ -1,3 +1,4 @@
+import { canReviseCompanyProfile } from './identity-write-entries';
 import { useEffect, useState } from 'react';
 import { FileText, Maximize2, X } from 'lucide-react';
 import {
@@ -29,7 +30,8 @@ import { legalEntityContactCountOf } from './legal-entity-profile';
 import { legalEntityRevisionHistoryOf, legalEntityTechnicalRows } from './LegalEntityDetailPage';
 import { RevisionHistorySection } from './RevisionHistorySection';
 import { LegalEntityReferencesSection, useLegalEntityReferences } from './LegalEntityReferencesSection';
-import { profileStatusCellOf, referencedCount } from './legal-entity-references';
+import { useCompanyProfiles } from './use-company-profiles';
+import { referencedCount } from './legal-entity-references';
 import { useLegalEntityTabCounts } from './legal-entity-tab-counts';
 import { legalEntityReadVersion } from './legal-entity-reads';
 import {
@@ -96,7 +98,7 @@ export function LegalEntityDetailPanel({
   // 只留「去过的」，不一开栏就把所有签挂上——方向键逐行翻时不为没看的签取数。
   const [visited, setVisited] = useState<ReadonlySet<PanelTab>>(() => new Set<PanelTab>(['overview', tab]));
   // 没有登记册配置写授予的操作者不摆登记与发布入口（ADR-0315）；摆不摆只是呈现，写口照旧在服务端判授予。
-  const mayWrite = useMayWriteRegistry();
+  const mayWrite = useMayWriteRegistry() && canReviseCompanyProfile(row);
   // 读出卡上的「编辑」「添加…」把那张卡切成就地表单（票 company-subject-section-edit/02）。编辑态钉住公司：栏不按行重挂，换了行
   // 就不算这一份。引用稳定——表单按它算打开时的基线。落册后写口整域作废，这里不用再拧什么。
   const [editing, setEditing] = useState<ProfileSectionEditing | null>(null);
@@ -112,11 +114,9 @@ export function LegalEntityDetailPanel({
   const readVersion = legalEntityReadVersion(row);
   const profileQuery = useCurrentLegalEntityProfile(row.legalEntityId, readVersion);
   const tabCounts = useLegalEntityTabCounts(row.legalEntityId, readVersion);
-  // 与对象页同一个判法：读到了、此刻没有生效的资料，「更新公司资料」才是主动作。
-  const profileMissing =
-    profileQuery.answer?.kind === 'outcome' &&
-    profileQuery.answer.body.legalEntityId === row.legalEntityId &&
-    profileQuery.answer.body.effectiveRevision === undefined;
+  const [readiness] = useCompanyProfiles(row ? [row] : []);
+  const profileCell = readiness ?? { kind: 'pending' as const };
+  const profileMissing = profileCell.kind === 'status' && profileCell.needsInvoice;
   const contactCount = legalEntityContactCountOf(
     profileQuery.answer?.kind === 'outcome' && profileQuery.answer.body.legalEntityId === row.legalEntityId
       ? profileQuery.answer.body
@@ -124,7 +124,6 @@ export function LegalEntityDetailPanel({
   );
   // 两册一栏只读一次：事实条「被引用」与「关联」签用同一份答案；方向键换行只换关联、不重读。
   const references = useLegalEntityReferences(row.legalEntityId);
-  const profileCell = profileStatusCellOf(profileQuery.answer, row.legalEntityId);
   const referenced = referencedCount(references.states);
   // 注册号的类型码经目录译成名；目录没读到就按码显。
   const identity = identityLayerCellsOf(row, typeNameOf);
@@ -164,7 +163,7 @@ export function LegalEntityDetailPanel({
                 onClick={openProfileForm}
               >
                 <FileText className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                更新公司资料
+                {profileMissing ? '完善开票资料' : '更新公司资料'}
               </Button>
             ) : null}
             <LegalEntityMoreMenu row={row} onOpenObjectPage={onOpenObjectPage} onChanged={onChanged} />
@@ -263,7 +262,7 @@ export function LegalEntityDetailPanel({
                   </DetailRow>
                 </dl>
               ) : null}
-              <LegalEntityProfileSummary query={profileQuery} onEdit={onEdit} editing={activeEditing} onEditEnd={onEditEnd} />
+              <LegalEntityProfileSummary query={profileQuery} profileCell={profileCell} onEdit={onEdit} editing={activeEditing} onEditEnd={onEditEnd} />
               <TechnicalDetails className="mt-4" rows={legalEntityTechnicalRows(row)} />
             </TabsContent>
             <TabsContent
@@ -283,7 +282,7 @@ export function LegalEntityDetailPanel({
                 key={row.legalEntityId}
                 legalEntityId={row.legalEntityId}
                 collapseCurrentProfile
-                onOpenForm={openProfileForm}
+                onOpenForm={mayWrite ? openProfileForm : undefined}
               />
             </TabsContent>
             <TabsContent

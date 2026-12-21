@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { equal } from 'node:assert/strict';
-import { identityMayBeDeactivated, identityTakesRevisions } from './identity-write-entries';
+import { canReviseCompanyProfile, identityMayBeDeactivated, identityTakesRevisions } from './identity-write-entries';
 
 // 本文件钉身份上几个写入口摆不摆：判据是「登过停用没有」（行上带不带停用时点），不是状态。
 
@@ -17,4 +17,10 @@ test('identityTakesRevisions 登过停用的不再收新修订', () => {
   equal(identityTakesRevisions({}), true);
   equal(identityTakesRevisions({ deactivatedAt: '2026-06-01T00:00:00Z' }), false);
   equal(identityTakesRevisions({ deactivatedAt: '2099-01-01T00:00:00Z' }), false);
+});
+
+test('登记过停用或缺失注册身份的公司不得更新资料', () => {
+  equal(canReviseCompanyProfile({ identityLayerRegistered: true }), true);
+  equal(canReviseCompanyProfile({ identityLayerRegistered: false }), false);
+  equal(canReviseCompanyProfile({ identityLayerRegistered: true, deactivatedAt: '2099-01-01T00:00:00Z' }), false);
 });

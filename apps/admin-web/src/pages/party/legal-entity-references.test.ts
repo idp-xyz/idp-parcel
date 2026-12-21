@@ -5,11 +5,14 @@ import type {
   BusinessPartyListResponseBody,
   CreditPolicyRecord,
   LegalEntityProfileResolutionResponseBody,
+  LegalEntityProfileRevisionListResponseBody,
   RulePackageRecord,
   SettlementPolicyRecord,
   SupplierAgreementRecord,
 } from './api';
 import {
+  companyProfileCell,
+  policyPeriods,
   creditPoliciesOfLegalEntity,
   inUseCount,
   partyNameOfAnswer,
@@ -286,4 +289,39 @@ test('versionOrdinalText 只把 v 加数字拆成第 N 版', () => {
   equal(versionOrdinalText('2026-Q1'), '2026-Q1');
   equal(versionOrdinalText('v1a'), 'v1a');
   equal(versionOrdinalText(''), '');
+});
+
+test('开票资料待补筛选只收确实缺资料和缺主抬头的主体，排期、未知和停用分开显示', () => {
+  const at = '2026-01-01T00:00:00Z';
+  const answer = { kind: 'outcome' as const, status: 200, body: {
+    legalEntityId: SELF, at, outcome: 'PROFILE_INCOMPLETE', incompleteCause: 'NO_EFFECTIVE_REVISION',
+  } };
+  const history: ApiResult<LegalEntityProfileRevisionListResponseBody> = {
+    kind: 'outcome', status: 200, body: { outcome: 'LISTED', legalEntityId: SELF, revisions: [] },
+  };
+  const blank = companyProfileCell(answer, SELF, history);
+  equal(blank.kind === 'status' && blank.needsInvoice, true);
+  equal(companyProfileCell(answer, SELF, null).kind, 'pending');
+  equal(companyProfileCell(answer, SELF, { kind: 'transport', message: '读取失败' }).kind, 'unavailable');
+  equal(companyProfileCell(answer, SELF, { ...history, body: { ...history.body, legalEntityId: 'SYN-OTHER' } }).kind, 'unavailable');
+  const revision = { revision: 1, legalEntityId: SELF, effectiveFrom: '2027-01-01T00:00:00Z' } as LegalEntityProfileRevisionListResponseBody['revisions'][number];
+  const future = companyProfileCell(answer, SELF, { ...history, body: { ...history.body, revisions: [revision] } });
+  equal(future.kind === 'status' && future.status.label, '资料待生效');
+  equal(future.kind === 'status' && !!future.needsInvoice, false);
+  const missing = companyProfileCell({ ...answer, body: { ...answer.body, incompleteCause: 'NO_INVOICING_DETAILS', effectiveRevision: revision } }, SELF, null);
+  equal(missing.kind === 'status' && missing.needsInvoice, true);
+  for (const outcome of ['LEGAL_ENTITY_DEACTIVATED', 'LEGAL_ENTITY_NOT_EFFECTIVE', 'RESOLVED']) {
+    const cell = companyProfileCell({ ...answer, body: { legalEntityId: SELF, at, outcome, effectiveRevision: revision } }, SELF, history);
+    equal(cell.kind === 'status' && !!cell.needsInvoice, false);
+  }
+});
+
+test('停用核对按登记有效期分组，已到截止时间归入历史', () => {
+  const at = '2026-01-01T00:00:00Z';
+  equal(policyPeriods([
+    { effectiveStartsAt: '2025-01-01T00:00:00Z', effectiveEndsAt: at },
+    { effectiveStartsAt: at },
+    { effectiveStartsAt: '2027-01-01T00:00:00Z' },
+  ], Date.parse(at)), '有效期内 1 版，已过期 1 版，未到期 1 版');
+  equal(policyPeriods([{ effectiveStartsAt: '' }], Date.parse(at)), null);
 });

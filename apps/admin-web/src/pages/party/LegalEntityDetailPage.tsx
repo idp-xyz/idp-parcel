@@ -1,3 +1,4 @@
+import { canReviseCompanyProfile } from './identity-write-entries';
 import { registrationLine } from './registrant';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useWithdrawMissingObject } from '../my-work/use-missing-object';
@@ -41,7 +42,8 @@ import { identityLayerCellsOf, type RegistrationNumberTypeNameOf } from './legal
 import { legalEntityRevisionTimeline, revisionHistoryNote } from './legal-entity-revisions';
 import { RevisionHistorySection, type RevisionHistoryRegister } from './RevisionHistorySection';
 import { LegalEntityReferencesSection, useLegalEntityReferences } from './LegalEntityReferencesSection';
-import { profileStatusCellOf, referencedCount, type ProfileStatusCell } from './legal-entity-references';
+import { useCompanyProfiles } from './use-company-profiles';
+import { referencedCount, type ProfileStatusCell } from './legal-entity-references';
 import { useLegalEntityTabCounts } from './legal-entity-tab-counts';
 import { legalEntityReadKey, legalEntityReadVersion } from './legal-entity-reads';
 import { DetailRow, Instant, RefText } from './detail-primitives';
@@ -210,7 +212,7 @@ export function LegalEntityDetailPage({
   const activeTab = tab === 'timeline' ? 'identity-revisions' : tab;
   // 没有登记册配置写授予的操作者不摆登记与发布入口（ADR-0315）；摆不摆只是呈现，写口照旧在服务端判授予。
   const grant = useRegistryWriteGrant();
-  const mayWrite = grant.mayWrite;
+  const mayWrite = grant.mayWrite && (!row || canReviseCompanyProfile(row));
   const viewState = viewStateOf(listAnswer, row, retry, mayWrite);
   useWithdrawMissingObject(viewState.kind === 'empty');
   // 编辑态落册的次数：资料版本签按它重挂，让版本历史重读。
@@ -222,8 +224,8 @@ export function LegalEntityDetailPage({
   const [changesSlot, setChangesSlot] = useState<HTMLElement | null>(null);
   // 查看者拿着编辑态地址进来（票 05）：授予已答出、明确没有写授予时把编辑键清掉（替换地址，不压历史）。加载期不动。
   useEffect(() => {
-    if (profileEditing && grant.settled && !grant.mayWrite) onExitProfileEdit();
-  }, [profileEditing, grant.settled, grant.mayWrite, onExitProfileEdit]);
+    if (profileEditing && grant.settled && !mayWrite) onExitProfileEdit();
+  }, [profileEditing, grant.settled, mayWrite, onExitProfileEdit]);
   const [unsaved, setUnsaved] = useState(false);
   // 要离开编辑态的去向：取消（留在对象页）、返回列表、表单里的站内链接；有没提交的输入先问一句再走。
   const [pendingLeave, setPendingLeave] = useState<ProfileLeave | null>(null);
@@ -265,11 +267,11 @@ export function LegalEntityDetailPage({
       ? profileQuery.answer.body
       : undefined;
   const contactCount = legalEntityContactCountOf(profileBody);
-  // 读到了、且此刻没有生效的资料：这家公司还没登过资料（或登的都在未来生效）。
-  const profileMissing = profileBody !== undefined && profileBody.effectiveRevision === undefined;
+  const [readiness] = useCompanyProfiles(row ? [row] : []);
+  const profileCell = readiness ?? { kind: 'pending' as const };
+  const profileMissing = profileCell.kind === 'status' && profileCell.needsInvoice;
   // 两册一页只读一次：首屏「被引用」与「关联」签用同一份答案。
   const references = useLegalEntityReferences(row?.legalEntityId ?? legalEntityId);
-  const profileCell = profileStatusCellOf(profileQuery.answer, row?.legalEntityId ?? legalEntityId);
   const referenced = referencedCount(references.states);
   const openProfileForm = () => {
     setSectionEditing(null);
@@ -300,7 +302,7 @@ export function LegalEntityDetailPage({
                   onClick={openProfileForm}
                 >
                   <FileText className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                  更新公司资料
+                  {profileMissing ? '完善开票资料' : '更新公司资料'}
                 </Button>
               ) : null}
               <LegalEntityMoreMenu row={row} onChanged={retry} />
@@ -361,6 +363,8 @@ export function LegalEntityDetailPage({
                     <ProfileEditMode
                       key={row.legalEntityId}
                       legalEntityId={row.legalEntityId}
+                      registrationCountry={row.registrationCountry}
+                      companyName={row.partyName}
                       footerSlot={footerSlot}
                       contactsSlot={contactsSlot}
                       changesSlot={changesSlot}
@@ -368,7 +372,7 @@ export function LegalEntityDetailPage({
                       onLanded={(sent) => {
                         addToast({
                           type: 'success',
-                          title: `公司资料已更新${sent ? `，登记为${profileRevisionLabel(Number(sent.revision))}` : ''}`,
+                          title: `公司资料已更新${sent ? `，登记为${profileRevisionLabel(Number(sent.revision))}` : ''}${sent && !sent.invoiceTitle.trim() ? '，该版本缺开票抬头' : '，请核对生效状态'}`,
                         });
                         setHeaderLanded((count) => count + 1);
                         setUnsaved(false);
@@ -380,7 +384,7 @@ export function LegalEntityDetailPage({
                   </section>
                 ) : (
                   <section className="bg-idpxyz-bg p-5">
-                    <LegalEntityProfileSummary query={profileQuery} onEdit={onEdit} editing={activeEditing} onEditEnd={onEditEnd} notesInAside />
+                    <LegalEntityProfileSummary query={profileQuery} profileCell={profileCell} onEdit={onEdit} editing={activeEditing} onEditEnd={onEditEnd} notesInAside />
                     <TechnicalDetails className="mt-4" rows={legalEntityTechnicalRows(row)} />
                   </section>
                 ),
@@ -412,7 +416,7 @@ export function LegalEntityDetailPage({
                       key={`${row.legalEntityId}#${headerLanded}`}
                       legalEntityId={row.legalEntityId}
                       collapseCurrentProfile
-                      onOpenForm={editing ? undefined : openProfileForm}
+                      onOpenForm={mayWrite && !editing ? openProfileForm : undefined}
                     />
                   </section>
                 ),

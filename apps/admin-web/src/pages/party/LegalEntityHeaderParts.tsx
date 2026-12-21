@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from 'react';
-import { AlertTriangle, Ban, Copy, ExternalLink, MoreHorizontal } from 'lucide-react';
-import { Button, DropdownMenu, MenuItem, MenuSeparator } from '@idpxyz/ui-primitives';
+import { AlertTriangle, Ban, Copy, ExternalLink, MoreHorizontal, Pencil, X } from 'lucide-react';
+import { Button, ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DropdownMenu, MenuItem, MenuSeparator } from '@idpxyz/ui-primitives';
 import { statusToneBanner, statusToneText } from '../../components/status-tone';
 import type { GroupLegalEntityRecord } from './api';
 import { LegalEntityDeactivationDialog } from './LegalEntityDeactivationDialog';
-import { identityMayBeDeactivated } from './identity-write-entries';
+import { LegalEntityRegistrationForm } from './LegalEntityRegistrationForm';
+import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
+import { identityMayBeDeactivated, identityTakesRevisions } from './identity-write-entries';
 import { identityLayerAbsentNote, partyNameUnknownNote, profileRevisionLabel } from './presentation';
 import { Instant, useCopyToClipboard } from './detail-primitives';
 import { useMayWriteRegistry } from '../use-operator-grants';
@@ -18,8 +20,8 @@ import { referencedCountNote, referencedCountText, type ProfileStatusCell } from
 /** 首屏「资料状态」格：答到了用状态胶囊，还没读到显占位，读不到显「—」——判读在 profileStatusCellOf。 */
 export function ProfileStatusValue({ cell }: { cell: ProfileStatusCell }) {
   if (cell.kind === 'pending') return <span className="text-idpxyz-breadcrumb">…</span>;
-  if (cell.kind === 'unavailable') return <span className="text-idpxyz-breadcrumb">—</span>;
-  return <StatusPill label={cell.status.label} tone={cell.status.tone} className="font-sans" />;
+  if (cell.kind === 'unavailable') return <span className="text-idpxyz-breadcrumb">无法判断</span>;
+  return <span title={cell.status.description}><StatusPill label={cell.status.label} tone={cell.status.tone} className="font-sans" /></span>;
 }
 
 /** 首屏「资料版本」格：这一刻生效的那一版的短写「第 N 版」（轴名由标签承担）；没有生效版本显「—」。 */
@@ -80,7 +82,7 @@ export function LegalEntityBanners({ row }: { row: GroupLegalEntityRecord }) {
       {!row.identityLayerRegistered && (
         <div className={`flex items-center gap-2 rounded border px-2.5 py-1.5 type-body ${statusToneBanner.warning}`}>
           <AlertTriangle className={`h-3.5 w-3.5 shrink-0 ${statusToneText.warning}`} aria-hidden="true" />
-          <span>待补：注册地与注册号{identityLayerAbsentNote}。用页头的「新增公司主体」填同一个编码再保存一次即可补齐。</span>
+          <span>待补：注册地与注册号{identityLayerAbsentNote}。请由配置员在「更多动作」中选择「补登主体信息」补齐。</span>
         </div>
       )}
       {!row.partyNameKnown && (
@@ -117,6 +119,15 @@ export function LegalEntityMoreMenu({
   const mayWrite = useMayWriteRegistry();
   const [deactivating, setDeactivating] = useState(false);
   // 已经登过停用的不摆这一项（identity-write-entries.ts 的 identityMayBeDeactivated）；分隔线只为它画，一并不摆。
+  const [correcting, setCorrecting] = useState<GroupLegalEntityRecord | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const requestClose = () => {
+    if (busy) return;
+    if (dirty) setLeaving(true);
+    else setCorrecting(null);
+  };
   const canDeactivate = mayWrite && identityMayBeDeactivated(row);
   return (
     <>
@@ -138,6 +149,12 @@ export function LegalEntityMoreMenu({
           <Copy className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
           复制编码
         </MenuItem>
+        {mayWrite && identityTakesRevisions(row) && (
+          <MenuItem onSelect={() => setCorrecting(row)}>
+            <Pencil className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+            {row.identityLayerRegistered ? '更正主体信息' : '补登主体信息'}
+          </MenuItem>
+        )}
         {canDeactivate ? <MenuSeparator /> : null}
         {/* 菜单上点名的是这家公司本身，不是它所钉的业务参与方——后者是另一个身份，停错了收不回；对话框把种类与对象锁死。 */}
         {canDeactivate ? (
@@ -147,7 +164,23 @@ export function LegalEntityMoreMenu({
           </MenuItem>
         ) : null}
       </DropdownMenu>
-      {canDeactivate ? (
+      {mayWrite && correcting && correcting.legalEntityId === row.legalEntityId && (
+        <Dialog open onOpenChange={open => { if (!open) requestClose(); }}>
+          <DialogContent size="xl" className="flex max-h-[92vh] flex-col overflow-hidden">
+            <DialogHeader>
+              <div><DialogTitle>{correcting.identityLayerRegistered ? '更正主体信息' : '补登主体信息'}</DialogTitle>
+                <DialogDescription>保留公司编码和关联档案，登记新版本。</DialogDescription></div>
+              <Button size="icon" variant="ghost" aria-label="关闭更正" disabled={busy} onClick={requestClose}><X className="h-4 w-4" /></Button>
+            </DialogHeader>
+            <LegalEntityRegistrationForm original={correcting} onCancel={requestClose} onUnsavedChange={setDirty}
+              onBusyChange={setBusy} onRegistered={() => { setCorrecting(null); onChanged?.(); }} />
+            <ConfirmDialog renderFooter={confirmDialogFooter} open={leaving} tone="warning" title="放弃本次修改？"
+              message="本次修改尚未保存。" confirmLabel="放弃修改" cancelLabel="继续填写"
+              onCancel={() => setLeaving(false)} onConfirm={() => { setLeaving(false); setCorrecting(null); }} />
+          </DialogContent>
+        </Dialog>
+      )}
+      {canDeactivate && deactivating ? (
         <LegalEntityDeactivationDialog
           row={row}
           open={deactivating}

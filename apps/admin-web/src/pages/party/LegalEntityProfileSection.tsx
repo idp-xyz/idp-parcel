@@ -1,3 +1,5 @@
+import { useProfileRevisionGuard } from './use-company-profiles';
+import { statusToneText } from '../../components/status-tone';
 import { LegalEntityProfileContent } from './LegalEntityProfileContent';
 import { FieldAnchor, LegalEntityProfileFields } from './LegalEntityProfileFields';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -44,7 +46,6 @@ import {
   profileComparisonContentOf,
   profileDraftContentOf,
   resolutionInstantOf,
-  suggestedProfileRevision,
   type LegalEntityProfileDraft,
 } from './legal-entity-profile';
 import { useMayWriteRegistry } from '../use-operator-grants';
@@ -161,6 +162,8 @@ export function LegalEntityProfileSection({
  */
 export function ProfileEditMode({
   legalEntityId,
+  registrationCountry,
+  companyName,
   footerSlot,
   contactsSlot = null,
   changesSlot = null,
@@ -171,6 +174,8 @@ export function ProfileEditMode({
 }: {
   legalEntityId: string;
   /** 页脚动作条的槽位元素；null 即还没挂上。 */
+  registrationCountry?: string;
+  companyName?: string;
   footerSlot: HTMLElement | null;
   /** 对象页右栏在编辑态让出来的槽位：表单把「本次修改」摆进去（LiveChanges）；不给就不摆。 */
   changesSlot?: HTMLElement | null;
@@ -228,12 +233,16 @@ export function ProfileEditMode({
     resolved === null
       ? '当前资料读不到'
       : currentContent === null
-        ? `当前没有生效的资料（${legalEntityProfileStatusOf(resolved).label}）`
+        ? known === null
+          ? knownFailed ? '版本清单读取失败，请重试' : '正在核对资料版本'
+          : known.length ? '当前没有生效的资料，请先核对已有版本的生效时间' : '还没有登记资料'
         : null;
   return (
     <ProfileRegistrationForm
       legalEntityId={legalEntityId}
       current={currentContent}
+      registrationCountry={registrationCountry}
+      companyName={companyName}
       noCurrentNote={noCurrentNote}
       known={known}
       knownFailed={knownFailed}
@@ -275,6 +284,8 @@ const blankContent: ProfileContent = {
  */
 function ProfileRegistrationForm({
   legalEntityId,
+  registrationCountry,
+  companyName,
   current,
   noCurrentNote,
   known,
@@ -294,6 +305,8 @@ function ProfileRegistrationForm({
   /** 联系人那一组摆到哪里去（联系人签的槽位）；不给就留在本表单里当第五张卡。 */
   renderContacts?: (node: ReactNode) => ReactNode;
   legalEntityId: string;
+  registrationCountry?: string;
+  companyName?: string;
   /** 当前生效的那一版；没有为 null。预填默认基于它，差异预览与它比。 */
   current: ProfileContent | null;
   /** 没有当前生效版时说一句为什么（带资料状态的词）；有就 null。 */
@@ -315,13 +328,19 @@ function ProfileRegistrationForm({
   // 与分区就地编辑同一个缺省（LegalEntityProfileSectionEditor），也算进基线。
   const openedAt = useMemo(() => wallTimeOf(new Date(), currentDisplayTimeZone()), []);
   const baseDraft = useMemo(
-    () => ({ ...legalEntityProfileDraftBasedOn(legalEntityId, baseContent), effectiveFrom: openedAt }),
-    [legalEntityId, baseContent, openedAt],
+    () => ({
+      ...legalEntityProfileDraftBasedOn(legalEntityId, baseContent), effectiveFrom: openedAt,
+      ...(!baseContent && registrationCountry ? { addressCountry: registrationCountry } : {}),
+    }),
+    [legalEntityId, baseContent, openedAt, registrationCountry],
   );
+  const first = current === null && known?.length === 0;
+  const optional = useRef<HTMLDetailsElement>(null);
+  const guard = useProfileRevisionGuard(legalEntityId, known, current?.revision, onRetryKnown);
   const form = useRegistrationForm<LegalEntityProfileDraft>({
     kind,
     empty: () => baseDraft,
-    suggestion: () => suggestedProfileRevision(known, legalEntityId),
+    suggestion: () => guard.revision,
     localProblems: legalEntityProfileLocalProblems,
     payloadOf: legalEntityProfilePayloadOf,
     landedOutcome: 'REGISTERED',
@@ -335,7 +354,7 @@ function ProfileRegistrationForm({
 
   const switchBase = (next: DraftBase, content: ProfileContent | null) => {
     setBase(next);
-    patch(profileDraftContentOf(content ?? blankContent));
+    patch({ ...profileDraftContentOf(content ?? blankContent), ...(!content && registrationCountry ? { addressCountry: registrationCountry } : {}) });
   };
 
   const typeNameOf = useTypeNameOf(typeCatalogue);
@@ -351,6 +370,8 @@ function ProfileRegistrationForm({
   // 必填未填分两摞：资料内容的在点「保存」时拦、滚到格；「这次更新」那几格在核对那一步点「确认保存」时拦。
   // 都只在点过之后才显在格下，之后随输入实时更新。
   const allMissing = legalEntityProfileMissingFields(sendingDraft);
+  const countryMismatch = !!registrationCountry && !!draft.addressCountry && draft.addressCountry !== registrationCountry;
+  if (countryMismatch) allMissing.push({ path: 'profiles[0].registeredAddress', label: '注册地址国家 / 地区须与主体注册地一致' });
   const missing = allMissing.filter((field) => !commitPaths.includes(field.path));
   const commitMissing = allMissing.filter((field) => commitPaths.includes(field.path));
   const [attempted, setAttempted] = useState(false);
@@ -366,6 +387,7 @@ function ProfileRegistrationForm({
   }, [commitRefused]);
   // 要人看的那一格可能在另一签上：先换签，晚一帧再滚——那一签要等这次重绘之后才显出来，藏着的格滚不到。
   const showField = (path: string) => {
+    if (optional.current) optional.current.open = true;
     onShowTab?.(formTabOf(path));
     requestAnimationFrame(() => scrollToField(bodyRef.current, path));
   };
@@ -390,9 +412,10 @@ function ProfileRegistrationForm({
       return;
     }
     setConfirming(false);
-    void form.sendVia((sending, submitDraft) =>
-      submitDraft(legalEntityProfilePayloadOf(basisEdited ? sending : { ...sending, basis: autoBasis }, timeZone), sending),
-    );
+    void form.sendVia(async (sending, submitDraft) => {
+      if (!await guard.check()) return null;
+      return submitDraft(legalEntityProfilePayloadOf(basisEdited ? sending : { ...sending, basis: autoBasis }, timeZone), sending);
+    });
   };
 
   const fieldsOf = (groups: readonly ProfileFieldGroupId[], hideTitle: boolean) => (
@@ -403,6 +426,8 @@ function ProfileRegistrationForm({
         problems={problems}
         locked={locked}
         onLeave={onRequestLeave}
+        companyName={companyName}
+        registrationCountry={registrationCountry}
         groups={groups}
         hideTitleOf={hideTitle ? groups : undefined}
       />
@@ -424,7 +449,14 @@ function ProfileRegistrationForm({
     <>
       <div ref={bodyRef} className="min-w-0">
             <div className="flex flex-col gap-3">
-              <BaseLine
+              {first && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-idpxyz-border pb-3">
+                <div>
+                  <h3 className="type-value font-semibold text-idpxyz-accent">2　完善开票资料</h3>
+                  <p className="mt-1 type-body text-idpxyz-breadcrumb">保存资料需填写注册地址。要用于开票，请同时核对主抬头。</p>
+                </div>
+                <Button size="sm" variant="outline" disabled={locked} onClick={() => onRequestLeave(null)}>稍后完善</Button>
+              </div>}
+              {!first && <BaseLine
                 base={base}
                 current={current}
                 baseContent={baseContent}
@@ -434,12 +466,24 @@ function ProfileRegistrationForm({
                 noCurrentNote={noCurrentNote}
                 locked={locked}
                 onSwitch={switchBase}
-              />
+              />}
               {/* 外层是读出的同名容器：卡按它的宽度排一栏或两栏（legal-entity-profile-readout.css），与读出同一个断点。 */}
               <div className="legal-entity-profile-readout">
-                <ProfileCardColumns left={cardsOf(leftColumn)} right={cardsOf(rightColumn)}>
+                {first ? <div className="flex flex-col gap-3">
+                  {cardsOf(['invoicing'])}
+                  <ProfileReadoutCard icon={UserRound} title="地址与联系方式">{fieldsOf(['addresses'], true)}</ProfileReadoutCard>
+                  <details ref={optional} className="rounded border border-idpxyz-border p-3 type-body">
+                    <summary className="cursor-pointer text-idpxyz-breadcrumb">选填 · 公司概况、代表人和收款账户</summary>
+                    <div className="mt-3 flex flex-col gap-3">
+                      {cardsOf(['company'])}
+                      {fieldsOf(['representative'], false)}
+                      {cardsOf(['bankAccounts'])}
+                    </div>
+                  </details>
+                  {!renderContacts && cardsOf(['contacts'])}
+                </div> : <ProfileCardColumns left={cardsOf(leftColumn)} right={cardsOf(rightColumn)}>
                   {cardsOf(sections.filter((section) => !leftColumn.includes(section.id) && !rightColumn.includes(section.id)).map((section) => section.id))}
-                </ProfileCardColumns>
+                </ProfileCardColumns>}
               </div>
             </div>
       </div>
@@ -476,6 +520,7 @@ function ProfileRegistrationForm({
                   <p className="mt-1 type-body leading-5 text-idpxyz-breadcrumb">这家公司还没有生效的资料，没有上一版可比；确认后登记为第 {form.effectiveDraft.revision.trim() || '?'} 版。</p>
                 </div>
               )}
+              {!draft.invoiceTitle.trim() && <p className={'type-body ' + statusToneText.warning} role="status">本版没有开票主抬头。生效后将无法用于开票，仍可保存其他资料。</p>}
               <FormGroup title="这次更新" description="每次保存都留一版。来源单据按这次改动自动写好，也可以改成单据号；生效时间默认是打开表单的时刻，可以改到未来。">
                 <FieldAnchor path="profiles[0].basis">
                   <Field label="来源单据 *" path="profiles[0].basis" problems={problems}>
@@ -552,6 +597,7 @@ function ProfileRegistrationForm({
             outcomeLabels={legalEntityProfileOutcomeLabels}
             problemNote={problemNote}
           />
+          {guard.conflict && <p role="alert" className="text-idpxyz-danger">{guard.conflict}</p>}
           {!changed && form.state.kind === 'idle' ? <p className="text-idpxyz-breadcrumb">资料没有改动，不用保存。</p> : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -619,7 +665,7 @@ function BaseLine({
     ) : current !== null ? (
       <>从空白开始：没填的内容保存后就没有了</>
     ) : (
-      <>{noCurrentNote ?? '还没有登记过资料'}，从空白开始填</>
+      <>{noCurrentNote ?? '请先核对资料版本'}</>
     );
   return (
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 type-body leading-6 text-idpxyz-breadcrumb">

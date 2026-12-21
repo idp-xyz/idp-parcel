@@ -1,444 +1,778 @@
-import { useEffect, useState } from 'react';
-import { Button, Card, CardContent, Input } from '@idpxyz/ui-primitives';
+import { useEffect, useRef, useState } from 'react';
+import { Button, Card, CardContent, ConfirmDialog, Input } from '@idpxyz/ui-primitives';
 import { moduleInfoById } from '../../navigation';
+import { currentOperatorId } from '../../auth/oidc';
 import { primaryActionClass } from '../../components/primary-action';
+import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 import { RegistrationAnswerNote, RegistrationPanel, type RegistrationPanelState } from '../../components/registration';
 import {
   commercialRegistrationEndpoints,
-  listBusinessParties,
+  listRegistrationNumberTypeReferences,
   partyIdentityOutcomeLabels,
   registerCommercial,
-  type BusinessPartyListResponseBody,
   type GroupLegalEntityRecord,
-  type RegistrationNumberTypeListResponseBody,
 } from './api';
-import { identityRevisionLabel, problemNote, registrationSnapshotHints, registrationTitles } from './presentation';
-import { Field, Problems, ReferencePickerFor, fieldLabel, useLoaded, rowLabel } from './PublicationFormFields';
-import {
-  AdvancedGroup,
-  FormGroup,
-  RegistrationNumberHintLine,
-  WallTimeField,
-  businessPartyPickerOptions,
-  useRegistrationForm,
-} from './party-registration-fields';
-import { advancedGroupOpen } from './registration-form';
-import { wallTimeOf } from '../moment';
-import { listIdentityRegistrationNumberTypes, useRegistrationNumberTypeCandidates } from './registration-number-type-candidates';
+import { problemNote, registrationSnapshotHints, registrationTitles } from './presentation';
+import { samplesOfAdoptedType } from '../reference-data/registration-number-types';
+import { Field, Problems, selectClass, rowLabel, useLoaded } from './PublicationFormFields';
+import { FormGroup, RegistrationNumberHintLine, useRegistrationForm } from './party-registration-fields';
+import { AddRegistrationType } from '../reference-data/RegistrationNumberTypesTab';
+import { formatInstant } from '../moment';
 import { businessPartyPayloadOf } from './business-party-form';
 import { useRefdataNames } from '../use-refdata-names';
-import { listCountryEnablements, type EnablementListResponseBody } from '../reference-data/api';
-import { enableCountriesHint, enabledCodesOf, enabledCountryOptions, notEnabledNote } from '../reference-data/enabled-codes';
+import { useBoundTenant } from '../use-operator-binding';
+import { useMayWriteRegistry } from '../use-operator-grants';
+import { enabledCountryOptions } from '../reference-data/enabled-codes';
+import { objectHash } from './group-legal-entities-address';
 import {
-  activeTypeNames,
   companionPartyIdOf,
   defaultLegalEntityBasis,
-  effectiveFromShortcuts,
+  effectivePartyIdOf,
   emptyLegalEntityDraft,
   identityNumberHintOf,
-  identityTypeEmptyNote,
-  identityTypeOptions,
   legalEntityDraftUnsaved,
   legalEntityLocalProblems,
   legalEntityPayloadOf,
   partyStepLanded,
   runPairedSave,
-  suggestedRevision,
   type LegalEntityDraft,
   type LifetimeNumberDraft,
 } from './legal-entity-form';
-
-/**
- * 责任法人身份登记的逐字段表单（票 admin-web-group-legal-entities/02，身份层三格随票 legal-entity-profile/04 加入；
- * ADR-0101 决定八自裁：格少、低频、无矩阵，直接逐字段表单，不走「模板导入 → 草稿 → 批准 → 发布」那条为上百格矩阵设计的路）。壳与共用格在
- * party-registration-fields.tsx（与业务参与方页三份表单同一份），这里只摆本册的格。
- *
- * **本组件不算摘要、不裁任何门、不判领域规则**（伞票 admin-write-faces/07 硬句）：参与方在不在册、届时是否已生效、
- * 修订号连不连续、依据是否为空，一律原样送上去让服务端逐格答。本地只拦编码层的两件（修订号编不进正整数、
- * 生效时刻换不成 RFC 3339），纯函数在 legal-entity-form.ts。
- *
- * **建档一体化**（票 company-subject-ux/02）：公司名称登在往来单位档案上。缺省就填名称、保存时一并建档；这家公司早已是
- * 往来单位时，从名称格下那一句改成从参与方册上选。一并建档时保存串行两步：先打往来单位口、落了再打法人口，次序与停止
- * 条件在 runPairedSave；两步各自原样送、原样示答复，往来单位那一步的答复显在公司名称格下，法人那一步的显在保存钮旁。
- * 第一步落了、第二步没过时，名称与往来单位编码锁住、输入全留着，再保存只发第二步。两步串行是管理台把两次登记串起来，不加后端复合命令（spec「不变的决定」）。
- *
- * **不带租户格**：在线 Intake 从认证结果取租户、只从载荷取行内容（register_party_identity.go 包注释）；表单里摆一格
- * 租户就是让操作者自报。今天端点挂 UnconfiguredIntake{} 必答 403，答案由 RegistrationAnswerNote 与 JSON 签同一份呈现。
- *
- * JSON 快照签降为底部折叠区「高级：导入 JSON」——它是受控批量口的在线镜像（ADR-0101 决定一），不是运营
- * 配置员的主路径，但仍要在：CLI 那份形状能原样粘进来核对，是两口锁到同一登记用例的可见证据。它只镜像法人那一步：
- * 批量口的一项就是一个法人，往来单位在那条路上是另一批。
- *
- * **分组与措辞照读者来**（票 group-legal-entities-uiux/03，用语照 company-subject-ux spec 的统一用语表）：读表单的是运营
- * 配置员，所以格按「公司身份 / 登记 / 高级」分三组，版本号、往来单位编码与更正来源单据这三格平时用不上（前两格有系统
- * 算的值，更正来源单据只在更正那一笔填），收进高级组，更正与换号的做法也只在那里说；端点、「由服务端判」这类实现交代
- * 不进格下。表单开头不摆说明框——要先读四条才能动手的表单，多数人一条也不读。
- */
-export interface LegalEntityRegistrationFormProps {
-  /** 已取回的法人列表（给修订号建议用）；列表没取到（未配置 / 出错 / 加载中）传 null，建议一律为 1。 */
-  knownEntities: readonly GroupLegalEntityRecord[] | null;
-  /**
-   * 登记册答 `REGISTERED` 时回调，页面借它重取列表。逐格填的那条路带上刚登记的公司编码，页面据它把人直接带去填公司资料；
-   * 导入 JSON 那条路一次可以登几家，不带。
-   */
-  onRegistered: (legalEntityId?: string) => void;
-  /** 草稿有没有没提交的输入（legalEntityDraftUnsaved）；页面据此决定离开登记视图前要不要先确认。卸载时报 false。 */
-  onUnsavedChange?: (unsaved: boolean) => void;
-}
+import { availableTypes, correctionDraft, effectiveAt, intakeProblems, nextCode, type Mode } from './legal-entity-intake';
+import {
+  freshFacts,
+  partySuggestions,
+  readCompanies,
+  readCountries,
+  readParties,
+  readTypes,
+  useIntakeRead,
+} from './legal-entity-intake-reads';
 
 const info = moduleInfoById['group-legal-entities'];
-const partyInfo = moduleInfoById['business-parties'];
 const kind = 'legal-entity';
-const endpoint = `POST ${commercialRegistrationEndpoints[kind]}`;
-// 收在高级组里的两格；组里有问题时组一律展开，问题不被收起藏住。
-const advancedPaths = ['legalEntities[0].identityCorrectionBasis', 'businessParties[0].partyId'];
+const base = 'legalEntities[0].';
+const muted = 'type-body text-idpxyz-breadcrumb';
+const action = 'type-body text-idpxyz-accent hover:underline disabled:opacity-50';
+type Errors = Record<string, string[]>;
+
+// 只记第一步已落册的编码。刷新后须显式复用并重读档案，不在浏览器持久化公司名称或证照。
+function usePendingParty(enabled: boolean) {
+  const tenant = useBoundTenant();
+  const [key, setKey] = useState('');
+  const [pending, setPending] = useState('');
+  useEffect(() => {
+    if (!tenant || !enabled) return;
+    let active = true;
+    void currentOperatorId().then((id) => {
+      if (!id || !active) return;
+      const name = 'parcel.pendingCompany.' + JSON.stringify([tenant, id]);
+      setKey(name);
+      try {
+        setPending(sessionStorage.getItem(name) ?? '');
+      } catch {
+        /* 浏览器可能禁用存储。 */
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [tenant, enabled]);
+  function remember(id: string) {
+    setPending(id);
+    if (!key) return;
+    try {
+      if (id) sessionStorage.setItem(key, id);
+      else sessionStorage.removeItem(key);
+    } catch {
+      /* 存储不可用时仍能在本次登记中重试。 */
+    }
+  }
+  return { pending, remember };
+}
+
 export function LegalEntityRegistrationForm({
-  knownEntities,
+  original,
   onRegistered,
   onUnsavedChange,
-}: LegalEntityRegistrationFormProps) {
-  // 最近一次逐字段落册时送出的那份；JSON 镜像那条路落册交 null，与这份草稿无关，不动它。
-  const [landedDraft, setLandedDraft] = useState<LegalEntityDraft | null>(null);
-  // 往来单位那一步的答复，与法人那一步分开示：两步各自原样示答复，一句里混着两口的答案分不清哪步没过。
+  onCancel,
+  onBusyChange,
+  onConfiguringChange,
+}: {
+  original?: GroupLegalEntityRecord;
+  onRegistered: (legalEntityId?: string) => void;
+  onUnsavedChange?: (unsaved: boolean) => void;
+  onCancel: () => void;
+  onConfiguringChange?: (value: boolean) => void;
+  onBusyChange?: (busy: boolean) => void;
+}) {
+  const supplement = original && !original.identityLayerRegistered;
   const [partyState, setPartyState] = useState<RegistrationPanelState>({ kind: 'idle' });
+  const [configuring, setConfiguring] = useState(false);
+  const [mode, setMode] = useState<Mode>('now');
+  const [search, setSearch] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const [newCountry, setNewCountry] = useState<string | null>(null);
+  const [checked, setChecked] = useState<Errors>({});
+  const [manual, setManual] = useState(false);
+  const [done, setDone] = useState(false);
+  // 重新渲染时立即使用当前时间。尤其是第一笔刚保存后，不能用打开表单时的时间判档案尚未生效。
+  const clock = new Date();
+  const [, setClock] = useState(0);
+  const [showErrors, setShowErrors] = useState(false);
+  const { pending, remember } = usePendingParty(!original);
+  const mayWrite = useMayWriteRegistry();
+  const root = useRef<HTMLDivElement>(null);
+  const saving = useRef(false);
   const form = useRegistrationForm<LegalEntityDraft>({
     kind,
-    empty: emptyLegalEntityDraft,
-    suggestion: (draft) => suggestedRevision(knownEntities, draft.legalEntityId),
+    empty: () => (original ? correctionDraft(original) : emptyLegalEntityDraft()),
+    suggestion: () => (original?.revision ?? 0) + 1,
     localProblems: legalEntityLocalProblems,
     payloadOf: legalEntityPayloadOf,
-    // 答 `REGISTERED`（PartyRegistryOutcome 里 PartyIdentityRegistered 的线上名）才重取列表。
     landedOutcome: 'REGISTERED',
+    guardUnsaved: false,
     onLanded: (sent) => {
-      if (sent !== null) setLandedDraft(sent);
+      if (sent) {
+        if (pending === effectivePartyIdOf(sent) || sent.companionRegisteredPartyId) remember('');
+        setDone(true);
+      }
       onRegistered(sent?.legalEntityId.trim() || undefined);
     },
   });
-  const { draft, patch, problems, locked, timeZone } = form;
-  const unsaved = legalEntityDraftUnsaved(draft, landedDraft);
+  const { draft, locked, timeZone } = form;
+  const names = useRefdataNames();
+  const reference = useLoaded(listRegistrationNumberTypeReferences);
+  const companies = useIntakeRead(readCompanies, '', refresh);
+  const countries = useIntakeRead(readCountries, '', refresh);
+  const country = draft.registrationCountry;
+  const types = useIntakeRead(readTypes, country, refresh);
+  const pinned = !!draft.companionRegisteredPartyId;
+  const existing = draft.partyMode === 'existing';
+  const candidates = useIntakeRead(partySuggestions, search.trim(), refresh, 240, existing && !original);
+  const [occupied, setOccupied] = useState<string[]>([]);
+  const suggestion = nextCode([...occupied, ...(companies ?? []).flatMap((row) => [row.legalEntityId, row.partyId])]);
+  const input = { ...form.effectiveDraft, legalEntityId: manual || original || pinned ? draft.legalEntityId : suggestion };
+  const partyId = effectivePartyIdOf(input);
+  const parties = useIntakeRead(readParties, partyId, refresh, 200);
+  const party = parties?.find((item) => item.partyId === partyId);
+  useEffect(() => {
+    if (party && !existing && !manual && !pinned && !draft.companionPartyId.trim() && party.partyId === suggestion) {
+      setOccupied((ids) => (ids.includes(suggestion) ? ids : [...ids, suggestion]));
+    }
+  }, [party, existing, manual, pinned, draft.companionPartyId, suggestion]);
+  const duplicate = companies?.find((row) => row.legalEntityId === input.legalEntityId.trim());
+  const at = effectiveAt(draft, mode, timeZone, clock);
+  const available = availableTypes(types ?? [], country, at);
+  const identity = types?.filter((row) => row.layer === 'IDENTITY') ?? [];
+  const hasTax = types?.some((row) => row.layer === 'PROFILE' && !row.deactivatedAt);
+  const missing = !!country && !!types && available.length === 0;
+  const unsaved = !done && (mode !== 'now' || manual || legalEntityDraftUnsaved(draft, original ? correctionDraft(original) : null));
+  const loading = [countries, companies, types, parties].includes(undefined);
+  const failed = [countries, companies, types, parties].includes(null);
+  const errors = {
+    ...intakeProblems(
+      input,
+      {
+        entities: companies ?? [],
+        countries: countries ?? [],
+        types: types ?? [],
+        party,
+      },
+      mode,
+      timeZone,
+      clock,
+      original,
+    ),
+    ...checked,
+  };
+  const valid = !failed && !loading && !Object.keys(errors).length && form.canSend;
+  const visibleErrors = Object.fromEntries(
+    Object.entries(errors).filter(
+      ([path]) =>
+        showErrors ||
+        checked[path] ||
+        (path.endsWith('legalEntityId') && input.legalEntityId) ||
+        (path.endsWith('.partyId') && parties && partyId) ||
+        (path.endsWith('effectiveFrom') && draft.effectiveFrom) ||
+        (path.endsWith('registrationCountry') && country && countries) ||
+        (path.includes('lifetimeRegistrationNumbers') &&
+          (unsaved || path !== base + 'lifetimeRegistrationNumbers') &&
+          types &&
+          draft.lifetimeNumbers.some((n) => n.typeCode && n.number)),
+    ),
+  );
+  const reload = () => {
+    setRefresh((n) => n + 1);
+    setChecked({});
+    setClock(Date.now());
+  };
+  useEffect(() => {
+    const tick = window.setInterval(() => setClock(Date.now()), 5000);
+    window.addEventListener('focus', reload);
+    return () => {
+      window.clearInterval(tick);
+      window.removeEventListener('focus', reload);
+    };
+  }, []);
   useEffect(() => {
     onUnsavedChange?.(unsaved);
-  }, [onUnsavedChange, unsaved]);
+  }, [unsaved, onUnsavedChange]);
   useEffect(() => () => onUnsavedChange?.(false), [onUnsavedChange]);
+  useEffect(() => {
+    onBusyChange?.(locked);
+    return () => onBusyChange?.(false);
+  }, [onBusyChange, locked]);
+  useEffect(() => {
+    onConfiguringChange?.(configuring);
+    return () => onConfiguringChange?.(false);
+  }, [onConfiguringChange, configuring]);
 
-  // 注册地的选项显国家名：订阅名表，读回时重绘。
-  const refdataNames = useRefdataNames();
-  // 注册地只列本公司启用着的国家 / 地区（启用范围管住新登记）。每次打开都现问：人常是刚去基础数据启用了一个国家再回来。
-  const enabledCountries = useLoaded(listCountryEnablements, { fresh: true });
-  // 每一行的类型格共用按注册地收窄的那一问（registration-number-type-candidates.ts）。还没选注册地时类型格交身份层不分国家的
-  // 那一问：它答了，按空国家挑出零项，显「先选注册地」那句。
-  const identityTypes = useLoaded(listIdentityRegistrationNumberTypes);
-  const countryTypes = useRegistrationNumberTypeCandidates('IDENTITY', draft.registrationCountry);
-  const typeCandidates = draft.registrationCountry.trim() === '' ? identityTypes : countryTypes;
-  const identityTypeRows = typeCandidates?.kind === 'outcome' ? typeCandidates.body.registrationNumberTypes : null;
-  const profileTypes = useRegistrationNumberTypeCandidates('PROFILE', draft.registrationCountry);
-  const typeEmptyNote = identityTypeEmptyNote(
-    draft.registrationCountry,
-    profileTypes?.kind === 'outcome' ? activeTypeNames(profileTypes.body.registrationNumberTypes) : null,
-  );
-  // 参与方册读一次：选已有档案的下拉与一并登记那组的「编码已在册」提示共用这一份。
-  const partyCatalogue = useLoaded(listBusinessParties);
-  const knownParties = partyCatalogue?.kind === 'outcome' ? partyCatalogue.body.parties : null;
-
-  // 本册的载荷裁空白（legalEntityPayloadOf），在册提示按裁过的标识找，与送出的是同一个对象。
-  const identifier = draft.legalEntityId.trim();
-  const known = knownEntities?.find((row) => row.legalEntityId === identifier);
-  // 列表没取到时说没取到，不说「不在册」：那时每个标识看起来都像首笔，提示会骗人。
-  const identifierNote =
-    identifier === ''
-      ? '公司主体的编码，登记后不变。'
-      : known !== undefined
-        ? `已在册（${identityRevisionLabel(known.revision)}）：这次保存会形成新的一版。`
-        : knownEntities === null
-          ? '公司主体列表没取到，提示不了这个编码在不在册。'
-          : '列表里没有这个编码：这是首次登记。';
-
-  // 一并登记那一组：第一步落册后锁成「已登记 ✓」，编码与名称都不再改——改了就不是登记成的那份档案。
-  const companionRegistered = draft.companionRegisteredPartyId !== '';
-  const companionLocked = locked || companionRegistered;
-  const companionPartyId = companionPartyIdOf(draft);
-  const companionKnown = knownParties?.find((row) => row.partyId === companionPartyId);
-  const companionIdNote = companionRegistered
-    ? `已登记为往来单位 ${draft.companionRegisteredPartyId}；这次保存只登记公司主体。`
-    : companionPartyId === ''
-      ? '留空即与公司主体编码相同。'
-      : companionKnown !== undefined
-        ? `这个编码已登记为「${companionKnown.partyName}」：一并建档只登首笔，要用已有的档案请在公司名称格下点「选已有档案」。`
-        : `将登记为往来单位 ${companionPartyId}；留空即与公司主体编码相同。`;
-
-  // 两步串行（runPairedSave）：壳只管锁与法人那一步的答复，往来单位那一步的答复与落册后钉编码由这里接。
-  const save = () =>
-    form.sendVia(async (sending, submitDraft) => {
-      const result = await runPairedSave(sending, {
-        party: async (companion) => {
-          setPartyState({ kind: 'submitting' });
-          const answer = await registerCommercial('business-party', businessPartyPayloadOf(companion, timeZone));
-          setPartyState({ kind: 'answered', answer });
-          if (partyStepLanded(answer)) patch({ companionRegisteredPartyId: companion.partyId });
-          return answer;
-        },
-        entity: (pinned) => submitDraft(legalEntityPayloadOf(pinned, timeZone), pinned),
-      });
-      return result.entity;
+  function patch(changes: Partial<LegalEntityDraft>) {
+    setChecked({});
+    form.patch(changes);
+  }
+  const chooseParty = (id: string) => patch({ partyMode: 'existing', partyId: id });
+  const changeCountry = (registrationCountry: string) => {
+    patch({ registrationCountry, lifetimeNumbers: [{ typeCode: '', number: '' }] });
+    setNewCountry(null);
+  };
+  const updateNumber = (index: number, change: Partial<LifetimeNumberDraft>) =>
+    patch({ lifetimeNumbers: draft.lifetimeNumbers.map((item, i) => (index === i ? { ...item, ...change } : item)) });
+  const focusProblem = () => {
+    setShowErrors(true);
+    requestAnimationFrame(() => {
+      const first = root.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled), [data-issue] button');
+      first?.focus();
+      first?.scrollIntoView({ block: 'center' });
     });
+  };
+  const save = () => {
+    if (locked || saving.current || !valid || !mayWrite) return;
+    saving.current = true;
+    form.sendVia(async (_, submitDraft) => {
+      try {
+        const facts = await freshFacts(input);
+        if (!facts) {
+          setChecked({ read: ['未能完整核对登记资料，请重新检查后再保存。'] });
+          return null;
+        }
+        const now = new Date();
+        const issues = intakeProblems(input, facts, mode, timeZone, now, original);
+        if (Object.keys(issues).length) {
+          setRefresh((n) => n + 1);
+          setChecked(issues);
+          focusProblem();
+          return null;
+        }
+        // 两笔写入共用同一时刻，避免跨秒或夏令时重复时段导致关联档案晚于主体生效。
+        const instant = new Date(effectiveAt(input, mode, timeZone, now)).toISOString();
+        const result = await runPairedSave(input, {
+          party: async (companion) => {
+            setPartyState({ kind: 'submitting' });
+            const payload = businessPartyPayloadOf(companion, timeZone);
+            payload.businessParties[0].effectiveFrom = instant;
+            const answer = await registerCommercial('business-party', payload);
+            setPartyState({ kind: 'answered', answer });
+            if (partyStepLanded(answer)) {
+              remember(companion.partyId);
+              patch({ companionRegisteredPartyId: companion.partyId, legalEntityId: input.legalEntityId });
+              setRefresh((n) => n + 1);
+            }
+            return answer;
+          },
+          entity: (sent) => {
+            const payload = legalEntityPayloadOf(sent, timeZone);
+            payload.legalEntities[0].effectiveFrom = instant;
+            if (original?.identityLayerRegistered) payload.legalEntities[0].basis = sent.identityCorrectionBasis.trim();
+            return submitDraft(payload, sent);
+          },
+        });
+        return result.entity;
+      } catch {
+        setChecked({ read: ['无法确认保存结果，请重新检查后再试。'] });
+        return null;
+      } finally {
+        saving.current = false;
+      }
+    });
+  };
 
-  // 高级组：null 即操作者还没点过，按 advancedGroupOpen 的缺省走。
-  const [advancedChoice, setAdvancedChoice] = useState<boolean | null>(null);
-
-  const setNumberRow = (index: number, change: Partial<LifetimeNumberDraft>) =>
-    patch({ lifetimeNumbers: draft.lifetimeNumbers.map((row, at) => (at === index ? { ...row, ...change } : row)) });
-  const addNumberRow = () => patch({ lifetimeNumbers: [...draft.lifetimeNumbers, { typeCode: '', number: '' }] });
-  const removeNumberRow = (index: number) =>
-    patch({ lifetimeNumbers: draft.lifetimeNumbers.filter((_, at) => at !== index) });
-
-  const advancedOpen = advancedGroupOpen(advancedChoice, problems, advancedPaths, known !== undefined);
-  const correctionBasis = draft.identityCorrectionBasis.trim();
-  const advancedSummary =
-    (draft.partyMode === 'together' ? `往来单位编码${draft.companionPartyId.trim() === '' ? '同公司主体' : ` ${draft.companionPartyId.trim()}`} · ` : '') +
-    `更正来源单据${correctionBasis === '' ? '不带' : ` ${correctionBasis}`}`;
-
+  const numberPath = base + 'lifetimeRegistrationNumbers';
+  const partyPath = existing || pinned ? base + 'partyId' : 'businessParties[0].partyId';
+  const invalid = (path: string) => !!visibleErrors[path];
+  if (configuring && mayWrite) {
+    return (
+      <AddRegistrationType
+        initialCountry={country}
+        correcting={null}
+        onLanded={reload}
+        onBack={() => {
+          setConfiguring(false);
+          reload();
+          requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[data-numbers]')?.focus());
+        }}
+      />
+    );
+  }
   return (
-    <div className="flex-1 overflow-auto p-4">
-      {/* 一列定宽、贴左：撑满宽屏时一格输入有八百像素宽，两列之间隔得读不成一行；居中则与贴左的页头对不上。卡不再
-          另摆标题——页头已经写着「新增公司主体」。 */}
-      <div className="flex max-w-[960px] flex-col gap-4">
-      <Card>
-        <CardContent className="flex flex-col gap-6 pt-5">
-          <FormGroup title="公司身份" description="这家公司是谁：名称、编码、注册地、注册号。客户与供应商不在这里登记，去「往来单位」。">
-            {/* 公司名称登在往来单位档案上（法人不抄第二份）。缺省就填名称、保存时一并建档；这家公司早已是往来单位的少数情形，
-                从格下那一句改成选已有档案。两种来源只占这一格的位置，不摆成并列的两个选项——绝大多数人只走前一种。 */}
-            {draft.partyMode === 'together' ? (
-              <Field label="公司名称 *" path="businessParties[0].name" problems={problems}>
-                <Input
-                  value={draft.partyName}
-                  readOnly={companionLocked}
-                  className="type-value"
-                  placeholder="营业执照上的全称"
-                  onChange={(event) => patch({ partyName: event.target.value })}
-                />
-                {companionRegistered ? (
-                  <span className="mt-1 block type-body text-idpxyz-breadcrumb">
-                    已登记为往来单位 <span className="font-mono">{draft.companionRegisteredPartyId}</span> ✓ 这次保存只登记公司主体。
-                  </span>
-                ) : (
-                  <span className="mt-1 block type-body text-idpxyz-breadcrumb">
-                    这家公司已在「往来单位」里登记过？
-                    <button
-                      type="button"
-                      className="ml-1 text-idpxyz-accent hover:underline disabled:opacity-50"
-                      disabled={companionLocked}
-                      onClick={() => patch({ partyMode: 'existing' })}
-                    >
-                      选已有档案
+    <div ref={root} className="min-h-0 flex-1 overflow-auto p-4">
+      <div className="mx-auto flex max-w-[900px] flex-col gap-3">
+        <Card>
+          <CardContent className="flex flex-col gap-5 pt-5">
+            {original ? (
+              <div className="rounded border border-idpxyz-border p-3 type-body">
+                <strong>
+                  {original.partyName || original.partyId} · {original.legalEntityId}
+                </strong>
+                <p>
+                  原登记　{original.registrationCountry || '未填注册地'}　
+                  {original.lifetimeRegistrationNumbers?.map((n) => n.typeCode + ' ' + n.number).join('、') || '未填注册号'}
+                </p>
+                <p className={muted}>只用于补登或纠正录入错误。公司主体发生变化时请另行新增，原登记记录保留。</p>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-3 border-b border-idpxyz-border pb-3 type-value" aria-label="登记进度">
+                  <strong className="text-idpxyz-accent" aria-current="step">
+                    1　登记公司主体
+                  </strong>
+                  <span className={muted}>→　2　完善开票资料</span>
+                </div>
+                {pending && !pinned && draft.partyId !== pending && (
+                  <div className={muted}>
+                    上次已保存往来单位 {pending}，如需继续可复用档案。　
+                    <button className={action} disabled={locked} onClick={() => chooseParty(pending)}>
+                      复用该档案
                     </button>
-                  </span>
+                    　
+                    <button className={action} onClick={() => remember('')}>
+                      忽略
+                    </button>
+                  </div>
                 )}
-                {partyState.kind === 'answered' ? (
-                  <div className="mt-1 flex items-start gap-2">
-                    <span className="shrink-0 type-body leading-4 text-idpxyz-textMuted">往来单位这一步：</span>
-                    <RegistrationAnswerNote
-                      state={partyState}
-                      owner={partyInfo.owner}
-                      outcomeLabels={partyIdentityOutcomeLabels}
-                      problemNote={problemNote}
+                <fieldset className="flex flex-wrap gap-5 type-value" disabled={locked || pinned}>
+                  <legend className="mb-2 font-semibold">档案来源</legend>
+                  <label>
+                    <input type="radio" name="company-source" checked={!existing} onChange={() => patch({ partyMode: 'together' })} />{' '}
+                    新建档案
+                  </label>
+                  <label>
+                    <input type="radio" name="company-source" checked={existing} onChange={() => chooseParty(draft.partyId)} />{' '}
+                    使用已有档案
+                  </label>
+                </fieldset>
+              </>
+            )}
+            <FormGroup
+              title={supplement ? '补登注册信息' : original ? '更正登记' : '公司基本信息'}
+              description={original ? '请核对注册信息与生效时间。' : '登记我方签约、开票的公司。客户和供应商请在「往来单位」维护。'}
+            >
+              {!original &&
+                (existing ? (
+                  <Field label="选择往来单位 *" path={partyPath} problems={visibleErrors} as="div">
+                    <Input
+                      aria-label="搜索往来单位"
+                      placeholder="按名称或编码搜索"
+                      value={search}
+                      disabled={locked}
+                      onChange={(e) => setSearch(e.target.value)}
                     />
+                    <select
+                      className={selectClass + ' mt-1'}
+                      aria-label="选择往来单位"
+                      value={draft.partyId}
+                      aria-invalid={invalid(partyPath)}
+                      disabled={locked}
+                      onChange={(e) => chooseParty(e.target.value)}
+                    >
+                      <option value="">请选择已有档案</option>
+                      {draft.partyId && !candidates?.parties.some((row) => row.partyId === draft.partyId) && (
+                        <option value={draft.partyId}>
+                          {party?.partyName} · {draft.partyId}
+                        </option>
+                      )}
+                      {candidates?.parties.map((row) => (
+                        <option key={row.partyId} value={row.partyId}>
+                          {row.partyName} · {row.partyId}
+                        </option>
+                      ))}
+                    </select>
+                    {candidates?.page.next && <p className={muted}>仅显示前 50 家，请输入更完整的名称或编码。</p>}
+                    {candidates === null && (
+                      <button className={action} onClick={reload}>
+                        档案读取失败，重试
+                      </button>
+                    )}
+                  </Field>
+                ) : (
+                  <Field label="公司法定名称 *" path="businessParties[0].name" problems={visibleErrors}>
+                    <Input
+                      aria-label="公司法定名称"
+                      value={draft.partyName}
+                      disabled={locked || pinned}
+                      placeholder="公司注册文件上的全称"
+                      aria-invalid={invalid('businessParties[0].name')}
+                      onChange={(e) => patch({ partyName: e.target.value })}
+                    />
+                  </Field>
+                ))}
+              {!original && (
+                <div>
+                  <Field label="公司编码 *" path={base + 'legalEntityId'} problems={visibleErrors}>
+                    <Input
+                      aria-label="公司编码"
+                      value={input.legalEntityId}
+                      className="font-mono"
+                      disabled={locked || pinned}
+                      aria-invalid={invalid(base + 'legalEntityId')}
+                      onChange={(e) => {
+                        setManual(true);
+                        patch({ legalEntityId: e.target.value });
+                      }}
+                    />
+                  </Field>
+                  {duplicate ? (
+                    <a className={action} href={objectHash(duplicate.legalEntityId)} target="_blank" rel="noopener">
+                      查看已有主体 ↗
+                    </a>
+                  ) : (
+                    <p className={muted}>系统建议编码，可修改，登记后固定。</p>
+                  )}
+                </div>
+              )}
+              {original && (
+                <div className="md:col-span-2">
+                  <Problems lines={errors[base + 'legalEntityId']} />
+                  <Problems lines={errors[partyPath]} />
+                </div>
+              )}
+              {!existing && party && !pinned && (
+                <div className="md:col-span-2" data-issue="">
+                  <span className={muted}>
+                    已有往来单位「{party.partyName}」占用编码 {partyId}。
+                  </span>
+                  　
+                  <button className={action} disabled={locked} onClick={() => chooseParty(partyId)}>
+                    复用已有档案
+                  </button>
+                </div>
+              )}
+              <Field label="注册地（国家 / 地区）*" path={base + 'registrationCountry'} problems={visibleErrors}>
+                <select
+                  className={selectClass}
+                  aria-label="注册地"
+                  disabled={locked || !countries?.length}
+                  aria-invalid={invalid(base + 'registrationCountry')}
+                  value={country}
+                  onChange={(e) =>
+                    draft.lifetimeNumbers.some((n) => n.number.trim() || n.typeCode)
+                      ? setNewCountry(e.target.value)
+                      : changeCountry(e.target.value)
+                  }
+                >
+                  <option value="">请选择注册地</option>
+                  {country && !countries?.includes(country) && (
+                    <option value={country} disabled>
+                      {country}（不可用）
+                    </option>
+                  )}
+                  {enabledCountryOptions(countries ?? [], names).map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                {countries?.length === 0 && <span className={muted}>请先在基础数据中启用注册地。</span>}
+              </Field>
+              <Field label="生效方式 *" path={base + 'effectiveFrom'} problems={visibleErrors} as="div">
+                <select
+                  className={selectClass}
+                  aria-label="生效方式"
+                  value={mode}
+                  disabled={locked}
+                  onChange={(e) => {
+                    setMode(e.target.value as Mode);
+                    patch({ effectiveFrom: '' });
+                  }}
+                >
+                  <option value="now">立即生效</option>
+                  <option value="future">指定未来时间</option>
+                  <option value="history">历史业务补录</option>
+                </select>
+                {mode !== 'now' && (
+                  <Input
+                    type="datetime-local"
+                    lang="zh-CN"
+                    aria-label="生效时间"
+                    className="mt-1"
+                    disabled={locked}
+                    value={draft.effectiveFrom}
+                    aria-invalid={invalid(base + 'effectiveFrom')}
+                    onChange={(e) => patch({ effectiveFrom: e.target.value })}
+                  />
+                )}
+                <p className={muted}>
+                  {mode === 'now' ? '提交时生效' : '按所选时间核对注册号和档案'} · {timeZone}
+                </p>
+              </Field>
+            </FormGroup>
+            <div tabIndex={-1} data-numbers="" className="outline-none">
+              <FormGroup title="公司注册号" description="按公司注册文件填写。税号等监管登记号在公司资料中维护。">
+                {!country ? (
+                  <p className={muted}>选择注册地后显示可用类型。</p>
+                ) : types === undefined ? (
+                  <p className={muted}>正在核对注册号类型…</p>
+                ) : types === null ? null : missing ? (
+                  <div className="md:col-span-2 rounded border border-idpxyz-border bg-idpxyz-editor p-3 type-body" data-issue="">
+                    <p className="font-medium text-idpxyz-text" role="status">
+                      {!Number.isFinite(at)
+                        ? '请先填写生效时间。'
+                        : identity.length
+                          ? '所选生效时点没有可用的公司注册号类型。'
+                          : hasTax
+                            ? '当前只有税号等监管登记号，需另行配置公司注册号类型。'
+                            : '此注册地尚未配置公司注册号类型。'}
+                    </p>
+                    {identity.map((t) => (
+                      <p key={t.typeCode} className={muted}>
+                        {t.typeName}　{formatInstant(t.effectiveFrom)} 起生效
+                        {t.deactivatedAt && '，' + formatInstant(t.deactivatedAt) + ' 停用'}
+                      </p>
+                    ))}
+                    <div className="mt-2 flex flex-wrap items-center gap-3">
+                      {mayWrite ? (
+                        <Button size="sm" variant="outline" disabled={locked} onClick={() => setConfiguring(true)}>
+                          前往配置注册号类型
+                        </Button>
+                      ) : (
+                        <span>请联系配置员添加公司注册号类型。</span>
+                      )}
+                      <button className={action} disabled={locked} onClick={reload}>
+                        重新检查
+                      </button>
+                    </div>
                   </div>
                 ) : null}
+                {country && (available.length > 0 || draft.lifetimeNumbers.some((n) => n.typeCode || n.number)) && (
+                  <div className="flex flex-col gap-3 md:col-span-2">
+                    {draft.lifetimeNumbers.map((row, i) => {
+                      const path = numberPath + '[' + i + '].';
+                      const hint = identityNumberHintOf(available, country, row);
+                      const selected = available.find((t) => t.typeCode === row.typeCode);
+                      const example =
+                        selected && reference?.kind === 'outcome'
+                          ? samplesOfAdoptedType(reference.body.references, selected.basis, selected.typeCode)[0]
+                          : undefined;
+                      return (
+                        <div key={i} className="grid items-start gap-3 md:grid-cols-[1fr_1fr_auto]">
+                          <Field
+                            label={rowLabel('类型 *', i, draft.lifetimeNumbers.length)}
+                            path={path + 'typeCode'}
+                            problems={visibleErrors}
+                          >
+                            <select
+                              className={selectClass}
+                              disabled={locked || !available.length}
+                              aria-label={rowLabel('注册号类型', i, draft.lifetimeNumbers.length)}
+                              value={row.typeCode}
+                              aria-invalid={invalid(path + 'typeCode')}
+                              onChange={(e) => updateNumber(i, { typeCode: e.target.value })}
+                            >
+                              <option value="">请选择类型</option>
+                              {row.typeCode && !available.some((t) => t.typeCode === row.typeCode) && (
+                                <option value={row.typeCode} disabled>
+                                  {row.typeCode}（不可用）
+                                </option>
+                              )}
+                              {available.map((t) => (
+                                <option
+                                  key={t.typeCode}
+                                  value={t.typeCode}
+                                  title={t.typeCode}
+                                  disabled={draft.lifetimeNumbers.some((other, j) => j !== i && other.typeCode === t.typeCode)}
+                                >
+                                  {t.typeName}
+                                </option>
+                              ))}
+                            </select>
+                          </Field>
+                          <Field
+                            label={rowLabel('注册号码 *', i, draft.lifetimeNumbers.length)}
+                            path={path + 'number'}
+                            problems={visibleErrors}
+                          >
+                            <Input
+                              aria-label={rowLabel('注册号码', i, draft.lifetimeNumbers.length)}
+                              value={row.number}
+                              disabled={locked}
+                              placeholder={example ? '格式示例 ' + example : '按注册文件原样填写'}
+                              aria-invalid={invalid(path + 'number')}
+                              onChange={(e) => updateNumber(i, { number: e.target.value })}
+                            />
+                            {!invalid(path + 'number') && <RegistrationNumberHintLine hint={hint} />}
+                          </Field>
+                          {draft.lifetimeNumbers.length > 1 && (
+                            <Button
+                              className="md:mt-5"
+                              variant="ghost"
+                              disabled={locked}
+                              onClick={() => patch({ lifetimeNumbers: draft.lifetimeNumbers.filter((_, j) => j !== i) })}
+                            >
+                              移除
+                            </Button>
+                          )}
+                        </div>
+                      );
+                    })}
+                    <Problems lines={visibleErrors[numberPath]} />
+                    <div className="flex flex-wrap gap-4">
+                      {available.length > draft.lifetimeNumbers.length && (
+                        <button
+                          className={action}
+                          disabled={locked}
+                          onClick={() => patch({ lifetimeNumbers: [...draft.lifetimeNumbers, { typeCode: '', number: '' }] })}
+                        >
+                          ＋ 添加其他注册号
+                        </button>
+                      )}
+                      {!missing && mayWrite && (
+                        <button className={action} disabled={locked} onClick={() => setConfiguring(true)}>
+                          配置其他类型
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </FormGroup>
+            </div>
+            {supplement ? (
+              <Field label="补登依据 *" path={base + 'basis'} problems={visibleErrors}>
+                <Input
+                  value={draft.basis}
+                  aria-label="补登依据"
+                  disabled={locked}
+                  aria-invalid={invalid(base + 'basis')}
+                  placeholder="公司注册文件或审批单号"
+                  onChange={(e) => patch({ basis: e.target.value })}
+                />
+              </Field>
+            ) : original ? (
+              <Field label="更正依据 *" path={base + 'identityCorrectionBasis'} problems={visibleErrors}>
+                <Input
+                  value={draft.identityCorrectionBasis}
+                  aria-label="更正依据"
+                  disabled={locked}
+                  aria-invalid={invalid(base + 'identityCorrectionBasis')}
+                  placeholder="说明录入错误及核对的文件"
+                  onChange={(e) => patch({ identityCorrectionBasis: e.target.value })}
+                />
               </Field>
             ) : (
-              <div>
-                <ReferencePickerFor<BusinessPartyListResponseBody>
-                  answer={partyCatalogue}
-                  label="公司名称（取自往来单位档案）*"
-                  path="legalEntities[0].partyId"
-                  problems={problems}
-                  value={draft.partyId}
-                  locked={locked}
-                  onChange={(partyId) => patch({ partyId })}
-                  optionsOf={businessPartyPickerOptions}
-                  emptyNote="还没有登记任何往来单位。"
-                  readFace="往来单位册"
-                />
-                <span className="mt-1 block type-body text-idpxyz-breadcrumb">
-                  列表里没有这家公司？
-                  <button
-                    type="button"
-                    className="ml-1 text-idpxyz-accent hover:underline disabled:opacity-50"
-                    disabled={locked}
-                    onClick={() => patch({ partyMode: 'together' })}
-                  >
-                    直接填名称
-                  </button>
-                </span>
+              <details className="rounded border border-idpxyz-border p-3">
+                <summary className="cursor-pointer type-body text-idpxyz-breadcrumb">
+                  更多设置 · 来源单据{!existing && '、往来单位编码'}
+                </summary>
+                <div className="mt-3 grid gap-3 md:grid-cols-2">
+                  <Field label="来源单据" path={base + 'basis'} problems={visibleErrors}>
+                    <Input
+                      value={draft.basis}
+                      disabled={locked || pinned}
+                      placeholder={defaultLegalEntityBasis}
+                      onChange={(e) => patch({ basis: e.target.value })}
+                    />
+                  </Field>
+                  {!existing && (
+                    <Field label="往来单位编码" path="businessParties[0].partyId" problems={visibleErrors}>
+                      <Input
+                        value={draft.companionPartyId}
+                        disabled={locked || pinned}
+                        placeholder={companionPartyIdOf(input)}
+                        onChange={(e) => patch({ companionPartyId: e.target.value })}
+                      />
+                    </Field>
+                  )}
+                </div>
+              </details>
+            )}
+            {(failed || checked.read) && (
+              <div role="alert" className={muted}>
+                {checked.read?.[0] ?? '未能完整核对登记资料，暂时无法保存。'}　
+                <button className={action} disabled={locked} onClick={reload}>
+                  重新检查
+                </button>
               </div>
             )}
-
-            <Field label="编码 *" path="legalEntities[0].legalEntityId" problems={problems}>
-              <Input
-                value={draft.legalEntityId}
-                readOnly={locked}
-                className="font-mono type-value"
-                placeholder="如 LE-SHA-01"
-                onChange={(event) => patch({ legalEntityId: event.target.value })}
-              />
-              <span className="block type-body text-idpxyz-breadcrumb mt-1">{identifierNote}</span>
-            </Field>
-
-            <ReferencePickerFor<EnablementListResponseBody>
-              answer={enabledCountries}
-              label="注册地（国家 / 地区）*"
-              path="legalEntities[0].registrationCountry"
-              problems={problems}
-              value={draft.registrationCountry}
-              locked={locked}
-              onChange={(registrationCountry) => patch({ registrationCountry })}
-              optionsOf={(body) => enabledCountryOptions(enabledCodesOf(body.enablements), refdataNames)}
-              emptyNote={`本公司还没有启用任何国家 / 地区：${enableCountriesHint}。`}
-              readFace="本公司启用的国家 / 地区"
-              manualPlaceholder="国家 / 地区码（如 CN、SG）"
-              optionsNote={`只列本公司已启用的国家 / 地区；要用别的国家，${enableCountriesHint}。`}
-              unknownNote={notEnabledNote}
-            />
-
-
-            <div className="md:col-span-2">
-              <p className={fieldLabel}>注册号 *</p>
-              <div className="flex flex-col gap-2">
-                {draft.lifetimeNumbers.map((row, index) => (
-                  <div key={index} className="grid grid-cols-[1fr_1fr_auto] items-start gap-3">
-                    <ReferencePickerFor<RegistrationNumberTypeListResponseBody>
-                      answer={typeCandidates}
-                      label={rowLabel('类型', index, draft.lifetimeNumbers.length)}
-                      path={`legalEntities[0].lifetimeRegistrationNumbers[${index}].typeCode`}
-                      problems={problems}
-                      value={row.typeCode}
-                      locked={locked}
-                      onChange={(typeCode) => setNumberRow(index, { typeCode })}
-                      optionsOf={(body) => identityTypeOptions(body.registrationNumberTypes, draft.registrationCountry)}
-                      emptyNote={typeEmptyNote}
-                      readFace="注册号类型目录"
-                      manualPlaceholder="类型码（如 USCC、UEN）"
-                    />
-                    <Field
-                      label={rowLabel('号码', index, draft.lifetimeNumbers.length)}
-                      path={`legalEntities[0].lifetimeRegistrationNumbers[${index}].number`}
-                      problems={problems}
-                    >
-                      <Input
-                        value={row.number}
-                        readOnly={locked}
-                        className="font-mono type-value"
-                        placeholder="注册号原样填"
-                        onChange={(event) => setNumberRow(index, { number: event.target.value })}
-                      />
-                      <RegistrationNumberHintLine hint={identityNumberHintOf(identityTypeRows, draft.registrationCountry, row)} />
-                    </Field>
-                    <Button variant="ghost" className="mt-5 text-idpxyz-breadcrumb" disabled={locked} onClick={() => removeNumberRow(index)}>
-                      移除
-                    </Button>
-                  </div>
-                ))}
+            {pinned && (
+              <div role="status" className="type-body">
+                往来单位 {partyId} 已保存。重试时只登记公司主体。
+                <Problems lines={errors[partyPath]} />
               </div>
-              <Problems lines={problems['legalEntities[0].lifetimeRegistrationNumbers']} />
-              <div className="mt-2 flex items-center gap-3">
-                <Button className="text-idpxyz-breadcrumb" variant="outline" disabled={locked} onClick={addNumberRow}>
-                  添加一个注册号
-                </Button>
-                <span className="type-body text-idpxyz-breadcrumb">
-                  如统一社会信用代码、公司注册编号（CR No.）、EIN；一个公司可按类型登记多个。
-                </span>
-              </div>
-            </div>
-          </FormGroup>
-
-          <FormGroup title="登记" description="这次登记依据哪份单据、从什么时候起生效。">
-            <Field label="来源单据" path="legalEntities[0].basis" problems={problems}>
-              <Input
-                value={draft.basis}
-                readOnly={locked}
-                className="font-mono type-value"
-                placeholder="营业执照、董事会决议或审批单号"
-                onChange={(event) => patch({ basis: event.target.value })}
+            )}
+            {!pinned && (
+              <RegistrationAnswerNote
+                state={partyState}
+                owner={info.owner}
+                outcomeLabels={partyIdentityOutcomeLabels}
+                problemNote={problemNote}
               />
-              <span className="mt-1 block type-body text-idpxyz-breadcrumb">不填记为「{defaultLegalEntityBasis}」。</span>
-            </Field>
-
-            <WallTimeField
-              label="生效时间 *"
-              path="legalEntities[0].effectiveFrom"
-              problems={problems}
-              value={draft.effectiveFrom}
-              locked={locked}
-              timeZone={timeZone}
-              onChange={(effectiveFrom) => patch({ effectiveFrom })}
-              note="从这一刻起单据上可以用这家公司；要补录今年早些时候的单据，填今年 1 月 1 日。"
-              shortcuts={effectiveFromShortcuts(wallTimeOf(new Date(), timeZone))}
-            />
-          </FormGroup>
-
-          <AdvancedGroup open={advancedOpen} onToggle={() => setAdvancedChoice(!advancedOpen)} summary={advancedSummary}>
-            {draft.partyMode === 'together' ? (
-              <Field label="往来单位编码" path="businessParties[0].partyId" problems={problems}>
-                <Input
-                  value={companionRegistered ? draft.companionRegisteredPartyId : draft.companionPartyId}
-                  readOnly={companionLocked}
-                  className="font-mono type-value"
-                  placeholder={identifier === '' ? '缺省与公司主体编码相同' : identifier}
-                  onChange={(event) => patch({ companionPartyId: event.target.value })}
-                />
-                <span className="block type-body text-idpxyz-breadcrumb mt-1">{companionIdNote}</span>
-              </Field>
-            ) : null}
-
-            <Field label="更正来源单据" path="legalEntities[0].identityCorrectionBasis" problems={problems}>
-              <Input
-                value={draft.identityCorrectionBasis}
-                readOnly={locked}
-                className="font-mono type-value"
-                placeholder="只在改正注册地或注册号时填"
-                onChange={(event) => patch({ identityCorrectionBasis: event.target.value })}
-              />
-              <span className="block type-body text-idpxyz-breadcrumb mt-1">
-                录错了就填同一个编码再保存一次；改正的是注册地或注册号时，在这里写明依据哪份单据。首次登记不填。注册号真的换了是另一家公司：停用旧的、新增一个。
-              </span>
-            </Field>
-          </AdvancedGroup>
-
-          <div className="flex items-start gap-3 border-t border-idpxyz-border pt-4">
-            <Button
-              variant="default"
-              className={primaryActionClass}
-              onClick={save}
-              disabled={locked || !form.canSend}
-            >
-              {locked ? '保存中…' : '保存'}
-            </Button>
+            )}
             <RegistrationAnswerNote
               state={form.state}
               owner={info.owner}
               outcomeLabels={partyIdentityOutcomeLabels}
               problemNote={problemNote}
             />
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* 受控批量口的在线镜像，折起来放底部：主路径是上面那几格（ADR-0101 决定一原句）。只镜像法人那一步，理由在组件头注。 */}
-      <details className="rounded border border-idpxyz-border">
-        <summary className="cursor-pointer select-none px-4 py-2 type-value text-idpxyz-breadcrumb">
-          高级：导入 JSON（批量迁移用）
-        </summary>
-        <RegistrationPanel
-          moduleId="group-legal-entities"
-          title={registrationTitles[kind]}
-          endpoint={endpoint}
-          snapshotHint={registrationSnapshotHints[kind]}
-          submit={form.submit}
-          outcomeLabels={partyIdentityOutcomeLabels}
-          problemNote={problemNote}
-        />
-      </details>
+            <div className="flex flex-wrap items-center gap-3 border-t border-idpxyz-border pt-4">
+              <div className={'mr-auto ' + muted} aria-live="polite">
+                {valid
+                  ? original
+                    ? '保存后将保留原登记和本次依据。'
+                    : (existing || pinned ? '使用已有档案 ' : '同时建立往来单位 ') + partyId
+                  : loading
+                    ? '正在核对登记信息…'
+                    : !failed &&
+                      !checked.read && (
+                        <button className={action} onClick={focusProblem}>
+                          查看待完善项
+                        </button>
+                      )}
+              </div>
+              <Button variant="outline" disabled={locked} onClick={onCancel}>
+                取消
+              </Button>
+              <Button className={primaryActionClass} variant="default" disabled={locked || !valid || !mayWrite} onClick={save}>
+                {locked ? '核对并保存中…' : supplement ? '保存补登' : original ? '保存更正' : '登记并完善资料'}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+        {!original && (
+          <details className={'rounded border border-idpxyz-border px-4 py-2 ' + muted}>
+            <summary className="cursor-pointer">更多操作 · 批量迁移</summary>
+            <RegistrationPanel
+              moduleId="group-legal-entities"
+              title={registrationTitles[kind]}
+              endpoint={'POST ' + commercialRegistrationEndpoints[kind]}
+              snapshotHint={registrationSnapshotHints[kind]}
+              submit={form.submit}
+              outcomeLabels={partyIdentityOutcomeLabels}
+              problemNote={problemNote}
+            />
+          </details>
+        )}
       </div>
+      <ConfirmDialog
+        renderFooter={confirmDialogFooter}
+        open={newCountry !== null}
+        tone="warning"
+        title="切换注册地？"
+        message="切换后将清空原注册号类型和号码。取消可保留当前注册地和号码。"
+        confirmLabel="切换并清空"
+        cancelLabel="取消"
+        onCancel={() => setNewCountry(null)}
+        onConfirm={() => changeCountry(newCountry ?? '')}
+      />
     </div>
   );
 }

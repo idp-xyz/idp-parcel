@@ -1,3 +1,4 @@
+import type { GroupLegalEntityRecord } from './api';
 import { useEffect, useState } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle, ConfirmDialog, Input } from '@idpxyz/ui-primitives';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
@@ -76,11 +77,13 @@ export interface IdentityDeactivationFormProps {
   onUnsavedChange?: (unsaved: boolean) => void;
   /**
    * 种类与对象锁死（票 company-subject-ux/03）：公司主体页的停用对话框开在那家公司自己的页上，停的只能是它，
-   * 「停用什么 / 停用哪一个」两格不摆、不可改，只填版本号、来源单据与停用时间；壳（卡片标题、说明句、JSON 导入）
+   * 「停用什么 / 停用哪一个」两格不摆、不可改，只填来源单据与停用时间；壳（卡片标题、说明句、JSON 导入）
    * 由对话框给，这里只摆格。落册答 `DEACTIVATED` 一律回调 onDeactivated——对话框据此关掉并重取列表。
    * 与 preset 的差别：预填是起点、人可以改；锁定不可改。
    */
   locked?: DeactivationPreset | null;
+  company?: GroupLegalEntityRecord;
+  checkingImpact?: boolean;
   /** 锁定对象在确认框里叫什么（公司主体页传「公司主体」）；不给就用种类词表。 */
   subjectLabel?: string;
 }
@@ -206,6 +209,8 @@ export function IdentityDeactivationForm({
   preset = null,
   onUnsavedChange,
   locked = null,
+  company,
+  checkingImpact = false,
   subjectLabel,
 }: IdentityDeactivationFormProps) {
   const [confirming, setConfirming] = useState(false);
@@ -217,12 +222,14 @@ export function IdentityDeactivationForm({
   const [reloadKey, setReloadKey] = useState(0);
   // 选中种类那一册与它的答案。换种类之后、effect 重读回来之前那一帧 loaded 还是上一册的：种类对不上就当这一册还没取到，
   // 不拿上一册的答案配这一册的投影（KindRegister 头注说的那次抛就在这一帧）。
+  const fixed = locked?.kind === 'LEGAL_ENTITY' && company?.legalEntityId === locked.id ? company : undefined;
   const selectedRegisterFor = (kind: string): AnyRegisterAnswer | null => {
     if (!isIdentityKind(kind)) return null;
     if (kind === 'BUSINESS_PARTY') return kindRegisters.BUSINESS_PARTY.withAnswer(parties);
     return loaded?.register.kind === kind ? loaded : kindRegisters[kind].withAnswer(null);
   };
   const targetsFor = (kind: string): readonly RevisionedIdentity[] | null => {
+    if (fixed && kind === 'LEGAL_ENTITY') return [identityTargetOf.LEGAL_ENTITY(fixed)];
     const paired = selectedRegisterFor(kind);
     return paired === null ? null : pairedTargetsOf(paired);
   };
@@ -260,7 +267,7 @@ export function IdentityDeactivationForm({
   useEffect(() => {
     // 参与方册不在这里读：页面持有的那份答案就是它。其余两册在选中时读一次、落册后重读一次；未回的旧请求按 cancelled 丢。
     setLoaded(null);
-    if (selectedKind === null || selectedKind === 'BUSINESS_PARTY') return;
+    if (fixed || selectedKind === null || selectedKind === 'BUSINESS_PARTY') return;
     let cancelled = false;
     const loading: Promise<AnyRegisterAnswer> = kindRegisters[selectedKind].load();
     void loading.then((next) => {
@@ -269,7 +276,7 @@ export function IdentityDeactivationForm({
     return () => {
       cancelled = true;
     };
-  }, [selectedKind, reloadKey]);
+  }, [selectedKind, reloadKey, fixed]);
 
   const presetKey = preset ? `${preset.kind}:${preset.id}` : '';
   useEffect(() => {
@@ -280,7 +287,7 @@ export function IdentityDeactivationForm({
   const selected = selectedRegisterFor(draft.kind);
   const known = targetsFor(draft.kind)?.find((row) => row.id === draft.id);
   // 确认框里复述名称：候选取自同一份册答案，没取到就只报标识，不另读。
-  const selectedName = selected === null ? null : pairedLabelOf(selected, draft.id);
+  const selectedName = fixed ? [fixed.partyName, fixed.legalEntityId].filter(Boolean).join(' · ') : selected === null ? null : pairedLabelOf(selected, draft.id);
   const confirmation = deactivationConfirmation(form.effectiveDraft, timeZone, selectedName, subjectLabel ?? null);
   const pickerProps = {
     label: '停用哪一个 *',
@@ -365,7 +372,7 @@ export function IdentityDeactivationForm({
         variant="default"
         className={dangerActionClass}
         onClick={() => setConfirming(true)}
-        disabled={submitting || !form.canSend}
+        disabled={checkingImpact || submitting || !form.canSend || (!!fixed && (!draft.basis.trim() || !draft.at.trim()))}
       >
         {submitting ? '停用中…' : '停用'}
       </Button>
