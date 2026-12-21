@@ -102,7 +102,7 @@
 
 **身份与资料**
 
-- 身份登记按修订版本化，不可覆盖。登记与停用都带显式依据；更正与停用都是新修订。参与方、责任法人、客户账户、参与方关系与两本资料册的每一笔都记下登记它的操作者（操作者渠道认证出的那一位，请求里不收自报的），登记人不进内容摘要，换一位操作者重放仍是重放；受控命令登记的行与这一格落地之前的行留空，读成未记录。停用只自其时点起不再支持新的商业决定，不删除身份；停用不连带——单位名下的客户账户与合作关系各自停用或结束，单位停了而账户没停，这个账户照常接单。
+- 身份登记按修订版本化，不可覆盖。新增往来单位先核对身份资料再取号。可同时登记首版资料和按公司、角色选定的合作关系。默认待确认，登记已确认关系要明确填写批准依据与批准时间。各步独立登记，已成功的步骤在重试时保留。登记与停用都带显式依据；更正与停用都是新修订。参与方、责任法人、客户账户、参与方关系与两本资料册的每一笔都记下登记它的操作者（操作者渠道认证出的那一位，请求里不收自报的），登记人不进内容摘要，换一位操作者重放仍是重放；受控命令登记的行与这一格落地之前的行留空，读成未记录。停用只自其时点起不再支持新的商业决定，不删除身份；停用不连带——单位名下的客户账户与合作关系各自停用或结束，单位停了而账户没停，这个账户照常接单。
 - 责任法人必须关联一个业务参与方，货主客户账户必须关联其客户参与方，且同租户。
 - 责任法人登记必须带注册国家 / 地区与至少一个终身注册号。号的类型、格式与校验位算法取自注册号类型目录；目录里没有该国家 / 地区的类型就拒登，不套默认格式。校验位算法是产品内置的封闭集，类型登记时点名才核对（格式合而校验位不对的号拒登），不点名只看格式；已采用的参考表旧版不随新版变，改用新版是在那一类上再登一笔修订。
 - 终身注册号不作变更。录错按更正登记并带身份更正依据；业务参与方第一次补登不用带。
@@ -173,7 +173,7 @@
 
 | 做什么 | 路径 |
 |---|---|
-| 身份登记与停用 | `/commercial-business-party-registrations` `/commercial-legal-entity-registrations` `/commercial-customer-account-registrations` `/commercial-party-identity-deactivations`；客户账户的接单依据 `/commercial-resolution-key-registrations`（存在 `parcel-shipment`，按版本登：改是在最新一版上登新的一版，说从什么时候提交的委托起用，可以早于现在也可以晚于现在，旧版留着；别人先登过一版的答内容冲突；与 `register-resolution-key` 同一道校验） |
+| 身份登记与停用 | `/commercial-business-party-previews`（新建前预检，只核对编码与身份资料，不占号） `/commercial-business-party-registrations` `/commercial-legal-entity-registrations` `/commercial-customer-account-registrations` `/commercial-party-identity-deactivations`；客户账户的接单依据 `/commercial-resolution-key-registrations`（存在 `parcel-shipment`，按版本登：改是在最新一版上登新的一版，说从什么时候提交的委托起用，可以早于现在也可以晚于现在，旧版留着；别人先登过一版的答内容冲突；与 `register-resolution-key` 同一道校验） |
 | 资料登记 | `/commercial-business-party-profile-registrations` `/commercial-legal-entity-profile-registrations` |
 | 关系登记与结束 | `/commercial-party-relationship-registrations` `/commercial-party-relationship-expirations` `/commercial-party-relationship-revocations` `/commercial-party-relationship-supersessions` |
 | 身份与关系读口 | `/commercial-business-parties`（及 `/{partyId}/revisions` `/{partyId}/profile-revisions`） `/commercial-group-legal-entities`（及 `/{legalEntityId}/revisions` `/profile-revisions` `/profile-resolution`） `/commercial-customer-accounts` `/commercial-resolution-keys` `/commercial-party-relationships` |

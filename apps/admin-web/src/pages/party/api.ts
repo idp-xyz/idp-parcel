@@ -1440,6 +1440,10 @@ export const commercialRegistrationEndpoints: Record<CommercialRegistrationKind,
  * 类的端点上」在编译期就红；那条保护在这里没有落点——快照本体在前端是未翻译的 JSON，
  * 分不分函数都一样送得出去。判据与网络页的 registerNetworkCatalogVersion 同一条。
  */
+export function previewNewBusinessParty(snapshot: unknown) {
+  return postMasterData<RegistrationResponseBody>('/commercial-business-party-previews', snapshot);
+}
+
 export function registerCommercial(
   kind: CommercialRegistrationKind,
   snapshot: unknown,

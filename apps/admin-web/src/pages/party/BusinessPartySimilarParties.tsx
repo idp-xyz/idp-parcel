@@ -1,110 +1,124 @@
-import { useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
-import { StatusPill } from '../../components/StatusPill';
+import { useAnswer } from '../../query/answers';
 import { useSettledKeyword } from '../use-catalogue-cursor';
-import { listBusinessParties } from './api';
+import { listBusinessParties, type BusinessPartyRecord } from './api';
 import { businessPartyObjectHash } from './business-parties-address';
-import { partyTileKindOfRow } from './business-parties-workbench';
-import { similarKeywordMinChars, similarPartiesOf, similarPartiesShown, similarPartyKeywords, type SimilarParties } from './business-party-similar';
-import { PartyTile } from './party-role-visuals';
+import { businessPartyTypeLabel, partyRolesOf, partyIsOurCompany } from './business-party-list';
+import { similarPartiesOf, similarPartyKeywords, similarPartiesShown, type SimilarPartyAnswer } from './business-party-similar';
+import { CompanyLogoMark } from './CompanyLogoMark';
+import { CreateSection } from './PartyCreateFields';
+import { partyAnswersDomain } from './party-writes';
+import type { PartyOnboardingDraft } from './business-party-onboarding';
+import type { FirstProfile } from './party-create';
 
-/**
- * 「新增往来单位」表单旁的一栏：随名称与编码的输入列出名录里含这几个字的单位（票 business-party-redesign/11）。只是提醒，
- * 不拦保存——什么时候问、怎么并在 business-party-similar.ts。
- *
- * 问的是目录读口自己，不在页面手上那一页里找：页面持有的只是不带条件的第一页，册一多，要找的那一家多半不在里面。输入停稳了
- * 才问（useSettledKeyword），答复回来之前照旧摆着上一份，只标成「正在查」——每敲一个字就清空再填回来，这一栏会跟着闪。
- *
- * 列出来的每一家是一个去它对象页的链接。对象页在壳层是另一张标签，这张表单留在原来的标签里、填的内容不动；有没提交的输入的
- * 标签换回来也不重挂（unsaved-guard.ts 的 useUnsavedGuard）。
- */
-export function BusinessPartySimilarParties({
-  name,
-  partyId,
-  className = '',
-}: {
-  /** 表单里此刻的名称与编码，原样传进来。 */
-  name: string;
-  partyId: string;
-  className?: string;
-}) {
-  const keywords = similarPartyKeywords(useSettledKeyword(name), useSettledKeyword(partyId));
-  // 检索词的签名：几个词连同次序。作副作用的依赖用它而不用数组本身——数组每次渲染都是新的。
-  const asking = JSON.stringify(keywords);
-  const [answered, setAnswered] = useState<{ asked: string; result: SimilarParties } | null>(null);
-  useEffect(() => {
-    const words = JSON.parse(asking) as string[];
-    if (words.length === 0) return;
-    let cancelled = false;
-    void Promise.all(words.map((q) => listBusinessParties({ q }))).then((answers) => {
-      if (cancelled) return;
-      setAnswered({
-        asked: asking,
-        result: similarPartiesOf(
-          answers.map((answer) => (answer.kind === 'outcome' ? { parties: answer.body.parties, hasNext: answer.body.page.next !== null } : null)),
-        ),
-      });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [asking]);
+interface Match {
+  row: BusinessPartyRecord;
+  why: string;
+  rank: number;
+}
+function match(d: PartyOnboardingDraft, profile: FirstProfile, row: BusinessPartyRecord): Match {
+  if (d.partyId && row.partyId === d.partyId) return { row, why: '单位编码相同', rank: 0 };
+  if (
+    d.lifetimeNumbers.some((n) => n.number && row.directory?.country === d.registrationCountry && row.directory.numbers.includes(n.number))
+  )
+    return { row, why: '注册号码相同', rank: 1 };
+  if (
+    d.externalReferences.some((r) =>
+      row.externalReferences?.some((x) => x.code === r.code && x.system === r.system && x.purpose === r.purpose),
+    )
+  )
+    return { row, why: '外部编码相同', rank: 1 };
+  if (d.name.trim().toLowerCase() === row.partyName.trim().toLowerCase()) return { row, why: '单位全称相同', rank: 2 };
+  const alias = row.directory?.commonName?.toLowerCase();
+  const en = row.directory?.englishName?.toLowerCase();
+  if (alias && [profile.commonName, d.name].some((word) => word.trim().toLowerCase() === alias)) return { row, why: '常用名相同', rank: 3 };
+  if (en && [profile.english, d.name].some((word) => word.trim().toLowerCase() === en)) return { row, why: '英文名称相同', rank: 3 };
+  return { row, why: '关键词匹配', rank: 4 };
+}
 
-  const typed = keywords.length > 0;
-  // 没在问（两格都不够长）时上一份答复不作数；在问而答复还是上一次的，照摆、标成正在查。
-  const result = typed ? (answered?.result ?? null) : null;
-  const pending = typed && answered?.asked !== asking;
-  const note = 'px-4 py-5 type-body leading-5 text-idpxyz-breadcrumb';
+async function search(words: string[]) {
+  const replies = await Promise.all(words.map((q) => listBusinessParties({ q })));
+  const groups: (SimilarPartyAnswer | null)[] = replies.map((r) =>
+    r.kind === 'outcome' ? { parties: r.body.parties, hasNext: !!r.body.page.next } : null,
+  );
+  const result = similarPartiesOf(groups, Number.MAX_SAFE_INTEGER);
+  return { kind: 'outcome' as const, status: 200, body: result };
+}
 
+export function useSimilarParties(d: PartyOnboardingDraft, profile: FirstProfile, enabled: boolean) {
+  const words = [
+    ...new Set([
+      ...similarPartyKeywords(d.name, d.partyId),
+      ...similarPartyKeywords(profile.commonName, profile.english),
+      ...d.lifetimeNumbers.flatMap((n) => similarPartyKeywords(n.number, '')),
+      ...d.externalReferences.flatMap((e) => similarPartyKeywords(e.code, '')),
+    ]),
+  ];
+  const term = enabled ? JSON.stringify(words) : '[]';
+  const settled = useSettledKeyword(term);
+  const active = enabled && words.length > 0;
+  const { answer, retry } = useAnswer([partyAnswersDomain, 'similar-units', settled], () => search(JSON.parse(settled)), {
+    enabled: active && term === settled,
+  });
+  const data = answer?.kind === 'outcome' && active && term === settled ? answer.body : null;
+  const matches = (data?.shown ?? []).map((row) => match(d, profile, row)).sort((a, b) => a.rank - b.rank);
+  return {
+    active,
+    matches: matches.slice(0, similarPartiesShown),
+    more: data?.more || matches.length > similarPartiesShown,
+    pending: active && (term !== settled || !answer),
+    unread: active && (data?.unread || (answer !== null && answer.kind !== 'outcome')),
+    retry,
+  };
+}
+
+export function BusinessPartySimilarParties({ result }: { result: ReturnType<typeof useSimilarParties> }) {
   return (
-    <aside className={`rounded-lg border border-idpxyz-border bg-idpxyz-bg ${className}`} aria-label="名录里相近的单位">
-      <header className="flex items-center gap-2 border-b border-idpxyz-border px-4 py-2.5">
-        <Search className="h-4 w-4 shrink-0 text-idpxyz-breadcrumb" aria-hidden="true" />
-        <h2 className="type-section leading-5 text-idpxyz-textBright">名录里相近的单位</h2>
-        {pending && result !== null ? <span className="ml-auto type-body text-idpxyz-breadcrumb">正在查…</span> : null}
-      </header>
-      <div aria-live="polite" aria-busy={pending}>
-        {!typed ? (
-          <p className={note}>
-            名称或编码输到 {similarKeywordMinChars} 个字，这里会列出名录里含这几个字的单位，免得同一家登两次。只是提醒，不拦保存。
+    <CreateSection title="相似单位" icon={Search}>
+      <div className="space-y-3 type-body text-idpxyz-breadcrumb" aria-live="polite">
+        {result.pending ? (
+          '正在查找…'
+        ) : result.unread ? (
+          <p>
+            部分结果未加载。
+            <button type="button" className="create-link" onClick={result.retry}>
+              重试
+            </button>
           </p>
-        ) : result === null ? (
-          <p className={note}>正在查…</p>
-        ) : result.shown.length === 0 ? (
-          <p className={note}>
-            {result.unread
-              ? '名录这会儿没读到，相近的单位列不出来；不影响保存。'
-              : '没有查到名称或编码含这几个字的单位。全称与已登的名称差几个字时查不到，拿不准就换简称再试。'}
-          </p>
-        ) : (
-          <>
-            <ul className={pending ? 'opacity-60' : undefined}>
-              {result.shown.map((row) => (
-                <li key={row.partyId} className="border-b border-idpxyz-border last:border-b-0">
-                  <a
-                    href={businessPartyObjectHash(row.partyId)}
-                    title="打开这家单位看看是不是同一家；这张表单留着，填的内容不动"
-                    className="flex items-center gap-2.5 px-4 py-2 hover:bg-idpxyz-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-idpxyz-accent"
-                  >
-                    <PartyTile small kind={partyTileKindOfRow(row)} />
-                    {/* 名称与编码放不下就折行，不截断：这一栏就是给人认「是不是同一家」的，截掉的那半截可能正是分得出两家的地方。 */}
-                    <span className="min-w-0 flex-1">
-                      <span className="block break-words type-value text-idpxyz-text">{row.partyName}</span>
-                      <span className="block break-all font-mono type-body text-idpxyz-breadcrumb">{row.partyId}</span>
-                    </span>
-                    <StatusPill code={row.status} />
-                  </a>
-                </li>
-              ))}
-            </ul>
-            <p className="border-t border-idpxyz-border px-4 py-2.5 type-body leading-5 text-idpxyz-breadcrumb">
-              已经有了就不要再登一家：点开看看是不是同一家。
-              {result.more ? `只列出前 ${similarPartiesShown} 家，其余的到名录里搜。` : ''}
-              {result.unread ? '有一部分没读到，列出来的可能不全。' : ''}
+        ) : !result.active ? (
+          '输入名称、单位编码或注册号后自动查找。'
+        ) : !result.matches.length ? (
+          '未找到匹配的单位'
+        ) : null}
+        {result.matches.map(({ row, why, rank }) => (
+          <article key={row.partyId} className="space-y-1 border-b border-idpxyz-border pb-3 last:border-0 last:pb-0">
+            <div className="flex items-start gap-2">
+              <CompanyLogoMark logo={row.directory?.logo} name={row.partyName} />
+              <div className="min-w-0 break-words">
+                <div className="type-section text-idpxyz-textBright">{row.partyName}</div>
+                <div>{[row.directory?.commonName, row.partyId].filter(Boolean).join(' · ')}</div>
+              </div>
+            </div>
+            <p className={rank <= 2 ? 'font-medium text-idpxyz-text' : ''}>
+              {why} · {businessPartyTypeLabel(partyIsOurCompany(row), partyRolesOf(row))}
             </p>
-          </>
-        )}
+            {row.directory?.country && (
+              <div className="break-all font-mono type-caption">{[row.directory.country, ...row.directory.numbers].join(' · ')}</div>
+            )}
+            <div className="flex flex-wrap gap-3 pt-1">
+              <a className="create-link" href={businessPartyObjectHash(row.partyId)}>
+                查看单位
+              </a>
+              {row.status === 'EFFECTIVE' && (
+                <a className="create-link" href={businessPartyObjectHash(row.partyId) + '?addRelationship=1'}>
+                  添加合作关系
+                </a>
+              )}
+            </div>
+          </article>
+        ))}
+        {result.more && <p>仅显示前 {similarPartiesShown} 家，请补充名称或编码缩小范围。</p>}
       </div>
-    </aside>
+    </CreateSection>
   );
 }

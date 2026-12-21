@@ -119,6 +119,15 @@ func NewRegisterBusinessPartyEndpoint(
 	)
 }
 
+// NewPreviewBusinessPartyEndpoint 仅接收与新建单位相同的身份资料。并发占用仍由正式登记时的检查裁定。
+func NewPreviewBusinessPartyEndpoint(intake BusinessPartyRegistrationIntake, registrar PartyIdentityRegistrar) http.Handler {
+	return newRegistrationEndpoint(intake.IntakeBusinessPartyRegistration,
+		func(ctx context.Context, command application.RegisterBusinessPartyCommand) (application.PartyRegistryResult, error) {
+			command.PreviewNew = true
+			return registrar.RegisterBusinessParty(ctx, command)
+		}, writePartyRegistryAnswer)
+}
+
 // NewRegisterLegalEntityEndpoint 交回责任法人身份修订登记的 HTTP 入口。法人钉在已登记
 // 且届时已生效的参与方上，参与方内容在参与方册，不随法人重复登记（用例侧的引用检查）。
 func NewRegisterLegalEntityEndpoint(

@@ -119,6 +119,7 @@ export function BusinessPartyDetailPage({
   partyId,
   row,
   objectAnswer,
+  addRelationship,
   listAnswer,
   retry,
   relationships,
@@ -139,6 +140,7 @@ export function BusinessPartyDetailPage({
   /** 册上对得上的那一行；册已取回却没有则为 null。 */
   row: BusinessPartyRecord | null;
   objectAnswer: ApiResult<BusinessPartyListResponseBody> | null;
+  addRelationship: boolean;
   listAnswer: ApiResult<BusinessPartyListResponseBody> | null;
   retry: () => void;
   relationships: ApiResult<PartyRelationshipListResponseBody> | null;
@@ -280,6 +282,16 @@ export function BusinessPartyDetailPage({
     openRelated({ section: 'relationships' });
     setRegisteringRelationship(true);
   };
+  const [openedFromDirectory, setOpenedFromDirectory] = useState(false);
+  useEffect(() => {
+    if (!addRelationship) { setOpenedFromDirectory(false); return; }
+    if (openedFromDirectory || !writable || !grant.settled || row?.status !== 'EFFECTIVE') return;
+    setTab('related');
+    setRelatedTarget({ section: 'relationships' });
+    setRegisteringRelationship(true);
+    setOpenedFromDirectory(true);
+  }, [addRelationship, openedFromDirectory, writable, grant.settled, row?.status, setTab]);
+
   // 表单里双方与角色三格此刻的值（表单报上来的，关着时是 null）：关系图上先把正在填的这一段画出来。
   const [draftParties, setDraftParties] = useState<{ holder: string; counterparty: string; role: string } | null>(null);
   const relationshipDraft =

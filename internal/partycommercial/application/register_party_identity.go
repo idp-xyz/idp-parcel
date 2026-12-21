@@ -29,10 +29,13 @@ const (
 	PartyIdentityNotAccepted
 	PartyIdentityNotFound
 	PartyRelationshipEnded
+	PartyIdentityValidated
 )
 
 func (outcome PartyRegistryOutcome) String() string {
 	switch outcome {
+	case PartyIdentityValidated:
+		return "VALIDATED"
 	case PartyIdentityRegistered:
 		return "REGISTERED"
 	case PartyIdentityDeactivated:
@@ -78,6 +81,8 @@ func notAccepted(cause error) PartyRegistryResult {
 // 识别信息（ADR-0367）各格可缺：国家与号同缺同有，缺一格是漏填；更正依据只随改了或去掉已登的号的修订出现；外部编码
 // 零到多项。一笔修订是整份内容——更正名称时照带原有的号与编码，不带即是去掉。
 type RegisterBusinessPartyCommand struct {
+	// 只由专用的预检入口设置。复用取号前后的所有身份校验，预检不分配编码、不写登记册。
+	PreviewNew              bool
 	Party                   domain.BusinessParty
 	Revision                int
 	Basis                   domain.IdentityBasisReference
@@ -236,6 +241,9 @@ func (handler *RegisterPartyIdentityHandler) RegisterBusinessParty(
 	if err != nil {
 		return PartyRegistryResult{}, fmt.Errorf("register business party: %w", err)
 	}
+	if command.PreviewNew && found {
+		return PartyRegistryResult{outcome: PartyIdentityContentConflict}, nil
+	}
 	var latestRevision int
 	var deactivated bool
 	if found {
@@ -258,6 +266,9 @@ func (handler *RegisterPartyIdentityHandler) RegisterBusinessParty(
 		}
 	}
 
+	if command.PreviewNew {
+		return PartyRegistryResult{outcome: PartyIdentityValidated}, nil
+	}
 	outcome, err := handler.registry.SaveBusinessParty(ctx, registration.RegisteredBy(command.Registrant))
 	if err != nil {
 		return PartyRegistryResult{}, fmt.Errorf("register business party: %w", err)
