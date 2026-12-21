@@ -428,12 +428,14 @@ func NewQueryVoucherSourcesEndpoint(intake CatalogueQueryIntake, reader VoucherB
 	})
 }
 
-// VoucherGenerationPayload 是生成口的线格式。firstNumber 与 digest 原样取自预览的答复。
+// VoucherGenerationPayload 是生成口的线格式。firstNumber 与 digest 原样取自预览的答复；vouchers 是只出其中哪几张，写预览上的号，不带就是
+// 全部。带了空的不当全部，拒收。
 type VoucherGenerationPayload struct {
 	LegalEntity string `json:"legalEntity"`
 	Period      string `json:"period"`
 	FirstNumber int    `json:"firstNumber"`
 	Digest      string `json:"digest"`
+	Vouchers    []int  `json:"vouchers"`
 }
 
 // VoucherBatchPayload 是作废与撤回入账的线格式，登记已入账不带 reason。
@@ -460,11 +462,14 @@ func (intake *OperatorDecisionIntake) IntakeVoucherGeneration(ctx context.Contex
 	if payload.Digest == "" || payload.FirstNumber < 1 {
 		return none, fmt.Errorf("%w: digest and firstNumber come from the preview", ErrMalformedRequest)
 	}
+	if payload.Vouchers != nil && len(payload.Vouchers) == 0 {
+		return none, fmt.Errorf("%w: vouchers names none", ErrMalformedRequest)
+	}
 	plan, err := voucherPlanFrom(operator.Tenant, payload.LegalEntity, payload.Period, strconv.Itoa(payload.FirstNumber))
 	if err != nil {
 		return none, err
 	}
-	return application.GenerateVouchersCommand{Plan: plan, Digest: payload.Digest, Operator: operatorEvidence(operator)}, nil
+	return application.GenerateVouchersCommand{Plan: plan, Digest: payload.Digest, Vouchers: payload.Vouchers, Operator: operatorEvidence(operator)}, nil
 }
 
 func (intake *OperatorDecisionIntake) IntakeVoucherBatch(
@@ -501,6 +506,10 @@ func NewGenerateVouchersEndpoint(intake VoucherIntake, decider VoucherDecider) h
 			return
 		}
 		result, err := decider.Generate(request.Context(), command)
+		if errors.Is(err, application.ErrInvalidVoucherCommand) {
+			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
+			return
+		}
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

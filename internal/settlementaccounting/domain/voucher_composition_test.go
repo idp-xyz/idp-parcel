@@ -168,6 +168,43 @@ func TestVoucherNumbersFollowTheirDates(t *testing.T) {
 	}
 }
 
+// 只出点名的几张：照原来的次序从头一张的号起连着编，各自的来源跟着走，没点的都留下；抵成零的来源只在全点了时一起走。
+func TestPickedVouchersAreRenumberedAndLeaveTheRest(t *testing.T) {
+	movement := receiptForTest(t, domain.FundsReceiptConfirmed, domain.PartyCustomer, "SYN-BANK-01")
+	composition := composeForTest(t, ledgerBookForTest(t, nil),
+		domain.ChargeVoucherSource("C1", "2026-12-02", "SYN-CUST", "CNY", 10000, "EV-1"),
+		domain.ChargeVoucherSource("C2", "2026-12-03", "SYN-CUST", "CNY", 100, "EV-3"),
+		domain.ChargeVoucherSource("C3", "2026-12-04", "SYN-CUST", "USD", 100, "EV-1"),
+		domain.AdjustmentVoucherSource("A3", "2026-12-04", "SYN-CUST", "USD", -100, "EV-1", ""),
+		domain.FundsVoucherSource(movement, "F1/v1", "2026-12-08", "SYN-CUST", domain.PartyCustomer, "CNY", 200000))
+	if len(composition.Vouchers) != 2 || len(composition.Sources) != 5 {
+		t.Fatalf("编出 %d 张、%d 条来源", len(composition.Vouchers), len(composition.Sources))
+	}
+	keys := func(composition domain.VoucherComposition) string {
+		var said []string
+		for _, source := range composition.Sources {
+			said = append(said, fmt.Sprintf("%s@%d", source.Source.Key(), source.Voucher))
+		}
+		return strings.Join(said, " ")
+	}
+	picked, err := composition.Select([]int{2})
+	if err != nil || len(picked.Vouchers) != 1 || picked.Vouchers[0].Number != 1 || picked.Vouchers[0].Kind != domain.VoucherReceivable || keys(picked) != "CHARGE/C1@1 CHARGE/C2@1" {
+		t.Fatalf("只出应收 = %+v，来源 %s，err %v", picked.Vouchers, keys(picked), err)
+	}
+	if composition.Vouchers[1].Number != 2 {
+		t.Fatalf("挑过之后原来的合成被改了：%+v", composition.Vouchers)
+	}
+	all, err := composition.Select([]int{2, 1})
+	if err != nil || len(all.Vouchers) != 2 || all.Vouchers[0].Kind != domain.VoucherFunds || keys(all) != keys(composition) {
+		t.Fatalf("全点了 = %+v，来源 %s，err %v", all.Vouchers, keys(all), err)
+	}
+	for _, numbers := range [][]int{nil, {3}, {1, 1}, {0}} {
+		if _, err := composition.Select(numbers); !errors.Is(err, domain.ErrVoucherNotComposed) {
+			t.Errorf("点 %v err = %v", numbers, err)
+		}
+	}
+}
+
 // 计价纠错按两份评价逐代码之差记：运费跌了 10、燃油涨了 5，不能摊成两边都跌。
 func TestPricingCorrectionPostsTheDifferencePerChargeCode(t *testing.T) {
 	composition := composeForTest(t, ledgerBookForTest(t, nil),

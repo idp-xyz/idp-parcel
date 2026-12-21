@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"slices"
@@ -225,6 +226,41 @@ func ComposeVouchers(
 		return cmp.Or(cmp.Compare(right.Sources, left.Sources), strings.Compare(string(left.Cause), string(right.Cause)), strings.Compare(left.Subject, right.Subject))
 	})
 	return composition, nil
+}
+
+// ErrVoucherNotComposed 是点名的凭证不在这次合成里，或同一张点了两遍。
+var ErrVoucherNotComposed = errors.New("settlement accounting: voucher not in this composition")
+
+// Select 只留点名的那几张，按原来的次序从头一张的号起重新连着编；没点的凭证连同它们的来源不在结果里，留给以后的批次。互相抵掉、没有
+// 落成分录的来源不属于哪一张，全都点了才跟着走，否则留下，等同组再来新的一起编。
+func (composition VoucherComposition) Select(numbers []int) (VoucherComposition, error) {
+	wanted := make(map[int]bool, len(numbers))
+	for _, number := range numbers {
+		wanted[number] = true
+	}
+	selected := VoucherComposition{Gaps: composition.Gaps, Blocked: composition.Blocked, Deferred: composition.Deferred}
+	renumbered := make(map[int]int, len(numbers))
+	for _, voucher := range composition.Vouchers {
+		if !wanted[voucher.Number] {
+			continue
+		}
+		number := composition.Vouchers[0].Number + len(selected.Vouchers)
+		renumbered[voucher.Number] = number
+		voucher.Number = number
+		selected.Vouchers = append(selected.Vouchers, voucher)
+	}
+	if len(numbers) == 0 || len(renumbered) != len(numbers) {
+		return VoucherComposition{}, ErrVoucherNotComposed
+	}
+	all := len(renumbered) == len(composition.Vouchers)
+	for _, source := range composition.Sources {
+		number, picked := renumbered[source.Voucher]
+		if picked || all && source.Voucher == 0 {
+			source.Voucher = number
+			selected.Sources = append(selected.Sources, source)
+		}
+	}
+	return selected, nil
 }
 
 func (composition *VoucherComposition) number(

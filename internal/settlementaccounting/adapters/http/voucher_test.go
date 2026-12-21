@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -220,11 +221,23 @@ func TestVoucherDecisionsEachAskTheirOwnGrant(t *testing.T) {
 	if desk.command.Digest != "SYN-DIGEST" || desk.command.Plan.FirstNumber != 3 || desk.command.Operator != operator || desk.command.Plan.TenantID.String() != clientTenant {
 		t.Fatalf("交给编排的 = %+v", desk.command)
 	}
+	if desk.command.Vouchers != nil {
+		t.Fatalf("没点名该是全部，交的 = %v", desk.command.Vouchers)
+	}
+	picking := strings.Replace(generation, "}", `,"vouchers":[3,5]}`, 1)
+	if response := post(generating, picking); response.Code != http.StatusCreated || !slices.Equal(desk.command.Vouchers, []int{3, 5}) {
+		t.Fatalf("点名两张 = %d，交的 %v", response.Code, desk.command.Vouchers)
+	}
+	desk.err = application.ErrInvalidVoucherCommand
+	if response := post(generating, picking); response.Code != http.StatusBadRequest {
+		t.Fatalf("点了没有的 = %d", response.Code)
+	}
+	desk.err = nil
 	desk.generated = application.GenerateVouchersResult{Outcome: application.VoucherPreviewStale}
 	if response := post(generating, generation); response.Code != http.StatusOK || answerOf(t, response)["outcome"] != "VOUCHER_PREVIEW_STALE" {
 		t.Fatalf("预览过期 = %d %s", response.Code, response.Body.String())
 	}
-	for _, broken := range []string{strings.Replace(generation, "SYN-DIGEST", "", 1), strings.Replace(generation, `:3`, `:0`, 1), strings.Replace(generation, "}", `,"operator":"SYN"}`, 1)} {
+	for _, broken := range []string{strings.Replace(generation, "SYN-DIGEST", "", 1), strings.Replace(generation, `:3`, `:0`, 1), strings.Replace(generation, "}", `,"operator":"SYN"}`, 1), strings.Replace(generation, "}", `,"vouchers":[]}`, 1)} {
 		if response := post(generating, broken); response.Code != http.StatusBadRequest {
 			t.Errorf("%s = %d，want 400", broken, response.Code)
 		}

@@ -59,10 +59,12 @@ type VoucherPreview struct {
 	Digest  string
 }
 
-// GenerateVouchersCommand 生成一批。Digest 是预览交出的摘要：与此刻再编一遍的对不上就不生成。
+// GenerateVouchersCommand 生成一批。Digest 是预览交出的摘要：与此刻再编一遍的对不上就不生成。Vouchers 点名只出预览里的哪几张，写预览上的
+// 号；没带就是全部。
 type GenerateVouchersCommand struct {
 	Plan     VoucherPlan
 	Digest   string
+	Vouchers []int
 	Operator string
 }
 
@@ -225,7 +227,7 @@ func distinct(values []string) []string {
 	return slices.Compact(values)
 }
 
-// Generate 在账套的锁下照同样的口径再编一遍，与预览的摘要一致才落册。
+// Generate 在账套的锁下照同样的口径再编一遍，与预览的摘要一致才落册。摘要核的是整份预览，挑几张也一样：人是对着整份挑的，号也照它认。
 func (handler *VoucherHandler) Generate(ctx context.Context, command GenerateVouchersCommand) (GenerateVouchersResult, error) {
 	none := GenerateVouchersResult{}
 	if command.Digest == "" || command.Operator == "" {
@@ -244,10 +246,16 @@ func (handler *VoucherHandler) Generate(ctx context.Context, command GenerateVou
 	if preview.Digest != command.Digest {
 		return GenerateVouchersResult{Outcome: VoucherPreviewStale}, nil
 	}
-	vouchers := preview.Composition.Vouchers
-	if len(vouchers) == 0 {
+	composition := preview.Composition
+	if len(composition.Vouchers) == 0 {
 		return GenerateVouchersResult{Outcome: VouchersNothingToPost}, nil
 	}
+	if command.Vouchers != nil {
+		if composition, err = composition.Select(command.Vouchers); err != nil {
+			return none, fmt.Errorf("%w: %w", ErrInvalidVoucherCommand, err)
+		}
+	}
+	vouchers := composition.Vouchers
 	total := int64(0)
 	for _, voucher := range vouchers {
 		total += voucher.BookMinor
@@ -255,8 +263,8 @@ func (handler *VoucherHandler) Generate(ctx context.Context, command GenerateVou
 	batch, err := handler.deps.Batches.SaveVoucherBatch(ctx, command.Plan.TenantID, ports.VoucherBatch{
 		LegalEntity: command.Plan.LegalEntity.String(), Period: command.Plan.Period.String(), BookRevision: preview.Book.Revision,
 		BookCurrency: preview.Book.Book.Currency(), FirstNumber: preview.FirstNumber, LastNumber: preview.FirstNumber + len(vouchers) - 1,
-		Vouchers: len(vouchers), Sources: len(preview.Composition.Sources), BookMinor: total, Digest: preview.Digest,
-	}, preview.Composition, ports.VoucherBatchEvent{Kind: ports.VoucherEventGenerated, At: handler.deps.Clock.Now(), Operator: command.Operator})
+		Vouchers: len(vouchers), Sources: len(composition.Sources), BookMinor: total, Digest: preview.Digest,
+	}, composition, ports.VoucherBatchEvent{Kind: ports.VoucherEventGenerated, At: handler.deps.Clock.Now(), Operator: command.Operator})
 	if err != nil {
 		return none, fmt.Errorf("generate vouchers: %w", err)
 	}

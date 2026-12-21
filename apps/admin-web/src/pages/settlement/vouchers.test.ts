@@ -1,15 +1,18 @@
 import { test } from 'node:test';
 import { deepEqual, equal, match, ok } from 'node:assert/strict';
 import {
+  earlierLeftBehind,
   entryTotals,
   firstNumberProblem,
   monthOf,
+  pickedNumbers,
   voucherBatchMoveAnswer,
   voucherGapAdvice,
   voucherGenerationAnswer,
   voucherNumberRange,
   voucherPreviewHold,
   voucherSourceText,
+  vouchersMatching,
   vouchersTotal,
 } from './vouchers';
 import type { VoucherBatchRecord } from './voucher-api';
@@ -71,4 +74,22 @@ test('合计按整数串加，红字照减；凭证号只有一张时不写成�
   equal(monthOf(new Date(2026, 0, 31)), '2026-01');
   equal(firstNumberProblem(' '), null);
   for (const raw of ['0', '-1', '1.5', '12345678']) ok(firstNumberProblem(raw), raw);
+});
+
+test('挑几张出：按种类与往来单位找，选中的从头连着编号；没选的比选中的日期还早要提醒', () => {
+  const voucher = (number: number, kind: 'FUNDS' | 'RECEIVABLE' | 'PAYABLE', date: string, partyName: string) => ({
+    number, kind, date, partyName, party: `SYN-${partyName}`, partyCode: `K-${number}`, summary: `${date} ${partyName}`,
+  });
+  const vouchers = [voucher(4, 'FUNDS', '2026-12-08', '甲'), voucher(5, 'RECEIVABLE', '2026-12-21', '甲'), voucher(6, 'PAYABLE', '2026-12-21', '乙')];
+  deepEqual(vouchersMatching(vouchers, '', '').length, 3);
+  deepEqual(vouchersMatching(vouchers, 'PAYABLE', '').map((row) => row.number), [6]);
+  deepEqual(vouchersMatching(vouchers, '', ' syn-甲 ').map((row) => row.number), [4, 5]);
+  deepEqual(vouchersMatching(vouchers, 'PAYABLE', '甲'), []);
+  deepEqual([...pickedNumbers(vouchers, new Set([6, 5]), 4)], [[5, 4], [6, 5]]);
+  equal(earlierLeftBehind(vouchers, new Set([6])), '2026-12-08');
+  equal(earlierLeftBehind(vouchers, new Set([4])), null);
+  equal(earlierLeftBehind(vouchers, new Set([4, 6])), null);
+  const generated = { kind: 'outcome', status: 201, body: { outcome: 'VOUCHER_BATCH_GENERATED' } } as const;
+  equal(voucherGenerationAnswer(generated, '2026-12', 2).text, '已生成。没选的 2 张还在「出凭证」里。');
+  equal(voucherGenerationAnswer(generated, '2026-12').text, '已生成。');
 });

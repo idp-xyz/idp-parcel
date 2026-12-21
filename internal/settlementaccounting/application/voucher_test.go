@@ -237,8 +237,18 @@ func TestVouchersArePreviewedThenGeneratedFromTheSameFacts(t *testing.T) {
 		t.Fatalf("预览之后多了一笔 = %+v err %v", result, err)
 	}
 	desk.sources = desk.sources[:3]
+	command.Vouchers = []int{6}
+	if _, err := handler.Generate(t.Context(), command); !errors.Is(err, application.ErrInvalidVoucherCommand) || len(desk.batches) != 0 {
+		t.Fatalf("点了预览里没有的号 err = %v", err)
+	}
+	command.Vouchers = []int{5}
+	picked, err := handler.Generate(t.Context(), command)
+	if err != nil || picked.Batch.FirstNumber != 4 || picked.Batch.LastNumber != 4 || picked.Batch.Vouchers != 1 || picked.Batch.Sources != 1 || picked.Batch.BookMinor != 710 {
+		t.Fatalf("只出第二张 = %+v err %v", picked, err)
+	}
+	desk.batches, desk.locked, command.Vouchers = map[string]ports.VoucherBatch{}, 0, nil
 	result, err := handler.Generate(t.Context(), command)
-	if err != nil || result.Outcome != application.VoucherBatchCreated || desk.locked != 2 {
+	if err != nil || result.Outcome != application.VoucherBatchCreated || desk.locked != 1 {
 		t.Fatalf("生成 = %+v 锁 %d 次 err %v", result, desk.locked, err)
 	}
 	if batch := result.Batch; batch.FirstNumber != 4 || batch.LastNumber != 5 || batch.Vouchers != 2 || batch.Sources != 2 || batch.BookMinor != 1710 ||

@@ -168,6 +168,8 @@ export interface VoucherGenerationPayload {
   period: string;
   firstNumber: number;
   digest: string;
+  /** 只出预览里的哪几张，写预览上的号；不带就是全部。 */
+  vouchers?: number[];
 }
 
 export interface VoucherGenerationResponseBody {

@@ -122,12 +122,13 @@ export interface VoucherAnswer {
   stale?: true;
 }
 
-export function voucherGenerationAnswer(answer: ApiResult<VoucherGenerationResponseBody>, period: string): VoucherAnswer {
+/** left 是预览里没点、留着的张数。 */
+export function voucherGenerationAnswer(answer: ApiResult<VoucherGenerationResponseBody>, period: string, left = 0): VoucherAnswer {
   if (answer.kind !== 'outcome') return { done: false, text: refusedText(answer, '生成凭证') };
   const { outcome, batch, refusal } = answer.body;
   switch (outcome) {
     case 'VOUCHER_BATCH_GENERATED':
-      return { done: true, text: batch ? `已生成 ${batchName(batch)}，${batch.vouchers} 张凭证。` : '已生成。' };
+      return { done: true, text: `${batch ? `已生成 ${batchName(batch)}，${batch.vouchers} 张凭证。` : '已生成。'}${left > 0 ? `没选的 ${left} 张还在「出凭证」里。` : ''}` };
     case 'VOUCHER_PREVIEW_STALE':
       return { done: false, stale: true, text: '预览之后账上有了变化，没有生成。已重新编了一遍，请再看一次。' };
     case 'NOTHING_TO_GENERATE':
@@ -193,4 +194,30 @@ export function vouchersTotal(vouchers: readonly Pick<VoucherRecord, 'bookMinor'
 /** 浏览器此刻的年月，期间一格的初值；到底截到哪一天由服务端按账套时区答。 */
 export function monthOf(at: Date): string {
   return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}`;
+}
+
+type PickableVoucher = Pick<VoucherRecord, 'number' | 'kind' | 'date' | 'summary' | 'party' | 'partyName' | 'partyCode'>;
+
+/** 预览里按种类、按往来单位或摘要找；空着的条件不管。 */
+export function vouchersMatching<T extends PickableVoucher>(vouchers: readonly T[], kind: string, words: string): T[] {
+  const wanted = words.trim().toLowerCase();
+  return vouchers.filter(
+    (voucher) =>
+      (kind === '' || voucher.kind === kind) &&
+      (wanted === '' || [voucher.party, voucher.partyName, voucher.partyCode, voucher.summary].some((text) => text.toLowerCase().includes(wanted))),
+  );
+}
+
+/** 选中的几张生成后的号：照预览的次序从 first 起连着编，与服务端同一个编法。 */
+export function pickedNumbers(vouchers: readonly Pick<VoucherRecord, 'number'>[], picked: ReadonlySet<number>, first: number): Map<number, number> {
+  const numbers = new Map<number, number>();
+  for (const voucher of vouchers) if (picked.has(voucher.number)) numbers.set(voucher.number, first + numbers.size);
+  return numbers;
+}
+
+/** 没选的里日期比选中的还早的那一天，没有答 null。它以后再出，号在后、日期在前，财务系统按时序查号的会不收。 */
+export function earlierLeftBehind(vouchers: readonly Pick<VoucherRecord, 'number' | 'date'>[], picked: ReadonlySet<number>): string | null {
+  const last = vouchers.reduce((latest, voucher) => (picked.has(voucher.number) && voucher.date > latest ? voucher.date : latest), '');
+  const left = vouchers.filter((voucher) => !picked.has(voucher.number) && voucher.date < last).map((voucher) => voucher.date);
+  return left.sort()[0] ?? null;
 }

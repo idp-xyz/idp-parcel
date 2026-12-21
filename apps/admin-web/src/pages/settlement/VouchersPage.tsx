@@ -5,6 +5,7 @@ import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 import { LabeledField } from '../../components/FieldHelp';
 import { primaryActionClass } from '../../components/primary-action';
 import { OperatorRefusalNote } from '../../components/states';
+import { statusToneText } from '../../components/status-tone';
 import { StatusPill } from '../../components/StatusPill';
 import { moduleInfoById } from '../../navigation';
 import type { ApiResult } from '../catalogue-api';
@@ -38,9 +39,11 @@ import {
 } from './voucher-api';
 import {
   batchName,
+  earlierLeftBehind,
   entryTotals,
   firstNumberProblem,
   monthOf,
+  pickedNumbers,
   voucherBatchEventLabels,
   voucherBatchMoveAnswer,
   voucherBatchStates,
@@ -50,12 +53,13 @@ import {
   voucherPreviewHold,
   voucherSourceKindLabels,
   voucherSourceText,
+  vouchersMatching,
   vouchersTotal,
   type VoucherAnswer,
 } from './vouchers';
 
 // 「账务 → 记账凭证」（主责：财务）。照账套设置把一个月里还没出过凭证的结算事实编成凭证：先预览，缺科目、缺编码的逐条说去哪里补，
-// 看过再生成一批、下载、导进财务系统，导进去了登记已入账。一条事实只进一张没作废的凭证；导错了作废整批，来源放回去重出。
+// 看过再生成全部或挑几张生成一批、下载、导进财务系统，导进去了登记已入账。一条事实只进一张没作废的凭证；导错了作废整批，来源放回去重出。
 const info = moduleInfoById['vouchers'];
 
 const inlineField = selectClass.replace('w-full ', '');
@@ -161,6 +165,7 @@ function PreviewView({
   const [period, setPeriod] = useState(() => monthOf(new Date()));
   const [firstNumber, setFirstNumber] = useState('');
   const [answer, setAnswer] = useState<ApiResult<VoucherPreviewResponseBody> | null>(null);
+  const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const turn = useRef(0);
@@ -169,6 +174,8 @@ function PreviewView({
     if (period === '' || firstNumberProblem(firstNumber) !== null) return;
     const mine = ++turn.current;
     setAnswer(null);
+    // 选的是这一份预览上的号，重新编了号就不再指着原来那几张。
+    setPicked(new Set());
     void previewVouchers(entity, period, firstNumber.trim() === '' ? undefined : Number(firstNumber)).then((next) => {
       if (mine === turn.current) setAnswer(next);
     });
@@ -184,13 +191,18 @@ function PreviewView({
 
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const hold = body ? voucherPreviewHold(body.outcome, period) : null;
+  const all = body?.vouchers ?? [];
+  const some = picked.size > 0 && picked.size < all.length;
+  const chosen = some ? all.filter((voucher) => picked.has(voucher.number)) : all;
+  const earlier = some ? earlierLeftBehind(all, picked) : null;
   const generate = async () => {
     if (!body?.digest || !body.firstNumber) return;
     setBusy(true);
-    return generateVouchers({ legalEntity: entity, period, firstNumber: body.firstNumber, digest: body.digest }).then((next) => {
+    const vouchers = some ? { vouchers: chosen.map((voucher) => voucher.number) } : {};
+    return generateVouchers({ legalEntity: entity, period, firstNumber: body.firstNumber, digest: body.digest, ...vouchers }).then((next) => {
       setBusy(false);
       setConfirming(false);
-      const outcome = voucherGenerationAnswer(next, period);
+      const outcome = voucherGenerationAnswer(next, period, all.length - chosen.length);
       onSaid(outcome);
       if (outcome.done) {
         setFirstNumber('');
@@ -258,10 +270,15 @@ function PreviewView({
             {body.blocked > 0 ? <span className="text-idpxyz-danger">{body.blocked} 条缺东西，这次出不了</span> : null}
             {body.deferred > 0 ? <span className="text-idpxyz-textMuted">{body.deferred} 条在 {body.closing} 之后，留到以后出</span> : null}
             <span className="text-idpxyz-textMuted">算到 {body.closing}</span>
+            {picked.size > 0 ? (
+              <span className="text-idpxyz-accent">
+                已选 {picked.size} 张，<span className="font-mono tabular-nums">{formatMoney(vouchersTotal(chosen), body.bookCurrency ?? '')}</span>
+              </span>
+            ) : null}
             <span className="ml-auto">
               {mayPrepare ? (
                 <Button variant="default" className={primaryActionClass} disabled={body.vouchers.length === 0 || busy || numberProblem !== null} onClick={() => setConfirming(true)}>
-                  {busy ? '生成中…' : '生成这批凭证'}
+                  {busy ? '生成中…' : some ? `生成选中的 ${chosen.length} 张` : `生成全部 ${all.length} 张`}
                 </Button>
               ) : (
                 <span className="text-idpxyz-textMuted">生成要持有「生成记账凭证」授予</span>
@@ -272,7 +289,7 @@ function PreviewView({
           {body.vouchers.length === 0 ? (
             <p className="type-body text-idpxyz-textMuted">{body.blocked > 0 ? '补齐上面缺的，凭证就编得出来。' : '这个月没有待出凭证的业务。'}</p>
           ) : (
-            <VoucherTable vouchers={body.vouchers} bookCurrency={body.bookCurrency ?? ''} />
+            <PickingTable vouchers={body.vouchers} bookCurrency={body.bookCurrency ?? ''} firstNumber={body.firstNumber ?? 1} picked={picked} onPick={mayPrepare ? setPicked : undefined} />
           )}
         </>
       )}
@@ -280,10 +297,17 @@ function PreviewView({
         renderFooter={confirmDialogFooter}
         open={confirming}
         tone="info"
-        title={`生成 ${period} 的 ${body?.vouchers.length ?? 0} 张凭证？`}
-        message={`凭证号从 ${body?.firstNumber ?? ''} 起。${
-          body && body.blocked > 0 ? `还有 ${body.blocked} 条缺东西的不在里面，补齐之后可以再出一批。` : ''
-        }生成之后这些业务就算出过了；出错可以作废整批重出。`}
+        title={`生成 ${period} 的 ${chosen.length} 张凭证？`}
+        message={`凭证号 ${voucherNumberRange(body?.firstNumber ?? 1, (body?.firstNumber ?? 1) + chosen.length - 1)}。${
+          some ? `没选的 ${all.length - chosen.length} 张留着，以后可以再出。` : ''
+        }${body && body.blocked > 0 ? `还有 ${body.blocked} 条缺东西的不在里面，补齐之后可以再出一批。` : ''}生成之后这些业务就算出过了；出错可以作废整批重出。`}
+        extraContent={
+          earlier ? (
+            <p className={`type-body ${statusToneText.warning}`}>
+              没选的里有日期更早的（{earlier}）。它以后再出，号在后、日期在前；财务系统开了「制单序时控制」的话会导不进去，最好这次一起选上。
+            </p>
+          ) : undefined
+        }
         confirmLabel="生成"
         cancelLabel="再看看"
         onConfirm={generate}
@@ -333,13 +357,98 @@ function GapTable({ gaps, entity }: { gaps: readonly VoucherGapRecord[]; entity:
   );
 }
 
-/** 凭证一张一行，点开看分录；batch 在场时还能看这一张由哪些业务来的。 */
-function VoucherTable({ vouchers, bookCurrency, batch }: { vouchers: readonly VoucherRecord[]; bookCurrency: string; batch?: string }) {
+/** 预览里挑哪几张出。一张都不选就是全部；换筛选条件不丢已选的。 */
+function PickingTable({
+  vouchers,
+  bookCurrency,
+  firstNumber,
+  picked,
+  onPick,
+}: {
+  vouchers: readonly VoucherRecord[];
+  bookCurrency: string;
+  firstNumber: number;
+  picked: ReadonlySet<number>;
+  onPick?: (picked: ReadonlySet<number>) => void;
+}) {
+  const [kind, setKind] = useState('');
+  const [words, setWords] = useState('');
+  const kinds = [...new Set(vouchers.map((voucher) => voucher.kind))];
+  const shown = vouchersMatching(vouchers, kind, words);
+  return (
+    <>
+      {vouchers.length > 1 ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <select className={inlineField} aria-label="凭证种类" value={kind} onChange={(event) => setKind(event.target.value)}>
+            <option value="">全部种类（{vouchers.length}）</option>
+            {kinds.map((value) => (
+              <option key={value} value={value}>
+                {voucherKindLabel(value)}（{vouchers.filter((voucher) => voucher.kind === value).length}）
+              </option>
+            ))}
+          </select>
+          <input className={`${inlineField} w-64`} aria-label="找凭证" placeholder="找往来单位、摘要" value={words} onChange={(event) => setWords(event.target.value)} />
+          {onPick ? (
+            <span className="type-body text-idpxyz-textMuted">
+              只想先出几张，勾上它们再生成；不勾就是全部。
+              {picked.size > 0 ? (
+                <Button variant="ghost" size="sm" className="ml-1" onClick={() => onPick(new Set())}>
+                  清掉选择
+                </Button>
+              ) : null}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {shown.length === 0 ? (
+        <p className="type-body text-idpxyz-textMuted">没有符合条件的凭证。</p>
+      ) : (
+        <VoucherTable
+          vouchers={shown}
+          bookCurrency={bookCurrency}
+          picking={onPick && vouchers.length > 1 ? { picked, numbers: pickedNumbers(vouchers, picked, firstNumber), onPick } : undefined}
+        />
+      )}
+    </>
+  );
+}
+
+interface Picking {
+  picked: ReadonlySet<number>;
+  /** 选中的各张生成后的号。 */
+  numbers: ReadonlyMap<number, number>;
+  onPick: (picked: ReadonlySet<number>) => void;
+}
+
+/** 凭证一张一行，点开看分录；batch 在场时还能看这一张由哪些业务来的，picking 在场时可以勾选。 */
+function VoucherTable({ vouchers, bookCurrency, batch, picking }: { vouchers: readonly VoucherRecord[]; bookCurrency: string; batch?: string; picking?: Picking }) {
   const [open, setOpen] = useState<number | null>(null);
+  const pickedShown = picking ? vouchers.filter((voucher) => picking.picked.has(voucher.number)).length : 0;
+  const pick = (numbers: readonly number[], on: boolean) => {
+    const next = new Set(picking?.picked);
+    for (const number of numbers) {
+      if (on) next.add(number);
+      else next.delete(number);
+    }
+    picking?.onPick(next);
+  };
   return (
     <table className="w-full type-body">
       <thead>
         <tr>
+          {picking ? (
+            <th className="w-8 py-1 text-left">
+              <input
+                type="checkbox"
+                aria-label="选中列出的全部凭证"
+                checked={pickedShown === vouchers.length}
+                ref={(box) => {
+                  if (box) box.indeterminate = pickedShown > 0 && pickedShown < vouchers.length;
+                }}
+                onChange={(event) => pick(vouchers.map((voucher) => voucher.number), event.target.checked)}
+              />
+            </th>
+          ) : null}
           <th className={`${headCell} w-16`}>凭证号</th>
           <th className={`${headCell} w-24`}>日期</th>
           <th className={`${headCell} w-20`}>种类</th>
@@ -353,7 +462,17 @@ function VoucherTable({ vouchers, bookCurrency, batch }: { vouchers: readonly Vo
       <tbody>
         {vouchers.map((voucher) => [
           <tr key={voucher.number} className="border-t border-idpxyz-border align-top">
-            <td className="py-1.5 pr-3 font-mono">{voucher.number}</td>
+            {picking ? (
+              <td className="py-1.5">
+                <input
+                  type="checkbox"
+                  aria-label={`选中凭证：${voucher.summary}`}
+                  checked={picking.picked.has(voucher.number)}
+                  onChange={(event) => pick([voucher.number], event.target.checked)}
+                />
+              </td>
+            ) : null}
+            <td className="py-1.5 pr-3 font-mono">{picking && picking.picked.size > 0 ? (picking.numbers.get(voucher.number) ?? '—') : voucher.number}</td>
             <td className="whitespace-nowrap py-1.5 pr-3">{voucher.date}</td>
             <td className="py-1.5 pr-3">{voucherKindLabel(voucher.kind)}</td>
             <td className="py-1.5 pr-3 text-idpxyz-textBright">{voucher.summary}</td>
@@ -380,7 +499,7 @@ function VoucherTable({ vouchers, bookCurrency, batch }: { vouchers: readonly Vo
           </tr>,
           open === voucher.number ? (
             <tr key={`${voucher.number}/entries`}>
-              <td />
+              <td colSpan={picking ? 2 : 1} />
               <td colSpan={7} className="pb-3">
                 <EntryTable voucher={voucher} bookCurrency={bookCurrency} />
                 {batch ? <SourceList batch={batch} voucher={voucher} /> : <p className="mt-1 type-caption text-idpxyz-textMuted">由 {voucher.sources} 条业务合成。</p>}
