@@ -23,12 +23,13 @@ import { useScheduledEnablement } from './use-scheduled-enablement';
 import { useMayConfigureEnablement } from './EnablementControls';
 import { actionLabel, type EnablementAction } from './enablement';
 import { pendingChange } from './enablement-model';
-import { CopyCode } from './ReferenceStatus';
+import { referenceStatusText, CopyCode } from './ReferenceStatus';
 import { CurrencyDetail, CurrencyStanding } from './CurrencyDetail';
 import { CurrencySelection, CurrencyHelp } from './CurrencySelection';
 import { EnablementChangeDialog, type ChangePlan } from './ReferenceDialogs';
 import {
   currencyAction,
+  currencyStatusParts,
   currencyScopeMatch,
   currencyStatusMatch,
   currencySummary,
@@ -173,9 +174,10 @@ export function CurrencyWorkspace({ currency, onCountry }: { currency: string; o
       : first + '等 ' + row.countries.length + ' 个国家和地区';
   };
   const columns: WorkbenchColumn<CurrencyRecord>[] = [
-    { key: 'code', header: '代码', width: '82px', render: (row) => <CopyCode code={row.code} /> },
+    { key: 'code', header: '代码', csvText: row => row.code, width: '82px', render: (row) => <CopyCode code={row.code} /> },
     {
       key: 'name',
+      csvText: row => [row.nameZh, row.nameEn].filter(Boolean).join(' / '),
       header: '币种名称',
       render: (row) => (
         <>
@@ -188,10 +190,11 @@ export function CurrencyWorkspace({ currency, onCountry }: { currency: string; o
         </>
       ),
     },
-    { key: 'symbol', header: '符号', minListWidth: 630, width: '78px', render: (row) => row.symbol || '—' },
-    { key: 'scale', header: '小数位', width: '88px', minListWidth: 535, render: (row) => minorUnitScaleText(row.minorUnitScale) },
+    { key: 'symbol', header: '符号', csvText: row => row.symbol || '—', minListWidth: 630, width: '78px', render: (row) => row.symbol || '—' },
+    { key: 'scale', header: '小数位', csvText: row => minorUnitScaleText(row.minorUnitScale), width: '88px', minListWidth: 535, render: (row) => minorUnitScaleText(row.minorUnitScale) },
     {
       key: 'countries',
+      csvText: usageText,
       header: '使用地区',
       minListWidth: 806,
       width: '22%',
@@ -203,6 +206,10 @@ export function CurrencyWorkspace({ currency, onCountry }: { currency: string; o
     },
     {
       key: 'status',
+      csvText: row => {
+        const { retired, showStanding } = currencyStatusParts(row, byCode, asOf);
+        return [retired, showStanding && referenceStatusText(scope, row.code)].filter(Boolean).join(' · ');
+      },
       header: '启用状态',
       width: '114px',
       render: (row) => {
@@ -238,6 +245,7 @@ export function CurrencyWorkspace({ currency, onCountry }: { currency: string; o
   if (writable)
     columns.push({
       key: 'action',
+      defaultPin: 'right',
       header: '操作',
       right: true,
       width: '96px',
@@ -263,9 +271,10 @@ export function CurrencyWorkspace({ currency, onCountry }: { currency: string; o
       },
     });
   return (
-    <div className="country-workspace flex min-h-0 min-w-0 flex-1 flex-col" data-write={writable}>
+    <div className="country-workspace flex min-h-0 min-w-0 flex-1 flex-col">
       <WorkbenchPageTemplate<CurrencyRecord>
         title="币种"
+        virtualRows={{ estimate: 57, threshold: 200 }}
         subtitle="管理本公司登记、计价和结算可用的币种。"
         titleHelp={
           <button title="使用说明" aria-label="使用说明" className="text-idpxyz-breadcrumb" onClick={() => setDialog('help')}>
@@ -408,6 +417,7 @@ export function CurrencyWorkspace({ currency, onCountry }: { currency: string; o
         }
         toolbarRight={ready && '共 ' + visible.length + ' 项'}
         selection={writable ? { selected: selectedKeys, onChange: setChecked, disabledKeys } : undefined}
+        csvSelection={{ rows: selected, fileName: '币种.csv' }}
         bulkActions={
           <>
             <span className="type-body">

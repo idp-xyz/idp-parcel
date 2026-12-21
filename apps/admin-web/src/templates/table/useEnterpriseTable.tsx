@@ -1,0 +1,143 @@
+import { isValidElement, useLayoutEffect, useMemo, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import {
+  columnOrderingFeature, columnPinningFeature, columnSizingFeature, columnVisibilityFeature,
+  rowSelectionFeature, rowSortingFeature, tableFeatures, useTable,
+} from '@tanstack/react-table';
+import { usePersonalStorage } from '../../shell/view-scope';
+import { useCurrentTabId } from '../current-tab';
+import { ColumnSettings, ResizeHandle } from './ColumnSettings';
+import { columnLayout, columnState, maxWidth, minWidth, readPreferences, shouldVirtualize, type Pin, type Preferences, type VirtualRows } from './preferences';
+
+const features = tableFeatures({
+  columnOrderingFeature, columnPinningFeature, columnSizingFeature, columnVisibilityFeature, rowSelectionFeature, rowSortingFeature,
+});
+// 页面传进来的已经是最终结果。不注册本地分页、筛选或排序的行模型。
+interface Definition {
+  id?: string;
+  key?: string;
+  header: ReactNode;
+  width?: string | number;
+  sortKey?: string;
+  defaultPin?: Pin;
+}
+const idOf = (column: Definition) => column.key ?? column.id!;
+function labelOf(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(labelOf).join('');
+  if (isValidElement<{children?: ReactNode; 'aria-label'?: string}>(node)) return node.props['aria-label'] ?? labelOf(node.props.children);
+  return '';
+}
+function sizeOf(width: Definition['width']) {
+  if (typeof width === 'number') return width;
+  return width?.endsWith('px') ? parseInt(width, 10) : 164;
+}
+
+interface Options<Row, Column> {
+  name: string;
+  columns: Column[];
+  collapsed?: Set<string>;
+  rows: readonly Row[];
+  rowKey: (row: Row, index: number) => string;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  sort?: { key: string; dir: number };
+  selection?: { selected: ReadonlySet<string>; disabledKeys?: ReadonlySet<string> };
+  policy?: VirtualRows;
+  surface?: 'sidebar' | 'panelBg' | 'editor';
+}
+
+// 同一模板切换子页时按键读取，不把上一次渲染的偏好写进下一张表。
+function usePreferences(name: string, columns: Definition[]) {
+  const ids = columns.map(idOf);
+  const pins = new Map<string, Pin>();
+  for (const c of columns) if (c.defaultPin) pins.set(idOf(c), c.defaultPin);
+  const storage = usePersonalStorage();
+  const module = useCurrentTabId()?.split('/')[0];
+  const key = 'parcel-admin-web:columns:v1:' + JSON.stringify([module, name]);
+  const [cache, setCache] = useState(() => ({ storage, key, raw: storage.getItem(key) }));
+  if (cache.key !== key || cache.storage !== storage) setCache({ storage, key, raw: storage.getItem(key) });
+  const current = readPreferences(cache.raw, ids, pins);
+  const defaults = readPreferences(null, ids, pins);
+  function save(next: Preferences) {
+    const raw = JSON.stringify(next) === JSON.stringify(defaults) ? null : JSON.stringify(next);
+    if (raw === null) storage.removeItem(key);
+    else storage.setItem(key, raw);
+    setCache({ storage, key, raw });
+  }
+  return { current, defaults, save };
+}
+
+export function useEnterpriseTable<Row, Column extends Definition>({
+  name, columns, rows, rowKey, collapsed = new Set(), selection, sort, scrollRef, policy, surface = 'panelBg',
+}: Options<Row, Column>) {
+  const prefs = usePreferences(name, columns);
+  const { current } = prefs;
+  const byId = new Map(columns.map(c => [idOf(c), c]));
+  const labels = new Map(columns.map((c, i) => [idOf(c), labelOf(c.header) || '第 ' + (i + 1) + ' 列']));
+  const state = columnState(current.columns, collapsed);
+  const sorted = columns.find(c => c.sortKey && c.sortKey === sort?.key);
+  const data = useMemo(() => rows.map((row, index) => ({ key: rowKey(row, index), row })), [rows, rowKey]);
+  const table = useTable({
+    features, data, getRowId: item => item.key,
+    columns: columns.map(c => ({ id: idOf(c), size: sizeOf(c.width), minSize: minWidth, maxSize: maxWidth })),
+    manualSorting: true,
+    enableRowSelection: row => !!selection && !selection.disabledKeys?.has(row.id),
+    state: {
+      ...state,
+      sorting: sort && sorted ? [{ id: idOf(sorted), desc: sort.dir < 0 }] : [],
+      rowSelection: Object.fromEntries(Array.from(selection?.selected ?? [], key => [key, true as const])),
+    },
+  }, () => null);
+  const visible = [...table.getStartVisibleLeafColumns(), ...table.getCenterVisibleLeafColumns(), ...table.getEndVisibleLeafColumns()];
+  const body = table.getRowModel().rows;
+  const virtual = shouldVirtualize(policy, current.mode, rows.length);
+  const leading = selection ? 44 : 0;
+  const layout = columnLayout(visible.map(c => ({
+    id: c.id, size: c.getSize(), fluid: byId.get(c.id)?.width === undefined, custom: state.columnSizing[c.id] !== undefined,
+    pin: c.getIsPinned() === 'start' ? 'left' : c.getIsPinned() === 'end' ? 'right' : undefined,
+  })), leading);
+  const fixed = virtual || layout.offsets.size > 0 || visible.some(c => state.columnSizing[c.id] !== undefined);
+  const [available, setAvailable] = useState(0);
+  const pinned = layout.offsets.size > 0;
+  useLayoutEffect(() => {
+    const container = scrollRef.current;
+    if (!container || !pinned) return;
+    const measure = () => { if (container.clientWidth) setAvailable(container.clientWidth); };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [scrollRef, pinned, rows.length]);
+  const freeze = pinned && available >= layout.pinnedWidth + 96;
+  const tableStyle: CSSProperties | undefined = fixed ? {
+    tableLayout: 'fixed', width: layout.stretch ? '100%' : layout.total, minWidth: layout.total,
+  } : undefined;
+  const colgroup = fixed ? (
+    <colgroup>
+      {selection && <col style={{ width: leading }} />}
+      {visible.map(c => <col key={c.id} style={{ width: c.id === layout.stretch ? undefined : c.getSize() }} />)}
+    </colgroup>
+  ) : null;
+  function cell(id: string | null, header = false, active = false): CSSProperties | undefined {
+    const pin = id === null ? { side: 'left', offset: 0 } : layout.offsets.get(id);
+    const base: CSSProperties = header ? {
+      position: surface === 'sidebar' ? 'sticky' : 'relative',
+      ...(fixed ? { whiteSpace: 'normal', overflowWrap: 'anywhere' } : {}),
+    } : fixed ? { overflowWrap: 'anywhere', overflow: 'hidden' } : {};
+    if (!pin || !freeze) return header || fixed ? base : undefined;
+    const color = active ? 'activeItem' : surface;
+    return {
+      ...base, position: 'sticky', [pin.side]: pin.offset, zIndex: header ? 12 : 1,
+      backgroundColor: 'var(--idpxyz-' + color + ')',
+      boxShadow: 'inset ' + (pin.side === 'left' ? '-1px' : '1px') + ' 0 var(--idpxyz-border)',
+    };
+  }
+  function handle(id: string) {
+    return <ResizeHandle label={labels.get(id)!} width={layout.widths.get(id)!}
+      resize={width => prefs.save({ ...current, columns: current.columns.map(c => c.id === id ? { ...c, width } : c) })} />;
+  }
+  return {
+    columns: visible.map(c => byId.get(c.id)!),
+    rows: body, virtual, fixed, cell, colgroup, tableStyle, handle,
+    settings: columns.length > 0 && <ColumnSettings key={name} {...prefs} labels={labels} collapsed={collapsed} policy={policy} />,
+  };
+}

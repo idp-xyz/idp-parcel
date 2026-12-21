@@ -464,7 +464,7 @@ function StockFrame<Row>({
   return (
     <WorkbenchPageTemplate<Row>
       title={info.title}
-      viewStateKey="warehouse-stock"
+      viewStateKey={`warehouse-stock.${frame.view}`}
       subtitle={frame.owner.trim() === '' ? '先选定一位货主' : `正在看${ownerName || frame.owner.trim()}的账面`}
       titleAside={
         <Tabs value={frame.view} onValueChange={frame.chooseView}>

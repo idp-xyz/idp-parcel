@@ -7,6 +7,11 @@ type Register = ReadonlyMap<string, EnablementRecord>;
 export type StatusFilter = 'ALL' | EnablementStanding | 'PENDING' | 'WITHDRAWN';
 export type UsageFilter = 'ALL' | 'RELATED' | 'RECOMMENDED';
 
+export function currencyStatusParts(row: CurrencyRecord, records: Register, asOf: string | undefined) {
+  const retired = isWithdrawnCurrency(row) ? '已撤销' : '';
+  return { retired, showStanding: !retired || !asOf || records.has(row.code) };
+}
+
 export function currencyAction(row: CurrencyRecord, record: EnablementRecord | undefined, asOf: string | undefined) {
   if (!asOf || pendingChange(record, asOf)) return null;
   const action = actionFor(record?.standing ?? 'NOT_CONFIGURED');

@@ -1,3 +1,4 @@
+import { CatalogueTable } from '../../templates/table/CatalogueTable';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
@@ -162,86 +163,90 @@ export function LedgerAccountsPage() {
             {shown.length === 0 ? (
               <p className="type-body text-idpxyz-textMuted">没有符合条件的科目。</p>
             ) : (
-              <table className="w-full type-body">
-                <thead className="text-left text-idpxyz-textMuted">
-                  <tr>
-                    <th className="py-1 pr-3 font-normal">编码</th>
-                    <th className="py-1 pr-3 font-normal">名称</th>
-                    <th className="py-1 pr-3 font-normal">类别</th>
-                    <th className="py-1 pr-3 font-normal">余额方向</th>
-                    <th className="py-1 pr-3 font-normal">记在这里的费用代码</th>
-                    <th className="py-1 pr-3 font-normal">登记时间</th>
-                    <th className="py-1 pr-3 font-normal" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {shown.map((row) => (
-                    <tr key={row.code} className={`border-t border-idpxyz-border align-top ${row.active ? '' : 'text-idpxyz-textMuted'}`}>
-                      <td className="py-1.5 pr-3 font-mono" style={{ paddingLeft: `${row.level * 16}px` }}>
-                        {row.code}
-                      </td>
-                      <td className="py-1.5 pr-3">
+              <CatalogueTable
+                name="ledger-accounts"
+                rows={shown}
+                rowKey={row => row.code}
+                rowClass={row => row.active ? '' : 'text-idpxyz-textMuted'}
+                columns={[
+                  {
+                    id: 'code', header: '编码', className: 'font-mono',
+                    render: row => (
+                      <span style={{ paddingLeft: row.level * 16 }}>{row.code}</span>
+                    ),
+                  },
+                  {
+                    id: 'name', header: '名称',
+                    render: row => (
+                      <>
                         {row.name}
                         {!row.active ? <span className="ml-2 type-caption">已停用</span> : null}
-                      </td>
-                      <td className="py-1.5 pr-3">{ledgerAccountCategoryLabels[row.category]}</td>
-                      <td className="py-1.5 pr-3">{balanceDirectionLabels[row.direction]}</td>
-                      <td className="py-1.5 pr-3">
-                        <ChargeCodesCell row={row} />
-                      </td>
-                      <td className="py-1.5 pr-3 whitespace-nowrap">{row.registeredAt ? formatInstant(row.registeredAt) : '—'}</td>
-                      <td className="py-1.5 pr-3 whitespace-nowrap text-right">
-                        {mayWrite ? (
-                          stopping === row.code ? (
-                            <>
-                              <Button variant="ghost" size="sm" className="text-idpxyz-danger" onClick={() => revise(row, false)}>
-                                确认停用
-                              </Button>
-                              <Button variant="ghost" size="sm" onClick={() => setStopping(null)}>
-                                不停用
-                              </Button>
-                            </>
-                          ) : (
-                            <>
-                              {row.active ? (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => {
-                                    setPicking(false);
-                                    setForm({ mode: 'child', parent: row });
-                                  }}
-                                >
-                                  新增下级
-                                </Button>
-                              ) : null}
+                      </>
+                    ),
+                  },
+                  { id: 'category', header: '类别', render: row => ledgerAccountCategoryLabels[row.category] },
+                  { id: 'direction', header: '余额方向', render: row => balanceDirectionLabels[row.direction] },
+                  { id: 'codes', header: '记在这里的费用代码', render: row => <ChargeCodesCell row={row} /> },
+                  {
+                    id: 'registered', header: '登记时间', className: 'whitespace-nowrap',
+                    render: row => (
+                      row.registeredAt ? formatInstant(row.registeredAt) : '—'
+                    ),
+                  },
+                  {
+                    id: 'actions', header: '操作', right: true,
+                    className: '[&_button]:h-auto [&_button]:min-h-7 [&_button]:max-w-full [&_button]:whitespace-normal',
+                    render: row => (
+                      mayWrite ? (
+                        stopping === row.code ? (
+                          <>
+                            <Button variant="ghost" size="sm" className="text-idpxyz-danger" onClick={() => revise(row, false)}>
+                              确认停用
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => setStopping(null)}>
+                              不停用
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            {row.active ? (
                               <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => {
                                   setPicking(false);
-                                  setForm({ mode: 'rename', row });
+                                  setForm({ mode: 'child', parent: row });
                                 }}
                               >
-                                改名
+                                新增下级
                               </Button>
-                              {row.active ? (
-                                <Button variant="ghost" size="sm" onClick={() => setStopping(row.code)}>
-                                  停用
-                                </Button>
-                              ) : (
-                                <Button variant="ghost" size="sm" onClick={() => revise(row, true)}>
-                                  启用
-                                </Button>
-                              )}
-                            </>
-                          )
-                        ) : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                            ) : null}
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setPicking(false);
+                                setForm({ mode: 'rename', row });
+                              }}
+                            >
+                              改名
+                            </Button>
+                            {row.active ? (
+                              <Button variant="ghost" size="sm" onClick={() => setStopping(row.code)}>
+                                停用
+                              </Button>
+                            ) : (
+                              <Button variant="ghost" size="sm" onClick={() => revise(row, true)}>
+                                启用
+                              </Button>
+                            )}
+                          </>
+                        )
+                      ) : null
+                    ),
+                  },
+                ]}
+              />
             )}
           </>
         )}

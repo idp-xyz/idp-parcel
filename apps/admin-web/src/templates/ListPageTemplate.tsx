@@ -1,3 +1,5 @@
+import { useEnterpriseTable } from './table/useEnterpriseTable';
+import { EnterpriseRows } from './table/EnterpriseRows';
 import { useTabScroll, useTabViewState } from './workspace-view-state';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -232,7 +234,7 @@ export interface ListPageTemplateProps<Row> {
   inspector?: (row: Row) => InspectorContent;
   /**
    * 双击一行（或行聚焦后按 Enter）：开对象。由调用方写 hash 二段路由；壳层已是多标签工作区（票 admin-web-workspace-form/01），
-   * 对象地址会开成自己的标签。接了它（或 inspector）行才进 Tab 序；不接则行为与今天同。
+   * 对象地址会开成自己的标签。同时有单击动作时，Enter 优先打开对象。
    */
   onRowOpen?: (row: Row) => void;
   /**
@@ -348,7 +350,7 @@ export function CursorPaginationBar({ pagination }: { pagination: ListCursorPagi
 // 走 WorkbenchPageTemplate（票 admin-web-group-legal-entities/15）。形态与行为分两条规矩：
 // 形态（四个结构位、surface 容器、按密度的行距）按黄金标准 Rule 2 无条件长出，不传任何新 prop 的页也长；
 // 行为（排序 / 保存视图 / 更多筛选的动作、双击与 Enter 开对象、行进 Tab 序）只在调用方接了对应 prop 时才有——
-// 不接的位是禁用按钮 + 悬停说明，onRowOpen 与 inspector 都不接的行不进 Tab 序、只响应单击。
+// 不接的位是禁用按钮 + 悬停说明，无交互的行不进 Tab 序。
 // 多选（复选列 + 批量动作栏）是行为不是形态：接了 selection 才长，不接的页 DOM 里没有一个复选框——它改变行的点击语义
 // （多了一格不算行交互的地方），不能像结构位那样无条件长出。
 // 非 ready 态只替换表格区，页头与过滤条保留——加载中用户仍能改筛选条件。
@@ -470,14 +472,17 @@ export function ListPageTemplate<Row>({
     selectedRowMemory.current = retainSelectedRows(selectedRowMemory.current, selectedKeys, rows, rowKey);
   }, [selectedKeys, rows, rowKey]);
 
-  const pageKeys = selection ? rows.map(rowKey) : [];
+  const grid = useEnterpriseTable({
+    name: listKey, rows, rowKey, columns, selection, scrollRef: scroll.ref, surface: 'sidebar',
+  });
+  const pageKeys = selection ? grid.rows.map(row => row.id) : [];
   const pageSelection = selection ? selectedOnPage(selection.selected, pageKeys) : 'none';
   const selectedCount = selection?.selected.size ?? 0;
 
   const exportSelectedCsv = () => {
     if (!selection || !bulkActions?.csv) return;
     const { fileName, cellText } = bulkActions.csv;
-    const text = rowsToCsv(selectedRows(selectedRowMemory.current, selection.selected), columns, cellText);
+    const text = rowsToCsv(selectedRows(selectedRowMemory.current, selection.selected), grid.columns, cellText);
     downloadTextFile(fileName, text, 'text/csv;charset=utf-8');
   };
 
@@ -566,8 +571,8 @@ export function ListPageTemplate<Row>({
           <PageHeaderTitle>{title}</PageHeaderTitle>
           {description && <PageHeaderDescription>{description}</PageHeaderDescription>}
         </PageHeaderContent>
-        {headerActions && viewState.kind !== 'notGranted' && (
-          <PageHeaderActions>{headerActions}</PageHeaderActions>
+        {viewState.kind !== 'notGranted' && (
+          <PageHeaderActions>{grid.settings}{headerActions}</PageHeaderActions>
         )}
       </PageHeader>
 
@@ -634,11 +639,12 @@ export function ListPageTemplate<Row>({
           ) : (
             <div className="flex min-h-0 flex-1 flex-col p-2">
               <div {...scroll} className="min-h-0 flex-1 overflow-auto rounded-md border border-idpxyz-border bg-idpxyz-sidebar">
-                <Table stickyHeader>
+                <Table stickyHeader style={grid.tableStyle} aria-rowcount={rows.length + 1}>
+                  {grid.colgroup}
                   <TableHeader>
                     <TableRow>
                       {selection && (
-                        <TableHead className="w-8 bg-idpxyz-sidebar text-center">
+                        <TableHead style={grid.cell(null, true)} className="w-8 bg-idpxyz-sidebar text-center">
                           <PageSelectAllCheckbox
                             state={pageSelection}
                             disabled={rows.length === 0}
@@ -646,91 +652,99 @@ export function ListPageTemplate<Row>({
                           />
                         </TableHead>
                       )}
-                      {columns.map((col) => (
+                      {grid.columns.map((col) => (
                         // 吸顶表头原语自带 editor 底色，进了 sidebar 容器就成了一条异色带，这里盖成容器同色；靠 cn 同族让位，不改原语。
                         <TableHead
                           key={col.id}
+                          style={grid.cell(col.id, true)}
                           className={`bg-idpxyz-sidebar ${alignClass(col.align)} ${col.className ?? ''}`}
                         >
-                          {col.header}
+                          {col.header}{grid.handle(col.id)}
                         </TableHead>
                       ))}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {rows.map((row) => {
-                      const key = rowKey(row);
-                      // 检查器正显示的行带一层底色与 data-inspected：多选的勾说的是「圈进批量动作」，这一层说的是
-                      // 「右栏在说它」，两件事各有各的记号，不共用复选框。
-                      const inspected = inspector !== undefined && inspectedKey === key;
-                      return (
-                        <TableRow
-                          key={key}
-                          // 原语 TableRow 自带悬停底色，这里压回：行只在选中（右栏在说它）时上底色与左竖线，鼠标经过不变——
-                          // 与工作台列表同一条（用户 2026-11-03 裁定「完全去掉悬停」）。底色用主题实色令牌：本仓颜色令牌是
-                          // var() 写的，Tailwind 生不出 `/10` 这类透明度变体，原先的 `bg-idpxyz-accent/10` 一直没有生效。
-                          className={[
-                            rowClass ?? '',
-                            inspected
-                              ? 'bg-idpxyz-activeItem shadow-[inset_2px_0_0_0_var(--idpxyz-accent)] hover:bg-idpxyz-activeItem'
-                              : 'hover:bg-transparent',
-                          ]
-                            .filter((part) => part !== '')
-                            .join(' ')}
-                          data-inspected={inspected ? 'true' : undefined}
-                          tabIndex={interaction.tabIndex}
-                          onClick={onRowClick || inspector ? () => handleRowClick(row, key) : undefined}
-                          // 键盘聚焦即交给检查器：键盘用户没有单击，Tab 到哪一行右栏就说哪一行；不占 Enter（那是开对象）。
-                          // 只认落在行本身、且由键盘带来的聚焦（:focus-visible）：行里的复选框、按钮聚焦时冒泡上来的不算；指针按下也会
-                          // 把焦点给行（点在复选格的留白上，或某些浏览器点复选框本身时），那一路归 onClick——被 stopRowEvent 截下的
-                          // 单击不该从这里漏进检查器，选择不等于预览。
-                          onFocus={
-                            inspector
-                              ? (event) => {
-                                  if (event.target !== event.currentTarget) return;
-                                  if (!event.currentTarget.matches(':focus-visible')) return;
-                                  inspectRow(row, key);
-                                }
-                              : undefined
-                          }
-                          onDoubleClick={onRowOpen ? () => onRowOpen(row) : undefined}
-                          onKeyDown={
-                            onRowOpen
-                              ? (event) => {
-                                  // 只认落在行本身的 Enter：单元格里的按钮 / 链接自己吃 Enter，冒泡上来的不算开行，否则按一次
-                                  // 触发两件事。
-                                  if (event.target !== event.currentTarget || !rowKeyOpens(event.key)) return;
-                                  onRowOpen(row);
-                                }
-                              : undefined
-                          }
-                        >
-                          {selection && (
-                            <TableCell
-                              className={`${cellPadding} w-8 text-center`}
-                              onClick={stopRowEvent}
-                              onDoubleClick={stopRowEvent}
-                            >
-                              <input
-                                type="checkbox"
-                                className={checkboxClass}
-                                aria-label={`选择 ${key}`}
-                                checked={selection.selected.has(key)}
-                                onChange={() => selection.onChange(toggleSelected(selection.selected, key))}
-                              />
-                            </TableCell>
-                          )}
-                          {columns.map((col) => (
-                            <TableCell
-                              key={col.id}
-                              className={`${cellPadding} ${alignClass(col.align)} ${col.className ?? ''}`}
-                            >
-                              {col.render(row)}
-                            </TableCell>
-                          ))}
-                        </TableRow>
-                      );
-                    })}
+                    <EnterpriseRows rows={grid.rows} columns={grid.columns.length + (selection ? 1 : 0)} scrollRef={scroll.ref}
+                      toggle={selection && (key => selection.onChange(toggleSelected(selection.selected, key)))}>
+                      {(row, model, rowProps) => {
+                        const key = model.id;
+                        // 检查器正显示的行带一层底色与 data-inspected：多选的勾说的是「圈进批量动作」，这一层说的是
+                        // 「右栏在说它」，两件事各有各的记号，不共用复选框。
+                        const inspected = inspector !== undefined && inspectedKey === key;
+                        return (
+                          <TableRow
+                            key={key}
+                            {...rowProps}
+                            // 原语 TableRow 自带悬停底色，这里压回：行只在选中（右栏在说它）时上底色与左竖线，鼠标经过不变——
+                            // 与工作台列表同一条（用户 2026-11-03 裁定「完全去掉悬停」）。底色用主题实色令牌：本仓颜色令牌是
+                            // var() 写的，Tailwind 生不出 `/10` 这类透明度变体，原先的 `bg-idpxyz-accent/10` 一直没有生效。
+                            className={[
+                              rowClass ?? '',
+                              inspected
+                                ? 'bg-idpxyz-activeItem shadow-[inset_2px_0_0_0_var(--idpxyz-accent)] hover:bg-idpxyz-activeItem'
+                                : 'hover:bg-transparent',
+                            ]
+                              .filter((part) => part !== '')
+                              .join(' ')}
+                            data-inspected={inspected ? 'true' : undefined}
+                            tabIndex={interaction.tabIndex}
+                            onClick={onRowClick || inspector ? () => handleRowClick(row, key) : undefined}
+                            // 键盘聚焦即交给检查器：键盘用户没有单击，Tab 到哪一行右栏就说哪一行；不占 Enter（那是开对象）。
+                            // 只认落在行本身、且由键盘带来的聚焦（:focus-visible）：行里的复选框、按钮聚焦时冒泡上来的不算；指针按下也会
+                            // 把焦点给行（点在复选格的留白上，或某些浏览器点复选框本身时），那一路归 onClick——被 stopRowEvent 截下的
+                            // 单击不该从这里漏进检查器，选择不等于预览。
+                            onFocus={
+                              inspector
+                                ? (event) => {
+                                    if (event.target !== event.currentTarget) return;
+                                    if (!event.currentTarget.matches(':focus-visible')) return;
+                                    inspectRow(row, key);
+                                  }
+                                : undefined
+                            }
+                            onDoubleClick={onRowOpen ? () => onRowOpen(row) : undefined}
+                            onKeyDown={
+                              onRowOpen || onRowClick
+                                ? (event) => {
+                                    // 只认落在行本身的 Enter：单元格里的按钮 / 链接自己吃 Enter，冒泡上来的不算开行，否则按一次
+                                    // 触发两件事。
+                                    if (event.target !== event.currentTarget || !rowKeyOpens(event.key)) return;
+                                    if (onRowOpen) onRowOpen(row);
+                                    else handleRowClick(row, key);
+                                  }
+                                : undefined
+                            }
+                          >
+                            {selection && (
+                              <TableCell
+                                style={grid.cell(null, false, inspected)}
+                                className={`${cellPadding} w-8 text-center`}
+                                onClick={stopRowEvent}
+                                onDoubleClick={stopRowEvent}
+                              >
+                                <input
+                                  type="checkbox"
+                                  className={checkboxClass}
+                                  aria-label={`选择 ${key}`}
+                                  checked={model.getIsSelected()}
+                                  onChange={() => selection.onChange(toggleSelected(selection.selected, key))}
+                                />
+                              </TableCell>
+                            )}
+                            {grid.columns.map((col) => (
+                              <TableCell
+                                key={col.id}
+                                style={grid.cell(col.id, false, inspected)}
+                                className={`${cellPadding} ${alignClass(col.align)} ${col.className ?? ''}`}
+                              >
+                                {col.render(row)}
+                              </TableCell>
+                            ))}
+                          </TableRow>
+                        );
+                      }}
+                    </EnterpriseRows>
                   </TableBody>
                 </Table>
               </div>

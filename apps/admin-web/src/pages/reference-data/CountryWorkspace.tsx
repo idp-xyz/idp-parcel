@@ -17,7 +17,7 @@ import { useMayConfigureEnablement } from './EnablementControls';
 import { actionFor, actionLabel, standingOf, type EnablementAction } from './enablement';
 import { pendingChange } from './enablement-model';
 import { CountryDetail } from './CountryDetail';
-import { CopyCode, ReferenceStanding } from './ReferenceStatus';
+import { referenceStatusText, CopyCode, ReferenceStanding } from './ReferenceStatus';
 import { CountrySelection, EnablementChangeDialog, CountryHelp, type ChangePlan } from './ReferenceDialogs';
 import './country-workspace.css';
 
@@ -109,9 +109,10 @@ export function CountryWorkspace({
     });
   };
   const columns: WorkbenchColumn<CountryRecord>[] = [
-    { key: 'code', header: '代码', width: '76px', render: (r) => <CopyCode code={r.code} /> },
+    { key: 'code', header: '代码', csvText: row => row.code, width: '76px', render: (r) => <CopyCode code={r.code} /> },
     {
       key: 'name',
+      csvText: row => [row.nameZh, row.nameEn].filter(Boolean).join(' / '),
       header: '国家和地区',
       render: (r) => (
         <>
@@ -124,9 +125,10 @@ export function CountryWorkspace({
         </>
       ),
     },
-    { key: 'region', header: '大洲', minListWidth: 610, width: '100px', render: (r) => regionLabel(r.region) },
+    { key: 'region', header: '大洲', csvText: row => regionLabel(row.region), minListWidth: 610, width: '100px', render: (r) => regionLabel(r.region) },
     {
       key: 'calling',
+      csvText: row => callingCodeText(row.callingCode),
       header: '电话区号',
       minListWidth: 850,
       width: '112px',
@@ -134,6 +136,7 @@ export function CountryWorkspace({
     },
     {
       key: 'status',
+      csvText: row => referenceStatusText(scope, row.code),
       header: '启用状态',
       width: '116px',
       render: (r) => {
@@ -169,6 +172,7 @@ export function CountryWorkspace({
   if (writable)
     columns.push({
       key: 'action',
+      defaultPin: 'right',
       header: '操作',
       right: true,
       width: '96px',
@@ -192,9 +196,10 @@ export function CountryWorkspace({
     });
 
   return (
-    <div className="country-workspace flex min-h-0 min-w-0 flex-1 flex-col" data-write={writable}>
+    <div className="country-workspace flex min-h-0 min-w-0 flex-1 flex-col">
       <WorkbenchPageTemplate<CountryRecord>
         title="国家和地区"
+        virtualRows={{ estimate: 57, threshold: 200 }}
         subtitle="管理本公司新登记可用的国家和地区。"
         titleHelp={
           <button title="使用说明" aria-label="使用说明" className="text-idpxyz-breadcrumb" onClick={() => setDialog('help')}>
@@ -323,6 +328,7 @@ export function CountryWorkspace({
         }
         toolbarRight={answer?.kind === 'outcome' && '共 ' + visible.length + ' 项'}
         selection={writable ? { selected: checked, onChange: setChecked } : undefined}
+        csvSelection={{ rows: selected, fileName: '国家和地区.csv' }}
         bulkActions={
           <>
             <span className="type-body">

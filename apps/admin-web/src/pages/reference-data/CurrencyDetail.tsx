@@ -9,18 +9,18 @@ import { useCatalogue } from './use-catalogue';
 import type { useScheduledEnablement } from './use-scheduled-enablement';
 import { CopyCode, ReferenceStanding, EnablementHistory } from './ReferenceStatus';
 import { actionLabel, standingOf } from './enablement';
-import { currencyAction } from './currency-model';
+import { currencyAction, currencyStatusParts } from './currency-model';
 import { amountExample, minorUnitScaleText, withdrawnOnText } from './rows';
 
 type Scope = ReturnType<typeof useScheduledEnablement>;
 type CountryName = (code: string) => string;
 
 export function CurrencyStanding({ scope, row }: { scope: Scope; row: CurrencyRecord }) {
-  const retired = !!row.withdrawnOn;
+  const { retired, showStanding } = currencyStatusParts(row, scope.byCode, scope.asOf);
   return (
     <div className="flex flex-wrap gap-1">
-      {retired && <StatusPill label="已撤销" tone="muted" />}
-      {(!retired || !scope.asOf || scope.byCode.has(row.code)) && <ReferenceStanding scope={scope} code={row.code} />}
+      {retired && <StatusPill label={retired} tone="muted" />}
+      {showStanding && <ReferenceStanding scope={scope} code={row.code} />}
     </div>
   );
 }

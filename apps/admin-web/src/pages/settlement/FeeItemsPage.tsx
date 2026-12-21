@@ -1,3 +1,4 @@
+import { CatalogueTable } from '../../templates/table/CatalogueTable';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
@@ -105,53 +106,62 @@ export function FeeItemsPage() {
                 补登。
               </p>
             ) : null}
-            <table className="w-full type-body">
-              <thead className="text-left text-idpxyz-textMuted">
-                <tr>
-                  <th className="py-1 pr-3 font-normal">编码</th>
-                  <th className="py-1 pr-3 font-normal">名称</th>
-                  <th className="py-1 pr-3 font-normal">归入的费用代码</th>
-                  <th className="py-1 pr-3 font-normal">确认条件</th>
-                  <th className="py-1 pr-3 font-normal">归属日</th>
-                  <th className="py-1 pr-3 font-normal">分摊规则</th>
-                  <th className="py-1 pr-3 font-normal">登记时间</th>
-                  <th className="py-1 pr-3 font-normal" />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.feeItem} className="border-t border-idpxyz-border align-top">
-                    <td className="py-1.5 pr-3 font-mono">{row.feeItem}</td>
-                    <td className="py-1.5 pr-3">{row.name ?? <span className="text-idpxyz-textMuted">还没起名</span>}</td>
-                    <td className="py-1.5 pr-3">
-                      <CodesCell row={row} />
-                    </td>
-                    <td className="py-1.5 pr-3">
-                      <TermCell value={row.confirmation} field="required_basis_kind" missing={row.gaps.includes('确认条件')} />
-                    </td>
-                    <td className="py-1.5 pr-3">
-                      <TermCell value={row.attribution} field="form" missing={row.gaps.includes('归属日')} />
-                    </td>
-                    <td className="py-1.5 pr-3 font-mono">{row.allocation ?? <span className="text-idpxyz-textMuted">—</span>}</td>
-                    <td className="py-1.5 pr-3 whitespace-nowrap">{row.registeredAt ? formatInstant(row.registeredAt) : '—'}</td>
-                    <td className="py-1.5 pr-3 text-right">
-                      {mayWrite ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            setRenaming(true);
-                            setDraft({ feeItem: row.feeItem, name: row.name ?? '' });
-                          }}
-                        >
-                          {row.name ? '改名' : '起名'}
-                        </Button>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <CatalogueTable
+              name="fee-items"
+              rows={rows}
+              rowKey={row => row.feeItem}
+              columns={[
+                { id: 'code', header: '编码', className: 'font-mono', render: row => row.feeItem },
+                {
+                  id: 'name', header: '名称',
+                  render: row => (
+                    row.name ?? <span className="text-idpxyz-textMuted">还没起名</span>
+                  ),
+                },
+                { id: 'codes', header: '归入的费用代码', render: row => <CodesCell row={row} /> },
+                {
+                  id: 'confirmation', header: '确认条件',
+                  render: row => (
+                    <TermCell value={row.confirmation} field="required_basis_kind" missing={row.gaps.includes('确认条件')} />
+                  ),
+                },
+                {
+                  id: 'attribution', header: '归属日',
+                  render: row => (
+                    <TermCell value={row.attribution} field="form" missing={row.gaps.includes('归属日')} />
+                  ),
+                },
+                {
+                  id: 'allocation', header: '分摊规则', className: 'font-mono',
+                  render: row => (
+                    row.allocation ?? <span className="text-idpxyz-textMuted">—</span>
+                  ),
+                },
+                {
+                  id: 'registered', header: '登记时间', className: 'whitespace-nowrap',
+                  render: row => (
+                    row.registeredAt ? formatInstant(row.registeredAt) : '—'
+                  ),
+                },
+                {
+                  id: 'actions', header: '操作', right: true,
+                  render: row => (
+                    mayWrite ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setRenaming(true);
+                          setDraft({ feeItem: row.feeItem, name: row.name ?? '' });
+                        }}
+                      >
+                        {row.name ? '改名' : '起名'}
+                      </Button>
+                    ) : null
+                  ),
+                },
+              ]}
+            />
           </>
         )}
       </div>

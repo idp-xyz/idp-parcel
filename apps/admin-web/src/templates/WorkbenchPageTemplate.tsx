@@ -1,3 +1,7 @@
+import { downloadTextFile } from './download-text-file';
+import { useEnterpriseTable } from './table/useEnterpriseTable';
+import { EnterpriseRows, revealTableRow } from './table/EnterpriseRows';
+import type { VirtualRows } from './table/preferences';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, RefreshCw, Search } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
@@ -7,11 +11,11 @@ import { useSplitResize, useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
 import { pageTitleById } from '../navigation';
 import { CursorPaginationBar, type ListCursorPaginationProps } from './ListPageTemplate';
 import { useAddressSavedViews } from './saved-address-view';
-import { clearSelection, selectedOnPage, toggleAllOnPage, toggleSelected } from './list-selection';
+import { clearSelection, rowsToCsv, selectedOnPage, toggleAllOnPage, toggleSelected } from './list-selection';
 import { skeletonOf } from './loading-shape';
 import { PageSelectAllCheckbox, checkboxClass, stopRowEvent } from './selection-checkbox';
 import { StateSlot, type StateSlotProps, type TemplateViewState } from './state-slot';
-import { listRatioCap, scrollDeltaToReveal, stepSelection, workbenchDetailMinWidth, workbenchKeyAction, type WorkbenchFocus, type WorkbenchSort } from './workbench';
+import { listRatioCap, stepSelection, workbenchDetailMinWidth, workbenchKeyAction, type WorkbenchFocus, type WorkbenchSort } from './workbench';
 import { useTabViewRef } from './workspace-view-state';
 
 /** 命令头里的一格指标。可点即筛选，active 表示它正是当前筛选。custom 替换数值位（如进度条）。 */
@@ -58,6 +62,9 @@ export interface WorkbenchColumn<Row> {
   /** 列表可用宽度达到此像素值才展示；随分栏拖动和窗口缩放更新，与详情是否打开无关。 */
   minListWidth?: number;
   width?: string;
+  defaultPin?: 'left' | 'right';
+  /** 导出列需明确给出文本，避免导出动作、隐藏字段或界面内部标识。 */
+  csvText?: (row: Row) => string;
   render: (row: Row) => ReactNode;
 }
 
@@ -65,6 +72,8 @@ export interface WorkbenchPageTemplateProps<Row> {
   title: string;
   /** 页面内工作台的稳定键；给出时在工作区标签往返中恢复分栏与滚动，多个工作台分别命名。 */
   viewStateKey?: string;
+  /** 只给已验证行高和键盘操作的长列表启用。 */
+  virtualRows?: VirtualRows;
   /**
    * 保存视图记在哪个页面下。不传时用 viewStateKey：它本身是页面 id，或用点、冒号前的那一段是页面 id。
    * 键与页面 id 对不上时（公司主体的键是 legal-entities）由页面传这个。
@@ -103,6 +112,8 @@ export interface WorkbenchPageTemplateProps<Row> {
   selection?: WorkbenchSelection;
   /** 有勾选时工具条下面那一栏里的动作。「已选 N 项」与「取消选择」是栏的固定件；没给 selection 时它无处可长。 */
   bulkActions?: ReactNode;
+  /** 由业务页提供已选的完整记录，包含当前过滤范围外的选择。 */
+  csvSelection?: { rows: Row[]; fileName: string };
   /** 需要人处理的行（橙底）；判据是业务决定，模板只摆。 */
   rowAttention?: (row: Row) => boolean;
   /**
@@ -160,6 +171,7 @@ function focusOf(target: EventTarget | null): WorkbenchFocus {
 export function WorkbenchPageTemplate<Row>({
   title,
   viewStateKey,
+  virtualRows,
   savedModuleId,
   subtitle,
   titleAside,
@@ -181,6 +193,7 @@ export function WorkbenchPageTemplate<Row>({
   onSelect,
   selection,
   bulkActions,
+  csvSelection,
   rowAttention,
   rowAlign = 'middle',
   sort,
@@ -296,8 +309,16 @@ export function WorkbenchPageTemplate<Row>({
     onRefresh();
   };
 
-  const keys = rows.map(rowKey);
-  const selectable = selection?.disabledKeys ? keys.filter((key) => !selection.disabledKeys?.has(key)) : keys;
+  const catalogue = columns.filter(column => !column.detailOnly);
+  const grid = useEnterpriseTable({
+    name: 'workbench.' + (viewStateKey ?? title), columns: catalogue, rows, rowKey, sort, selection, scrollRef: listRef,
+    policy: virtualRows,
+    collapsed: new Set(catalogue.filter(c => (detailOpen && c.hideWhenDetailOpen) ||
+      (c.minListWidth !== undefined && listWidth !== null && listWidth < c.minListWidth)).map(c => c.key)),
+  });
+  const visibleColumns = grid.columns;
+  const keys = grid.rows.map(row => row.id);
+  const selectable = grid.rows.filter(row => row.getCanSelect()).map(row => row.id);
   const keysRef = useRef(keys);
   keysRef.current = keys;
   useEffect(() => {
@@ -335,36 +356,12 @@ export function WorkbenchPageTemplate<Row>({
     const list = listRef.current;
     const row = list?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(selectedKey)}"]`);
     if (!list || !row) return;
-    // 表头粘在顶上，横向滚动条占着底边。外框的底边含滚动条，用它当可视底，最后一行会停在滚动条后面。
-    const header = list.querySelector('thead')?.getBoundingClientRect().height ?? 0;
-    const listBox = list.getBoundingClientRect();
-    const rowBox = row.getBoundingClientRect();
-    const style = getComputedStyle(list);
-    const borderTop = Number.parseFloat(style.borderTopWidth) || 0;
-    const borderBottom = Number.parseFloat(style.borderBottomWidth) || 0;
-    const layoutBar = Math.max(0, list.offsetHeight - list.clientHeight - borderTop - borderBottom);
-    // 不占高度的覆盖式滚动条量不出来：内容比可视区宽时，底边仍按一条滚动条让出。
-    const overlayBar = layoutBar < 1 && list.scrollWidth > list.clientWidth + 1 ? 16 : 0;
-    list.scrollTop += scrollDeltaToReveal({
-      listTop: listBox.top + borderTop,
-      listBottom: listBox.bottom,
-      rowTop: rowBox.top,
-      rowBottom: rowBox.bottom,
-      header,
-      bottom: borderBottom + layoutBar + overlayBar,
-    });
+    revealTableRow(list, row);
     const focused = document.activeElement;
     if (focused instanceof HTMLElement && focused !== row && focused.matches('tr[data-row-key]') && list?.contains(focused)) {
       row.focus({ preventScroll: true });
     }
   }, [selectedKey]);
-
-  const visibleColumns = columns.filter(
-    (column) =>
-      !column.detailOnly &&
-      !(detailOpen && column.hideWhenDetailOpen) &&
-      (column.minListWidth === undefined || listWidth === null || listWidth >= column.minListWidth),
-  );
 
   const SortIcon = ({ sortKey }: { sortKey: string }) =>
     !sort || sort.key !== sortKey ? (
@@ -378,6 +375,7 @@ export function WorkbenchPageTemplate<Row>({
   // 缺省不加类：格的纵向对齐照浏览器对表格格的缺省（居中），与没有这个口时样子相同。
   const cellAlign = rowAlign === 'baseline' ? 'align-baseline' : '';
   const selectedCount = selection?.selected.size ?? 0;
+  const exportColumns = visibleColumns.flatMap(c => c.csvText ? [{ id: c.key, header: c.header, text: c.csvText }] : []);
 
   const onRowKeyDown = (event: ReactKeyboardEvent<HTMLTableRowElement>, key: string) => {
     if (event.target !== event.currentTarget || event.key !== 'Enter') return;
@@ -389,13 +387,14 @@ export function WorkbenchPageTemplate<Row>({
     rows.length === 0 ? (
       <NoResults message={noMatchText} search={search} onClear={onClearFilters} />
     ) : (
-      <table className="w-full type-body">
+      <table className="w-full type-body" style={grid.tableStyle} aria-rowcount={rows.length + 1} data-virtual={grid.virtual}>
+        {grid.colgroup}
         <thead className="sticky top-0 z-10 bg-idpxyz-panelBg">
           <tr className="border-b border-idpxyz-border text-left text-idpxyz-breadcrumb">
             {selection && (
               // 宽度写成很小的百分比而不只是 w-8：别的列都按内容定了宽、又没有一列吃宽度时（列表窄到把文字列收起之后），
               // 表多出来的宽度会全落到这一列上，勾选框旁边空出一大块。
-              <th scope="col" className="py-2 pl-6 pr-0 text-center" style={{ width: '1%' }}>
+              <th scope="col" className="py-2 pl-6 pr-0 text-center" style={{ width: '1%', ...grid.cell(null, true) }}>
                 <PageSelectAllCheckbox
                   state={selectedOnPage(selection.selected, selectable)}
                   disabled={selectable.length === 0}
@@ -411,7 +410,7 @@ export function WorkbenchPageTemplate<Row>({
                 className={`whitespace-nowrap px-3 py-2 font-medium ${index === 0 && !selection ? 'pl-6' : ''} ${column.right ? 'text-right' : ''} ${
                   index === visibleColumns.length - 1 ? 'pr-6' : ''
                 }`}
-                style={column.width ? { width: column.width } : undefined}
+                style={{ width: grid.fixed ? undefined : column.width, ...grid.cell(column.key, true) }}
                 aria-sort={
                   column.sortKey && sort?.key === column.sortKey
                     ? sort.dir === 1
@@ -434,61 +433,68 @@ export function WorkbenchPageTemplate<Row>({
                 ) : (
                   column.header
                 )}
+                {grid.handle(column.key)}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => {
-            const key = rowKey(row);
-            const selected = selectedKey === key;
-            const attention = rowAttention?.(row) ?? false;
-            return (
-              <tr
-                key={key}
-                data-row-key={key}
-                tabIndex={0}
-                aria-selected={selected}
-                onClick={() => onSelect(selected ? null : key)}
-                onKeyDown={(event) => onRowKeyDown(event, key)}
-                // 行只在选中时上底色，鼠标经过不变：浅色主题里悬停与选中两种底色几乎同一个浅蓝，划过的行看着像被选中了
-                // （用户 2026-11-03 裁定「完全去掉悬停」）。点哪行由指针形状与选中后的底色和左竖线交代。
-                // 焦点框只画在未选中的行上：方向键让焦点跟着选中走，焦点与选中落在同一行时，底色加左竖线已经说明了「在这」，
-                // 再套一圈框就是一行两个记号。Tab 进列表落在未选中的行上时框照旧出现。
-                className={`cursor-pointer border-b border-idpxyz-border transition-colors ${
-                  selected
-                    ? 'bg-idpxyz-activeItem shadow-[inset_2px_0_0_0_var(--idpxyz-accent)] focus-visible:outline-none'
-                    : `focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-idpxyz-accent ${
-                        attention ? 'bg-orange-500/5' : ''
-                      }`
-                }`}
-              >
-                {selection && (
-                  // 勾一行是圈进批量动作，不是看它：格内的点击不冒泡成行的单击，详情栏不跟着开合。
-                  <td className={`py-2.5 pl-6 pr-0 text-center ${cellAlign}`} onClick={stopRowEvent}>
-                    <input
-                      type="checkbox"
-                      className={checkboxClass}
-                      aria-label={`选择 ${key}`}
-                      disabled={selection.disabledKeys?.has(key)}
-                      checked={selection.selected.has(key)}
-                      onChange={() => selection.onChange(toggleSelected(selection.selected, key))}
-                    />
-                  </td>
-                )}
-                {visibleColumns.map((column, index) => (
-                  <td
-                    key={column.key}
-                    className={`px-3 py-2.5 ${cellAlign} ${index === 0 && !selection ? 'pl-6' : ''} ${column.right ? 'text-right' : ''} ${
-                      index === visibleColumns.length - 1 ? 'pr-6' : ''
-                    }`}
-                  >
-                    {column.render(row)}
-                  </td>
-                ))}
-              </tr>
-            );
-          })}
+          <EnterpriseRows rows={grid.rows} scrollRef={listRef} selectedKey={selectedKey}
+            columns={visibleColumns.length + (selection ? 1 : 0)} estimate={grid.virtual ? virtualRows?.estimate : undefined}
+            initialOffset={layoutSnapshot.current.scrollTop}
+            toggle={selection && (key => selection.onChange(toggleSelected(selection.selected, key)))}>
+            {(row, model, rowProps) => {
+              const key = model.id;
+              const selected = selectedKey === key;
+              const attention = rowAttention?.(row) ?? false;
+              return (
+                <tr
+                  key={key}
+                  {...rowProps}
+                  tabIndex={0}
+                  aria-selected={selected}
+                  onClick={() => onSelect(selected ? null : key)}
+                  onKeyDown={(event) => onRowKeyDown(event, key)}
+                  // 行只在选中时上底色，鼠标经过不变：浅色主题里悬停与选中两种底色几乎同一个浅蓝，划过的行看着像被选中了
+                  // （用户 2026-11-03 裁定「完全去掉悬停」）。点哪行由指针形状与选中后的底色和左竖线交代。
+                  // 焦点框只画在未选中的行上：方向键让焦点跟着选中走，焦点与选中落在同一行时，底色加左竖线已经说明了「在这」，
+                  // 再套一圈框就是一行两个记号。Tab 进列表落在未选中的行上时框照旧出现。
+                  className={`cursor-pointer border-b border-idpxyz-border transition-colors ${
+                    selected
+                      ? 'bg-idpxyz-activeItem shadow-[inset_2px_0_0_0_var(--idpxyz-accent)] focus-visible:outline-none'
+                      : `focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-idpxyz-accent ${
+                          attention ? 'bg-orange-500/5' : ''
+                        }`
+                  }`}
+                >
+                  {selection && (
+                    // 勾一行是圈进批量动作，不是看它：格内的点击不冒泡成行的单击，详情栏不跟着开合。
+                    <td style={grid.cell(null, false, selected)} className={`py-2.5 pl-6 pr-0 text-center ${cellAlign}`} onClick={stopRowEvent}>
+                      <input
+                        type="checkbox"
+                        className={checkboxClass}
+                        aria-label={`选择 ${key}`}
+                        disabled={!model.getCanSelect()}
+                        checked={model.getIsSelected()}
+                        onChange={() => selection.onChange(toggleSelected(selection.selected, key))}
+                      />
+                    </td>
+                  )}
+                  {visibleColumns.map((column, index) => (
+                    <td
+                      key={column.key}
+                      style={grid.cell(column.key, false, selected)}
+                      className={`px-3 py-2.5 ${cellAlign} ${index === 0 && !selection ? 'pl-6' : ''} ${column.right ? 'text-right' : ''} ${
+                        index === visibleColumns.length - 1 ? 'pr-6' : ''
+                      }`}
+                    >
+                      {column.render(row)}
+                    </td>
+                  ))}
+                </tr>
+              );
+            }}
+          </EnterpriseRows>
         </tbody>
       </table>
     );
@@ -554,6 +560,7 @@ export function WorkbenchPageTemplate<Row>({
           </>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-2">
+          {viewState.kind !== 'notGranted' && grid.settings}
           {onRefresh && (
             <Button
               className="text-idpxyz-breadcrumb"
@@ -640,11 +647,18 @@ export function WorkbenchPageTemplate<Row>({
         <div
           role="toolbar"
           aria-label="批量动作"
-          className="flex shrink-0 items-center gap-2 border-b border-idpxyz-border bg-idpxyz-activeItem px-6 py-1.5"
+          className="flex shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-idpxyz-border bg-idpxyz-activeItem px-6 py-1.5"
         >
           <span className="type-body font-medium text-idpxyz-textBright">已选 {selectedCount} 项</span>
           <span aria-hidden="true" className="mx-1 h-3 w-px bg-idpxyz-border" />
           {bulkActions}
+          {csvSelection && exportColumns.length > 0 && (
+            <Button variant="ghost" size="sm" disabled={!ready || csvSelection.rows.length !== selectedCount}
+              onClick={() => downloadTextFile(csvSelection.fileName,
+                rowsToCsv(csvSelection.rows, exportColumns, (row, column) => column.text(row)), 'text/csv;charset=utf-8')}>
+              导出所选（CSV）
+            </Button>
+          )}
           <Button variant="ghost" size="sm" className="ml-auto shrink-0" onClick={() => selection.onChange(clearSelection())}>
             取消选择
           </Button>

@@ -1,3 +1,4 @@
+import { labelFor } from '../../vocabulary/status';
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { StatusPill } from '../../components/StatusPill';
@@ -36,6 +37,15 @@ export function CopyCode({ code, label = '代码' }: { code: string; label?: str
       </span>
     </button>
   );
+}
+
+export function referenceStatusText(scope: Scope, code: string) {
+  if (!scope.asOf) return scope.answer ? '读取失败' : '读取中…';
+  const pending = pendingChange(scope.byCode.get(code), scope.asOf);
+  const status = labelFor(standingOf(scope.byCode, code), 'country-standing');
+  if (!pending) return status;
+  const next = labelFor(pending.status === 'ENABLED' ? 'PENDING_ENABLE' : 'PENDING_DISABLE', 'country-standing');
+  return status + ' · ' + next + ' ' + formatInstant(pending.effectiveFrom, { precision: 'minute' });
 }
 
 export function ReferenceStanding({ scope, code }: { scope: Scope; code: string }) {

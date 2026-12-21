@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import type { CurrencyRecord, EnablementRecord } from './api';
 import { filterCurrencies } from './rows';
-import { currencyAction, currencySelection, recommendedCurrencies, currencyScopeMatch, currencySummary } from './currency-model';
+import { currencyAction, currencyStatusParts, currencySelection, recommendedCurrencies, currencyScopeMatch, currencySummary } from './currency-model';
 
 function currency(code: string, nameEn: string, country: string, symbol: string, withdrawnOn?: string): CurrencyRecord {
   return { code, nameZh: code, nameEn, countries: country ? [country] : [], symbol, minorUnitScale: 2, numeric: '999', withdrawnOn };
@@ -70,4 +70,13 @@ test('状态与目录分开统计，仍在使用的已撤销币种需要保留�
   equal(stats.ENABLED, 2);
   equal(stats.PENDING, 1);
   equal(stats.NOT_CONFIGURED, 5);
+});
+
+test('列表和导出区分撤销与企业启用状态，撤销币种仍可显示启用记录', () => {
+  const retired = currency('BGN', 'Lev', '', 'BGN', '2026-01');
+  const records = new Map(status);
+  deepEqual(currencyStatusParts(retired, records, asOf), { retired: '已撤销', showStanding: false });
+  records.set('BGN', { code: 'BGN', standing: 'ENABLED', history: [], latestRevision: 1 });
+  deepEqual(currencyStatusParts(retired, records, asOf), { retired: '已撤销', showStanding: true });
+  deepEqual(currencyStatusParts(rows[0], records, asOf), { retired: '', showStanding: true });
 });

@@ -33,11 +33,9 @@ test('密度两档映射到不同的 py- 类', () => {
   }
 });
 
-// Covers: 没接 onRowOpen 的行不进 Tab 序——36 张页今天都没接，它们的行为必须逐字节同今天（票面「无 onRowOpen 时行为与今天同」）；
-// 只接 onRowClick 仍是可点的行但不可聚焦，与今天一样。
-test('无 onRowOpen 时行不可聚焦，是否可点只看 onRowClick', () => {
+test('只有单击操作也可聚焦，无动作的行跳过 Tab', () => {
   deepEqual(rowInteraction({ click: false, open: false }), { tabIndex: undefined, clickable: false });
-  deepEqual(rowInteraction({ click: true, open: false }), { tabIndex: undefined, clickable: true });
+  deepEqual(rowInteraction({ click: true, open: false }), { tabIndex: 0, clickable: true });
 });
 
 // Covers: 接了 onRowOpen 的行进 Tab 序（tabIndex 0，不用正数——正数会抢整页的 Tab 顺序），且不论有没有 onRowClick 都算可点：
@@ -50,7 +48,7 @@ test('有 onRowOpen 时行可聚焦且可点', () => {
 // Covers: 接了 inspector 的行也进 Tab 序——键盘用户没有单击，要靠聚焦把行送进检查器。
 test('有 inspector 时行可聚焦', () => {
   deepEqual(rowInteraction({ click: true, open: false, inspect: true }), { tabIndex: 0, clickable: true });
-  deepEqual(rowInteraction({ click: true, open: false, inspect: false }), { tabIndex: undefined, clickable: true });
+  deepEqual(rowInteraction({ click: true, open: false, inspect: false }), { tabIndex: 0, clickable: true });
 });
 
 // Covers: 键盘上只有 Enter 等价双击（手册「可访问性」表格键盘导航）；Space 在滚动容器里是翻页键、方向键留给浏览器滚动，

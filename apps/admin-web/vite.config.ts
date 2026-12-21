@@ -38,6 +38,7 @@ export default defineConfig(({ mode }) => {
             if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) {
               return 'react-vendor';
             }
+            if (/@tanstack[\/](react-table|table-core|react-virtual|virtual-core)[\/]/.test(id)) return 'table-vendor';
             if (id.includes('@idpxyz')) return 'ui-kit';
             // 兜底规则也收懒加载页独用的第三方依赖，会把它提前拉进首屏。今天各页只经 ui-kit 用第三方依赖；
             // 哪天某页独用一个重依赖，先改这条。

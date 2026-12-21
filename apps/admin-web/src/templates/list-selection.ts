@@ -121,5 +121,7 @@ function headerText(column: CsvColumn): string {
 }
 
 function csvField(text: string): string {
+  // 对会被电子表格识别成公式的文本作字面量处理。保留纯负数的数值语义。
+  if (/^\s*[=+@-]/.test(text) && !/^-\d+(?:\.\d+)?$/.test(text)) text = "'" + text;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }

@@ -1,3 +1,5 @@
+import { useEnterpriseTable } from '../../templates/table/useEnterpriseTable';
+import { EnterpriseRows } from '../../templates/table/EnterpriseRows';
 import {
   useEffect,
   useLayoutEffect,
@@ -191,7 +193,7 @@ export function PartyWorkbench<Row>({
     if (!toolbar || !list) return;
     const measure = () => {
       // 隐藏容器的零宽不能覆盖最后一次有效测量（壳层把非活动标签留在 DOM 里）。
-      if (toolbar.clientWidth > 0) setToolbarWidth(toolbar.clientWidth);
+      if (toolbar.clientWidth > 0) setToolbarWidth(Math.max(0, toolbar.clientWidth - 42));
       if (list.clientWidth > 0) setListWidth(list.clientWidth);
     };
     measure();
@@ -236,14 +238,16 @@ export function PartyWorkbench<Row>({
     listRef.current?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(initialFocusKey)}"]`)?.focus();
   }, []);
 
-  const visibleColumns = columns.filter(
-    (column) => column.minListWidth === undefined || listWidth === null || listWidth >= column.minListWidth,
-  );
+  const grid = useEnterpriseTable({
+    name: 'party.' + viewStateKey, columns, rows, rowKey, sort, scrollRef: listRef,
+    collapsed: new Set(columns.filter(c => c.minListWidth !== undefined && listWidth !== null && listWidth < c.minListWidth).map(c => c.key)),
+  });
+  const visibleColumns = grid.columns;
   // 各列怎么排由 partyColumnLayoutOf 定：放得下余量落在行尾；放不下箭头不摆、首列拿剩下的，别的列按需往窄宽收。
   const layout = partyColumnLayoutOf(listWidth, visibleColumns, TRAILING_MIN, FIRST_COLUMN_MIN);
-  const fits = layout.fits;
-  const tableStyle = layout.minWidth === null ? undefined : { minWidth: layout.minWidth };
-  const colgroup = (
+  const fits = !grid.fixed && layout.fits;
+  const tableStyle = grid.tableStyle ?? (layout.minWidth === null ? undefined : { minWidth: layout.minWidth });
+  const colgroup = grid.colgroup ?? (
     <colgroup>
       {visibleColumns.map((column, index) => {
         const width = layout.widths[index];
@@ -270,6 +274,7 @@ export function PartyWorkbench<Row>({
           <th
             key={column.key}
             scope="col"
+            style={grid.cell(column.key, true)}
             className={`whitespace-nowrap font-normal ${cellPadding(index)}`}
             aria-sort={column.sortKey && sort?.key === column.sortKey ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}
           >
@@ -281,6 +286,7 @@ export function PartyWorkbench<Row>({
             ) : (
               column.header
             )}
+            {grid.handle(column.key)}
           </th>
         ))}
         {fits ? <th aria-hidden="true" /> : null}
@@ -302,39 +308,41 @@ export function PartyWorkbench<Row>({
         {colgroup}
         {head}
         <tbody className={`${held ? 'pointer-events-none' : ''} ${busyShown ? 'opacity-50' : ''}`}>
-          {rows.map((row) => {
-            const key = rowKey(row);
-            const selected = selectedKey === key;
-            return (
-              <tr
-                key={key}
-                data-row-key={key}
-                tabIndex={0}
-                aria-selected={selected}
-                onClick={() => (held ? undefined : onSelect(selected ? null : key))}
-                onKeyDown={(event) => onRowKeyDown(event, key)}
-                // 焦点框只画在未选中的行上：焦点与选中落在同一行时，底色加左竖线已经说明了「在这」。
-                className={`h-12 cursor-pointer border-b border-idpxyz-border ${
-                  selected
-                    ? 'bg-idpxyz-activeItem shadow-[inset_2px_0_0_0_var(--idpxyz-accent)] focus-visible:outline-none'
-                    : `focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-idpxyz-accent ${
-                        rowAttention?.(row) ? 'bg-orange-500/5' : ''
-                      }`
-                }`}
-              >
-                {visibleColumns.map((column, index) => (
-                  <td key={column.key} className={`overflow-hidden ${cellPadding(index)}`}>
-                    {column.render(row)}
-                  </td>
-                ))}
-                {fits ? (
-                  <td className="pr-6 text-right text-idpxyz-breadcrumb" aria-hidden="true">
-                    <ChevronRight className="inline h-4 w-4 opacity-60" />
-                  </td>
-                ) : null}
-              </tr>
-            );
-          })}
+          <EnterpriseRows rows={grid.rows} columns={visibleColumns.length} scrollRef={listRef} selectedKey={selectedKey}>
+            {(row, model, rowProps) => {
+              const key = model.id;
+              const selected = selectedKey === key;
+              return (
+                <tr
+                  key={key}
+                  {...rowProps}
+                  tabIndex={0}
+                  aria-selected={selected}
+                  onClick={() => (held ? undefined : onSelect(selected ? null : key))}
+                  onKeyDown={(event) => onRowKeyDown(event, key)}
+                  // 焦点框只画在未选中的行上：焦点与选中落在同一行时，底色加左竖线已经说明了「在这」。
+                  className={`h-12 cursor-pointer border-b border-idpxyz-border ${
+                    selected
+                      ? 'bg-idpxyz-activeItem shadow-[inset_2px_0_0_0_var(--idpxyz-accent)] focus-visible:outline-none'
+                      : `focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-idpxyz-accent ${
+                          rowAttention?.(row) ? 'bg-orange-500/5' : ''
+                        }`
+                  }`}
+                >
+                  {visibleColumns.map((column, index) => (
+                    <td key={column.key} style={grid.cell(column.key, false, selected)} className={`overflow-hidden ${cellPadding(index)}`}>
+                      {column.render(row)}
+                    </td>
+                  ))}
+                  {fits ? (
+                    <td className="pr-6 text-right text-idpxyz-breadcrumb" aria-hidden="true">
+                      <ChevronRight className="inline h-4 w-4 opacity-60" />
+                    </td>
+                  ) : null}
+                </tr>
+              );
+            }}
+          </EnterpriseRows>
         </tbody>
       </table>
     );
@@ -351,6 +359,7 @@ export function PartyWorkbench<Row>({
       <div ref={toolbarRef} className="flex shrink-0 items-center gap-2.5 overflow-hidden px-6 py-2.5">
         <PartySearchBox inputRef={searchRef} {...search} className="w-64 shrink-0" />
         {filters?.(toolbarWidth)}
+        {viewState.kind !== 'notGranted' && <span className="ml-auto shrink-0">{grid.settings}</span>}
       </div>
 
       <div ref={split.containerRef} className="flex min-h-0 flex-1 overflow-hidden border-t border-idpxyz-border">

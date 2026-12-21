@@ -1,3 +1,4 @@
+import { CatalogueTable } from '../../templates/table/CatalogueTable';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle } from '@idpxyz/ui-primitives';
@@ -143,36 +144,31 @@ export function TransportCommissionsView() {
           {commissions.length === 0 ? (
             <p className="type-body text-idpxyz-textMuted">还没有提交过委托。</p>
           ) : (
-            <table className="w-full border-collapse text-left type-body leading-6">
-              <thead className="border-b border-idpxyz-border text-idpxyz-breadcrumb">
-                <tr>
-                  {['委托', '服务方', '协议', '货', '发出', '状态'].map((header) => (
-                    <th key={header} scope="col" className="py-2 pr-3 font-medium">
-                      {header}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {commissions.map((commission) => (
-                  <tr key={commission.commission} className="border-b border-idpxyz-border last:border-0">
-                    <td className="py-2 pr-3 font-mono">{commission.documentNumber ?? commission.commission}</td>
-                    <td className="py-2 pr-3">{carrierText(commission.provider)}</td>
-                    <td className="py-2 pr-3 font-mono">
-                      {commission.agreementObject ?? '—'}@{commission.agreementVersion ?? '—'}
-                      {commission.revisedVersion ? (
+            <CatalogueTable
+              name="transport.commissions"
+              rows={commissions}
+              rowKey={row => row.commission}
+              columns={[
+                { id: 'number', header: '委托', className: 'font-mono', render: row => row.documentNumber ?? row.commission },
+                { id: 'provider', header: '服务方', render: row => carrierText(row.provider) },
+                {
+                  id: 'agreement', header: '协议', className: 'font-mono',
+                  render: row => (
+                    <>
+                      {row.agreementObject ?? '—'}@{row.agreementVersion ?? '—'}
+                      {row.revisedVersion ? (
                         <span className="block font-sans text-idpxyz-textMuted">
-                          已换到 {commission.revisedVersion}，自 {commission.revisedFrom ? formatInstant(commission.revisedFrom) : '—'} 起
+                          已换到 {row.revisedVersion}，自 {row.revisedFrom ? formatInstant(row.revisedFrom) : '—'} 起
                         </span>
                       ) : null}
-                    </td>
-                    <td className="py-2 pr-3 font-mono">{commission.members.length} 件</td>
-                    <td className="py-2 pr-3 font-mono whitespace-nowrap">{formatInstant(commission.submittedAt)}</td>
-                    <td className="py-2 pr-3">{commission.cancelled ? '已取消' : commission.startedAt ? '运输已开始' : '已提交'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </>
+                  ),
+                },
+                { id: 'members', header: '货', className: 'font-mono', render: row => row.members.length + ' 件' },
+                { id: 'submitted', header: '发出', className: 'font-mono whitespace-nowrap', render: row => formatInstant(row.submittedAt) },
+                { id: 'status', header: '状态', render: row => row.cancelled ? '已取消' : row.startedAt ? '运输已开始' : '已提交' },
+              ]}
+            />
           )}
         </CardContent>
       </Card>

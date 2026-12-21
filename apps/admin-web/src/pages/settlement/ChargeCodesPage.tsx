@@ -1,3 +1,4 @@
+import { CatalogueTable } from '../../templates/table/CatalogueTable';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
@@ -106,18 +107,6 @@ export function ChargeCodesPage() {
   const [renaming, setRenaming] = useState(false);
   const [picking, setPicking] = useState(false);
   const ledgerRows = ledgerAccountRows(parameterRows);
-  const selectable = () => mayWrite && mappingsLoaded;
-  const shownSelectable = shown.filter(selectable);
-  const allShownOn = shownSelectable.length > 0 && shownSelectable.every((row) => selected.has(row.chargeCode));
-  const toggle = (codes: readonly string[], on: boolean) =>
-    setSelected((current) => {
-      const next = new Set(current);
-      for (const code of codes) {
-        if (on) next.add(code);
-        else next.delete(code);
-      }
-      return next;
-    });
   // 勾着的码按此刻的表排序交出。
   const selectedRows = rows.filter((row) => selected.has(row.chargeCode));
 
@@ -238,73 +227,63 @@ export function ChargeCodesPage() {
             {shown.length === 0 ? (
               <p className="type-body text-idpxyz-textMuted">没有符合条件的代码。</p>
             ) : (
-              <table className="w-full type-body">
-                <thead className="text-left text-idpxyz-textMuted">
-                  <tr>
-                    <th className="w-6 py-1 font-normal">
-                      {shownSelectable.length > 0 ? (
-                        <input
-                          type="checkbox"
-                          checked={allShownOn}
-                          aria-label="勾选列出的全部代码"
-                          onChange={(event) => toggle(shownSelectable.map((row) => row.chargeCode), event.target.checked)}
-                        />
-                      ) : null}
-                    </th>
-                    <th className="py-1 pr-3 font-normal">代码</th>
-                    <th className="py-1 pr-3 font-normal">名称</th>
-                    <th className="py-1 pr-3 font-normal">归入费用项目</th>
-                    <th className="py-1 pr-3 font-normal">会计科目</th>
-                    <th className="py-1 pr-3 font-normal">在用</th>
-                    <th className="py-1 pr-3 font-normal">登记时间</th>
-                    <th className="py-1 pr-3 font-normal" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {shown.map((row) => (
-                    <tr key={row.chargeCode} className="border-t border-idpxyz-border align-top">
-                      <td className="py-1.5">
-                        {selectable() ? (
-                          <input
-                            type="checkbox"
-                            checked={selected.has(row.chargeCode)}
-                            aria-label={`勾选 ${row.chargeCode}`}
-                            onChange={(event) => toggle([row.chargeCode], event.target.checked)}
-                          />
-                        ) : null}
-                      </td>
-                      <td className="py-1.5 pr-3 font-mono">{row.chargeCode}</td>
-                      <td className="py-1.5 pr-3">
+              <CatalogueTable
+                name="charge-codes"
+                rows={shown}
+                rowKey={row => row.chargeCode}
+                selection={mayWrite && mappingsLoaded ? {
+                  selected, onChange: setSelected, allLabel: '勾选列出的全部代码', label: row => '勾选 ' + row.chargeCode,
+                } : undefined}
+                columns={[
+                  { id: 'code', header: '代码', className: 'font-mono', render: row => row.chargeCode },
+                  {
+                    id: 'name', header: '名称',
+                    render: row => (
+                      <>
                         {row.record.name ?? <span className="text-idpxyz-textMuted">还没起名</span>}
                         {row.record.builtIn ? <span className="block type-caption text-idpxyz-breadcrumb">内置：价卡设了总价下限或上限时由系统补这一行</span> : null}
-                      </td>
-                      <td className="py-1.5 pr-3">
-                        <FeeItemCell row={row} loaded={mappingsLoaded} />
-                      </td>
-                      <td className="py-1.5 pr-3">
-                        <LedgerCell row={row} ledgerRows={ledgerRows} loaded={mappingsLoaded} />
-                      </td>
-                      <td className="py-1.5 pr-3 whitespace-nowrap">{inUseText(row) || <span className="text-idpxyz-textMuted">—</span>}</td>
-                      <td className="py-1.5 pr-3 whitespace-nowrap">{row.record.registeredAt ? formatInstant(row.record.registeredAt) : '—'}</td>
-                      <td className="py-1.5 pr-3 text-right">
-                        {mayWrite ? (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setPicking(false);
-                              setRenaming(true);
-                              setDraft({ chargeCode: row.chargeCode, name: row.record.name ?? '' });
-                            }}
-                          >
-                            {row.record.name ? '改名' : '起名'}
-                          </Button>
-                        ) : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      </>
+                    ),
+                  },
+                  { id: 'item', header: '归入费用项目', render: row => <FeeItemCell row={row} loaded={mappingsLoaded} /> },
+                  {
+                    id: 'ledger', header: '会计科目',
+                    render: row => (
+                      <LedgerCell row={row} ledgerRows={ledgerRows} loaded={mappingsLoaded} />
+                    ),
+                  },
+                  {
+                    id: 'usage', header: '在用', className: 'whitespace-nowrap',
+                    render: row => (
+                      inUseText(row) || <span className="text-idpxyz-textMuted">—</span>
+                    ),
+                  },
+                  {
+                    id: 'registered', header: '登记时间', className: 'whitespace-nowrap',
+                    render: row => (
+                      row.record.registeredAt ? formatInstant(row.record.registeredAt) : '—'
+                    ),
+                  },
+                  {
+                    id: 'actions', header: '操作', right: true,
+                    render: row => (
+                      mayWrite ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setPicking(false);
+                            setRenaming(true);
+                            setDraft({ chargeCode: row.chargeCode, name: row.record.name ?? '' });
+                          }}
+                        >
+                          {row.record.name ? '改名' : '起名'}
+                        </Button>
+                      ) : null
+                    ),
+                  },
+                ]}
+              />
             )}
             {selectedRows.length > 0 ? (
               <SelectionBar

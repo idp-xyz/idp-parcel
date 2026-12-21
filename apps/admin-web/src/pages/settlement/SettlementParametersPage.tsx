@@ -1,3 +1,4 @@
+import { CatalogueTable } from '../../templates/table/CatalogueTable';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
@@ -344,43 +345,30 @@ function RegisterCard({
         {rows.length === 0 ? (
           <p className="type-body text-idpxyz-textMuted">还没有登记。</p>
         ) : (
-          <table className="w-full border-collapse text-left type-body leading-6">
-            <thead className="border-b border-idpxyz-border text-idpxyz-breadcrumb">
-              <tr>
-                {register.columns.map((column) => (
-                  <th key={column.field} scope="col" className="py-2 pr-3 font-medium">
-                    {column.label}
-                  </th>
-                ))}
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  登记时间
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, index) => (
-                <tr key={index} className="border-b border-idpxyz-border last:border-0">
-                  {register.columns.map((column) =>
-                    auditAuthority && column.field === 'auditor_id' ? (
-                      <td key={column.field} className="py-2 pr-3">
-                        <span className="font-mono">{auditorCellText(row.fields.auditor_id, operatorNames)}</span>
-                        {isOperatorAuditor(row.fields.auditor_id) ? null : (
-                          <span className="block type-caption text-idpxyz-danger">{nonOperatorAuditorNote}：审核会停在这一组上。</span>
-                        )}
-                      </td>
-                    ) : (
-                      <td key={column.field} className="py-2 pr-3 font-mono">
-                        {parameterCellText(column.field, row.fields[column.field], row.fields, register.id)}
-                      </td>
-                    ),
-                  )}
-                  <td className="py-2 pr-3 font-mono whitespace-nowrap">
-                    {formatInstant(row.fields.registered_at ?? row.fields.recorded_at ?? '')}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <CatalogueTable
+            name={'settlement.register.' + register.id}
+            rows={rows}
+            rowKey={(_, index) => String(index)}
+            columns={[
+              ...register.columns.map(column => ({
+                id: column.field,
+                header: column.label,
+                className: 'font-mono',
+                render: (row: SettlementParameterRow) => auditAuthority && column.field === 'auditor_id' ? (
+                  <>
+                    {auditorCellText(row.fields.auditor_id, operatorNames)}
+                    {isOperatorAuditor(row.fields.auditor_id) ? null : (
+                      <span className="block font-sans type-caption text-idpxyz-danger">{nonOperatorAuditorNote}：审核会停在这一组上。</span>
+                    )}
+                  </>
+                ) : parameterCellText(column.field, row.fields[column.field], row.fields, register.id),
+              })),
+              {
+                id: 'recordedAt', header: '登记时间', className: 'font-mono whitespace-nowrap',
+                render: row => formatInstant(row.fields.registered_at ?? row.fields.recorded_at ?? ''),
+              },
+            ]}
+          />
         )}
       </CardContent>
     </Card>

@@ -1,3 +1,4 @@
+import { CatalogueTable } from '../../templates/table/CatalogueTable';
 import { useEffect, useMemo, useState } from 'react';
 import {
   BadgeDollarSign,
@@ -299,30 +300,33 @@ export function WarehouseSettingsPage() {
             {disposalRules.length === 0 ? (
               <p className="p-4 type-body text-idpxyz-textMuted">暂未登记任何仓库的待认领处置规则（按未配置处理）。</p>
             ) : (
-              <table className="w-full border-collapse">
-                <thead>
-                  <tr className="bg-idpxyz-editor/60">
-                    <th className="px-3 py-2 text-left type-caption font-medium text-idpxyz-textMuted border-b border-idpxyz-border">仓库</th>
-                    <th className="px-3 py-2 text-left type-caption font-medium text-idpxyz-textMuted border-b border-idpxyz-border">修订</th>
-                    <th className="px-3 py-2 text-left type-caption font-medium text-idpxyz-textMuted border-b border-idpxyz-border">保管天数</th>
-                    <th className="px-3 py-2 text-left type-caption font-medium text-idpxyz-textMuted border-b border-idpxyz-border">允许处置方式</th>
-                    <th className="px-3 py-2 text-left type-caption font-medium text-idpxyz-textMuted border-b border-idpxyz-border">登记人 / 时刻</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {disposalRules.map((rule) => (
-                    <tr key={`${rule.warehouseCode}-${rule.revision}`} className="border-b border-idpxyz-border">
-                      <td className="px-3 py-2 font-mono type-body">{rule.warehouseCode}</td>
-                      <td className="px-3 py-2 font-mono type-body">{`r${rule.revision}`}</td>
-                      <td className="px-3 py-2 font-mono type-body">{`${Math.round(rule.claimWindowSeconds / 86400)} 天（${rule.claimWindowSeconds}s）`}</td>
-                      <td className="px-3 py-2 type-body">{rule.disposalMethods.map((method) => labelOf(method)).join('、')}</td>
-                      <td className="px-3 py-2 font-mono type-caption text-idpxyz-textMuted">
-                        {`${rule.registrant} · ${formatInstant(rule.registeredAt)}`}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <CatalogueTable
+                name="warehouse.disposal"
+                rows={disposalRules}
+                rowKey={row => `${row.warehouseCode}-${row.revision}`}
+                columns={[
+                  { id: 'warehouse', header: '仓库', className: 'font-mono', render: row => row.warehouseCode },
+                  { id: 'revision', header: '修订', className: 'font-mono', render: row => `r${row.revision}` },
+                  {
+                    id: 'days', header: '保管天数', className: 'font-mono',
+                    render: row => (
+                      `${Math.round(row.claimWindowSeconds / 86400)} 天（${row.claimWindowSeconds}s）`
+                    ),
+                  },
+                  {
+                    id: 'methods', header: '允许处置方式',
+                    render: row => (
+                      row.disposalMethods.map((method) => labelOf(method)).join('、')
+                    ),
+                  },
+                  {
+                    id: 'registered', header: '登记人 / 时刻', className: 'font-mono type-caption text-idpxyz-textMuted',
+                    render: row => (
+                      `${row.registrant} · ${formatInstant(row.registeredAt)}`
+                    ),
+                  },
+                ]}
+              />
             )}
           </div>
         </section>

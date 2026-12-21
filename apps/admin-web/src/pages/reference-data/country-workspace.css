@@ -23,14 +23,6 @@
 .country-workspace [data-pane='list'] table {
   min-width: 27rem;
 }
-.country-workspace[data-write='true'] [data-pane='list'] :is(th, td):last-child {
-  position: sticky;
-  right: 0;
-  background-color: var(--idpxyz-panelBg);
-}
-.country-workspace[data-write='true'] [data-pane='list'] [aria-selected='true'] td:last-child {
-  background-color: var(--idpxyz-activeItem);
-}
 @container (max-width: 930px) {
   .country-workspace [data-pane='list']:has(~ [data-pane='detail']),
   .country-workspace .resize-handle-h {

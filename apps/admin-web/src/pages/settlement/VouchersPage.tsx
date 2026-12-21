@@ -1,3 +1,4 @@
+import { CatalogueTable } from '../../templates/table/CatalogueTable';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, ConfirmDialog, DropdownMenu, MenuItem, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
@@ -424,92 +425,63 @@ interface Picking {
 /** 凭证一张一行，点开看分录；batch 在场时还能看这一张由哪些业务来的，picking 在场时可以勾选。 */
 function VoucherTable({ vouchers, bookCurrency, batch, picking }: { vouchers: readonly VoucherRecord[]; bookCurrency: string; batch?: string; picking?: Picking }) {
   const [open, setOpen] = useState<number | null>(null);
-  const pickedShown = picking ? vouchers.filter((voucher) => picking.picked.has(voucher.number)).length : 0;
-  const pick = (numbers: readonly number[], on: boolean) => {
-    const next = new Set(picking?.picked);
-    for (const number of numbers) {
-      if (on) next.add(number);
-      else next.delete(number);
-    }
-    picking?.onPick(next);
-  };
   return (
-    <table className="w-full type-body">
-      <thead>
-        <tr>
-          {picking ? (
-            <th className="w-8 py-1 text-left">
-              <input
-                type="checkbox"
-                aria-label="选中列出的全部凭证"
-                checked={pickedShown === vouchers.length}
-                ref={(box) => {
-                  if (box) box.indeterminate = pickedShown > 0 && pickedShown < vouchers.length;
-                }}
-                onChange={(event) => pick(vouchers.map((voucher) => voucher.number), event.target.checked)}
-              />
-            </th>
-          ) : null}
-          <th className={`${headCell} w-16`}>凭证号</th>
-          <th className={`${headCell} w-24`}>日期</th>
-          <th className={`${headCell} w-20`}>种类</th>
-          <th className={headCell}>摘要</th>
-          <th className={headCell}>往来单位</th>
-          <th className={`${headCell} text-right`}>原币</th>
-          <th className={`${headCell} text-right`}>金额（{bookCurrency}）</th>
-          <th className="w-24" />
-        </tr>
-      </thead>
-      <tbody>
-        {vouchers.map((voucher) => [
-          <tr key={voucher.number} className="border-t border-idpxyz-border align-top">
-            {picking ? (
-              <td className="py-1.5">
-                <input
-                  type="checkbox"
-                  aria-label={`选中凭证：${voucher.summary}`}
-                  checked={picking.picked.has(voucher.number)}
-                  onChange={(event) => pick([voucher.number], event.target.checked)}
-                />
-              </td>
-            ) : null}
-            <td className="py-1.5 pr-3 font-mono">{picking && picking.picked.size > 0 ? (picking.numbers.get(voucher.number) ?? '—') : voucher.number}</td>
-            <td className="whitespace-nowrap py-1.5 pr-3">{voucher.date}</td>
-            <td className="py-1.5 pr-3">{voucherKindLabel(voucher.kind)}</td>
-            <td className="py-1.5 pr-3 text-idpxyz-textBright">{voucher.summary}</td>
-            <td className="py-1.5 pr-3">
+    <CatalogueTable
+      name={batch ? 'vouchers.posted' : 'vouchers.preview'}
+      rows={vouchers}
+      rowKey={row => String(row.number)}
+      selection={picking ? {
+        selected: new Set(Array.from(picking.picked, String)),
+        onChange: keys => picking.onPick(new Set(Array.from(keys, Number))),
+        allLabel: '选中列出的全部凭证',
+        label: voucher => '选中凭证：' + voucher.summary,
+      } : undefined}
+      columns={[
+        {
+          id: 'number', header: '凭证号', className: 'font-mono',
+          render: voucher => picking && picking.picked.size > 0 ? (picking.numbers.get(voucher.number) ?? '—') : voucher.number,
+        },
+        { id: 'date', header: '日期', className: 'whitespace-nowrap', render: voucher => voucher.date },
+        { id: 'kind', header: '种类', render: voucher => voucherKindLabel(voucher.kind) },
+        { id: 'summary', header: '摘要', className: 'text-idpxyz-textBright', render: voucher => voucher.summary },
+        {
+          id: 'party', header: '往来单位',
+          render: voucher => (
+            <>
               {voucher.partyName || voucher.party}
               {voucher.partyCode ? <span className="block font-mono type-caption text-idpxyz-textMuted">{voucher.partyCode}</span> : null}
-            </td>
-            <td className={amountCell}>
-              {voucher.currency === bookCurrency ? (
-                '—'
-              ) : (
-                <>
-                  {formatMoney(originalOf(voucher), voucher.currency)}
-                  <span className="block type-caption text-idpxyz-textMuted">汇率 {voucher.rate}</span>
-                </>
-              )}
-            </td>
-            <td className={amountCell}>{formatMoney(voucher.bookMinor, '', bookCurrency)}</td>
-            <td className="py-1 text-right">
-              <Button variant="ghost" size="sm" aria-expanded={open === voucher.number} onClick={() => setOpen(open === voucher.number ? null : voucher.number)}>
-                {open === voucher.number ? '收起' : '看分录'}
-              </Button>
-            </td>
-          </tr>,
-          open === voucher.number ? (
-            <tr key={`${voucher.number}/entries`}>
-              <td colSpan={picking ? 2 : 1} />
-              <td colSpan={7} className="pb-3">
-                <EntryTable voucher={voucher} bookCurrency={bookCurrency} />
-                {batch ? <SourceList batch={batch} voucher={voucher} /> : <p className="mt-1 type-caption text-idpxyz-textMuted">由 {voucher.sources} 条业务合成。</p>}
-              </td>
-            </tr>
-          ) : null,
-        ])}
-      </tbody>
-    </table>
+            </>
+          ),
+        },
+        {
+          id: 'original', header: '原币', right: true, className: 'font-mono tabular-nums',
+          render: voucher => voucher.currency === bookCurrency ? '—' : (
+            <>
+              {formatMoney(originalOf(voucher), voucher.currency)}
+              <span className="block type-caption text-idpxyz-textMuted">汇率 {voucher.rate}</span>
+            </>
+          ),
+        },
+        {
+          id: 'amount', header: '金额（' + bookCurrency + '）', right: true, className: 'font-mono tabular-nums',
+          render: voucher => formatMoney(voucher.bookMinor, '', bookCurrency),
+        },
+        {
+          id: 'entries', header: '分录', right: true,
+          render: voucher => (
+            <Button variant="ghost" size="sm" aria-expanded={open === voucher.number} onClick={() => setOpen(open === voucher.number ? null : voucher.number)}>
+              {open === voucher.number ? '收起' : '看分录'}
+            </Button>
+          ),
+        },
+      ]}
+      detail={voucher => open === voucher.number ? (
+        <>
+          <EntryTable voucher={voucher} bookCurrency={bookCurrency} />
+          {batch ? <SourceList batch={batch} voucher={voucher} /> : <p className="mt-1 type-caption text-idpxyz-textMuted">由 {voucher.sources} 条业务合成。</p>}
+        </>
+      ) : null}
+    />
   );
 }
 

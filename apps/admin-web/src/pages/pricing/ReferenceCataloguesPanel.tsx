@@ -1,3 +1,4 @@
+import { CatalogueTable } from '../../templates/table/CatalogueTable';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { useApprovalEntry } from '../use-operator-grants';
 import { useEffect, useState } from 'react';
@@ -94,89 +95,48 @@ export function ReferenceCataloguesPanel({ mayWrite }: { mayWrite: boolean }) {
             )}
           />
         ) : (
-          <table className="w-full type-body">
-            <thead className="text-left text-idpxyz-textMuted">
-              <tr>
-                <th className="py-1 pr-3 font-normal">目录</th>
-                <th className="py-1 pr-3 font-normal">种类</th>
-                <th className="py-1 pr-3 font-normal">始发地</th>
-                <th className="py-1 pr-3 font-normal">条目</th>
-                <th className="py-1 pr-3 font-normal">生效</th>
-                <th className="py-1 pr-3 font-normal">状态</th>
-              </tr>
-            </thead>
-            <tbody>
-              {answer.body.catalogues.map((record) => {
-                const key = keyOf(record);
-                const status = catalogueReviewStatus(record);
-                return (
-                  <CatalogueRow
-                    key={key}
-                    record={record}
-                    status={status}
-                    open={openKey === key}
-                    mayWrite={mayWrite}
-                    onToggle={() => setOpenKey(openKey === key ? null : key)}
-                    onCorrect={() => setDraft(correctionDraftOf(record))}
-                    onReviewed={load}
-                  />
-                );
-              })}
-            </tbody>
-          </table>
+          <CatalogueTable
+            name="pricing.reference-catalogues"
+            rows={answer.body.catalogues}
+            rowKey={keyOf}
+            onActivate={row => setOpenKey(openKey === keyOf(row) ? null : keyOf(row))}
+            columns={[
+              {
+                id: 'catalogue', header: '目录',
+                render: record => (
+                  <>
+                    <div className="font-medium text-idpxyz-link">{record.catalogueId}</div>
+                    <div className="type-caption text-idpxyz-breadcrumb">版本 {record.catalogueVersion}</div>
+                  </>
+                ),
+              },
+              { id: 'kind', header: '种类', render: row => catalogueKindLabels[row.kind] ?? row.kind },
+              {
+                id: 'origin', header: '始发地',
+                render: row => row.origin.scope === 'POSTAL_PREFIXES'
+                  ? '始发 ' + (row.origin.prefixes ?? []).join('、') : catalogueOriginLabels.INDEPENDENT,
+              },
+              { id: 'entries', header: '条目', render: row => row.entries.length + ' 条（前缀 ' + row.prefixLength + ' 位）' },
+              {
+                id: 'effective', header: '生效',
+                render: row => formatInstant(row.effectiveFrom) + (row.effectiveTo ? ' 至 ' + formatInstant(row.effectiveTo) : ' 起'),
+              },
+              {
+                id: 'status', header: '状态',
+                render: row => {
+                  const status = catalogueReviewStatus(row);
+                  return <StatusPill label={status.label} tone={status.tone} />;
+                },
+              },
+            ]}
+            detail={record => openKey === keyOf(record) ? (
+              <CatalogueDetail record={record} mayWrite={mayWrite}
+                onCorrect={() => setDraft(correctionDraftOf(record))} onReviewed={load} />
+            ) : null}
+          />
         )}
       </div>
     </div>
-  );
-}
-
-function CatalogueRow({
-  record,
-  status,
-  open,
-  mayWrite,
-  onToggle,
-  onCorrect,
-  onReviewed,
-}: {
-  record: ReferenceCatalogueRecord;
-  status: ReturnType<typeof catalogueReviewStatus>;
-  open: boolean;
-  mayWrite: boolean;
-  onToggle: () => void;
-  onCorrect: () => void;
-  onReviewed: () => void;
-}) {
-  const origin =
-    record.origin.scope === 'POSTAL_PREFIXES' ? `始发 ${(record.origin.prefixes ?? []).join('、')}` : catalogueOriginLabels.INDEPENDENT;
-  return (
-    <>
-      <tr className="cursor-pointer border-t border-idpxyz-border hover:bg-idpxyz-inputBg" onClick={onToggle}>
-        <td className="py-1.5 pr-3">
-          <div className="font-medium text-[color:var(--ds-text-link-hover)]">{record.catalogueId}</div>
-          <div className="type-caption text-idpxyz-breadcrumb">版本 {record.catalogueVersion}</div>
-        </td>
-        <td className="py-1.5 pr-3">{catalogueKindLabels[record.kind] ?? record.kind}</td>
-        <td className="py-1.5 pr-3">{origin}</td>
-        <td className="py-1.5 pr-3">
-          {record.entries.length} 条（前缀 {record.prefixLength} 位）
-        </td>
-        <td className="py-1.5 pr-3">
-          {formatInstant(record.effectiveFrom)}
-          {record.effectiveTo ? ` 至 ${formatInstant(record.effectiveTo)}` : ' 起'}
-        </td>
-        <td className="py-1.5 pr-3">
-          <StatusPill label={status.label} tone={status.tone} />
-        </td>
-      </tr>
-      {open ? (
-        <tr>
-          <td colSpan={6} className="pb-3">
-            <CatalogueDetail record={record} mayWrite={mayWrite} onCorrect={onCorrect} onReviewed={onReviewed} />
-          </td>
-        </tr>
-      ) : null}
-    </>
   );
 }
 

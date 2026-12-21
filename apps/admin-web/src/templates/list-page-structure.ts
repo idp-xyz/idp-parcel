@@ -24,10 +24,7 @@ export interface RowInteractionInputs {
 }
 
 export interface RowInteraction {
-  /**
-   * 行进不进 Tab 序。接了 onRowOpen（键盘要能「开」）或 inspector（键盘要能把行送进检查器）才给 0；都没接就不给，
-   * 只接 onRowClick 的页行属性不变。不用正数：正数会抢整页的 Tab 顺序。
-   */
+  /** 有单击、打开或检查器动作的行才占用一个 Tab 停靠位。 */
   tabIndex: 0 | undefined;
   /** 任一行回调存在即可点（指针样式）：双击本身也是指针动作。 */
   clickable: boolean;
@@ -39,15 +36,12 @@ export interface RowInteraction {
  */
 export function rowInteraction(inputs: RowInteractionInputs): RowInteraction {
   return {
-    tabIndex: inputs.open || inputs.inspect ? 0 : undefined,
+    tabIndex: inputs.click || inputs.open || inputs.inspect ? 0 : undefined,
     clickable: inputs.click || inputs.open,
   };
 }
 
-/**
- * 键盘上等价双击的键。只认 Enter（KeyboardEvent.key；小键盘回车的 key 也是 Enter）：Space 在滚动容器里是翻页键、
- * 方向键留给浏览器滚动，行不能吞它们。
- */
+// 行本身的 Enter 优先打开对象，只有单击动作时执行该动作。
 export function rowKeyOpens(key: string): boolean {
   return key === 'Enter';
 }

@@ -10,10 +10,12 @@ export const checkboxClass = 'accent-idpxyz-accent';
 // 表头复选。indeterminate 只是 DOM 属性、不是 HTML 特性，React 声明不了它，只能在提交后对着节点设；
 // checked 只在「全」时为真——「部分」既不算勾也不算空，由 indeterminate 表达。
 export function PageSelectAllCheckbox({
+  label = '选择本页全部',
   state,
   disabled,
   onToggle,
 }: {
+  label?: string;
   state: PageSelectionState;
   disabled: boolean;
   onToggle: () => void;
@@ -27,7 +29,7 @@ export function PageSelectAllCheckbox({
       ref={ref}
       type="checkbox"
       className={checkboxClass}
-      aria-label="选择本页全部"
+      aria-label={label}
       checked={state === 'all'}
       disabled={disabled}
       onChange={onToggle}
