@@ -266,6 +266,8 @@ type ActionAdmissionJudgementRecord struct {
 	Zones      []AdmissionZoneRecord
 	Findings   []AdmissionFindingRecord
 	JudgedAt   time.Time
+	// Closure 为 nil 即没有人了结过这一份。
+	Closure *domain.ActionAdmissionClosure
 }
 
 // ActionAdmissionJudgementRead 按租户上列判断册，缺省最近的在前；按对象（包裹或申报单元）收窄是 object 筛选维
@@ -281,7 +283,8 @@ type ActionAdmissionJudgementRead interface {
 
 // UnadmittedObjects 是「卡关」那一问的答案：每个对象只看动作时点最晚的那一刻，那一刻上每一次请求取它当前的答复（同一请求重判过的
 // 取最晚那份），其中只要有一份不让动作过门（domain.AdmissionAnswer.Admits 为假），这个对象就卡在关务门禁上、等人处理，只计一次。来源变化不后台重算，放行到了而没人
-// 再过门的对象仍在这里——过门要人再问一次，这正是它还在等的那件事。
+// 再过门的对象仍在这里——过门要人再问一次，这正是它还在等的那件事。人了结过的那一份（ActionAdmissionClosureStore）不再算进来；
+// 之后同一对象另有不过门的新判断，照样回到这里。
 //
 // Count 是这样的对象的全部件数——整个队列的积压，不受页大小截断，也不随筛选与 q 变（该票 spec「已带计数与 truncated 的待办队列保留这两格」）；Result 是按查询取的
 // 一页，每个对象一份（最晚那一刻上不过门的当前答复里最重的那份），它的 Total 才是同一组条件下的件数。首页只拿件数，列表页

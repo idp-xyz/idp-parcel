@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
@@ -58,7 +59,17 @@ func notGuardedCustoms() *customsHandoverGateDouble {
 
 func handoverGateReader(t *testing.T, registry *handoverRegistryDouble, customs ports.HandoverGateView) *application.HandoverGateReader {
 	t.Helper()
-	reader, err := application.NewHandoverGateReader(application.HandoverGateReadDeps{Handovers: registry, Customs: customs})
+	return unitAwareGateReader(t, registry, &departureMembershipsDouble{}, customs)
+}
+
+func unitAwareGateReader(
+	t *testing.T,
+	registry *handoverRegistryDouble,
+	members ports.ConsolidationMembershipView,
+	customs ports.HandoverGateView,
+) *application.HandoverGateReader {
+	t.Helper()
+	reader, err := application.NewHandoverGateReader(application.HandoverGateReadDeps{Handovers: registry, Members: members, Customs: customs})
 	if err != nil {
 		t.Fatalf("交出门禁读数：%v", err)
 	}
@@ -457,10 +468,80 @@ func TestAMisplacedHandoverGateReadingIsAWiringError(t *testing.T) {
 
 // Covers: 构造期拒缺件——漏装的一口不等到第一次交出才演成一串读不动。
 func TestTheHandoverGateReaderRefusesMissingPorts(t *testing.T) {
-	if _, err := application.NewHandoverGateReader(application.HandoverGateReadDeps{Customs: notGuardedCustoms()}); err == nil {
-		t.Fatalf("缺交接登记册也构造成了")
+	members := &departureMembershipsDouble{}
+	for name, deps := range map[string]application.HandoverGateReadDeps{
+		"缺交接登记册":  {Members: members, Customs: notGuardedCustoms()},
+		"缺集运成员关系": {Handovers: newHandoverRegistry(), Customs: notGuardedCustoms()},
+		"缺关务那一口":  {Handovers: newHandoverRegistry(), Members: members},
+	} {
+		if _, err := application.NewHandoverGateReader(deps); err == nil {
+			t.Fatalf("%s也构造成了", name)
+		}
 	}
-	if _, err := application.NewHandoverGateReader(application.HandoverGateReadDeps{Handovers: newHandoverRegistry()}); err == nil {
-		t.Fatalf("缺关务那一口也构造成了")
+}
+
+// Covers: ADR-0225 决定一至四的交出一侧——交出的是一箱：成员关系按交接的业务时间问，箱本身不问关务，箱里各件（箱套箱一层层展开）以
+// 同一份交出意图逐件问，整格取最重的一格；登记照常落册、读数带着成员那几格。更正成`已交接`的那一版走同一条路。
+func TestAHandedOverUnitIsAskedThroughItsMembers(t *testing.T) {
+	fixture := newHandoverFixture(t)
+	members := &departureMembershipsDouble{units: map[string][]ports.ConsolidationMember{
+		"parcel-1": {parcelMember(t, "hu-1", "boxed-1"), nestedMember(t, "inner-1")},
+		"inner-1":  {parcelMember(t, "hu-2", "boxed-2")},
+	}}
+	customs := &customsHandoverGateDouble{answer: domain.GateUndecided}
+	command := releasedAtGate(t, "SYN-NODE-SIN-HUB")
+
+	reading, err := unitAwareGateReader(t, fixture.registry, members, customs).ReadRegistration(t.Context(), command)
+	if err != nil {
+		t.Fatalf("读数：%v", err)
+	}
+	var asked []string
+	for _, query := range customs.queries {
+		asked = append(asked, query.Object.String())
+		if query.Node.String() != "SYN-NODE-SZX-GATE" || query.Onward.String() != "SYN-NODE-SIN-HUB" || !query.At.Equal(handoverJudgedTime) {
+			t.Fatalf("成员那一问的交出意图 = %+v", query)
+		}
+	}
+	slices.Sort(asked)
+	if !slices.Equal(asked, []string{"boxed-1", "boxed-2"}) {
+		t.Fatalf("问关务的对象 = %v，箱本身不问、箱里两件各问一次", asked)
+	}
+	for _, query := range members.queries {
+		if !query.At.Equal(handoverJudgedTime) {
+			t.Fatalf("成员关系按 %s 问，要取交接的业务时间", query.At)
+		}
+	}
+	result, err := fixture.handler.RegisterWithGateReading(t.Context(), command, reading)
+	wantOutcome(t, result.Outcome(), err, application.HandoverRegistered)
+	recorded := recordedReading(t, result)
+	finding, _ := recorded.Finding()
+	if _, unit := finding.ConsolidationUnit(); !unit || recorded.Answer() != domain.GateUndecided || len(recorded.MemberFindings()) != 3 {
+		t.Fatalf("落册的读数 = %s，成员 %d 格", recorded.Answer(), len(recorded.MemberFindings()))
+	}
+}
+
+// Covers: ADR-0225 决定一、三的交出一侧——说不出交出的是不是一箱时记读不动、不按包裹问关务；那一刻不装任何东西的箱答未决，也不问。
+func TestAUnitThatCannotBeExpandedIsNotAskedAsAParcel(t *testing.T) {
+	for name, attempt := range map[string]struct {
+		members *departureMembershipsDouble
+		want    domain.GateAnswer
+		cause   string
+	}{
+		"成员关系读不动": {&departureMembershipsDouble{errors: map[string]bool{"parcel-1": true}}, domain.GateUnreadable, "CONSOLIDATION_MEMBERSHIP_UNAVAILABLE"},
+		"空箱": {&departureMembershipsDouble{units: map[string][]ports.ConsolidationMember{"parcel-1": nil}},
+			domain.GateUndecided, "CONSOLIDATION_UNIT_WITHOUT_MEMBERS"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			customs := notGuardedCustoms()
+			reading, err := unitAwareGateReader(t, newHandoverRegistry(), attempt.members, customs).
+				ReadRegistration(t.Context(), releasedAtGate(t, "SYN-NODE-SIN-HUB"))
+			if err != nil {
+				t.Fatalf("读数：%v", err)
+			}
+			finding, _ := reading.Finding()
+			if reading.Answer() != attempt.want || len(finding.Bases()) != 1 || finding.Bases()[0].Cause != attempt.cause || len(customs.queries) != 0 {
+				t.Fatalf("读数 = %s %+v，问了关务 %d 次", reading.Answer(), finding.Bases(), len(customs.queries))
+			}
+		})
 	}
 }

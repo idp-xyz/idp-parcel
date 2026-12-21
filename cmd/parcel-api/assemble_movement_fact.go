@@ -112,15 +112,7 @@ func buildDepartureGateReader(db *bentopg.DB) (*tfapp.DepartureGateReader, error
 	if err != nil {
 		return nil, fmt.Errorf("departure gate reader: %w", err)
 	}
-	memberships, err := nopostgres.NewConsolidationMembershipsAt(db)
-	if err != nil {
-		return nil, fmt.Errorf("departure gate reader: consolidation memberships: %w", err)
-	}
-	identities, err := nopostgres.NewIntakeIdentities(db)
-	if err != nil {
-		return nil, fmt.Errorf("departure gate reader: intake identities: %w", err)
-	}
-	members, err := tfnode.NewConsolidationMembershipView(memberships, identities)
+	members, err := buildConsolidationMembershipView(db)
 	if err != nil {
 		return nil, fmt.Errorf("departure gate reader: %w", err)
 	}
@@ -131,4 +123,18 @@ func buildDepartureGateReader(db *bentopg.DB) (*tfapp.DepartureGateReader, error
 		Members:   members,
 		Customs:   customs,
 	})
+}
+
+// buildConsolidationMembershipView 装门禁读数问集运成员关系的那一口：节点作业按时点答的成员关系与收寄身份。出发与交出两种读数
+// 取同一份，成员关系与身份的读法不会在两种读数之间漂开。
+func buildConsolidationMembershipView(db *bentopg.DB) (*tfnode.ConsolidationMembershipView, error) {
+	memberships, err := nopostgres.NewConsolidationMembershipsAt(db)
+	if err != nil {
+		return nil, fmt.Errorf("consolidation memberships: %w", err)
+	}
+	identities, err := nopostgres.NewIntakeIdentities(db)
+	if err != nil {
+		return nil, fmt.Errorf("intake identities: %w", err)
+	}
+	return tfnode.NewConsolidationMembershipView(memberships, identities)
 }

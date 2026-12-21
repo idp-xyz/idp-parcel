@@ -128,6 +128,22 @@ type ActionAdmissionJudgementStore interface {
 	) (time.Time, bool, error)
 }
 
+// ActionAdmissionRequest 是册上一份判断当时被问的那一次：对象、动作意图与动作时点。
+type ActionAdmissionRequest struct {
+	Object domain.DeclaredParcelReference
+	Intent domain.ActionIntent
+	At     time.Time
+}
+
+// ActionAdmissionRequestView 按判断标识读回当时那一问，供人把同一问再问一遍。found 为假即册上没有这份判断。
+type ActionAdmissionRequestView interface {
+	FindActionAdmissionRequest(
+		ctx context.Context,
+		tenant domain.TenantID,
+		judgementID string,
+	) (ActionAdmissionRequest, bool, error)
+}
+
 // actionAdmissionJudgementPrefix 是准入判断标识的类别段。
 const actionAdmissionJudgementPrefix = "AADJ"
 
@@ -165,4 +181,18 @@ func ActionAdmissionJudgementID(tenant domain.TenantID, judgement domain.ActionA
 	lines = append(lines, "answer="+judgement.Answer().String())
 	digest := sha256.Sum256([]byte(strings.Join(lines, "\x00")))
 	return actionAdmissionJudgementPrefix + "-" + hex.EncodeToString(digest[:16])
+}
+
+// ActionAdmissionClosureStore 记下人对一份没过门的判断的了结。只建立不更新，一份判断至多一条；判断册的原行不动。
+type ActionAdmissionClosureStore interface {
+	// FindActionAdmissionAnswer 交回册上那份判断的整次答复；found 为假即册上没有。
+	FindActionAdmissionAnswer(ctx context.Context, tenant domain.TenantID, judgementID string) (domain.AdmissionAnswer, bool, error)
+	// SaveActionAdmissionClosure 的 saved 为假即已有人了结过，本次没有写入。
+	SaveActionAdmissionClosure(
+		ctx context.Context,
+		tenant domain.TenantID,
+		judgementID string,
+		closure domain.ActionAdmissionClosure,
+	) (saved bool, err error)
+	FindActionAdmissionClosure(ctx context.Context, tenant domain.TenantID, judgementID string) (domain.ActionAdmissionClosure, bool, error)
 }

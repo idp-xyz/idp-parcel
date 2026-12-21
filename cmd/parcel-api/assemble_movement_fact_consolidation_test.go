@@ -264,3 +264,48 @@ func TestNestedAndEmptyUnitsAreReadThroughTheirMembers(t *testing.T) {
 		t.Fatalf("成员身份不成立的袋 = %s %+v", unresolved.Answer(), unresolved.Bases())
 	}
 }
+
+// Covers: ADR-0225 的交出一侧真库半边——跨关务区域交出一箱：箱本身不进关务判断册，箱里每一件各有一条交出判断；两件都不在案卷里，整格
+// 未决，明细带着箱与两件成员。改之前问的是箱本身，关务按包裹认不出它，那一条判断永远答不出、也没有哪件包裹可以去补案。
+func TestAnOutboundUnitHandoverIsJudgedParcelByParcel(t *testing.T) {
+	line := newDepartureLine(t)
+	line.openUnit("SYN-BOX-OUT")
+	line.receive("SYN-HU-OUT-1", "SYN-PARCEL-OUT-1")
+	line.receive("SYN-HU-OUT-2", "SYN-PARCEL-OUT-2")
+	line.putIn("SYN-BOX-OUT", "SYN-HU-OUT-1")
+	line.putIn("SYN-BOX-OUT", "SYN-HU-OUT-2")
+	line.handOverDeclaring("SYN-SEG-BOX-OUT", "SYN-BOX-OUT", "SYN-NODE-SZX-GATE", "SYN-NODE-SIN-HUB")
+
+	var asked []string
+	if err := line.pool.QueryRow(t.Context(),
+		`SELECT array_agg(object_ref ORDER BY object_ref) FROM customs_compliance.action_admission_judgement
+		  WHERE tenant_id = $1 AND intent_kind = 'HANDOVER'`, departureLineTenant).Scan(&asked); err != nil {
+		t.Fatalf("读关务判断册：%v", err)
+	}
+	if !slices.Equal(asked, []string{"SYN-PARCEL-OUT-1", "SYN-PARCEL-OUT-2"}) {
+		t.Fatalf("关务判断册里的交出判断 = %v，要箱里每件一条、箱本身没有", asked)
+	}
+	var answer string
+	var raw []byte
+	if err := line.pool.QueryRow(t.Context(),
+		`SELECT gate_reading, gate_reading_detail FROM transport_fulfillment.transport_handover
+		  WHERE tenant_id = $1 AND object_ref = 'SYN-BOX-OUT'`, departureLineTenant).Scan(&answer, &raw); err != nil {
+		t.Fatalf("读交接的读数：%v", err)
+	}
+	var detail struct {
+		Finding struct {
+			Members []string `json:"members"`
+		} `json:"finding"`
+		MemberFindings []struct {
+			Object string `json:"object"`
+			Answer string `json:"answer"`
+		} `json:"memberFindings"`
+	}
+	if err := json.Unmarshal(raw, &detail); err != nil {
+		t.Fatalf("明细：%v", err)
+	}
+	if answer != "UNDECIDED" || !slices.Equal(detail.Finding.Members, []string{"SYN-PARCEL-OUT-1", "SYN-PARCEL-OUT-2"}) ||
+		len(detail.MemberFindings) != 2 || detail.MemberFindings[0].Answer != "UNDECIDED" {
+		t.Fatalf("交接的读数 = %s %s", answer, raw)
+	}
+}

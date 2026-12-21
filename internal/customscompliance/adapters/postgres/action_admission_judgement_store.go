@@ -28,7 +28,10 @@ func NewActionAdmissionJudgements(db *bentopg.DB) (*ActionAdmissionJudgements, e
 	return &ActionAdmissionJudgements{db: db}, nil
 }
 
-var _ ports.ActionAdmissionJudgementStore = (*ActionAdmissionJudgements)(nil)
+var (
+	_ ports.ActionAdmissionJudgementStore = (*ActionAdmissionJudgements)(nil)
+	_ ports.ActionAdmissionRequestView    = (*ActionAdmissionJudgements)(nil)
+)
 
 type admissionZoneRow struct {
 	Node       string `json:"node"`
@@ -152,4 +155,67 @@ func (store *ActionAdmissionJudgements) FindActionAdmissionJudgedAt(
 		return time.Time{}, false, fmt.Errorf("find action admission judgement: %w", err)
 	}
 	return judgedAt.UTC(), true, nil
+}
+
+// FindActionAdmissionRequest 把一行判断的请求那几格重建成领域值。重建不出来就是册上有坏行，作错误交出，不当作没有这份判断。
+func (store *ActionAdmissionJudgements) FindActionAdmissionRequest(
+	ctx context.Context,
+	tenant domain.TenantID,
+	judgementID string,
+) (ports.ActionAdmissionRequest, bool, error) {
+	fail := func(err error) (ports.ActionAdmissionRequest, bool, error) {
+		return ports.ActionAdmissionRequest{}, false, fmt.Errorf("find action admission request: %w", err)
+	}
+	querier, err := store.db.ReadExecutor(ctx)
+	if err != nil {
+		return fail(err)
+	}
+	var (
+		object, kind, node string
+		onward             *string
+		at                 time.Time
+	)
+	err = querier.QueryRow(ctx,
+		`SELECT object_ref, intent_kind, node_ref, onward_node_ref, action_at
+		   FROM customs_compliance.action_admission_judgement
+		  WHERE tenant_id = $1 AND judgement_id = $2`,
+		tenant.String(), judgementID,
+	).Scan(&object, &kind, &node, &onward, &at)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ports.ActionAdmissionRequest{}, false, nil
+	}
+	if err != nil {
+		return fail(err)
+	}
+	request := ports.ActionAdmissionRequest{At: at.UTC()}
+	if request.Object, err = domain.NewDeclaredParcelReference(object); err != nil {
+		return fail(err)
+	}
+	if request.Intent, err = rebuiltActionIntent(kind, node, onward); err != nil {
+		return fail(err)
+	}
+	return request, true, nil
+}
+
+func rebuiltActionIntent(kind, node string, onward *string) (domain.ActionIntent, error) {
+	at, err := domain.NewNetworkNodeReference(node)
+	if err != nil {
+		return domain.ActionIntent{}, err
+	}
+	var next domain.NetworkNodeReference
+	if onward != nil {
+		if next, err = domain.NewNetworkNodeReference(*onward); err != nil {
+			return domain.ActionIntent{}, err
+		}
+	}
+	switch kind {
+	case domain.DepartureIntent.String():
+		return domain.NewDepartureIntent(at, next)
+	case domain.HandoverIntent.String():
+		return domain.NewHandoverIntent(at, next)
+	case domain.DeliveryIntent.String():
+		return domain.NewDeliveryIntent(at)
+	default:
+		return domain.ActionIntent{}, fmt.Errorf("intent kind %q is outside its vocabulary", kind)
+	}
 }

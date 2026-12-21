@@ -161,43 +161,45 @@ func TestAPoisonedWithdrawalReleaseStillCommitsTheWithdrawal(t *testing.T) {
 	}
 }
 
-// Covers: 停在`等待受控补充`、占用已随暂停释放的那一版若被再驱一拍，链在形成决定之前就停：控制那一步按同一请求身份重施加，
-// settlement-accounting 交回那笔已释放的冻结，PS 侧译不出它，财务控制那一步响亮上抛（票 code/71「控制端口同此」，ADR-0081
-// 决定三）——不折成`财务控制不可用`内部重试到失败预算耗尽，也不会在一笔已释放的冻结上形成接受；整轮回滚，等待态与冻结原样。
-func TestARedrivenPausedVersionStopsAtTheReleasedFreeze(t *testing.T) {
-	fixture, release, adapter := poisonedFixture(t)
-	ctx := t.Context()
-	release.inner = adapter
-	firstVersion := fixture.requestID.String() + "/SYN-VER-01"
+// Covers: 停在`等待受控补充`的那一版若被再驱一拍，链不再判它：不会在一笔已释放的冻结上形成接受，也不会拿那笔冻结重施加控制、把
+// 译不回来的答复一直重投。停住时已放掉的那一笔原样；停住时没放成的，借这一拍放掉。两种都答仍在等客户，等待态原样。
+func TestARedrivenPausedVersionIsNotJudgedAgainButItsHoldIsReleased(t *testing.T) {
+	for name, failuresAtPause := range map[string]int{"停住时已放掉": 0, "停住时没放成": 1} {
+		t.Run(name, func(t *testing.T) {
+			fixture, release, adapter := poisonedFixture(t)
+			ctx := t.Context()
+			release.inner, release.failuresLeft = adapter, failuresAtPause
+			firstVersion := fixture.requestID.String() + "/SYN-VER-01"
 
-	fixture.pauseFirstVersion(t, ctx)
-	if got := fixture.freeze(t, ctx, firstVersion); got.status != 2 {
-		t.Fatalf("暂停之后首版冻结 = %+v, want 已释放", got)
-	}
+			fixture.pauseFirstVersion(t, ctx)
+			if got := fixture.freeze(t, ctx, firstVersion); (got.status == 2) != (failuresAtPause == 0) {
+				t.Fatalf("暂停之后首版冻结 = %+v，停住时失败 %d 次", got, failuresAtPause)
+			}
 
-	var result psapplication.AdvanceAcceptanceChainResult
-	err := fixture.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
-		var err error
-		result, err = fixture.chain.Handle(txCtx, psapplication.AdvanceAcceptanceChainCommand{
-			Identity:          fixture.identity,
-			ShipmentRequestID: fixture.requestID,
-			SubmissionVersion: mustPS(t, psdomain.NewSubmissionVersionID, "SYN-VER-01"),
-			DeclaredParcelIDs: []psdomain.DeclaredParcelID{mustPS(t, psdomain.NewDeclaredParcelID, "SYN-PARCEL-01")},
+			var result psapplication.AdvanceAcceptanceChainResult
+			mustWithinTX(t, fixture.transactor, ctx, func(txCtx context.Context) error {
+				var err error
+				result, err = fixture.chain.Handle(txCtx, psapplication.AdvanceAcceptanceChainCommand{
+					Identity:          fixture.identity,
+					ShipmentRequestID: fixture.requestID,
+					SubmissionVersion: mustPS(t, psdomain.NewSubmissionVersionID, "SYN-VER-01"),
+					DeclaredParcelIDs: []psdomain.DeclaredParcelID{mustPS(t, psdomain.NewDeclaredParcelID, "SYN-PARCEL-01")},
+				})
+				return err
+			})
+			if result.Outcome() != psapplication.AcceptanceChainUndecided || result.PendingReason() != psapplication.CustomerSupplementPending {
+				t.Fatalf("再驱 outcome = %q reason = %q, want 仍在等客户", result.Outcome(), result.PendingReason())
+			}
+			after := fixture.mustLoadRequest(t, ctx)
+			if after.State() != psdomain.ShipmentRequestSubmitted {
+				t.Fatalf("再驱之后状态 = %q, want SUBMITTED", after.State())
+			}
+			if waiting, present := after.AcceptanceDecisionTask().WaitingOn(); !present || waiting != psdomain.ResumeByCustomerSupplement {
+				t.Fatalf("等待态 = %v（present=%v）, want 仍为 CUSTOMER_SUPPLEMENT", waiting, present)
+			}
+			if got := fixture.freeze(t, ctx, firstVersion); got.status != 2 {
+				t.Fatalf("再驱之后首版冻结 = %+v, want 已释放", got)
+			}
 		})
-		return err
-	})
-	if !errors.Is(err, psports.ErrUntranslatableProviderAnswer) {
-		t.Fatalf("err = %v（outcome = %q stage = %q reason = %q）, want 包着 ErrUntranslatableProviderAnswer 的错误——译不动的答复"+
-			"折成内部重试会一直重投到失败预算耗尽", err, result.Outcome(), result.Stage(), result.PendingReason())
-	}
-	after := fixture.mustLoadRequest(t, ctx)
-	if after.State() != psdomain.ShipmentRequestSubmitted {
-		t.Fatalf("再驱之后状态 = %q, want SUBMITTED", after.State())
-	}
-	if waiting, present := after.AcceptanceDecisionTask().WaitingOn(); !present || waiting != psdomain.ResumeByCustomerSupplement {
-		t.Fatalf("等待态 = %v（present=%v）, want 仍为 CUSTOMER_SUPPLEMENT", waiting, present)
-	}
-	if got := fixture.freeze(t, ctx, firstVersion); got.status != 2 {
-		t.Fatalf("再驱之后首版冻结 = %+v, want 仍为已释放", got)
 	}
 }

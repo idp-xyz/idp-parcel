@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import type { PendingCaseParcelBody, PendingCaseParcelsResponseBody } from './api';
-import { pendingCaseEmpty, pendingCaseRows, pendingCaseSummary } from './pending-case-rows';
+import { endedCaseSummary, pendingCaseEmpty, pendingCaseRows, pendingCaseSummary } from './pending-case-rows';
 import { customsDecisionPrefill } from './decision-forms';
 
 const exportSide: PendingCaseParcelBody = {
@@ -33,8 +33,10 @@ function body(
   requiredRules = 3,
   truncated = false,
   olderUnscanned = false,
+  endedParcels: PendingCaseParcelBody[] = [],
+  endedCount = endedParcels.length,
 ): PendingCaseParcelsResponseBody {
-  return { outcome: 'PENDING_CASE_PARCELS_LISTED', requiredRules, truncated, olderUnscanned, parcels };
+  return { outcome: 'PENDING_CASE_PARCELS_LISTED', requiredRules, truncated, olderUnscanned, parcels, endedCount, endedParcels };
 }
 
 test('一侧一条规则一行：运单号、包裹号、哪一侧、两国与辖区程序都在行上', () => {
@@ -89,10 +91,33 @@ test('空态分开「没登规则」「更早的没查」与「都建了」', ()
   equal(pendingCaseEmpty(null).title, '没有待建的清关单');
 
   const unscanned = pendingCaseEmpty(body([], 2, true, true));
-  equal(unscanned.title, '最近受理的一批跨境运单都已建清关单');
+  equal(unscanned.title, '最近受理的一批里没有待建的清关单');
   equal(
     unscanned.description,
-    '只查了最近受理的一批，凡登了要建清关单的那一侧都已经建了；更早受理的没有再查，那几件若还没建，到「运营决定」签用「建立清关单」按包裹号建。',
+    '只查了最近受理的一批，其中还没走完、登了要建清关单的那一侧都已经建了；更早受理的没有再查，那几件若还没建，到「运营决定」签用「建立清关单」按包裹号建。',
   );
   equal(unscanned.description.includes('都已经建了清关单。'), false);
+});
+
+test('已走完没建过单的那一组：行上写怎么走完的、什么时候，建单按钮带的格不变；摘要与空态都不把它说成待建', () => {
+  const ended: PendingCaseParcelBody = { ...exportSide, finalOutcome: 'EFFECTIVE_DELIVERY', finalAt: '2026-12-15T08:00:00Z' };
+  const [row] = pendingCaseRows([ended]);
+  equal(row.values.finalOutcome, '已签收');
+  for (const finalOutcome of ['REGULATORY_DISPOSITION_EXECUTED', 'LABEL_SERVICE_OUTCOME', 'LABEL_SERVICE_FAILURE']) {
+    const [other] = pendingCaseRows([{ ...ended, finalOutcome }]);
+    equal(other.values.finalOutcome === finalOutcome, false, finalOutcome);
+  }
+  equal(row.values.finalAt === '', false);
+  equal(customsDecisionPrefill(row)['case-establishment']?.parcels, 'SYN-PCL-01');
+
+  equal(endedCaseSummary(body([], 1, false, false, [ended])), '1 侧已走完、没建过清关单');
+  equal(endedCaseSummary(body([], 1, false, false, [ended], 9)), '9 侧已走完、没建过清关单 · 这里列最近走完的 1 侧');
+  equal(pendingCaseSummary(body([exportSide], 1, false, false, [ended])), '1 件包裹 · 1 侧待建 · 要建清关单的规则 1 条');
+  const empty = pendingCaseEmpty(body([], 1, false, false, [ended], 9));
+  equal(empty.title, '没有待建的清关单');
+  equal(empty.description.includes('另有 9 侧已经走完'), true);
+
+  // 只扫了最近一批时，走完的那几侧照样要说到，两处都不把它们说成全部。
+  equal(pendingCaseEmpty(body([], 1, true, true, [ended], 9)).description.includes('另有 9 侧已经走完'), true);
+  equal(endedCaseSummary(body([], 1, true, true, [ended], 1)), '最近受理的一批里，1 侧已走完、没建过清关单');
 });

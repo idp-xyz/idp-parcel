@@ -104,11 +104,14 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   CUSTOMS_MOVEMENT: info('关区转运'),
   CUSTOMS_CLEARED: good('已放行'),
   EXCEPTION: bad('异常'),
-  // 终局责任结果（parcel-shipment 终局规则的四值）：有效送达对一线就是签收。
+  // 终局责任结果（parcel-shipment 的终局来源结果）：有效送达对一线就是签收。
   EFFECTIVE_DELIVERY: good('已签收'),
   RETURN_COMPLETED: muted('已退回'),
   SERVICE_TERMINATED: bad('服务终止'),
   REGULATORY_DISPOSITION: bad('监管处置'),
+  REGULATORY_DISPOSITION_EXECUTED: bad('监管处置'),
+  LABEL_SERVICE_OUTCOME: muted('面单服务已结束'),
+  LABEL_SERVICE_FAILURE: bad('面单没出成'),
 
   // —— 物流动态 · 各源事实类型（源上下文拥有的开放词表，参考译法）——
   'final-outcome-adopted': good('已完结'),

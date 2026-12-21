@@ -13,6 +13,7 @@ var _ ports.CrossBorderAcceptedParcelListing = (*ShipmentRequests)(nil)
 
 // ListCrossBorderAcceptedParcelsNewestFirst 实现 ports.CrossBorderAcceptedParcelListing。成员取 declared_parcel_ids 投影列（与按包裹反查同一列），
 // 国家取快照里当前提交版本的地址要素——要素值原样落库，比较前去空白、转大写，免得「cn」与「CN」被当成两国。
+// 承运商首次有效收寄形成的面单服务终局不当作走完：面单服务到此为止，货才刚交出去。
 func (repository *ShipmentRequests) ListCrossBorderAcceptedParcelsNewestFirst(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -48,9 +49,21 @@ func (repository *ShipmentRequests) ListCrossBorderAcceptedParcelsNewestFirst(
 		      WHERE r.tenant_id = $1
 		        AND r.state = $2)
 		 SELECT a.shipment_request_id, a.document_number, a.customer_account_id, p.parcel,
-		        a.sender_country, a.delivery_country, a.submitted_at
+		        a.sender_country, a.delivery_country, a.submitted_at,
+		        f.outcome_kind, f.occurred_at,
+		        f.parcel_id IS NULL AND EXISTS (
+		            SELECT 1
+		              FROM parcel_shipment.parcel_cancellation c
+		             WHERE c.tenant_id = $1
+		               AND c.parcel_id = p.parcel
+		               AND `+effectiveCancellation+`)
 		   FROM accepted a
 		  CROSS JOIN LATERAL unnest(a.declared_parcel_ids) AS p(parcel)
+		   LEFT JOIN parcel_shipment.final_outcome f
+		          ON f.tenant_id = $1
+		         AND f.parcel_id = p.parcel
+		         AND f.is_current
+		         AND NOT (f.outcome_kind = $7 AND NOT starts_with(f.execution_ref, $8))
 		  WHERE a.sender_country <> ''
 		    AND a.delivery_country <> ''
 		    AND a.sender_country <> a.delivery_country
@@ -59,6 +72,7 @@ func (repository *ShipmentRequests) ListCrossBorderAcceptedParcelsNewestFirst(
 		  ORDER BY a.submitted_at DESC, a.shipment_request_id DESC, p.parcel DESC
 		  LIMIT $6`,
 		tenant.String(), uint8(domain.ShipmentRequestAccepted), beforeAt, beforeRequest, beforeParcel, limit,
+		domain.LabelServiceOutcome.String(), domain.LabelClosureEvidenceScheme,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list cross-border accepted parcels: %w", err)
@@ -66,14 +80,25 @@ func (repository *ShipmentRequests) ListCrossBorderAcceptedParcelsNewestFirst(
 	defer rows.Close()
 	listed := make([]ports.CrossBorderAcceptedParcel, 0, limit)
 	for rows.Next() {
-		var row ports.CrossBorderAcceptedParcel
+		var (
+			row     ports.CrossBorderAcceptedParcel
+			outcome *string
+			finalAt *time.Time
+		)
 		if err := rows.Scan(
 			&row.ShipmentRequestID, &row.DocumentNumber, &row.CustomerAccount, &row.Parcel,
 			&row.SenderCountry, &row.DeliveryCountry, &row.SubmittedAt,
+			&outcome, &finalAt, &row.Cancelled,
 		); err != nil {
 			return nil, fmt.Errorf("list cross-border accepted parcels: %w", err)
 		}
 		row.SubmittedAt = row.SubmittedAt.UTC()
+		if outcome != nil {
+			row.FinalOutcome = *outcome
+		}
+		if finalAt != nil {
+			row.FinalAt = finalAt.UTC()
+		}
 		listed = append(listed, row)
 	}
 	if err := rows.Err(); err != nil {

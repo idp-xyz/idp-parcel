@@ -90,6 +90,14 @@ test('卡关与配置没配完分开数', () => {
   deepEqual(customsNotConfiguredTally(body), { total: 2, since: [ago(48), ago(40)] });
 });
 
+test('卡了多久从那次动作起算，重新检查过不从头计；动作还没到的从判断起算', () => {
+  const judgements = [
+    { answer: 'BLOCKED', actionAt: ago(300), judgedAt: ago(1) },
+    { answer: 'BLOCKED', actionAt: ago(-24), judgedAt: ago(2) },
+  ];
+  deepEqual(customsHeldTally({ unadmittedCount: 2, judgements }), { total: 2, since: [ago(300), ago(2)] });
+});
+
 // Covers: 一张对账单从它最早那项没了结的异议算起；已了结的异议不算。
 test('对账单从最早的未了结异议算起', () => {
   const tally = disputedStatementTally({

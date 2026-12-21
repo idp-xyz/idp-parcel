@@ -136,6 +136,50 @@ func TestAWithdrawnRequestIsNotJudgedAgain(t *testing.T) {
 	}
 }
 
+// Covers: ADR-0106 决定三、ADR-0132 决定一——停在`等待受控补充`的那一版不会再被判，只由客户的新提交版本续办。同一版的「委托已提交」
+// 信封此后再投（停放的那一份被重新投递），三步都不走、不再占一次资金、聚合不再存一遍，只把停住时没放成的占用再放一次：放掉了，或
+// 提供方确定不受理，都答仍在等客户，消费门据此入账；可重试的没放成，停在内部重试，信封会再来。
+func TestAVersionWaitingOnTheCustomerIsNotJudgedAgainOnlyReleased(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		answer ports.ControlReleaseOutcome
+		reason application.JudgmentPendingReason
+		resume domain.ResumePath
+	}{
+		"已放掉或再放成功": {ports.ControlReleaseSettled, application.CustomerSupplementPending, domain.ResumeByCustomerSupplement},
+		"这次还没放成":   {ports.ControlReleaseNotFormed, application.ControlReleasePending, domain.ResumeByInternalRetry},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := newChainFixture(t)
+			fixture.release.outcome = testCase.answer
+			waiting, err := submittedRequest(t).AwaitCustomerSupplement(supplementStallGaps(t))
+			if err != nil {
+				t.Fatalf("停进等待受控补充：%v", err)
+			}
+			fixture.requests.saved, fixture.requests.sticky = &waiting, true
+
+			result, err := fixture.handler.Handle(context.Background(), fixture.command(t))
+			if err != nil {
+				t.Fatalf("handle: %v", err)
+			}
+			if result.Outcome() != application.AcceptanceChainUndecided || result.PendingReason() != testCase.reason ||
+				result.ResumePath() != testCase.resume || result.State() != domain.ShipmentRequestSubmitted {
+				t.Fatalf("outcome = %q reason = %q resume = %v state = %q, want UNDECIDED / %q",
+					result.Outcome(), result.PendingReason(), result.ResumePath(), result.State(), testCase.reason)
+			}
+			if result.ContinuationReference() == (domain.OwnershipContinuationReference{}) {
+				t.Fatal("答复没带续办引用")
+			}
+			if len(fixture.calls) != 1 || fixture.calls[0] != "release-control" || fixture.reachability.calls != 0 || fixture.controller.calls != 0 {
+				t.Fatalf("calls = %v，可达性 %d 次、资金占用 %d 次；等客户的那一版只该再放一次占用",
+					fixture.calls, fixture.reachability.calls, fixture.controller.calls)
+			}
+			if fixture.requests.saved != &waiting {
+				t.Fatal("等客户的那一版被链又保存了一遍")
+			}
+		})
+	}
+}
+
 // Covers: UC-PS-001 结果语义契约`尚未决定` — 一条腿停下即整条停下，后面两步不再走。
 //
 // 往下走有害而不只是多余：形成决定读的是**已记录**的判断，缺一条它只会再答一次`尚未

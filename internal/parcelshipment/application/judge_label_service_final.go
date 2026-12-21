@@ -373,7 +373,7 @@ func responsibilityOutcomeOf(
 		evidence = pickup.Fact().String() + "@" + pickup.Version().String()
 		version = pickup.Version().String()
 	} else if closure, byClosure := verdict.Closure(); byClosure {
-		evidence = "CONTINUED-ATTEMPT-CLOSURE/" + closure.ID().String()
+		evidence = domain.LabelClosureEvidenceScheme + closure.ID().String()
 		version = closure.ID().String()
 	} else {
 		return domain.ResponsibilityOutcomeSpec{}, errors.New("verdict carries no evidence")

@@ -18,6 +18,12 @@ type CrossBorderAcceptedParcel struct {
 	SenderCountry   string
 	DeliveryCountry string
 	SubmittedAt     time.Time
+	// Cancelled 为真即这件有一份有效取消、又没有当前终局：不会再走了。既有终局又有取消的按终局算，不标取消。
+	Cancelled bool
+	// FinalOutcome 是这件当前终局的种类（domain.ResponsibilityOutcomeKind 的词形），FinalAt 是它发生的时间；还在途的两格皆空。
+	// 面单渠道件由承运商首次有效收寄形成的终局也算在途：面单服务到此为止，货才刚交出去。
+	FinalOutcome string
+	FinalAt      time.Time
 }
 
 // CrossBorderAcceptedParcelCursor 是翻页键：按（建单时间，委托标识，包裹）递减，最近建单的在前；取上一页最后一件。
@@ -28,7 +34,7 @@ type CrossBorderAcceptedParcelCursor struct {
 }
 
 // CrossBorderAcceptedParcelListing 按租户列当前已接受委托里寄收两国不同的包裹：读委托的当前投影列与快照里当前提交版本的
-// 地址要素。只列不判——这件货要不要清关、清到哪一步是 customs-compliance 的事。
+// 地址要素，另带这一件走完了没有（当前终局、有效取消）。只列不判——这件货要不要清关、清到哪一步是 customs-compliance 的事。
 //
 // 最近建单的在前：消费方只扫得起最近的一段，而没立案就出境的正是新受理的那几件。olderThan 为 nil 从最近的读起，否则答比它
 // 更早的；limit 必须为正。

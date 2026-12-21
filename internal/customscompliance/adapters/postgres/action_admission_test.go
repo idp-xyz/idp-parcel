@@ -525,3 +525,80 @@ func TestActionAdmissionWritesRefuseToRunOutsideATransaction(t *testing.T) {
 		t.Errorf("无事务记判断应标 ErrActionAdmissionJudgementRejected，实得：%v", err)
 	}
 }
+
+// 册上的一份判断读得回当时那一问：对象、出发起讫与动作时点逐格相同；交出没给去向的那一格读回仍是「没给」；不在册与他租户的都答
+// 没有。补上配置后照读回的那一问再判，过了门的那一份取代旧的，对象离开卡关清单，旧的一份仍在册上。
+func TestARecordedAdmissionRequestReadsBackAndClearsTheStuckObjectOnceConfigured(t *testing.T) {
+	db := newAdmissionDB(t)
+	db.zone("SYN-NODE-SZX-GATE", "SYN-ZONE-CN")
+	_, stuck, stuckID := db.judge("SYN-NODE-SZX-GATE", "SYN-NODE-SHA-HUB")
+	if stuck.Answer() != domain.AdmissionNotConfigured {
+		t.Fatalf("起讫一端没登区域要答未配置：%s", stuck.Answer())
+	}
+	store, err := adapter.NewActionAdmissionJudgements(db.fixture.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenant := viewValue(t, domain.NewTenantID, admissionTenant)
+	request, found, err := store.FindActionAdmissionRequest(t.Context(), tenant, stuckID)
+	if err != nil || !found || request.Object != stuck.Object() || request.Intent != stuck.Intent() || !request.At.Equal(stuck.At()) {
+		t.Fatalf("读回当时那一问 = %+v / %v / %v", request, found, err)
+	}
+	for name, ask := range map[string]struct{ tenant, id string }{
+		"不在册":  {admissionTenant, "SYN-JUDGEMENT-UNKNOWN"},
+		"他租户的": {"SYN-TENANT-OTHER", stuckID},
+	} {
+		if _, found, err := store.FindActionAdmissionRequest(t.Context(), viewValue(t, domain.NewTenantID, ask.tenant), ask.id); err != nil || found {
+			t.Fatalf("%s：found = %v，err = %v", name, found, err)
+		}
+	}
+
+	handover, err := domain.NewHandoverIntent(viewValue(t, domain.NewNetworkNodeReference, "SYN-NODE-SZX-GATE"), domain.NetworkNodeReference{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := viewValue(t, domain.NewDeclaredParcelReference, "SYN-PCL-HANDOVER")
+	var handoverID string
+	if err := db.fixture.db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
+		result, handleErr := db.handler.Handle(txCtx, application.JudgeActionAdmissionCommand{TenantID: tenant, Object: other, Intent: handover, At: admissionDBAt})
+		_, handoverID, _ = result.Judgement()
+		return handleErr
+	}); err != nil {
+		t.Fatalf("判交出：%v", err)
+	}
+	request, found, err = store.FindActionAdmissionRequest(t.Context(), tenant, handoverID)
+	if err != nil || !found || request.Intent != handover {
+		t.Fatalf("没给去向的交出读回 = %+v / %v / %v", request.Intent, found, err)
+	}
+
+	views, err := adapter.NewOperationsRecordViews(db.fixture.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stuckCount := func() int {
+		t.Helper()
+		listed, err := views.ListUnadmittedObjects(t.Context(), tenant, 10, firstPage(t, ports.UnadmittedObjectPages))
+		if err != nil {
+			t.Fatalf("列卡关：%v", err)
+		}
+		return listed.Count
+	}
+	if got := stuckCount(); got != 1 {
+		t.Fatalf("补配置之前卡关 %d 件，要 1", got)
+	}
+	db.zone("SYN-NODE-SHA-HUB", "SYN-ZONE-CN")
+	if got := stuckCount(); got != 1 {
+		t.Fatalf("补了配置不会自己重算，卡关仍该有 1 件：%d", got)
+	}
+	db.clock.at = db.clock.at.Add(time.Hour)
+	result, cleared, clearedID := db.judge("SYN-NODE-SZX-GATE", "SYN-NODE-SHA-HUB")
+	if result.Outcome() != application.ActionAdmissionJudged || !cleared.Answer().Admits() || clearedID == stuckID {
+		t.Fatalf("再问一遍 = %s %s", result.Outcome(), cleared.Answer())
+	}
+	if got := stuckCount(); got != 0 {
+		t.Fatalf("过了门要离开卡关清单：还有 %d 件", got)
+	}
+	if _, found, err := store.FindActionAdmissionRequest(t.Context(), tenant, stuckID); err != nil || !found {
+		t.Fatalf("旧的那份要留在册上：%v / %v", found, err)
+	}
+}

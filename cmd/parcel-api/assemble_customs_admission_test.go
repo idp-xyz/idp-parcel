@@ -30,6 +30,26 @@ func (unwiredNodeCustomsZoneRegistration) Handle(
 	return customsapp.CaseConfigurationOutcomeInvalid, errOrchestrationNotWired
 }
 
+// unwiredActionAdmissionRejudgement 是重新检查那一格的占位，道理同上。
+type unwiredActionAdmissionRejudgement struct{}
+
+func (unwiredActionAdmissionRejudgement) Handle(
+	context.Context,
+	customsapp.RejudgeActionAdmissionCommand,
+) (customsapp.RejudgeActionAdmissionResult, error) {
+	return customsapp.RejudgeActionAdmissionResult{}, errOrchestrationNotWired
+}
+
+// unwiredActionAdmissionClosure 是了结那一格的占位，道理同上。
+type unwiredActionAdmissionClosure struct{}
+
+func (unwiredActionAdmissionClosure) Handle(
+	context.Context,
+	customsapp.CloseActionAdmissionCommand,
+) (customsapp.CloseActionAdmissionResult, error) {
+	return customsapp.CloseActionAdmissionResult{}, errOrchestrationNotWired
+}
+
 // 节点关务区域登记口挂操作者渠道的登记册 Intake：没令牌 401；有授予而批文自报租户 400——租户只从信封来。
 func TestNodeCustomsZoneRegistrationFaceAnswersFromTheOperatorChannel(t *testing.T) {
 	minter, err := buildOperatorMinter(acceptingVerifier{}, registryWriterRegister{}, admissionScopeUnset())
@@ -120,6 +140,38 @@ func TestCustomsAdmissionOrchestrationRunsOnRealPostgres(t *testing.T) {
 	_, replayID, _ := replay.Judgement()
 	if err != nil || replay.Outcome() != customsapp.ActionAdmissionExisting || replayID != id {
 		t.Fatalf("重放：%s / %s / %v", replay.Outcome(), replayID, err)
+	}
+	again, err := orchestration.rejudgement.Handle(ctx, customsapp.RejudgeActionAdmissionCommand{TenantID: tenant, JudgementID: id})
+	_, againID, _ := again.Judgement()
+	if err != nil || again.Outcome() != customsapp.ActionAdmissionUnchanged || againID != id {
+		t.Fatalf("按判断标识重新检查：%s / %s / %v", again.Outcome(), againID, err)
+	}
+
+	// 去往没登区域的节点答未配置；了结它走自己的一笔事务，写得下、第二次读回先到那一条；过了门的那一份不用了结。
+	unzoned, err := customsdomain.NewDepartureIntent(node("SYN-NODE-SHA-HUB"), node("SYN-NODE-UNZONED"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	command.Intent = unzoned
+	stuck, err := orchestration.actionAdmission.Handle(ctx, command)
+	stuckJudgement, stuckID, _ := stuck.Judgement()
+	if err != nil || stuckJudgement.Answer() != customsdomain.AdmissionNotConfigured {
+		t.Fatalf("去往没登区域的节点：%s / %v", stuckJudgement.Answer(), err)
+	}
+	for _, step := range []struct {
+		judgement string
+		want      customsapp.CloseActionAdmissionOutcome
+	}{
+		{stuckID, customsapp.ActionAdmissionClosed},
+		{stuckID, customsapp.ActionAdmissionAlreadyClosed},
+		{id, customsapp.ActionAdmissionNothingToClose},
+	} {
+		closed, err := orchestration.closure.Handle(ctx, customsapp.CloseActionAdmissionCommand{
+			TenantID: tenant, JudgementID: step.judgement, Reason: "货已退回", ClosedBy: "SYN-ISSUER#SYN-OPERATOR-01",
+		})
+		if err != nil || closed.Outcome() != step.want {
+			t.Fatalf("了结 %s = %s / %v，要 %s", step.judgement, closed.Outcome(), err, step.want)
+		}
 	}
 }
 

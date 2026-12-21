@@ -68,7 +68,9 @@ func (handler gatedHandover) Correct(
 
 func gated(t *testing.T, registry *handoverRegistryDouble, inner *application.RegisterTransportHandoverHandler, customs ports.HandoverGateView) tfhttp.HandoverHandler {
 	t.Helper()
-	gate, err := application.NewHandoverGateReader(application.HandoverGateReadDeps{Handovers: registry, Customs: customs})
+	gate, err := application.NewHandoverGateReader(application.HandoverGateReadDeps{
+		Handovers: registry, Members: movementMembershipsDouble{}, Customs: customs,
+	})
 	if err != nil {
 		t.Fatalf("交出门禁读数：%v", err)
 	}

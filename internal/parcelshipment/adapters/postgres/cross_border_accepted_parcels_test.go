@@ -137,3 +137,73 @@ func TestCrossBorderAcceptedParcelsListOnlyAcceptedRequestsWithTwoDifferentCount
 		t.Fatal("limit 为零是编程错误")
 	}
 }
+
+// 走完了没有照实带上：有当前终局的带结果与发生时间，有效取消而没有终局的标已取消；两样都有的按终局算；取消被认定不成立的照旧
+// 在途；面单渠道件被承运商揽收了只是刚交出去，同样在途，面单全作废而关闭的才算走完。各件都还列着——列不列、归哪一组由读它的一方定。
+func TestCrossBorderAcceptedParcelsCarryHowEachJourneyEnded(t *testing.T) {
+	repository, transactor, pool := newShipmentRequests(t)
+	for _, name := range []string{"OPEN", "DELIVERED", "CANCELLED", "BOTH", "UPHELD-NOT", "LABEL-PICKED-UP", "LABEL-VOIDED"} {
+		key := "key-" + name
+		crossBorderFixture(t, repository, transactor, key, "request-"+name, "SYN-PCL-"+name, "CN", "SG")
+		markRequestState(t, pool, key, domain.ShipmentRequestAccepted)
+	}
+	exec := func(statement string, arguments ...any) {
+		t.Helper()
+		if _, err := pool.Exec(t.Context(), statement, arguments...); err != nil {
+			t.Fatalf("铺数据：%v", err)
+		}
+	}
+	deliveredAt := time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC)
+	for _, parcel := range []string{"SYN-PCL-DELIVERED", "SYN-PCL-BOTH"} {
+		exec(`INSERT INTO parcel_shipment.final_outcome
+		      (tenant_id, parcel_id, outcome_kind, outcome_version, content_digest, finalized, is_current,
+		       final_version, final_kind, rule_version, decision_ref, execution_ref, occurred_at, adopted_at)
+		      VALUES ('tenant-1', $1, 'EFFECTIVE_DELIVERY', 'ORV-1', 'digest-f', true, true,
+		              'FIN-0001', 'DELIVERED_FINAL', 'rule-v1', 'decision-1', 'evidence-1', $2, now())`, parcel, deliveredAt)
+	}
+	for parcel, evidence := range map[string]string{
+		"SYN-PCL-LABEL-PICKED-UP": "SYN-PICKUP-1@v1",
+		"SYN-PCL-LABEL-VOIDED":    domain.LabelClosureEvidenceScheme + "SYN-CLOSURE-1",
+	} {
+		exec(`INSERT INTO parcel_shipment.final_outcome
+		      (tenant_id, parcel_id, outcome_kind, outcome_version, content_digest, finalized, is_current,
+		       final_version, final_kind, rule_version, decision_ref, execution_ref, occurred_at, adopted_at)
+		      VALUES ('tenant-1', $1, 'LABEL_SERVICE_OUTCOME', 'ORV-1', 'digest-f', true, true,
+		              'FIN-' || $1, 'LABEL_SERVICE_FINAL', 'rule-v1', 'decision-1', $2, $3, now())`, parcel, evidence, deliveredAt)
+	}
+	for _, parcel := range []string{"SYN-PCL-CANCELLED", "SYN-PCL-BOTH", "SYN-PCL-UPHELD-NOT"} {
+		exec(`INSERT INTO parcel_shipment.parcel_cancellation
+		      (tenant_id, request_key, parcel_id, content_digest, kind, cancellation_id, requester_ref, authority_ref, reason_ref,
+		       requested_at, decided_at)
+		      VALUES ('tenant-1', 'cancel-' || $1, $1, 'digest-c', 'PARCEL_CANCELLED', 'CAN-' || $1, 'SYN-REQUESTER', 'SYN-AUTHORITY',
+		              'SYN-REASON', now(), now())`, parcel)
+	}
+	exec(`INSERT INTO parcel_shipment.cancellation_order_conflict
+	      (tenant_id, parcel_id, boundary_kind, boundary_ref, cancellation_id, cancelled_at, boundary_at, detected_at)
+	      VALUES ('tenant-1', 'SYN-PCL-UPHELD-NOT', 'NETWORK_INTAKE', 'NODE_INTAKE/v1', 'CAN-SYN-PCL-UPHELD-NOT',
+	              '2026-10-04T08:00:00Z', '2026-10-04T07:00:00Z', now())`)
+	exec(`INSERT INTO parcel_shipment.cancellation_order_conflict_decision
+	      (tenant_id, parcel_id, boundary_kind, boundary_ref, cancellation_id, decision_kind, decided_by, decision_basis, decided_at)
+	      VALUES ('tenant-1', 'SYN-PCL-UPHELD-NOT', 'NETWORK_INTAKE', 'NODE_INTAKE/v1', 'CAN-SYN-PCL-UPHELD-NOT',
+	              'CANCELLATION_NOT_UPHELD', 'SYN-DECIDER', 'SYN-BASIS', now())`)
+
+	listed, err := repository.ListCrossBorderAcceptedParcelsNewestFirst(t.Context(), mustBuild(t, domain.NewTenantID, "tenant-1"), nil, 10)
+	if err != nil || len(listed) != 7 {
+		t.Fatalf("要七件都列：%+v / %v", listed, err)
+	}
+	for _, row := range listed {
+		want := map[string]string{
+			"SYN-PCL-DELIVERED": "EFFECTIVE_DELIVERY", "SYN-PCL-BOTH": "EFFECTIVE_DELIVERY", "SYN-PCL-LABEL-VOIDED": "LABEL_SERVICE_OUTCOME",
+		}[row.Parcel]
+		ended := want != ""
+		if row.Cancelled != (row.Parcel == "SYN-PCL-CANCELLED") {
+			t.Errorf("%s 已取消 = %v", row.Parcel, row.Cancelled)
+		}
+		if ended && (row.FinalOutcome != want || !row.FinalAt.Equal(deliveredAt)) {
+			t.Errorf("%s 终局 = %q @ %v", row.Parcel, row.FinalOutcome, row.FinalAt)
+		}
+		if !ended && (row.FinalOutcome != "" || !row.FinalAt.IsZero()) {
+			t.Errorf("%s 没有终局却带了：%q @ %v", row.Parcel, row.FinalOutcome, row.FinalAt)
+		}
+	}
+}

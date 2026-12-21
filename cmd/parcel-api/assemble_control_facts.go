@@ -275,8 +275,8 @@ func buildControlFactOrchestrations(db *bentopg.DB) (controlFactOrchestrations, 
 	}, nil
 }
 
-// buildHandoverGateReader 装交出门禁读数那一侧：交接登记册（更正取前版）与关务动作准入判断的消费侧适配器。另成一个函数，
-// 让与生产装配同形的测试装配取的是同一份，而不是各抄一遍。
+// buildHandoverGateReader 装交出门禁读数那一侧：交接登记册（更正取前版）、节点作业的集运成员关系与关务动作准入判断的消费侧
+// 适配器。另成一个函数，让与生产装配同形的测试装配取的是同一份，而不是各抄一遍。
 func buildHandoverGateReader(db *bentopg.DB, handovers *tfpostgres.TransportHandovers) (*tfapp.HandoverGateReader, error) {
 	customsAdmission, err := buildCustomsAdmissionOrchestration(db)
 	if err != nil {
@@ -286,7 +286,11 @@ func buildHandoverGateReader(db *bentopg.DB, handovers *tfpostgres.TransportHand
 	if err != nil {
 		return nil, fmt.Errorf("parcel-api: transport handover gate: %w", err)
 	}
-	gate, err := tfapp.NewHandoverGateReader(tfapp.HandoverGateReadDeps{Handovers: handovers, Customs: customs})
+	members, err := buildConsolidationMembershipView(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: transport handover gate: %w", err)
+	}
+	gate, err := tfapp.NewHandoverGateReader(tfapp.HandoverGateReadDeps{Handovers: handovers, Members: members, Customs: customs})
 	if err != nil {
 		return nil, fmt.Errorf("parcel-api: transport handover gate: %w", err)
 	}

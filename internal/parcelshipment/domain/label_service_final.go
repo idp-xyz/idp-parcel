@@ -217,6 +217,11 @@ func (verdict LabelServiceFinalVerdict) EffectiveAt() time.Time {
 	return verdict.effectiveAt
 }
 
+// LabelClosureEvidenceScheme 起头的执行证据指名一份生效的受控关闭决定；面单服务终局的执行证据不带它，就是承运商首次有效收寄的事实引用。
+// 责任结果种类分不开这两种（都是「面单渠道服务非取消终局结果」），而货的去向正相反：收寄了的刚交出去、还在路上，关闭的面单全都作废、
+// 货没有交出去。写证据与按证据分辨的都用这一个词头。
+const LabelClosureEvidenceScheme = "CONTINUED-ATTEMPT-CLOSURE/"
+
 // ResponsibilityOutcomeKind 把形成终局的三格译成责任结果种类：收寄与「成功均已作废/失效」都是
 // 「面单渠道服务非取消终局结果」，「全部明确失败」是「终局失败结果」。不形成与取消在先答 false。
 func (verdict LabelServiceFinalVerdict) ResponsibilityOutcomeKind() (ResponsibilityOutcomeKind, bool) {

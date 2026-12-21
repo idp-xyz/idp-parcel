@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -357,5 +358,40 @@ func TestTheMigrationBackfillsEarlierHandoversAsRecordedBeforeTheGateReading(t *
 	}
 	if _, read := refused.Handover.GateReading(); read {
 		t.Fatalf("拒收那一行被回填了读数")
+	}
+}
+
+// Covers: ADR-0225 决定五的交出一侧——交出的是一箱时，箱那一格与它的成员那几格同一行落册、原样装回；箱那一格不带关务判断标识。
+func TestAUnitHandoverReadingRoundTripsWithItsMembers(t *testing.T) {
+	stores := newReviewCatalogueStores(t)
+	nodes := domain.HandoverNodeDeclarations{Releasing: handoverValue(t, domain.NewNetworkNodeReference, "SYN-NODE-SZX-GATE")}
+	record := handedOverRecordWithNodes(t, "HRV-UNIT-1", nodes)
+	member, err := domain.NewGateFinding(handoverValue(t, domain.NewCarriedObjectReference, "SYN-BOXED-1"), domain.GateBlocked, "AADJ-boxed-1",
+		[]domain.GateBasis{{Action: "OUTBOUND_RELEASE", Cause: "RESTRICTION_IN_FORCE", Sources: []string{"SYN-RESTRICTION-01"}}})
+	if err != nil {
+		t.Fatalf("成员那一格：%v", err)
+	}
+	unit, err := domain.FormConsolidationUnitGateFinding(record.Handover.Object(), []domain.GateFinding{member}, nil)
+	if err != nil {
+		t.Fatalf("箱那一格：%v", err)
+	}
+	reading, err := domain.FormHandoverGateReading(domain.HandoverGateReadingSpec{
+		Node: nodes.Releasing, Finding: unit, Members: []domain.GateFinding{member},
+	})
+	if err != nil {
+		t.Fatalf("读数：%v", err)
+	}
+	if record.Handover, err = record.Handover.WithGateReading(reading); err != nil {
+		t.Fatalf("挂读数：%v", err)
+	}
+	mustSaveHandover(t, stores.transactor, t.Context(), stores.handovers, record)
+
+	found, exists, err := stores.handovers.FindByKey(t.Context(), handoverKeyFixture(t, "tenant-1", "HRV-UNIT-1"))
+	if err != nil || !exists {
+		t.Fatalf("按键读回：%v exists=%v", err, exists)
+	}
+	restored, _ := found.Handover.GateReading()
+	if restored.Answer() != domain.GateBlocked || !reflect.DeepEqual(restored, reading) {
+		t.Fatalf("读回的读数 = %+v，要与落册的同一份", restored)
 	}
 }

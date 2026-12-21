@@ -15,6 +15,7 @@ import {
   productOverlapVerdict,
   versionInUse,
   feeItemMappingVerdict,
+  ledgerBookVerdict,
   feeItemTermsVerdict,
   gateRulesVerdict,
   lineCostBasisVerdict,
@@ -169,7 +170,7 @@ test('第 6、7、8、9 步各补的判据：方案单版、金额取整与择�
   ]);
 });
 
-test('第 10 步拆成逐本参数的判据，每项都必做，信用状况没有读口留给人核', () => {
+test('第 10 步拆成逐本参数的判据，除账套只作提醒外每项都必做，信用状况没有读口留给人核', () => {
   deepEqual(labelsOf(10), [
     ['至少一台扫描设备在用', 'work-devices', false],
     ['至少开立一个结算账户', 'settlement-parameters', false],
@@ -184,6 +185,7 @@ test('第 10 步拆成逐本参数的判据，每项都必做，信用状况没�
     ['协议里要收费的每种情形都已登记供应商成本触发', 'settlement-parameters', false],
     ['经营口径已采用', 'settlement-parameters', false],
     ['在用价卡涉及多种币种时，每种外币都已登记本位币换算', 'settlement-parameters', false],
+    ['每家在用的公司主体都已登记账套', 'ledger-books', true],
   ]);
   equal(stepNumbered(10).manual?.some((line) => line.includes('信用状况')), true);
 });
@@ -665,4 +667,15 @@ test('第 5 步各项不把截止或退役之后让位的旧版当在用：产�
   deepEqual(await judged('至少一份供应商协议已发布'), { kind: 'unmet', fact: '暂无在用的' });
   deepEqual(await judged('客户服务规则已发布'), { kind: 'met', fact: '在用的 1 条' });
   deepEqual(await judged('授权规则已发布'), { kind: 'unmet', fact: '暂无在用的' });
+});
+
+test('账套：每家在用的公司主体都要登过，缺的说名字，已停用的不算；只作提醒', () => {
+  const entities = [
+    { legalEntityId: 'SYN-LE-01', partyName: '合成主体一' },
+    { legalEntityId: 'SYN-LE-02', partyName: '合成主体二' },
+    { legalEntityId: 'SYN-LE-03', partyName: '合成主体三', deactivatedAt: '2026-11-01T00:00:00Z' },
+  ];
+  deepEqual(ledgerBookVerdict(entities, [{ legalEntity: 'SYN-LE-01' }]), { met: false, fact: '缺：合成主体二' });
+  deepEqual(ledgerBookVerdict(entities, [{ legalEntity: 'SYN-LE-01' }, { legalEntity: 'SYN-LE-02' }]), { met: true, fact: '2 家公司主体的账套均已齐备' });
+  deepEqual(ledgerBookVerdict([], []), { met: false, fact: '暂无在用的公司主体' });
 });

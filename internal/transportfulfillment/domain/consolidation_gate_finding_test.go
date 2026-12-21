@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
@@ -187,13 +188,62 @@ func TestTheReadingGateChecksEveryUnitAgainstItsMembers(t *testing.T) {
 	}
 }
 
-// Covers: AT-TF-279 领域半边（ADR-0225 决定五）——交出与交付读数只装得下一格，单元那一格指名的成员无处安放，两种读数都不收它。
-func TestOnlyTheDepartureReadingHoldsAUnitCell(t *testing.T) {
+// Covers: ADR-0225 决定三、五的交出一侧——交出的是一袋时，袋那一格与它展开出的各格同在一份交出读数里，整格取袋那一格；回给登记方的
+// 只列没得出放行的袋与那一件。成员少一格、多一格、重一格，或袋那一格与成员对不上，都不收；不是集运单元的对象不带成员。
+func TestTheHandoverReadingHoldsAUnitWithItsMembers(t *testing.T) {
+	node := mustValue(t, domain.NewNetworkNodeReference, "NODE-A")
+	held, clean := gateFinding(t, "parcel-held", domain.GateBlocked), gateFinding(t, "parcel-clean", domain.GateNotGuarded)
+	inner := unitFinding(t, "bag-inner", []domain.GateFinding{held})
+	bag := unitFinding(t, "bag-1", []domain.GateFinding{clean, inner})
+	form := func(finding domain.GateFinding, members ...domain.GateFinding) (domain.HandoverGateReading, error) {
+		return domain.FormHandoverGateReading(domain.HandoverGateReadingSpec{Node: node, Finding: finding, Members: members})
+	}
+
+	reading, err := form(bag, inner, held, clean)
+	if err != nil {
+		t.Fatalf("读数：%v", err)
+	}
+	if reading.Answer() != domain.GateBlocked {
+		t.Fatalf("整格 = %s，袋里套袋的一件被扣要读成阻断", reading.Answer())
+	}
+	var names []string
+	for _, member := range reading.MemberFindings() {
+		names = append(names, member.Object().String())
+	}
+	if !slices.Equal(names, []string{"bag-inner", "parcel-clean", "parcel-held"}) {
+		t.Fatalf("成员那几格 = %v，要定序的三格", names)
+	}
+	var shown []string
+	for _, cell := range reading.ExecutorCells() {
+		shown = append(shown, cell.Object.String())
+	}
+	if !slices.Equal(shown, []string{"bag-1", "bag-inner", "parcel-held"}) {
+		t.Fatalf("回给登记方的 = %v，放行的那件不列", shown)
+	}
+
+	stray := gateFinding(t, "parcel-stray", domain.GateNotGuarded)
+	mismatched, err := domain.RehydrateConsolidationUnitGateFinding(mustValue(t, domain.NewCarriedObjectReference, "bag-1"),
+		domain.GateNotGuarded, []domain.CarriedObjectReference{held.Object()}, nil)
+	if err != nil {
+		t.Fatalf("对不上的袋：%v", err)
+	}
+	for name, attempt := range map[string]func() (domain.HandoverGateReading, error){
+		"少一格":       func() (domain.HandoverGateReading, error) { return form(bag, inner, clean) },
+		"多一格":       func() (domain.HandoverGateReading, error) { return form(bag, inner, held, clean, stray) },
+		"重一格":       func() (domain.HandoverGateReading, error) { return form(bag, inner, held, held, clean) },
+		"与成员对不上":    func() (domain.HandoverGateReading, error) { return form(mismatched, held) },
+		"不是单元却带了成员": func() (domain.HandoverGateReading, error) { return form(clean, held) },
+	} {
+		if _, err := attempt(); !errors.Is(err, domain.ErrInvalidHandoverGateReading) {
+			t.Fatalf("%s：err = %v，要读数不成形", name, err)
+		}
+	}
+}
+
+// Covers: AT-TF-279 领域半边（ADR-0225 决定五）——交付读数只装得下一格，单元那一格指名的成员无处安放，不收它。
+func TestTheDeliveryReadingDoesNotHoldAUnitCell(t *testing.T) {
 	bag := unitFinding(t, "bag-1", nil)
 	node := mustValue(t, domain.NewNetworkNodeReference, "NODE-A")
-	if _, err := domain.FormHandoverGateReading(domain.HandoverGateReadingSpec{Node: node, Finding: bag}); !errors.Is(err, domain.ErrInvalidHandoverGateReading) {
-		t.Fatalf("交出读数收了单元那一格：%v", err)
-	}
 	if _, err := domain.FormDeliveryGateReading(domain.DeliveryGateReadingSpec{Node: node, Finding: bag}); !errors.Is(err, domain.ErrInvalidDeliveryGateReading) {
 		t.Fatalf("交付读数收了单元那一格：%v", err)
 	}

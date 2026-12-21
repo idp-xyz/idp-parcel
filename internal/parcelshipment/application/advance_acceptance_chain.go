@@ -208,6 +208,13 @@ func (handler *AdvanceAcceptanceChainHandler) Handle(
 			state:   request.State(),
 		}, nil
 	}
+	// 停在`等待受控补充`的那一版不会再被判，只由客户的新提交版本续办（ADR-0106 决定三、ADR-0132 决定一）。同一版的信封重投时在
+	// 这里答仍在等客户：再走一遍三步，财务控制那一步重放的是一笔已释放的冻结，只会答成译不回来的答复，这封信封就永远送不掉。
+	if err == nil && found {
+		if waitingOn, waiting := request.AcceptanceDecisionTask().WaitingOn(); waiting && waitingOn == domain.ResumeByCustomerSupplement {
+			return handler.stillAwaitingCustomer(ctx, command, request)
+		}
+	}
 	if err == nil && found {
 		stalled, stopped, err := handler.releaseSuperseded(ctx, command, request)
 		if err != nil {
@@ -284,5 +291,39 @@ func (handler *AdvanceAcceptanceChainHandler) Handle(
 		state:       decision.State(),
 		decision:    formed,
 		hasDecision: hasDecision,
+	}, nil
+}
+
+// stillAwaitingCustomer 答一份停在`等待受控补充`、又被驱动了一拍的版本：不判，只借这一拍把停住时没放成的占用再放一次。
+//
+// 停住时的释放放不掉不撤销停住（FormAcceptanceDecisionHandler.pauseForExternalResume），那一笔就留在客户账上，等客户补件或
+// 撤回才有人再放；既然有人把信封重投了回来，就在这里再请求一次，已放掉的由提供方答原释放。放不掉的按它自己的恢复动作答：可重试
+// 的停在内部重试，确定不受理的记进释放未受理册交人处理，照旧答仍在等客户。
+//
+// 不记处理尝试：这一轮什么也没判，记一条会让一份在等客户的委托看起来又被处理过一次。
+func (handler *AdvanceAcceptanceChainHandler) stillAwaitingCustomer(
+	ctx context.Context,
+	command AdvanceAcceptanceChainCommand,
+	request domain.ShipmentRequest,
+) (AdvanceAcceptanceChainResult, error) {
+	decision := handler.deps.Decision
+	if decision.deps.Judgments == nil || decision.deps.Release == nil {
+		return AdvanceAcceptanceChainResult{}, ErrAcceptanceChainNotAssembled
+	}
+	scope := decision.occupationRelease(FormAcceptanceDecisionCommand{
+		Identity:          command.Identity,
+		ShipmentRequestID: command.ShipmentRequestID,
+		SubmissionVersion: command.SubmissionVersion,
+	})
+	stall := occupationReleaseGap{reason: CustomerSupplementPending, scope: []string{command.SubmissionVersion.String()}}
+	if gap, _ := scope.settleGap(ctx, scope.releaseRecorded(ctx, []domain.SubmissionVersionID{command.SubmissionVersion})); gap.open() {
+		stall = gap
+	}
+	return AdvanceAcceptanceChainResult{
+		outcome:      AcceptanceChainUndecided,
+		stage:        AcceptanceChainDecisionStage,
+		state:        request.State(),
+		reason:       stall.reason,
+		continuation: scope.reference(stall),
 	}, nil
 }

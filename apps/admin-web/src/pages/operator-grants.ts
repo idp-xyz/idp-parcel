@@ -256,6 +256,9 @@ export const statementDisputeResolutionDecision = 'STATEMENT_DISPUTE_RESOLUTION'
 /** 提交申报，也管写明一个报关批次由谁报关，原词取自 accessidentity.DecisionCustomsDeclarationSubmission。 */
 export const customsDeclarationSubmissionDecision = 'CUSTOMS_DECLARATION_SUBMISSION';
 
+/** 放行门禁核对，也管卡关清单上的「重新检查」与「了结」，原词取自 accessidentity.DecisionReleaseGateVerification。 */
+export const releaseGateVerificationDecision = 'RELEASE_GATE_VERIFICATION';
+
 /** 人工登记一笔供应商成本（承运商调整、报关费、服务费）与撤下，原词取自 accessidentity.DecisionSupplierCostAdjustmentRegistration。 */
 export const manualSupplierCostDecision = 'SUPPLIER_COST_ADJUSTMENT_REGISTRATION';
 

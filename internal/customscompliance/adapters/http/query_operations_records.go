@@ -588,6 +588,8 @@ type admissionJudgementBody struct {
 	Zones      []admissionZoneBody    `json:"zones"`
 	Findings   []admissionFindingBody `json:"findings"`
 	JudgedAt   string                 `json:"judgedAt"`
+	// Closure 只在有人了结过这一份时在场；卡关清单上的行永远没有它。
+	Closure *admissionClosureBody `json:"closure,omitempty"`
 }
 
 type admissionZoneBody struct {
@@ -651,6 +653,9 @@ func admissionJudgementBodyOf(record ports.ActionAdmissionJudgementRecord) admis
 			})
 		}
 		body.Findings = append(body.Findings, entry)
+	}
+	if closure := record.Closure; closure != nil {
+		body.Closure = &admissionClosureBody{Reason: closure.Reason(), ClosedBy: closure.ClosedBy(), ClosedAt: instant(closure.ClosedAt())}
 	}
 	return body
 }

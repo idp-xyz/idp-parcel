@@ -3,6 +3,8 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 )
 
 // 本文件是交出门禁读数（ADR-0213 决定四）：一版`已交接`落册时与它同一笔保存的「当时关务对这次交出怎么答」。读数不挡
@@ -11,7 +13,8 @@ import (
 //
 // 五格与逐对象那一格是共用内核（gate_reading.go）。本文件自己定义的是：问的是哪一份交出意图（at 取交出节点、onward 取
 // 去向节点，都是这一版交接自己的声明），以及本上下文这一侧没走到「问关务」时停在了哪。交接是对象级判断，一版恰一件
-// 对象，所以读数恰是一个停点或一格答复，不需要再压。
+// 对象，所以读数恰是一个停点或那件对象的一格答复；对象是集运单元时，它按成员展开出的各格随那一格同在，那一格由它们推出
+// （consolidation_gate_finding.go，ADR-0225）。
 
 var (
 	ErrInvalidHandoverGateReading = errors.New("transport fulfillment: invalid handover gate reading")
@@ -87,6 +90,8 @@ type HandoverGateReadingSpec struct {
 	Onward  NetworkNodeReference
 	Stop    HandoverGateStop
 	Finding GateFinding
+	// Members 只在那件对象是集运单元时有：它按成员展开出的每一件（包裹与嵌套单元）各一格。
+	Members []GateFinding
 }
 
 // HandoverGateReading 是一版`已交接`的交出门禁读数。
@@ -96,6 +101,7 @@ type HandoverGateReading struct {
 	onward  NetworkNodeReference
 	stop    HandoverGateStop
 	finding GateFinding
+	members []GateFinding
 }
 
 // FormHandoverGateReading 形成一次新读数。存量回填那一种停点只由重建门收：新登记的交接都读过，不能声称没读。
@@ -122,9 +128,9 @@ func RehydrateHandoverGateReading(spec HandoverGateReadingSpec, recorded GateAns
 
 func formHandoverGateReading(spec HandoverGateReadingSpec) (HandoverGateReading, error) {
 	stopped, asked := spec.Stop != HandoverGateStopInvalid, spec.Finding.formed()
-	if _, unit := spec.Finding.ConsolidationUnit(); unit {
-		// 单元那一格指名的成员要在同一份读数里各有一格，这一种读数只装得下一格（ADR-0225 只展开出发读数）。
-		return HandoverGateReading{}, ErrInvalidHandoverGateReading
+	members, err := handoverMemberFindings(spec.Finding, spec.Members)
+	if err != nil {
+		return HandoverGateReading{}, err
 	}
 	if stopped == asked {
 		return HandoverGateReading{}, ErrInvalidHandoverGateReading
@@ -149,7 +155,49 @@ func formHandoverGateReading(spec HandoverGateReadingSpec) (HandoverGateReading,
 		node:    spec.Node,
 		onward:  spec.Onward,
 		finding: spec.Finding,
+		members: members,
 	}, nil
+}
+
+// handoverMemberFindings 守成员那几格：只随集运单元那一格出现，每件一格、定序，单元那一格正是它们推出的那一格
+// （checkConsolidationUnitFindings），而且每一件都沿单元一路指名得到——多出来的一格说不清是哪一次交出问来的。
+func handoverMemberFindings(finding GateFinding, members []GateFinding) ([]GateFinding, error) {
+	if !finding.unit {
+		if len(members) > 0 {
+			return nil, ErrInvalidHandoverGateReading
+		}
+		return nil, nil
+	}
+	sorted := append([]GateFinding(nil), members...)
+	slices.SortFunc(sorted, func(left, right GateFinding) int {
+		return strings.Compare(left.object.String(), right.object.String())
+	})
+	byObject := map[CarriedObjectReference]GateFinding{finding.object: finding}
+	for _, member := range sorted {
+		if _, repeated := byObject[member.object]; repeated || !member.formed() {
+			return nil, ErrInvalidHandoverGateReading
+		}
+		byObject[member.object] = member
+	}
+	if err := checkConsolidationUnitFindings(append([]GateFinding{finding}, sorted...)); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidHandoverGateReading, err)
+	}
+	reached := map[CarriedObjectReference]bool{}
+	var reach func(object CarriedObjectReference)
+	reach = func(object CarriedObjectReference) {
+		if reached[object] {
+			return
+		}
+		reached[object] = true
+		for _, member := range byObject[object].members {
+			reach(member)
+		}
+	}
+	reach(finding.object)
+	if len(reached) != len(byObject) {
+		return nil, ErrInvalidHandoverGateReading
+	}
+	return sorted, nil
 }
 
 // formed 说这是不是一份读数；零值不是——`已交接`缺读数与「读数答了某一格」必须分得开。
@@ -180,9 +228,23 @@ func (reading HandoverGateReading) Stop() (HandoverGateStop, bool) {
 	return reading.stop, reading.stop.valid()
 }
 
-// Finding 交回关务对这件对象的那一格；停在本上下文这一侧时答 false。
+// Finding 交回这件对象的那一格；停在本上下文这一侧时答 false。
 func (reading HandoverGateReading) Finding() (GateFinding, bool) {
 	return reading.finding, reading.finding.formed()
+}
+
+// MemberFindings 交回那件对象是集运单元时它按成员展开出的各格（定序）；不是单元或没问关务时为空。
+func (reading HandoverGateReading) MemberFindings() []GateFinding {
+	return append([]GateFinding(nil), reading.members...)
+}
+
+// ExecutorCells 是这份交出读数回给登记方的逐对象那几格，判法同出发读数（ExecutorGateCells）：单元没得出放行时，被挡的那几件与它
+// 同列，登记方据此知道是箱里哪一件。
+func (reading HandoverGateReading) ExecutorCells() []ExecutorGateCell {
+	if !reading.finding.formed() {
+		return nil
+	}
+	return ExecutorGateCells(append([]GateFinding{reading.finding}, reading.members...))
 }
 
 // GateReading 交回这一版登记时随记的交出门禁读数；不是`已交接`的版本没有——拒收与待确认不转出控制，没有交出可读。

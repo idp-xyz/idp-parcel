@@ -619,7 +619,7 @@ func departureGateReaskDue(
 // 其余读不动——关务或成员关系调用失败、关务自己指名某一口读不动、成员身份读不动——过一会儿可能就好。
 var deterministicGateCauses = map[string]bool{
 	departureGateCustomsUntranslatable:           true,
-	departureGateMembershipUntranslatable:        true,
+	gateMembershipUntranslatable:                 true,
 	domain.ConsolidationMembershipCycle.String(): true,
 }
 

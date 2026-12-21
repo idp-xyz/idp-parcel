@@ -91,7 +91,7 @@
 **案件与申报单元**
 
 - 建案时固定监管辖区、进出口方向、监管程序和法定义务范围；这些要素不得原地改，变了就另建案件。
-- 是否要求建案由登记的建案要求规则定；「不要求建案」也要带依据登记，未登记是未决。建案只走运营决定、不自动建；已受理的跨境包裹（寄收两国不同）里，有答要建案规则的那一侧还不在任何案件里的，列为待建清关单。一个辖区管哪些国家 / 地区由辖区覆盖登记：按（辖区，起点）登不可覆盖的版本，名单整份报、码取自产品内置目录（不要求租户启用），成员有增减就登一版起点更晚的。此刻生效的那一版不含这一侧国家的辖区，它的规则不作候选；没登覆盖的辖区照旧作候选并标明没登，由人核对。覆盖只收窄候选，不挡建案。
+- 是否要求建案由登记的建案要求规则定；「不要求建案」也要带依据登记，未登记是未决。建案只走运营决定、不自动建；已受理的跨境包裹（寄收两国不同）里，有答要建案规则的那一侧还不在任何案件里的，列为待建清关单；已取消的不列，已经走完（有当前终局；面单渠道件被承运商揽收只是刚交出去，不算）却没建过的另列一组，补不补报由人定。一个辖区管哪些国家 / 地区由辖区覆盖登记：按（辖区，起点）登不可覆盖的版本，名单整份报、码取自产品内置目录（不要求租户启用），成员有增减就登一版起点更晚的。此刻生效的那一版不含这一侧国家的辖区，它的规则不作候选；没登覆盖的辖区照旧作候选并标明没登，由人核对。覆盖只收窄候选，不挡建案。
 - 案件与提交版本都保存参与方角色快照；后续资格变化不覆盖历史快照。
 - 建案时在同一事务内取案件单据号（类型 `CUSTOMS_CASE`）；租户没登单据编号时区时照常建案、不带号，记下原因。
 
@@ -145,7 +145,7 @@
 - 适用哪些受门禁动作由本上下文定：出发对应装载出发，交出对应出库，交付对应交付；起讫节点关务区域不同时另加跨关务区域移动。消费方只交意图。
 - 起讫有一端没登区域时：对象带着跨区的门，或租户已有节点登了区域，或租户登过一条答要建案的建案要求规则，跨区那一道答未配置并指名节点；租户一条区域都没登、也没有答要建案的规则，这一道不列。
 - 限制、门禁、放行三源逐动作折叠，都按动作时点读。门禁满足不等于放行，须有全部放行；门禁未满足而已全部放行答未决。
-- 判断按内容派生标识记下，不覆盖；答复或依据变了才另记一份，来源变化不后台重算。
+- 判断按内容派生标识记下，不覆盖；答复或依据变了才另记一份，来源变化不后台重算。补了配置之后，由人在卡关清单上「重新检查」：照册上那一份的对象、意图与动作时点再问一遍，过了就不再列为卡关，事后才解除的限制、才到的放行救不回它；认放行门禁核对那一种决定，不改运输侧已记的事。再问也过不了的（货已送到、退回、作废），凭同一种决定写明原因「了结」：只把那一份移出清单、记下谁与为什么，一份至多一条、不可撤销，不放行、不解除限制；同一对象之后另有不过门的新判断，照样回到清单。
 
 **关务适用性判断**
 
@@ -179,7 +179,7 @@
 
 | 做什么 | 路径 |
 |---|---|
-| 运营决定 | `/customs-cases` `/customs-declaration-submissions` `/customs-submission-authorizations` `/customs-case-closures` `/customs-readiness-registrations` `/customs-readiness-revocations`（认提交申报那一种决定） `/customs-closure-obligation-catalog-registrations` `/customs-closure-obligation-registrations`（认关闭清关单那一种决定） `/customs-release-gate-verifications` `/customs-internal-restrictions` `/customs-internal-restriction-decisions` `/customs-regulatory-restrictions` `/customs-regulatory-restriction-releases` `/customs-regulatory-credential-manual-registrations` `/customs-declaration-handlings`（由谁报关，认提交申报那一种决定） |
+| 运营决定 | `/customs-cases` `/customs-declaration-submissions` `/customs-submission-authorizations` `/customs-case-closures` `/customs-readiness-registrations` `/customs-readiness-revocations`（认提交申报那一种决定） `/customs-closure-obligation-catalog-registrations` `/customs-closure-obligation-registrations`（认关闭清关单那一种决定） `/customs-release-gate-verifications` `/customs-action-admission-rejudgements`（重新检查） `/customs-action-admission-closures`（了结；两口都认放行门禁核对那一种决定） `/customs-internal-restrictions` `/customs-internal-restriction-decisions` `/customs-regulatory-restrictions` `/customs-regulatory-restriction-releases` `/customs-regulatory-credential-manual-registrations` `/customs-declaration-handlings`（由谁报关，认提交申报那一种决定） |
 | 线下递交标记 `/customs-declaration-manual-lodgements`：没有对接报关行时，一版申报在线下递交后记一笔；落的是与系统发送同一种发送事实、守同一组门（尝试仍待发送、单元仍就绪且授权仍有效），结果恒为待确认，必带递交凭据，递交人与凭据另记留痕。外部舱单引用的手工首登与版本推进 `/customs-external-manifest-reference-manual-registrations` `/customs-external-manifest-reference-revision-manual-registrations`：同一只编排、同一条引用（一份舱单一条，不因谁录的分成两条），承运商由录入的人指名，必带原件，每版另记留痕。集成客户端送入（外部结果另有手工录入口 `/customs-external-result-manual-registrations`：关务人员照回执录入，进同一只接收编排，必带所凭原件，录入人与原件记在结果上、不进内容指纹；来源标识由服务端加 `MANUAL/` 前缀，与接口来的各自成行） | `/customs/external-results` `/customs/technical-receipts` `/customs-regulatory-credential-registrations` `/customs/external-manifest-references` `/customs/external-manifest-reference-revisions` |
 | 动作准入 | `/customs-action-admission-judgements` `/customs-unadmitted-objects` |
 | 登记 | `/customs-case-requirement-registrations` `/customs-jurisdiction-coverage-registrations` `/customs-interpretation-rule-registrations` `/customs-gate-catalog-registrations` `/customs-duty-payment-gate-rule-registrations` `/customs-weight-discrepancy-gate-rule-registrations` `/customs-candidate-port-registrations` `/customs-declaration-path-registrations` `/customs-node-zone-registrations` `/customs-duty-collaboration-registrations` `/customs-duty-payment-verification-registrations` |

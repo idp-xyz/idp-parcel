@@ -17,6 +17,11 @@ type CrossBorderParcel struct {
 	SenderCountry   string
 	DeliveryCountry string
 	SubmittedAt     time.Time
+	// Cancelled 为真即这件已取消、不会再走。
+	Cancelled bool
+	// FinalOutcome 是这件走完时的结果（提供方的终局词形），FinalAt 是它发生的时间；还在途的两格皆空。
+	FinalOutcome string
+	FinalAt      time.Time
 }
 
 // CrossBorderParcelCursor 是跨境包裹翻页键，按（建单时间，委托，包裹）递减；取上一页最后一件。

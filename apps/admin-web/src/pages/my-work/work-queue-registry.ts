@@ -326,7 +326,7 @@ export const workQueues: readonly WorkQueueSpec[] = [
   {
     key: 'event-deliveries',
     page: 'event-deliveries',
-    waiting: '发给外部系统的通知多次送不到，系统已停止重试',
+    waiting: '系统内部的事件，下游多次没处理成，已停止自动重投。查清原因、修好之后点「重新投递」',
     decisions: ['ENVELOPE_REDELIVERY'],
     load: async () => readingOf(await (await import('../event-deliveries/api')).readParkedDeliveries(['ABANDONED']), abandonedDeliveryTally),
   },
@@ -335,7 +335,7 @@ export const workQueues: readonly WorkQueueSpec[] = [
     page: 'customs-cases',
     part: '配置没配完',
     hash: unadmittedObjectsHash,
-    waiting: '放行检查答「未配置」：节点没登关区或规则没配全。这不是海关扣货，补上配置就能放行',
+    waiting: '放行检查答「未配置」：节点没登关区或规则没配全。这不是海关扣货：补上配置（关区的起点要早于那次动作），再由能做「放行门禁核对」的人到清单上点「重新检查」',
     registryWrite: true,
     configuration: true,
     load: async () => readingOf(await unadmittedObjects(), customsNotConfiguredTally),

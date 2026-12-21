@@ -49,6 +49,13 @@ func TestPendingCaseParcelQueryCarriesEachRowAndItsCandidates(t *testing.T) {
 			Direction: domain.ImportManifest, Country: "SG", SenderCountry: "CN", DeliveryCountry: "SG", SubmittedAt: catalogueBaseAt,
 			Candidates: []application.PendingCaseCandidate{{Jurisdiction: "SYN-JUR-SG", Procedure: "SYN-PROC-SG-IMPORT", Basis: "SYN-BASIS"}},
 		}},
+		EndedTotal: 9,
+		Ended: []application.PendingCaseParcel{{
+			ShipmentRequest: "SYN-SR-03", DocumentNumber: "SYN-P-0003", Customer: "SYN-ACCOUNT-01", Parcel: "SYN-PCL-03",
+			Direction: domain.ExportManifest, Country: "CN", SenderCountry: "CN", DeliveryCountry: "SG", SubmittedAt: catalogueBaseAt,
+			Candidates:   []application.PendingCaseCandidate{{Jurisdiction: "SYN-JUR-CN", Procedure: "SYN-PROC-CN-EXPORT", Basis: "SYN-BASIS"}},
+			FinalOutcome: "EFFECTIVE_DELIVERY", FinalAt: catalogueBaseAt,
+		}},
 	}}
 	response := servePendingCaseParcels(t, stub, http.MethodGet)
 	if response.Code != http.StatusOK || stub.gotTenant != "SYN-TENANT-01" || stub.gotLimit != 7 {
@@ -66,7 +73,11 @@ func TestPendingCaseParcelQueryCarriesEachRowAndItsCandidates(t *testing.T) {
 			t.Fatalf("答复里没有 %s：%s", want, body)
 		}
 	}
-	if strings.Count(body, `"documentNumber"`) != 1 {
+	if !strings.Contains(body, `"endedCount":9,"endedParcels":[{"shipmentRequest":"SYN-SR-03"`) ||
+		strings.Count(body, `"finalOutcome":"EFFECTIVE_DELIVERY"`) != 1 || strings.Count(body, `"finalAt"`) != 1 {
+		t.Fatalf("走完的那一组单列，结局只在它的行上：%s", body)
+	}
+	if strings.Count(body, `"documentNumber"`) != 2 {
 		t.Fatalf("没有单据号的那一行不该带这一格：%s", body)
 	}
 
@@ -74,7 +85,7 @@ func TestPendingCaseParcelQueryCarriesEachRowAndItsCandidates(t *testing.T) {
 	unscanned := servePendingCaseParcels(t, &stubPendingCaseParcels{listed: application.PendingCaseParcels{
 		Rows: []application.PendingCaseParcel{}, RequiredRules: 1, Truncated: true, OlderUnscanned: true,
 	}}, http.MethodGet)
-	if got := unscanned.Body.String(); !strings.Contains(got, `"truncated":true,"olderUnscanned":true,"parcels":[]`) {
+	if got := unscanned.Body.String(); !strings.Contains(got, `"truncated":true,"olderUnscanned":true,"parcels":[],"endedCount":0,"endedParcels":[]`) {
 		t.Fatalf("更早的没扫到 = %s", got)
 	}
 

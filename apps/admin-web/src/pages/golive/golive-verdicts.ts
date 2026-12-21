@@ -357,6 +357,16 @@ export function prepaidBalanceVerdict(prepaidRequired: boolean, scopedReceipts: 
   return scopedReceipts > 0 ? { met: true, fact: `已有 ${scopedReceipts} 笔到账记入客户余额` } : { met: false, fact: '暂无记入客户余额的到账' };
 }
 
+/** 每家在用的公司主体都登了账套：没登的那一家，记账凭证编不出来。 */
+export function ledgerBookVerdict(
+  entities: readonly { legalEntityId: string; partyName?: string; deactivatedAt?: string }[],
+  books: readonly { legalEntity: string }[],
+): CheckVerdict {
+  const booked = new Set(books.map((book) => book.legalEntity));
+  const names = new Map(entities.filter((entity) => entity.deactivatedAt === undefined).map((entity) => [entity.legalEntityId, entity.partyName ?? entity.legalEntityId]));
+  return everyCovered([...names.keys()].sort(), (id) => (booked.has(id) ? null : (names.get(id) ?? id)), '家公司主体的账套', '暂无在用的公司主体');
+}
+
 /** 在用价卡会出的每个计价费用代码都映射到了本公司的费用项目：没映射的码，费用落不到项目上，确认与对账都走不下去。 */
 export function feeItemMappingVerdict(rows: readonly SettlementParameterRow[], cards: readonly CardDocument[]): CheckVerdict {
   const mapped = valuesOf(rows, 'fee-item-mapping', 'pricing_charge_code');

@@ -21,6 +21,7 @@ import {
   gateRulesVerdict,
   inForce,
   inUseCountVerdict,
+  ledgerBookVerdict,
   lineCostBasisVerdict,
   nodeCalendarVerdict,
   nodeZoneVerdict,
@@ -525,6 +526,27 @@ const operatingConversionCheck: GoLiveCheck = {
   page: 'settlement-parameters',
   judge: async () =>
     fromAll(await Promise.all([settlementParameters(), inForceCardDocuments()]), ([rows, cards]) => operatingConversionVerdict(rows, cards)),
+};
+
+// 只作提醒：不从系统导出凭证的租户用不上账套，拿它挡上线就错了。
+const ledgerBookCheck: GoLiveCheck = {
+  label: '每家在用的公司主体都已登记账套',
+  page: 'ledger-books',
+  optional: true,
+  judge: async () => {
+    const [party, voucher] = await Promise.all([import('../party/api'), import('../settlement/voucher-api')]);
+    const entities = collect(
+      (after) => party.listGroupLegalEntities(allRows, after),
+      (body) => body.entities,
+      (body) => body.page?.next,
+    );
+    const books = collect(
+      () => voucher.listLedgerBooks(),
+      (body) => body.books,
+      () => null,
+    );
+    return fromAll(await Promise.all([entities, books]), ([owners, registered]) => ledgerBookVerdict(owners, registered));
+  },
 };
 
 const supplierPayableCheck: GoLiveCheck = {
@@ -1086,6 +1108,7 @@ const steps: GoLiveStep[] = [
       supplierCostTriggerCheck,
       parameterCheck('经营口径已采用', (rows) => registeredRowsVerdict(rows, 'operating-basis-adoption')),
       operatingConversionCheck,
+      ledgerBookCheck,
     ],
     manual: ['做信用校验的客户已登记信用额度（信用状况暂不能在管理台查询，请按登记时的回执核对）'],
   },

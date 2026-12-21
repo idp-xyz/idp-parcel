@@ -55,6 +55,9 @@ func (parcels *CrossBorderParcels) ListCrossBorderAcceptedParcelsNewestFirst(
 			SenderCountry:   row.SenderCountry,
 			DeliveryCountry: row.DeliveryCountry,
 			SubmittedAt:     row.SubmittedAt,
+			Cancelled:       row.Cancelled,
+			FinalOutcome:    row.FinalOutcome,
+			FinalAt:         row.FinalAt,
 		})
 	}
 	return translated, nil

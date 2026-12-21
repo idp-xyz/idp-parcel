@@ -15,6 +15,8 @@ import type {
   SubmissionVersionBody,
 } from './api';
 import { formatInstant } from '../catalogue-view';
+import { noOperatorNames, type OperatorNames } from '../operator-access/operator-names';
+import { closureLine } from './admission-closure';
 import { labelFor } from '../../vocabulary/status';
 import { documentNumberAbsenceNote, documentTypeWords } from '../../vocabulary/document-numbering';
 import { handlingChoiceOf, lastHandlingChoice } from './declaration-handling';
@@ -329,8 +331,15 @@ export function externalResultRows(results: ExternalResultBody[]): RegisterRow[]
   }));
 }
 
-/** label 把网点编码换成屏上写法（页面传按此刻生效那一版查名的那一问）；缺省原样显编码。原编码另在 routeCodes 一格。 */
-export function judgementRows(judgements: AdmissionJudgementBody[], label: (node: string) => string = (node) => node): RegisterRow[] {
+/**
+ * label 把网点编码换成屏上写法（页面传按此刻生效那一版查名的那一问）；缺省原样显编码。原编码另在 routeCodes 一格。names 只用来写
+ * 了结过的那一行是谁了结的。
+ */
+export function judgementRows(
+  judgements: AdmissionJudgementBody[],
+  label: (node: string) => string = (node) => node,
+  names: OperatorNames = noOperatorNames,
+): RegisterRow[] {
   return judgements.map((judgement) => ({
     key: `judgement:${judgement.judgement}`,
     values: {
@@ -351,6 +360,7 @@ export function judgementRows(judgements: AdmissionJudgementBody[], label: (node
               ? `（依据 ${finding.bases.map((basis) => `${labelFor(basis.cause, 'admission-cause')}${basis.sources.length ? ` ${basis.sources.join('、')}` : ''}`).join('；')}）`
               : ''),
         )
+        .concat(judgement.closure ? [closureLine(judgement.closure, names)] : [])
         .join('\n'),
       actionAt: formatInstant(judgement.actionAt),
       judgedAt: formatInstant(judgement.judgedAt),

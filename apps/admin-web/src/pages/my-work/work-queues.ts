@@ -135,7 +135,18 @@ export function controlReleaseTally(body: { unhandledCount: number; refusals: { 
 
 interface AdmissionJudgement {
   answer?: string;
+  actionAt?: string;
   judgedAt?: string;
+}
+
+/**
+ * 从那次动作起算，不从判断起算：「重新检查」会另记一份新的判断，从判断起算就等于重查一次、卡了多久从头计。出发前问询的动作时点
+ * 还没到，那时从判断起算。
+ */
+function stuckSince(judgement: AdmissionJudgement): string | undefined {
+  const { actionAt, judgedAt } = judgement;
+  if (actionAt === undefined || judgedAt === undefined) return actionAt ?? judgedAt;
+  return Date.parse(actionAt) <= Date.parse(judgedAt) ? actionAt : judgedAt;
 }
 
 /** 放行检查答「未配置」：节点没登关区、规则没配全。办法是补配置，不是处置这票货。 */
@@ -148,16 +159,17 @@ function notConfigured(judgement: AdmissionJudgement): boolean {
  */
 export function customsHeldTally(body: { unadmittedCount: number; judgements: AdmissionJudgement[] }): QueueTally {
   const held = body.judgements.filter((judgement) => !notConfigured(judgement));
-  return { total: Math.max(0, body.unadmittedCount - (body.judgements.length - held.length)), since: held.map((judgement) => judgement.judgedAt) };
+  return { total: Math.max(0, body.unadmittedCount - (body.judgements.length - held.length)), since: held.map(stuckSince) };
 }
 
 /** 卡关里因为配置没配完过不去的：归管配置的人，不混进关务待办。只数得出这一页上看得见的。 */
 export function customsNotConfiguredTally(body: { judgements: AdmissionJudgement[] }): QueueTally {
   const gaps = body.judgements.filter(notConfigured);
-  return { total: gaps.length, since: gaps.map((judgement) => judgement.judgedAt) };
+  return { total: gaps.length, since: gaps.map(stuckSince) };
 }
 
 /** 待建清关单：读口不给总数，数行；它说清单不全（截断，或更早受理的一批没扫）时，件数与最久都只是「至少」。 */
+/** 待建清关单：只数还没走完的（parcels）；已走完没建过单的那一组等不等人办由人判断，不算进待办。 */
 export function pendingCaseParcelTally(body: { parcels: { submittedAt?: string }[]; truncated?: boolean; olderUnscanned?: boolean }): QueueTally {
   const partial = body.truncated === true || body.olderUnscanned === true;
   return { total: body.parcels.length, since: body.parcels.map((parcel) => parcel.submittedAt), ...(partial ? { atLeast: true as const } : {}) };

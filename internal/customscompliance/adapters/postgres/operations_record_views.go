@@ -526,7 +526,11 @@ func (views *OperationsRecordViews) ListActionAdmissionJudgements(
 	}
 	rows, err := page.rows(ctx,
 		`judgement_id, object_ref, intent_kind, node_ref, onward_node_ref, action_at,
-		        cross_zone, answer, zones, findings, judged_at`,
+		        cross_zone, answer, zones, findings, judged_at,
+		        (SELECT jsonb_build_object('reason', closed.reason, 'closedBy', closed.closed_by, 'closedAt', closed.closed_at)
+		           FROM customs_compliance.action_admission_closure AS closed
+		          WHERE closed.tenant_id = action_admission_judgement.tenant_id
+		            AND closed.judgement_id = action_admission_judgement.judgement_id)`,
 		source)
 	if err != nil {
 		return fail(err)
@@ -536,15 +540,19 @@ func (views *OperationsRecordViews) ListActionAdmissionJudgements(
 	records := make([]ports.ActionAdmissionJudgementRecord, 0, limit+1)
 	for rows.Next() {
 		var (
-			record                ports.ActionAdmissionJudgementRecord
-			onward                *string
-			zonesRaw, findingsRaw []byte
+			record                            ports.ActionAdmissionJudgementRecord
+			onward                            *string
+			zonesRaw, findingsRaw, closureRaw []byte
 		)
 		if err := rows.Scan(&record.Judgement, &record.Object, &record.Intent, &record.Node, &onward,
-			&record.ActionAt, &record.CrossZone, &record.Answer, &zonesRaw, &findingsRaw, &record.JudgedAt); err != nil {
+			&record.ActionAt, &record.CrossZone, &record.Answer, &zonesRaw, &findingsRaw, &record.JudgedAt,
+			&closureRaw); err != nil {
 			return fail(err)
 		}
 		if err := completeAdmissionJudgement(&record, onward, zonesRaw, findingsRaw); err != nil {
+			return fail(err)
+		}
+		if record.Closure, err = admissionClosureFrom(closureRaw); err != nil {
 			return fail(err)
 		}
 		records = append(records, record)
@@ -565,6 +573,26 @@ func admissionJudgementPosition(record ports.ActionAdmissionJudgementRecord, _ s
 		Value:    cataloguepage.FormatInstant(record.JudgedAt),
 		Identity: []string{record.Judgement},
 	}
+}
+
+// admissionClosureFrom 读一行判断的了结；空即没有人了结过。
+func admissionClosureFrom(raw []byte) (*domain.ActionAdmissionClosure, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	var row struct {
+		Reason   string    `json:"reason"`
+		ClosedBy string    `json:"closedBy"`
+		ClosedAt time.Time `json:"closedAt"`
+	}
+	if err := json.Unmarshal(raw, &row); err != nil {
+		return nil, fmt.Errorf("closure: %w", err)
+	}
+	closure, err := domain.NewActionAdmissionClosure(row.Reason, row.ClosedBy, row.ClosedAt)
+	if err != nil {
+		return nil, err
+	}
+	return &closure, nil
 }
 
 // completeAdmissionJudgement 把一行判断的可空列与两份 jsonb 补进记录；判断册与卡关对象两口共用，两边的同一份判断
@@ -654,6 +682,8 @@ const unadmittedStuck = `WITH latest_at AS (
 		            cross_zone, answer, zones, findings, judged_at
 		       FROM current
 		      WHERE answer = ANY($2)
+		        AND NOT EXISTS (SELECT 1 FROM customs_compliance.action_admission_closure AS closed
+		                         WHERE closed.tenant_id = $1 AND closed.judgement_id = current.judgement_id)
 		      ORDER BY object_ref, array_position($3::text[], answer) DESC, judged_at DESC, judgement_id DESC
 		 )
 		 `
@@ -662,6 +692,7 @@ const unadmittedStuck = `WITH latest_at AS (
 // ports.ActionAdmissionJudgementID 派生标识时用的请求那几格）只取判断时刻最晚的一份——同一请求三源变了重判另记一行（ADR-0206 决定
 // 六），出发前问询之后同参出发也是同一请求（ADR-0219），旧的那份已被新的取代；再看这些当前答复里有没有不过门的，有就算卡关，只计一次。
 // 同一刻不同请求各算各的：交出被挡、出发放行，那一刻就有一件事没做成，不让另一请求的放行把它盖掉。
+// 了结跟着那一份判断走，在取当前答复之后才滤：先滤会让被它取代的旧判断冒出来充当当前答复。
 // 「最近」按动作时点而不按判断时刻：执行方晚报的一次早先动作不该盖过它之后那次动作的答复。
 // 每个对象交回不过门的当前答复里最重的一份（压制次序，见 answerSeverity），同样重时交判断时刻最晚的。
 //

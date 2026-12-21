@@ -321,3 +321,39 @@ func TestPendingCaseCandidatesAreNarrowedByTheJurisdictionCoverageInForce(t *tes
 		t.Fatalf("覆盖读不动：err = %v", err)
 	}
 }
+
+// 已取消的两边都不列；已经走完而那一侧没建过单的归进 Ended、最近走完的在前，不混进待建，也不因为它让待建答截断；建过单的
+// 走完了也不列。Ended 截到上限，EndedTotal 是截之前的件数。
+func TestPendingCaseParcelsKeepEndedJourneysApartAndDropCancelledOnes(t *testing.T) {
+	rules := &requiredRulesDouble{rules: []ports.CaseRequirementRuleEntry{requiredRule(t, "SYN-JUR-CN", domain.ExportManifest, "SYN-PROC-CN-EXPORT")}}
+	ended := func(parcel string, at time.Time) ports.CrossBorderParcel {
+		row := crossBorderParcel(parcel, "CN", "SG")
+		row.FinalOutcome, row.FinalAt = "EFFECTIVE_DELIVERY", at
+		return row
+	}
+	cancelled := crossBorderParcel("SYN-PCL-CANCELLED", "CN", "SG")
+	cancelled.Cancelled = true
+	parcels := &crossBorderDouble{parcels: []ports.CrossBorderParcel{
+		crossBorderParcel("SYN-PCL-OPEN", "CN", "SG"),
+		cancelled,
+		ended("SYN-PCL-ENDED-EARLY", pendingCaseAt.Add(-48*time.Hour)),
+		ended("SYN-PCL-ENDED-LATE", pendingCaseAt.Add(-time.Hour)),
+		ended("SYN-PCL-ENDED-CASED", pendingCaseAt),
+	}}
+	cases := &caseDirectionsDouble{in: map[string][]domain.ManifestDirection{"SYN-PCL-ENDED-CASED": {domain.ExportManifest}}}
+
+	listed := listPending(t, pendingHandler(t, rules, parcels, cases), 50)
+	if len(listed.Rows) != 1 || listed.Rows[0].Parcel != "SYN-PCL-OPEN" || listed.Rows[0].FinalOutcome != "" || listed.Truncated {
+		t.Fatalf("待建只剩还没走完的那一件：%+v", listed)
+	}
+	if listed.EndedTotal != 2 || len(listed.Ended) != 2 || listed.Ended[0].Parcel != "SYN-PCL-ENDED-LATE" ||
+		listed.Ended[0].FinalOutcome != "EFFECTIVE_DELIVERY" || !listed.Ended[0].FinalAt.Equal(pendingCaseAt.Add(-time.Hour)) ||
+		listed.Ended[1].Parcel != "SYN-PCL-ENDED-EARLY" {
+		t.Fatalf("走完没建过单的两件，近的在前：%d %+v", listed.EndedTotal, listed.Ended)
+	}
+
+	listed = listPending(t, pendingHandler(t, rules, parcels, cases), 1)
+	if len(listed.Rows) != 1 || listed.Truncated || len(listed.Ended) != 1 || listed.EndedTotal != 2 {
+		t.Fatalf("上限一行：待建 %d 行、截断 %v，走完 %d 行、共 %d", len(listed.Rows), listed.Truncated, len(listed.Ended), listed.EndedTotal)
+	}
+}

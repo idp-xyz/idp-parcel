@@ -6,7 +6,7 @@ import { useToast } from '@idpxyz/ui-theme-runtime';
 import { feedbackFor } from '../../components/action-feedback';
 import { statusToneText } from '../../components/status-tone';
 import { stopRowEvent } from '../../templates/selection-checkbox';
-import { customsDeclarationSubmissionDecision } from '../operator-grants';
+import { customsDeclarationSubmissionDecision, releaseGateVerificationDecision } from '../operator-grants';
 import { useMayMakeDecision } from '../use-operator-grants';
 import { useRefdataNames } from '../use-refdata-names';
 import { ListPageTemplate, type ListColumn, type ListCursorPaginationProps } from '../../templates';
@@ -19,6 +19,7 @@ import {
   RegistrationPanel,
 } from '../../components/registration';
 import { caseDecisionTargetsWith, customsDecisionTitles } from './decisions';
+import { AdmissionClosureDialog } from './AdmissionClosureDialog';
 import { DeclarationHandlingDialog } from './DeclarationHandlingDialog';
 import {
   customsChargeNote,
@@ -61,6 +62,7 @@ import {
   registerCustomsConfiguration,
   registrationOutcomeLabels,
   registryConditions,
+  rejudgeAdmission,
   stateDeclarationHandling,
   type ClosureObligationCatalogueRecord,
   type CustomsCaseBody,
@@ -72,13 +74,15 @@ import {
   type SubmissionVersionBody,
 } from './api';
 import { everyPage } from './every-page';
-import { pendingCaseEmpty, pendingCaseRows, pendingCaseSummary } from './pending-case-rows';
+import { admissionRejudgementNote } from './admission-rejudgement';
+import { endedCaseSummary, pendingCaseEmpty, pendingCaseRows, pendingCaseSummary } from './pending-case-rows';
 import { casesHash, casesTabOf, casesTabs, unadmittedOnlyOf, type CasesTab } from './cases-address';
 import { problemNote, registrationFormHints, registrationSnapshotHints, registrationTitles } from './presentation';
 import { customsRegistrationForm, emptyCustomsFormChoices } from './registration-forms';
 import { credentialRows, supersededObligationVersions, type RegisterRow } from './register-rows';
 import { placeLabel } from '../network/place-names';
 import { usePlaceNames } from '../network/use-place-names';
+import { useOperatorNames } from '../operator-access/use-operator-names';
 import {
   caseNumberReader,
   caseRows,
@@ -504,7 +508,9 @@ function CustomsCasesTable() {
 // 待建清关单：已受理的跨境运单里，登了要建清关单的那一侧还没有清关单的。不翻页——建一张少一行，人照着从上往下做；读口一次
 // 至多列一页那么多，只扫最近受理的一批；还有没列出的、更早受理的没查的，都在摘要里照实说。一行的「建立清关单」把辖区、方向、程序与包裹号带进运营决定签的建案表单，
 // 关务义务与参与方角色没有登记册可取，人在表单里填。
-const pendingColumns = (onEstablish: (row: RegisterRow) => void): ListColumn<RegisterRow>[] => [
+//
+// 走完了（送达、退回等）却一直没建过单的另看一组：建单已经赶不上报关，剩下的是要不要补报。按钮照留，补报也从这里起。
+const pendingColumns = (ended: boolean, onEstablish: (row: RegisterRow) => void): ListColumn<RegisterRow>[] => [
   ...recordColumns(
     [
       { id: 'waybill', header: '运单号', mono: true, nowrap: true },
@@ -514,7 +520,12 @@ const pendingColumns = (onEstablish: (row: RegisterRow) => void): ListColumn<Reg
       { id: 'jurisdiction', header: '辖区', mono: true, nowrap: true },
       { id: 'procedure', header: '监管程序', mono: true, nowrap: true },
       { id: 'candidates', header: '规则' },
-      { id: 'submittedAt', header: '建单时间', mono: true, nowrap: true },
+      ...(ended
+        ? [
+            { id: 'finalOutcome', header: '结果', nowrap: true },
+            { id: 'finalAt', header: '走完时间', mono: true, nowrap: true },
+          ]
+        : [{ id: 'submittedAt', header: '建单时间', mono: true, nowrap: true }]),
     ],
     [
       ['委托标识', 'shipmentRequest'],
@@ -547,19 +558,35 @@ const loadPendingCaseParcels = () => listPendingCaseParcels();
 // 读口没有检索参数（不翻页、一次一页），检索框只筛这一页，所以不另摆只筛本页的小框。
 function PendingCaseParcelsTable({ onEstablish }: { onEstablish: (row: RegisterRow) => void }) {
   const [search, setSearch] = useTabViewState('PendingCaseParcelsTable.search', '');
+  // 不跟着记住：首页待办点进来要看的是待建，上次留着这一勾就会给出另一张表。
+  const [endedOnly, setEndedOnly] = useState(false);
   const pick = useContext(DecisionPick);
   const { answer, retry } = useEveryPageAnswer(loadPendingCaseParcels);
   const body = outcomeBody(answer);
-  const rows = pendingCaseRows(body?.parcels ?? []);
+  // 补报完最后一侧之后那一格跟着收起，不能让人停在一张空表上找不到回去的开关。
+  const endedShown = endedOnly && (body === null || body.endedCount > 0);
+  const rows = pendingCaseRows((endedShown ? body?.endedParcels : body?.parcels) ?? []);
   const empty = pendingCaseEmpty(body);
   return (
     <ListPageTemplate<RegisterRow>
       onRowClick={pick}
       title="待建清关单"
-      description="已受理的跨境运单里，登了要建清关单的那一侧（出口看寄件国、进口看收件国）还没有清关单的；建好一张，这里少一行"
+      description={
+        endedShown
+          ? '已经走完、登了要建清关单的那一侧却一直没建过单的跨境运单，最近走完的在前。要不要补报由人判断；这些不算进首页待办'
+          : '已受理、还没走完的跨境运单里，登了要建清关单的那一侧（出口看寄件国、进口看收件国）还没有清关单的；建好一张，这里少一行。已取消的不列'
+      }
       search={{ value: search, onChange: setSearch, placeholder: `只筛本页：运单号、${parcelNumberName}、辖区、监管程序` }}
-      filterSummary={body ? pendingCaseSummary(body) : undefined}
-      columns={pendingColumns(onEstablish)}
+      filters={
+        body && body.endedCount > 0 ? (
+          <label className="flex shrink-0 items-center gap-1.5 type-body leading-5">
+            <input type="checkbox" checked={endedShown} onChange={(event) => setEndedOnly(event.target.checked)} />
+            只看已走完、没建过单的（{body.endedCount}）
+          </label>
+        ) : undefined
+      }
+      filterSummary={body ? (endedShown ? endedCaseSummary(body) : pendingCaseSummary(body)) : undefined}
+      columns={pendingColumns(endedShown, onEstablish)}
       rows={rows.filter((row) => matchesSearch(search, Object.values(row.values)))}
       rowKey={(row) => row.key}
       emptyRowsNote={pageEmptyNote('待建清关单', rows.length)}
@@ -836,6 +863,40 @@ function AdmissionJudgementsTable({
 const judgementKeywordHint = `搜${parcelNumberName}、网点编码、判断标识`;
 const judgementPageOnly = '网点名称、动作、结论';
 
+// 判断只在问的那一刻形成，补了配置不会自己重算；动作已经做完的更不会有人再来问。所以要有「重新检查」：照当时那一次动作再问一遍，不改
+// 运输侧记过的事。限制与放行都按那次动作的时间读，事后才解除、才到的救不回它，只能等下一次动作重新判；再没有下一次的（货已送到、退回、
+// 作废）用「了结」写明原因移走，免得它把真正还卡着的淹没。
+const stuckActionsColumn = (
+  checking: string | null,
+  onRecheck: (row: RegisterRow) => void,
+  onClose: (row: RegisterRow) => void,
+): ListColumn<RegisterRow> => ({
+  id: 'actions',
+  header: '',
+  className: 'whitespace-nowrap',
+  render: (row) => (
+    <span className="inline-flex gap-2">
+      {[
+        { label: checking === row.key ? '检查中…' : '重新检查', act: onRecheck },
+        { label: '了结', act: onClose },
+      ].map(({ label, act }) => (
+        <button
+          key={label}
+          type="button"
+          className="border rounded px-3 py-1 type-body leading-5 disabled:opacity-50"
+          disabled={checking !== null}
+          onClick={(event) => {
+            event.stopPropagation();
+            act(row);
+          }}
+        >
+          {label}
+        </button>
+      ))}
+    </span>
+  ),
+});
+
 function UnadmittedObjectsList() {
   const { search, setSearch, conditions } = useKeywordConditions('UnadmittedObjectsList');
   const { answer, pagination, retry } = useCatalogueCursor(conditions, listUnadmittedObjects, 'listUnadmittedObjects');
@@ -843,24 +904,45 @@ function UnadmittedObjectsList() {
   const judgements = body?.judgements ?? [];
   // 网点一格按此刻生效那一版显名称，原编码进技术详情（record-rows 的 judgementRows 收查名）。
   const places = usePlaceNames();
+  const mayHandle = useMayMakeDecision(releaseGateVerificationDecision);
+  const operatorNames = useOperatorNames();
+  const [closing, setClosing] = useState<RegisterRow | null>(null);
+  const { addToast } = useToast();
+  const [checking, setChecking] = useState<string | null>(null);
+  const recheck = async (row: RegisterRow) => {
+    setChecking(row.key);
+    const result = await rejudgeAdmission(row.values.id);
+    setChecking(null);
+    if (result.kind !== 'outcome') {
+      addToast({ type: 'error', title: feedbackFor(result, '重新检查').text });
+      return;
+    }
+    const note = admissionRejudgementNote(row.values.object, result.body);
+    addToast({ type: note.tone, title: note.title });
+    // 结论没变也重读：别人可能刚好也重新检查过，留着旧行会再点一次。
+    if (note.tone !== 'error') retry();
+  };
   return (
-    <RecordTable
-      title="卡关的运单"
-      description="最近一次放行检查没过、还卡在关务上的运单：被拦的等限制解除或放行，待定的等补齐，缺配置的等配好；放行之后要再过一次检查才会离开这张表"
-      search={{ value: search, onChange: setSearch, placeholder: judgementKeywordHint }}
-      pageOnly={judgementPageOnly}
-      columns={judgementColumns}
-      rows={judgementRows(judgements, (node) => placeLabel(places, node))}
-      answer={answer}
-      retry={retry}
-      endpoint="GET /customs-unadmitted-objects"
-      emptyTitle="没有卡关的运单"
-      emptyDescription="每件问过放行检查的运单，最近一次都过了或本就不受关务门禁。"
-      filterSummary={body ? `共 ${body.unadmittedCount} 件卡关 · 本页 ${judgements.length} 件` : undefined}
-      noun="卡关的运单"
-      pagination={pagination}
-      narrowed={catalogueConditionsNarrow(conditions) || pastFirstPage(pagination)}
-    />
+    <>
+      <RecordTable
+        title="卡关的运单"
+        description="最近一次放行检查没过的运单。缺配置、待补资料的，补好后点「重新检查」：按当时那次动作的时间算，事后才解除的限制、才到的放行不算数，要等货做下一步时重新判。货已送到、退回或作废，不用再处理的，点「了结」写明原因"
+        search={{ value: search, onChange: setSearch, placeholder: judgementKeywordHint }}
+        pageOnly={judgementPageOnly}
+        columns={mayHandle ? [...judgementColumns, stuckActionsColumn(checking, (row) => void recheck(row), setClosing)] : judgementColumns}
+        rows={judgementRows(judgements, (node) => placeLabel(places, node))}
+        answer={answer}
+        retry={retry}
+        endpoint="GET /customs-unadmitted-objects"
+        emptyTitle="没有卡关的运单"
+        emptyDescription="每件问过放行检查的运单，最近一次都过了、已了结，或本就不受关务门禁。"
+        filterSummary={body ? `共 ${body.unadmittedCount} 件卡关 · 本页 ${judgements.length} 件` : undefined}
+        noun="卡关的运单"
+        pagination={pagination}
+        narrowed={catalogueConditionsNarrow(conditions) || pastFirstPage(pagination)}
+      />
+      {closing ? <AdmissionClosureDialog row={closing} names={operatorNames} onClose={() => setClosing(null)} onDone={retry} /> : null}
+    </>
   );
 }
 
@@ -870,6 +952,7 @@ function JudgementsList({ object }: { object: string }) {
   const { answer, pagination, retry } = useCatalogueCursor(conditions, listAdmissionJudgements, 'listAdmissionJudgements');
   const judgements = outcomeBody(answer)?.judgements ?? [];
   const places = usePlaceNames();
+  const operatorNames = useOperatorNames();
   const blocked = judgements.filter((judgement) => judgement.answer === 'BLOCKED').length;
   return (
     <RecordTable
@@ -878,7 +961,7 @@ function JudgementsList({ object }: { object: string }) {
       search={{ value: search, onChange: setSearch, placeholder: judgementKeywordHint }}
       pageOnly={judgementPageOnly}
       columns={judgementColumns}
-      rows={judgementRows(judgements, (node) => placeLabel(places, node))}
+      rows={judgementRows(judgements, (node) => placeLabel(places, node), operatorNames)}
       answer={answer}
       retry={retry}
       endpoint={`GET /customs-action-admission-judgements${object ? `?object=${object}` : ''}`}

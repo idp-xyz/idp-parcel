@@ -10,11 +10,16 @@ import (
 // handoverGateReadingDetail 是交接登记册 gate_reading_detail 列的形状（迁移 0041）。一版交接恰一件对象，所以停点与那一格
 // 答复各至多一个；那一格与出发读数逐对象那一格同一形状（gateFindingDetailOf）。词都取领域枚举自己的 String()，读回时按
 // 封闭集认，认不出的行不装回——那是库面被绕过构造门写过，不是一格可读的答复。
+//
+// MemberFindings 只在对象是集运单元时写：它按成员展开出的各格。这一键出现之前落册的读数没有它，照旧读成问关务问来的那一格，
+// 不必迁移。
 type handoverGateReadingDetail struct {
 	Node    *string                     `json:"node"`
 	Onward  *string                     `json:"onward"`
 	Stop    *string                     `json:"stop"`
 	Finding *departureGateFindingDetail `json:"finding"`
+
+	MemberFindings []departureGateFindingDetail `json:"memberFindings,omitempty"`
 }
 
 // handoverGateReadingColumns 把一版交接带的读数折成两列；不是`已交接`的版本两列皆 NULL。
@@ -39,6 +44,9 @@ func handoverGateReadingColumns(handover domain.TransportHandover) (*string, []b
 	if finding, asked := reading.Finding(); asked {
 		row := gateFindingDetailOf(finding)
 		detail.Finding = &row
+	}
+	for _, member := range reading.MemberFindings() {
+		detail.MemberFindings = append(detail.MemberFindings, gateFindingDetailOf(member))
 	}
 	raw, err := json.Marshal(detail)
 	if err != nil {
@@ -85,6 +93,13 @@ func handoverGateReadingFrom(answerText *string, raw []byte) (domain.HandoverGat
 		if spec.Finding, err = gateFindingFrom(*detail.Finding); err != nil {
 			return none, err
 		}
+	}
+	for _, row := range detail.MemberFindings {
+		member, err := gateFindingFrom(row)
+		if err != nil {
+			return none, err
+		}
+		spec.Members = append(spec.Members, member)
 	}
 	return domain.RehydrateHandoverGateReading(spec, answer)
 }

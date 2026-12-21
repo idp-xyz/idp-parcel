@@ -14,9 +14,11 @@ import (
 
 var errHandoverGateViewMisanswered = errors.New("transport fulfillment: the handover gate view answered for another object")
 
-// HandoverGateReadDeps 是交出门禁读数要问的两口：本上下文的交接登记册（只为更正取前版），以及关务的动作准入判断。
+// HandoverGateReadDeps 是交出门禁读数要问的几口：本上下文的交接登记册（只为更正取前版），node-operations 的集运成员关系，以及
+// 关务的动作准入判断。
 type HandoverGateReadDeps struct {
 	Handovers ports.HandoverGatePredecessorView
+	Members   ports.ConsolidationMembershipView
 	Customs   ports.HandoverGateView
 }
 
@@ -31,8 +33,8 @@ type HandoverGateReader struct {
 
 // NewHandoverGateReader 构造期拒缺件：漏装的一口到第一次交出才暴露，会被记成一格读不动，把装配缺陷演成依赖故障。
 func NewHandoverGateReader(deps HandoverGateReadDeps) (*HandoverGateReader, error) {
-	if deps.Handovers == nil || deps.Customs == nil {
-		return nil, errors.New("transport fulfillment: the handover gate reader needs the handover registry and the customs view")
+	if deps.Handovers == nil || deps.Members == nil || deps.Customs == nil {
+		return nil, errors.New("transport fulfillment: the handover gate reader needs the handover registry, the consolidation membership view and the customs view")
 	}
 	return &HandoverGateReader{deps: deps}, nil
 }
@@ -87,7 +89,9 @@ func (reader *HandoverGateReader) ReadCorrection(
 
 // read 问一版`已交接`：没声明交出节点就停在本上下文这一侧、不问关务（不从交出方或范围补一个节点，ADR-0096）；声明了
 // 就按交出意图问——at 取交出节点，onward 取去向节点，没声明去向照问，时点取交接的业务时间（离线补登的交接按它交出那一刻
-// 判）。关务那一问没形成答复时那一件记读不动，交接照登。error 只留给读数自己拼不出来（实现坏了）。
+// 判）。交出的是集运单元时按交出那一刻的直接成员逐层展开到包裹逐件问（gateExpansion），单元那一格取成员里最重的一格，成员那几格
+// 随它同在这一份读数里；逐件的意图都是这一次交出。关务那一问没形成答复时那一件记读不动，交接照登。error 只留给读数自己拼不出来
+// （实现坏了）。
 func (reader *HandoverGateReader) read(
 	ctx context.Context,
 	handover domain.TransportHandover,
@@ -97,28 +101,42 @@ func (reader *HandoverGateReader) read(
 	}
 	node, _ := handover.ReleasingNode()
 	onward, _ := handover.OnwardNode()
-	object := handover.Object()
-	finding, err := reader.deps.Customs.ReadHandoverGate(ctx, ports.HandoverGateQuery{
-		TenantID: handover.TenantID(),
-		Object:   object,
-		Node:     node,
-		Onward:   onward,
-		At:       handover.JudgedAt(),
-	})
+	expansion := newGateExpansion(reader.deps.Members, handover.TenantID(), handover.JudgedAt(),
+		func(ctx context.Context, object domain.CarriedObjectReference) (domain.GateFinding, error) {
+			return reader.askCustoms(ctx, ports.HandoverGateQuery{
+				TenantID: handover.TenantID(),
+				Object:   object,
+				Node:     node,
+				Onward:   onward,
+				At:       handover.JudgedAt(),
+			})
+		})
+	finding, err := expansion.object(ctx, handover.Object())
+	if err != nil {
+		return domain.HandoverGateReading{}, err
+	}
+	spec := domain.HandoverGateReadingSpec{Node: node, Onward: onward, Finding: finding}
+	for object, cell := range expansion.cells {
+		if object != handover.Object() {
+			spec.Members = append(spec.Members, cell)
+		}
+	}
+	return domain.FormHandoverGateReading(spec)
+}
+
+func (reader *HandoverGateReader) askCustoms(ctx context.Context, query ports.HandoverGateQuery) (domain.GateFinding, error) {
+	finding, err := reader.deps.Customs.ReadHandoverGate(ctx, query)
 	if err != nil {
 		cause := departureGateCustomsUnavailable
 		if errors.Is(err, ports.ErrHandoverGateAnswerUntranslatable) {
 			cause = departureGateCustomsUntranslatable
 		}
-		if finding, err = domain.NewGateFinding(object, domain.GateUnreadable, "",
-			[]domain.GateBasis{{Cause: cause}}); err != nil {
-			return domain.HandoverGateReading{}, err
-		}
+		return domain.NewGateFinding(query.Object, domain.GateUnreadable, "", []domain.GateBasis{{Cause: cause}})
 	}
-	if finding.Object() != object {
+	if finding.Object() != query.Object {
 		// 端口答的是另一件、或交回零值却不报错：那是实现坏了，不是关务读不动，记成一格只会把它藏起来。
-		return domain.HandoverGateReading{}, fmt.Errorf("%w: the customs view answered for %q when asked about %q",
-			errHandoverGateViewMisanswered, finding.Object(), object)
+		return domain.GateFinding{}, fmt.Errorf("%w: the customs view answered for %q when asked about %q",
+			errHandoverGateViewMisanswered, finding.Object(), query.Object)
 	}
-	return domain.FormHandoverGateReading(domain.HandoverGateReadingSpec{Node: node, Onward: onward, Finding: finding})
+	return finding, nil
 }

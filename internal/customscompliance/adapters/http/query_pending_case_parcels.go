@@ -28,7 +28,8 @@ type pendingCaseCandidateBody struct {
 	CoverageRegistered bool   `json:"coverageRegistered"`
 }
 
-// pendingCaseParcelBody 的 documentNumber 在委托没有单据号时缺席；candidates 恒为数组且至少一项。
+// pendingCaseParcelBody 的 documentNumber 在委托没有单据号时缺席；candidates 恒为数组且至少一项。finalOutcome 与 finalAt 只在
+// endedParcels 的行上：这件怎么走完的、什么时候。
 type pendingCaseParcelBody struct {
 	ShipmentRequest string                     `json:"shipmentRequest"`
 	DocumentNumber  string                     `json:"documentNumber,omitempty"`
@@ -40,16 +41,49 @@ type pendingCaseParcelBody struct {
 	DeliveryCountry string                     `json:"deliveryCountry"`
 	SubmittedAt     string                     `json:"submittedAt"`
 	Candidates      []pendingCaseCandidateBody `json:"candidates"`
+	FinalOutcome    string                     `json:"finalOutcome,omitempty"`
+	FinalAt         string                     `json:"finalAt,omitempty"`
 }
 
 // pendingCaseParcelsResponse 的 olderUnscanned 为真即只扫了最近受理的那一段、更早受理的没有查；truncated 为真即清单不是全貌，
-// 它包含 olderUnscanned。两者分开交，页面才说得清「还有没列出的」与「更早的没查」。
+// 它包含 olderUnscanned。两者分开交，页面才说得清「还有没列出的」与「更早的没查」。parcels 只有还在途的；endedParcels 是已经走完
+// 而那一侧一直没建过单的，endedCount 是它截断之前的行数。
 type pendingCaseParcelsResponse struct {
 	Outcome        string                  `json:"outcome"`
 	RequiredRules  int                     `json:"requiredRules"`
 	Truncated      bool                    `json:"truncated"`
 	OlderUnscanned bool                    `json:"olderUnscanned"`
 	Parcels        []pendingCaseParcelBody `json:"parcels"`
+	EndedCount     int                     `json:"endedCount"`
+	EndedParcels   []pendingCaseParcelBody `json:"endedParcels"`
+}
+
+func pendingCaseParcelBodies(rows []application.PendingCaseParcel) []pendingCaseParcelBody {
+	bodies := make([]pendingCaseParcelBody, 0, len(rows))
+	for _, row := range rows {
+		candidates := make([]pendingCaseCandidateBody, 0, len(row.Candidates))
+		for _, candidate := range row.Candidates {
+			candidates = append(candidates, pendingCaseCandidateBody(candidate))
+		}
+		body := pendingCaseParcelBody{
+			ShipmentRequest: row.ShipmentRequest,
+			DocumentNumber:  row.DocumentNumber,
+			Customer:        row.Customer,
+			Parcel:          row.Parcel,
+			Direction:       row.Direction.String(),
+			Country:         row.Country,
+			SenderCountry:   row.SenderCountry,
+			DeliveryCountry: row.DeliveryCountry,
+			SubmittedAt:     row.SubmittedAt.UTC().Format(time.RFC3339Nano),
+			Candidates:      candidates,
+			FinalOutcome:    row.FinalOutcome,
+		}
+		if !row.FinalAt.IsZero() {
+			body.FinalAt = row.FinalAt.UTC().Format(time.RFC3339Nano)
+		}
+		bodies = append(bodies, body)
+	}
+	return bodies
 }
 
 // NewQueryPendingCaseParcelsEndpoint 交回待建清关单的 HTTP 入口（GET /customs-pending-case-parcels）：哪些已接受的跨境包裹在哪一侧
@@ -72,31 +106,14 @@ func NewQueryPendingCaseParcelsEndpoint(intake CatalogueQueryIntake, reader Pend
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
 		}
-		parcels := make([]pendingCaseParcelBody, 0, len(listed.Rows))
-		for _, row := range listed.Rows {
-			candidates := make([]pendingCaseCandidateBody, 0, len(row.Candidates))
-			for _, candidate := range row.Candidates {
-				candidates = append(candidates, pendingCaseCandidateBody(candidate))
-			}
-			parcels = append(parcels, pendingCaseParcelBody{
-				ShipmentRequest: row.ShipmentRequest,
-				DocumentNumber:  row.DocumentNumber,
-				Customer:        row.Customer,
-				Parcel:          row.Parcel,
-				Direction:       row.Direction.String(),
-				Country:         row.Country,
-				SenderCountry:   row.SenderCountry,
-				DeliveryCountry: row.DeliveryCountry,
-				SubmittedAt:     row.SubmittedAt.UTC().Format(time.RFC3339Nano),
-				Candidates:      candidates,
-			})
-		}
 		writeJSON(response, http.StatusOK, pendingCaseParcelsResponse{
 			Outcome:        outcomePendingCaseParcelsListed,
 			RequiredRules:  listed.RequiredRules,
 			Truncated:      listed.Truncated,
 			OlderUnscanned: listed.OlderUnscanned,
-			Parcels:        parcels,
+			Parcels:        pendingCaseParcelBodies(listed.Rows),
+			EndedCount:     listed.EndedTotal,
+			EndedParcels:   pendingCaseParcelBodies(listed.Ended),
 		})
 	})
 }

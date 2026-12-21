@@ -84,11 +84,14 @@ func (judge transactionalActionAdmissionJudge) Handle(
 // 任何东西要落库。回滚之后认出它，交回编排那一份答复。
 var errActionAdmissionUnreadable = errors.New("parcel-api: action admission unreadable; transaction rolled back")
 
-// customsAdmissionOrchestration 收拢本文件装的两格。actionAdmission 的生产消费者是运输履约各门禁读数的消费侧端口，
-// 由各自的装配函数自己调本函数取用，不经这里转交；哪几处在用，以调用方为准，这里不列。
+// customsAdmissionOrchestration 收拢本文件装的几格。actionAdmission 的生产消费者是运输履约各门禁读数的消费侧端口，
+// 由各自的装配函数自己调本函数取用，不经这里转交；哪几处在用，以调用方为准，这里不列。rejudgement 是人把册上一次判断再问一遍的
+// 那一口，问的是同一只 actionAdmission；closure 是人把一份没过门的判断移出卡关清单的那一口。
 type customsAdmissionOrchestration struct {
 	nodeZoneRegistration transactionalNodeCustomsZoneRegistration
 	actionAdmission      transactionalActionAdmissionJudge
+	rejudgement          *customsapp.RejudgeActionAdmissionHandler
+	closure              customsDecisionTransaction[customsapp.CloseActionAdmissionCommand, customsapp.CloseActionAdmissionResult]
 }
 
 func buildCustomsAdmissionOrchestration(db *bentopg.DB) (customsAdmissionOrchestration, error) {
@@ -168,12 +171,33 @@ func buildCustomsAdmissionOrchestration(db *bentopg.DB) (customsAdmissionOrchest
 	}
 
 	transactor := db.Transactor()
+	admission := transactionalActionAdmissionJudge{db: db, transactor: transactor, inner: judge}
+	rejudgement, err := customsapp.NewRejudgeActionAdmissionHandler(judgements, admission)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: customs action admission rejudgement: %w", err)
+	}
+	closures, err := ccpostgres.NewActionAdmissionClosures(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: customs action admission closures: %w", err)
+	}
+	closure, err := customsapp.NewCloseActionAdmissionHandler(closures, systemClock{})
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: customs action admission closure: %w", err)
+	}
 	return customsAdmissionOrchestration{
 		nodeZoneRegistration: transactionalNodeCustomsZoneRegistration{
 			transactor: transactor,
 			inner: customsapp.NewRegisterNodeCustomsZoneHandler(
 				customsapp.RegisterNodeCustomsZoneDeps{Registry: zoneRegistry, View: zoneView}),
 		},
-		actionAdmission: transactionalActionAdmissionJudge{db: db, transactor: transactor, inner: judge},
+		actionAdmission: admission,
+		rejudgement:     rejudgement,
+		closure: customsDecisionTransaction[customsapp.CloseActionAdmissionCommand, customsapp.CloseActionAdmissionResult]{
+			transactor: transactor,
+			handle:     closure.Handle,
+			rollBack: func(result customsapp.CloseActionAdmissionResult) bool {
+				return result.Outcome() == customsapp.CloseActionAdmissionUnreadable
+			},
+		},
 	}, nil
 }

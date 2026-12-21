@@ -954,6 +954,15 @@ export interface AdmissionJudgementBody {
   zones: AdmissionZoneBody[];
   findings: AdmissionFindingBody[];
   judgedAt: string;
+  /** 人把这一份了结过才有；卡关清单上的行永远没有。 */
+  closure?: AdmissionClosureBody;
+}
+
+/** 一条了结：谁（发行方#sub）、什么时候、为什么。 */
+export interface AdmissionClosureBody {
+  reason: string;
+  closedBy: string;
+  closedAt: string;
 }
 
 export interface AdmissionJudgementListResponseBody {
@@ -1010,11 +1019,16 @@ export interface PendingCaseParcelBody {
   deliveryCountry: string;
   submittedAt: string;
   candidates: PendingCaseCandidateBody[];
+  /** 这件怎么走完的、什么时候；只在 endedParcels 的行上。 */
+  finalOutcome?: string;
+  finalAt?: string;
 }
 
 /**
  * requiredRules 为零即租户没登任何答要建案的规则。olderUnscanned 即只扫了最近受理的一批跨境包裹、更早受理的没有查；truncated
  * 即清单不是全貌，它包含 olderUnscanned——olderUnscanned 为假时 truncated 就是还有没列出的。不翻页。
+ *
+ * parcels 只有还没走完的；endedParcels 是已经走完而那一侧一直没建过单的，endedCount 是它截断之前的行数。已取消的两边都不在。
  */
 export interface PendingCaseParcelsResponseBody {
   outcome: 'PENDING_CASE_PARCELS_LISTED';
@@ -1022,6 +1036,8 @@ export interface PendingCaseParcelsResponseBody {
   truncated: boolean;
   olderUnscanned: boolean;
   parcels: PendingCaseParcelBody[];
+  endedCount: number;
+  endedParcels: PendingCaseParcelBody[];
 }
 
 export function listPendingCaseParcels(): Promise<ApiResult<PendingCaseParcelsResponseBody>> {
@@ -1051,6 +1067,32 @@ export interface JurisdictionCoverageListResponseBody {
 
 export function listJurisdictionCoverages(): Promise<ApiResult<JurisdictionCoverageListResponseBody>> {
   return exchangeMasterData<JurisdictionCoverageListResponseBody>('/customs-jurisdiction-coverages');
+}
+
+/**
+ * 把册上一份放行检查当时那一问照此刻的登记册再问一遍（对象、动作与动作时点都从那一份读回）。REJUDGED 是记成了新的一份，
+ * UNCHANGED 是答复与依据同册上已有的一份；admits 为真即这一次过了。
+ */
+export interface AdmissionRejudgementResponseBody {
+  outcome: 'REJUDGED' | 'UNCHANGED' | 'JUDGEMENT_NOT_FOUND' | 'NOT_ACCEPTED' | 'UNREADABLE';
+  judgement?: string;
+  answer?: string;
+  admits?: boolean;
+  unreadableReason?: string;
+}
+
+/** 把一份没过的放行检查移出卡关清单，原因必填。closure 在 CLOSED 与 ALREADY_CLOSED 两格在场，后一格给的是先到那一条。 */
+export interface AdmissionClosureResponseBody {
+  outcome: 'CLOSED' | 'ALREADY_CLOSED' | 'NOTHING_TO_CLOSE' | 'JUDGEMENT_NOT_FOUND' | 'NOT_ACCEPTED' | 'UNREADABLE';
+  closure?: AdmissionClosureBody;
+}
+
+export function closeAdmission(judgement: string, reason: string): Promise<ApiResult<AdmissionClosureResponseBody>> {
+  return postMasterData<AdmissionClosureResponseBody>('/customs-action-admission-closures', { judgement, reason });
+}
+
+export function rejudgeAdmission(judgement: string): Promise<ApiResult<AdmissionRejudgementResponseBody>> {
+  return postMasterData<AdmissionRejudgementResponseBody>('/customs-action-admission-rejudgements', { judgement });
 }
 
 /** 收哪些键见 ports.UnadmittedObjectPages；首页待办只数 unadmittedCount，不带条件调。 */
