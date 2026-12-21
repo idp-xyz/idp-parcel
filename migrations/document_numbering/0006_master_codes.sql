@@ -46,13 +46,14 @@ CREATE TABLE document_numbering.master_code (
     issued_by text,
     issued_at timestamptz,
     registered_at timestamptz,
+    drafted_at timestamptz,
     serial_value bigint GENERATED ALWAYS AS (
         CASE WHEN code ~ '^[A-Z][A-Z0-9]{0,11}-[0-9]{1,12}$' THEN split_part(code,'-',2)::bigint END
     ) STORED,
     PRIMARY KEY (tenant_id,space,code),
     UNIQUE (tenant_id, request_id),
     CHECK ((request_id IS NULL) = (issued_at IS NULL) AND (issued_by IS NULL) = (issued_at IS NULL)),
-    CHECK (registered_at IS NOT NULL OR issued_at IS NOT NULL)
+    CHECK (registered_at IS NOT NULL OR issued_at IS NOT NULL OR drafted_at IS NOT NULL)
 );
 CREATE INDEX master_code_high ON document_numbering.master_code(tenant_id,(split_part(code,'-',1)),serial_value DESC)
     WHERE serial_value IS NOT NULL;
@@ -75,9 +76,12 @@ CREATE FUNCTION document_numbering.record_master_code() RETURNS trigger LANGUAGE
 DECLARE
     t text := NEW.tenant_id;
     s text := TG_ARGV[0];
-    c text := to_jsonb(NEW)->>TG_ARGV[1];
+    fields jsonb := to_jsonb(NEW);
+    c text := fields->>TG_ARGV[1];
+    draft boolean := TG_NARGS = 3 AND TG_ARGV[2] = 'draft';
     k text;
-    registrant text := to_jsonb(NEW)->>'registered_by';
+    registrant text := coalesce(fields->>'registered_by', fields->>'registrant', fields->>'submitter_ref',
+        nullif(current_setting('parcel.master_registrant',true),''));
 BEGIN
     IF EXISTS (SELECT 1 FROM document_numbering.master_code
         WHERE tenant_id=t AND space=s AND code=c AND registered_at IS NOT NULL) THEN
@@ -86,13 +90,15 @@ BEGIN
     PERFORM document_numbering.lock_master_codes(t);
     -- 身份登记的配套步骤由同一操作者完成，不能用手填方式领走别人的待登记号。
     -- 发布类对象的起草人与发布人可能不同，确认以正式版本为准。
-    IF s IN ('LEGAL_ENTITY','BUSINESS_PARTY','CUSTOMER_ACCOUNT') AND EXISTS (
+    IF EXISTS (
           SELECT 1 FROM document_numbering.master_code
           WHERE tenant_id=t AND code=c AND (space=s OR (s='BUSINESS_PARTY' AND space='LEGAL_ENTITY'))
-            AND registered_at IS NULL AND issued_by IS DISTINCT FROM 'OPERATOR/' || registrant) THEN
+            AND registered_at IS NULL AND drafted_at IS NULL AND issued_by IS DISTINCT FROM ('OPERATOR/' || registrant)) THEN
         RAISE EXCEPTION 'master code is reserved' USING ERRCODE='23514', CONSTRAINT='master_code_reserved';
     END IF;
-    UPDATE document_numbering.master_code SET registered_at=coalesce(registered_at,clock_timestamp())
+    UPDATE document_numbering.master_code
+       SET registered_at=CASE WHEN NOT draft THEN coalesce(registered_at,clock_timestamp()) ELSE registered_at END,
+           drafted_at=CASE WHEN draft THEN coalesce(drafted_at,clock_timestamp()) ELSE drafted_at END
         WHERE tenant_id=t AND space=s AND code=c;
     IF FOUND THEN RETURN NEW; END IF;
 
@@ -108,7 +114,8 @@ BEGIN
         LEFT JOIN LATERAL (SELECT prefix FROM document_numbering.master_rule r
             WHERE r.tenant_id=t AND r.kind=d.kind ORDER BY revision DESC LIMIT 1) v ON true
         WHERE d.space=s AND coalesce(v.prefix,d.prefix)=split_part(c,'-',1);
-    INSERT INTO document_numbering.master_code(tenant_id,space,code,kind,registered_at)
-        VALUES (t,s,c,coalesce(k,document_numbering.master_series(s,c)),clock_timestamp());
+    INSERT INTO document_numbering.master_code(tenant_id,space,code,kind,registered_at,drafted_at)
+        VALUES (t,s,c,coalesce(k,document_numbering.master_series(s,c)),
+             CASE WHEN NOT draft THEN clock_timestamp() END, CASE WHEN draft THEN clock_timestamp() END);
     RETURN NEW;
 END $$;

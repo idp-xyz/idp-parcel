@@ -21,6 +21,12 @@ export function useMasterCode(kind: MasterKind | null) {
     });
     return () => { current = false; };
   }, [enabled, tick]);
+  useEffect(() => {
+    if (!enabled) return;
+    const refreshPreview = () => setTick(n => n + 1);
+    window.addEventListener('focus', refreshPreview);
+    return () => window.removeEventListener('focus', refreshPreview);
+  }, [enabled]);
   const rule = rules?.find(row => row.kind === kind);
   const reserved = kind && ticket?.kind === kind ? ticket.code : '';
   const preview = reserved || rule?.next || '';

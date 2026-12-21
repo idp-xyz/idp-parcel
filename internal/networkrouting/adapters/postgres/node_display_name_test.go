@@ -12,6 +12,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	"go.idp.xyz/idp-parcel/migrations"
 )
@@ -130,8 +131,20 @@ func TestMigration0033LeavesExistingNodeVersionsUnnamedAndUnchanged(t *testing.T
 		t.Fatalf("连空库：%v", err)
 	}
 	defer conn.Close(context.WithoutCancel(ctx))
-	if _, err := conn.Exec(ctx, `CREATE SCHEMA network_routing`); err != nil {
+	if _, err := conn.Exec(ctx, `CREATE SCHEMA network_routing; CREATE SCHEMA platform; CREATE SCHEMA document_numbering`); err != nil {
 		t.Fatalf("建 schema：%v", err)
+	}
+	plan, err := migrate.Plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range plan {
+		if step.Schema != migrate.SchemaPlatform && step.Schema != migrate.SchemaDocumentNumbering {
+			continue
+		}
+		if _, err := conn.Exec(ctx, step.UpSQL); err != nil {
+			t.Fatalf("施加编号组件迁移 %s：%v", step.ID, err)
+		}
 	}
 	assets, err := migrations.NetworkRouting()
 	if err != nil {
@@ -174,6 +187,11 @@ func TestMigration0033LeavesExistingNodeVersionsUnnamedAndUnchanged(t *testing.T
 		if _, err := conn.Exec(ctx, asset.SQL); err != nil {
 			t.Fatalf("在有数据的库上施加 %s：%v", asset.Name, err)
 		}
+	}
+	var tracked bool
+	if err := conn.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM document_numbering.master_code
+  WHERE tenant_id='SYN-TENANT-NR33' AND kind='LOGISTICS_NODE' AND code='SYN-NODE-NR33' AND registered_at IS NOT NULL)`).Scan(&tracked); err != nil || !tracked {
+		t.Fatalf("旧网点应保留占号：%v", err)
 	}
 	if after := readRow(); after != before {
 		t.Fatalf("迁移改写了旧行：之前 %+v，之后 %+v", before, after)

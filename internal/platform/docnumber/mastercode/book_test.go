@@ -225,3 +225,51 @@ func TestMasterCodeStaleRuleRollbackAndIsolation(t *testing.T) {
 		t.Fatalf("retry %+v %v", v, err)
 	}
 }
+
+func TestDraftsAndOtherRegistrantsCannotLoseTheirCodes(t *testing.T) {
+	b, pool := setup(t)
+	ctx := t.Context()
+	assign := func(kind, key string) string {
+		t.Helper()
+		r, err := b.Service().Assign(ctx, tenant, actor, mc.Request{Kind: kind, RequestID: key})
+		if err != nil || r.Outcome != "ASSIGNED" {
+			t.Fatalf("%+v %v", r, err)
+		}
+		return r.Code
+	}
+	wh := assign("WAREHOUSE", "SYN-warehouse")
+	warehouse := `INSERT INTO warehouse_fulfillment.warehouse_revision
+ (tenant_id,warehouse_code,revision,warehouse_name,kind,country_code,address_text,deactivated,registrant,registered_at)
+ VALUES($1,$2,1,'SYN','SELF_OPERATED','CN','SYN',false,$3,now())`
+	if _, err := pool.Exec(ctx, warehouse, tenant, wh, "SYN-OTHER"); err == nil {
+		t.Fatal("other operator registered a reserved warehouse")
+	}
+	if _, err := pool.Exec(ctx, warehouse, tenant, wh, "SYN-OPERATOR"); err != nil {
+		t.Fatal(err)
+	}
+	draft := `INSERT INTO party_commercial.publication_draft
+ (tenant_id,object_kind,object_id,version_label,scope_ref,effective_starts_at,content_canonicalization,content_digest,content_document,submitter_ref,submitted_at,status)
+ VALUES ($1,1,$2,'1','SYN',now(),'SYN','SYN:abc','{}',$3,now(),1)`
+	if _, err := pool.Exec(ctx, draft, tenant, "PRD-000001", "SYN-WRITER"); err != nil {
+		t.Fatal(err)
+	}
+	product := assign("SERVICE_PRODUCT", "SYN-product")
+	if product != "PRD-000002" {
+		t.Fatalf("draft reused: %s", product)
+	}
+	if _, err := pool.Exec(ctx, draft, tenant, product, "SYN-OTHER"); err == nil {
+		t.Fatal("other operator submitted reserved product")
+	}
+	if _, err := pool.Exec(ctx, draft, tenant, product, "SYN-OPERATOR"); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := b.Read(ctx, tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rules {
+		if r.Kind == "SERVICE_PRODUCT" && (r.Count != 0 || r.Pending != 2 || r.Next != "PRD-000003") {
+			t.Fatalf("draft usage: %+v", r)
+		}
+	}
+}

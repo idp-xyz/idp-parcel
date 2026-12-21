@@ -13,6 +13,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/docnumber/docnumberpg"
 )
 
 // ErrAmbiguousNetworkCatalog 说明目录在同一时点对同一身份有两个适用版本。
@@ -1018,6 +1019,9 @@ func versionNotYetRegistered(
 	version int32,
 	identity ...[2]string,
 ) error {
+	if err := docnumberpg.SetRegistrant(ctx, executor); err != nil {
+		return err
+	}
 	key := []string{tenant.String()}
 	where := "tenant_id = $1 AND version = $2"
 	arguments := []any{tenant.String(), version}

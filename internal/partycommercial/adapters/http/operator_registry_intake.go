@@ -10,6 +10,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/partycommercial/adapters/registrationjson"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/application"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
+	"go.idp.xyz/idp-parcel/internal/platform/docnumber"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 )
 
@@ -119,14 +120,15 @@ func (intake *OperatorRegistryIntake) IntakeProductChannelMappingRegistration(ct
 
 func (intake *OperatorRegistryIntake) IntakeChannelProductRegistration(ctx context.Context, request *http.Request) (application.RegisterChannelProductCommand, error) {
 	var none application.RegisterChannelProductCommand
-	tenant, document, err := authenticateAndDecode[registrationjson.ProductBatchDocument](ctx, intake, request, productBatchTenant)
+	operator, document, err := authenticateOperatorAndDecode[registrationjson.ProductBatchDocument](ctx, intake, request, productBatchTenant)
 	if err != nil {
 		return none, err
 	}
 	if err := exactlyOneItem("channelProducts", len(document.ChannelProducts), document.ItemCount()); err != nil {
 		return none, err
 	}
-	return malformedUnless(registrationjson.ChannelProductCommand(tenant, document.ChannelProducts[0]))
+	*request = *request.WithContext(docnumber.WithRegistrant(ctx, operator.Operator.Reference().String()))
+	return malformedUnless(registrationjson.ChannelProductCommand(operator.Tenant, document.ChannelProducts[0]))
 }
 
 func (intake *OperatorRegistryIntake) IntakeRegistrationNumberTypeRegistration(ctx context.Context, request *http.Request) (application.RegisterRegistrationNumberTypeCommand, error) {

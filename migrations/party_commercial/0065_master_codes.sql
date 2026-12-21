@@ -44,3 +44,14 @@ ON CONFLICT DO NOTHING;
 
 CREATE TRIGGER track_master_code AFTER INSERT ON party_commercial.commercial_version
     FOR EACH ROW WHEN (NEW.object_kind=1) EXECUTE FUNCTION document_numbering.record_master_code('SERVICE_PRODUCT','object_id');
+
+-- 手填产品编码在提交审批时就占用，尚未发布的稿件也不能再次分配给新产品。
+INSERT INTO document_numbering.master_code(tenant_id,space,code,kind,drafted_at)
+SELECT tenant_id, 'SERVICE_PRODUCT', object_id, 'SERVICE_PRODUCT', min(submitted_at)
+FROM party_commercial.publication_draft WHERE object_kind=1
+GROUP BY tenant_id,object_id
+ON CONFLICT DO NOTHING;
+
+CREATE TRIGGER track_master_code AFTER INSERT ON party_commercial.publication_draft
+    FOR EACH ROW WHEN (NEW.object_kind=1)
+    EXECUTE FUNCTION document_numbering.record_master_code('SERVICE_PRODUCT','object_id','draft');

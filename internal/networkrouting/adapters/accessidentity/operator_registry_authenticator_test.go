@@ -76,8 +76,8 @@ func authenticator(t *testing.T, verifier identity.OperatorCredentialVerifier, r
 func TestRegistryWriterAuthenticatesToTheBoundTenantWithoutAnAdmissionCheck(t *testing.T) {
 	// 准入范围是未配置那一只：登记写面若判了准入，这里就会答不在准入范围。
 	built := authenticator(t, operatorVerifier{}, operatorRegister{faces: []identity.CapabilityFace{identity.CapabilityRegistryConfigurationWrite}})
-	tenant, err := built.AuthenticateRegistryWrite(context.Background(), "presented.operator.token")
-	if err != nil || tenant.String() != operatorTenant {
+	tenant, operator, err := built.AuthenticateRegistryWrite(context.Background(), "presented.operator.token")
+	if err != nil || tenant.String() != operatorTenant || operator == "" {
 		t.Fatalf("tenant = %q, err = %v", tenant.String(), err)
 	}
 }
@@ -99,7 +99,7 @@ func TestRegistryGradesTranslateIntoNetworkGrades(t *testing.T) {
 	grades := []error{networkhttp.ErrAccessChannelNotConfigured, networkhttp.ErrOperatorCredentialRejected, networkhttp.ErrOperatorNotGranted, networkhttp.ErrIdentityDependencyUnavailable}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, err := authenticator(t, testCase.verifier, testCase.register).AuthenticateRegistryWrite(context.Background(), testCase.token)
+			_, _, err := authenticator(t, testCase.verifier, testCase.register).AuthenticateRegistryWrite(context.Background(), testCase.token)
 			for _, grade := range grades {
 				if errors.Is(err, grade) != (grade == testCase.want) {
 					t.Fatalf("err = %v: errors.Is(%v) = %v", err, grade, errors.Is(err, grade))

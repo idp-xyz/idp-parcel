@@ -53,11 +53,12 @@ export interface MasterAnswer {
 export const changeOf = ({ kind, revision, prefix, width, start, allowManual }: MasterRule): MasterChange =>
   ({ kind, revision, prefix, width, start, allowManual, reason: '' });
 
-export function formatIssue(draft: MasterChange): string {
-  if (!/^[A-Z][A-Z0-9]{0,11}$/.test(draft.prefix)) return '前缀以英文字母开头，限 1 至 12 位大写字母或数字。';
-  if (!Number.isInteger(draft.width) || draft.width < 1 || draft.width > 12) return '流水位数须为 1 至 12 的整数。';
-  if (!Number.isSafeInteger(draft.start) || draft.start < 1 || draft.start > 999999999999) return '起始流水须为不超过 12 位的正整数。';
-  return '';
+export function formatIssues(draft: MasterChange) {
+  const errors: Partial<Record<'prefix' | 'width' | 'start', string>> = {};
+  if (!/^[A-Z][A-Z0-9]{0,11}$/.test(draft.prefix)) errors.prefix = '前缀以英文字母开头，限 1 至 12 位大写字母或数字。';
+  if (!Number.isInteger(draft.width) || draft.width < 1 || draft.width > 12) errors.width = '流水位数须为 1 至 12 的整数。';
+  if (!Number.isSafeInteger(draft.start) || draft.start < 1 || draft.start > 999999999999) errors.start = '起始流水须为不超过 12 位的正整数。';
+  return errors;
 }
 
 export function masterIssue(answer: MasterAnswer) {

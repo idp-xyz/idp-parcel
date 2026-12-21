@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { deepEqual, equal, match } from 'node:assert/strict';
-import { changeOf, formatIssue, masterIssue, visibleMasterRules, type MasterRule } from './master-codes';
+import { changeOf, formatIssues, masterIssue, visibleMasterRules, type MasterRule } from './master-codes';
 
 const company: MasterRule = {
   kind: 'LEGAL_ENTITY', space: 'LEGAL_ENTITY', revision: 0, prefix: 'LE', width: 4, start: 1, allowManual: true,
@@ -13,10 +13,10 @@ test('编辑草稿不带用量、预览和租户，变更原因须另填', () =>
 
 test('前缀只接受受支持的字母和数字，位数与起点遵循服务端的范围', () => {
   const draft = changeOf(company);
-  for (const prefix of ['3PL', 'L-E', 'LE ', '{seq}', 'ABCDEFGHIJKLM', '公司']) match(formatIssue({ ...draft, prefix }), /前缀/);
-  for (const width of [-1, 0, 1.2, 13]) match(formatIssue({ ...draft, width }), /位数/);
-  for (const start of [0, -1, 1.1, Number.NaN, 1e12]) match(formatIssue({ ...draft, start }), /起始/);
-  equal(formatIssue({ ...draft, prefix: 'A1', width: 12, start: 999999999999 }), '');
+  for (const prefix of ['3PL', 'L-E', 'LE ', '{seq}', 'ABCDEFGHIJKLM', '公司']) match(formatIssues({ ...draft, prefix }).prefix!, /前缀/);
+  for (const width of [-1, 0, 1.2, 13]) match(formatIssues({ ...draft, width }).width!, /位数/);
+  for (const start of [0, -1, 1.1, Number.NaN, 1e12]) match(formatIssues({ ...draft, start }).start!, /起始/);
+  deepEqual(formatIssues({ ...draft, prefix: 'A1', width: 12, start: 999999999999 }), {});
 });
 
 test('规则列表支持类型、编码和来源筛选，预览冲突给出明确的类型', () => {

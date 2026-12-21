@@ -32,13 +32,15 @@ func NewOperatorRegistryAuthenticator(minter Minter) (*OperatorRegistryAuthentic
 	return &OperatorRegistryAuthenticator{minter: minter}, nil
 }
 
-func (authenticator *OperatorRegistryAuthenticator) AuthenticateRegistryWrite(ctx context.Context, bearerToken string) (domain.TenantID, error) {
+func (authenticator *OperatorRegistryAuthenticator) AuthenticateRegistryWrite(ctx context.Context, bearerToken string) (domain.TenantID, string, error) {
 	envelope, err := authenticator.minter.MintOperator(ctx, identity.NewOperatorCredential(bearerToken),
 		identity.OperatorRequest{Face: identity.CapabilityRegistryConfigurationWrite})
 	if err != nil {
-		return domain.TenantID{}, answer(err)
+		return domain.TenantID{}, "", answer(err)
 	}
-	return domain.NewTenantID(envelope.TenantID())
+	tenant, err := domain.NewTenantID(envelope.TenantID())
+	subject := envelope.Subject()
+	return tenant, subject.Issuer() + "#" + subject.Subject(), err
 }
 
 // answer 把共享接入身份能力的格译成 networkhttp 的格：处理器只认本上下文的哨兵。

@@ -159,6 +159,8 @@ func newRegistrationEndpoint[Command any](
 			return
 		}
 
+		// 接入层在本次请求副本上携带认证后的登记人，不改变外层请求。
+		request = request.WithContext(request.Context())
 		command, err := intake(request.Context(), request)
 		if err != nil {
 			writeRegistrationIntakeProblem(response, err)

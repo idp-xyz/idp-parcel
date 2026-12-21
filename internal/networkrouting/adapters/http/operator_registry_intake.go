@@ -10,6 +10,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/adapters/registrationjson"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/application"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
+	"go.idp.xyz/idp-parcel/internal/platform/docnumber"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 )
 
@@ -37,7 +38,7 @@ const maxRegistrationBytes = 1 << 20
 // OperatorRegistryAuthenticator 认证一次登记册配置写出示，交回出示者的租户。失败只交回本包的格；从共享接入身份能力
 // 译过来的那一层在 adapters/accessidentity（跨上下文翻译的位置，见 internal/architecture 的边界门禁）。
 type OperatorRegistryAuthenticator interface {
-	AuthenticateRegistryWrite(ctx context.Context, bearerToken string) (domain.TenantID, error)
+	AuthenticateRegistryWrite(ctx context.Context, bearerToken string) (domain.TenantID, string, error)
 }
 
 // OperatorRegistryIntake 是操作者渠道在本包各族网络目录登记口的 Intake（ADR-0100 决定四；票 operator-channel/04）。
@@ -106,7 +107,7 @@ func translateOnline[C any](
 	translate func(raw []byte, tenant domain.TenantID) (C, error),
 ) (C, error) {
 	var none C
-	tenant, err := intake.authenticator.AuthenticateRegistryWrite(ctx, httpapi.BearerToken(request))
+	tenant, subject, err := intake.authenticator.AuthenticateRegistryWrite(ctx, httpapi.BearerToken(request))
 	if err != nil {
 		return none, err
 	}
@@ -124,5 +125,6 @@ func translateOnline[C any](
 	if err != nil {
 		return none, fmt.Errorf("%w: %v", ErrMalformedRequest, err)
 	}
+	*request = *request.WithContext(docnumber.WithRegistrant(ctx, subject))
 	return command, nil
 }

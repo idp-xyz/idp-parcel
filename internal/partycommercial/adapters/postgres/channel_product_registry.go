@@ -14,6 +14,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/docnumber/docnumberpg"
 )
 
 // ChannelProducts 实现 ports.ChannelProductRegistry：渠道产品登记册的只增登记与最新修订装载（0056 迁移）。撞键不覆盖：
@@ -72,6 +73,9 @@ func (repository *ChannelProducts) SaveChannelProduct(
 	executor, err := repository.db.RequireExecutor(ctx)
 	if err != nil {
 		return ports.ChannelProductSaveOutcomeInvalid, fmt.Errorf("%s: %w", operation, err)
+	}
+	if err := docnumberpg.SetRegistrant(ctx, executor); err != nil {
+		return ports.ChannelProductSaveOutcomeInvalid, err
 	}
 	document := documentOfChannelProduct(registration)
 	raw, err := json.Marshal(document)

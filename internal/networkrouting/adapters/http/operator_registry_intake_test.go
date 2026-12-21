@@ -16,14 +16,15 @@ import (
 // operatorAuthenticator 替操作者认证：不带令牌答凭证不过；带了令牌答 err，err 为空即认证到 SYN-TENANT-01。
 type operatorAuthenticator struct{ err error }
 
-func (fake operatorAuthenticator) AuthenticateRegistryWrite(_ context.Context, token string) (domain.TenantID, error) {
+func (fake operatorAuthenticator) AuthenticateRegistryWrite(_ context.Context, token string) (domain.TenantID, string, error) {
 	if token == "" {
-		return domain.TenantID{}, networkhttp.ErrOperatorCredentialRejected
+		return domain.TenantID{}, "", networkhttp.ErrOperatorCredentialRejected
 	}
 	if fake.err != nil {
-		return domain.TenantID{}, fake.err
+		return domain.TenantID{}, "", fake.err
 	}
-	return domain.NewTenantID("SYN-TENANT-01")
+	tenant, err := domain.NewTenantID("SYN-TENANT-01")
+	return tenant, "SYN-OP", err
 }
 
 func operatorIntake(t *testing.T, authenticator networkhttp.OperatorRegistryAuthenticator) *networkhttp.OperatorRegistryIntake {
