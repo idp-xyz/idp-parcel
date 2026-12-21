@@ -1,3 +1,4 @@
+import { selectionCell } from '../../templates/selection-checkbox';
 import { CatalogueTable } from '../../templates/table/CatalogueTable';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { useCallback, useEffect, useState } from 'react';
@@ -434,7 +435,7 @@ function TemplatePicker({ rows, onClose, onDone }: { rows: readonly LedgerAccoun
           <table className="w-full type-body">
             <thead className="text-left text-idpxyz-textMuted">
               <tr>
-                <th className="w-6 py-1 font-normal" />
+                <th style={selectionCell} className="py-1"><span className="sr-only">选择</span></th>
                 <th className="py-1 pr-3 font-normal">编码</th>
                 <th className="py-1 pr-3 font-normal">名称</th>
                 <th className="py-1 pr-3 font-normal">类别</th>
@@ -445,7 +446,7 @@ function TemplatePicker({ rows, onClose, onDone }: { rows: readonly LedgerAccoun
             <tbody>
               {plan.map((item) => (
                 <tr key={item.entry.code} className="border-t border-idpxyz-border align-top">
-                  <td className="py-1">
+                  <td style={selectionCell} className="py-1">
                     {item.state === 'new' ? (
                       <input
                         type="checkbox"

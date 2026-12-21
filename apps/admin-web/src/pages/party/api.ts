@@ -466,6 +466,8 @@ export interface TaxRegistrationNumberRecord {
 
 /** 公司概况：法律形式、成立日期（YYYY-MM-DD）、注册资本与上级公司（同租户另一个公司主体的编码）。各格都可缺。 */
 export interface CompanyFactsRecord {
+  commonName?: string;
+  englishName?: string;
   legalForm?: string;
   incorporationDate?: string;
   registeredCapital?: { amount: string; currency: string };

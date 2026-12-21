@@ -65,6 +65,14 @@ export function LegalEntityCompanyFields({
           <option key={form} value={form} />
         ))}
       </datalist>
+      <Field label="常用名" help={companyHelp.commonName} path="profiles[0].companyFacts.commonName" problems={problems}>
+        <Input aria-label="常用名" value={draft.commonName} readOnly={locked} placeholder="公司简称或品牌名"
+          onChange={event => patch({ commonName: event.target.value })} />
+      </Field>
+      <Field label="英文名称" help={companyHelp.englishName} path="profiles[0].companyFacts.englishName" problems={problems}>
+        <Input aria-label="英文名称" value={draft.englishName} readOnly={locked} placeholder="公司英文全称"
+          onChange={event => patch({ englishName: event.target.value })} />
+      </Field>
       <Field label="法律形式" path="profiles[0].companyFacts.legalForm" problems={problems}>
         <Input
           aria-label="法律形式"

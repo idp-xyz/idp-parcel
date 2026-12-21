@@ -130,7 +130,9 @@ export interface LegalEntityProfileDraft {
   correspondenceCity: string;
   correspondenceSubdivision: string;
   correspondencePostalCode: string;
-  /** 公司概况；四组都空即这一版不带。注册资本的金额可以带千分位，组载荷时去掉。 */
+  /** 公司概况；全部为空即这一版不带。注册资本的金额可以带千分位，组载荷时去掉。 */
+  commonName: string;
+  englishName: string;
   legalForm: string;
   incorporationDate: string;
   capitalAmount: string;
@@ -196,6 +198,8 @@ export function emptyLegalEntityProfileDraft(legalEntityId: string): LegalEntity
     correspondenceCity: '',
     correspondenceSubdivision: '',
     correspondencePostalCode: '',
+    commonName: '',
+    englishName: '',
     legalForm: '',
     incorporationDate: '',
     capitalAmount: '',
@@ -304,9 +308,11 @@ export function groupedAmount(amount: string): string {
 
 /** 公司概况折成载荷：填了的格带键；注册资本金额与币种填了一个就带（缺的那个由服务端点名）；都空交回 undefined。 */
 function companyFactsPayload(
-  draft: Pick<LegalEntityProfileDraft, 'legalForm' | 'incorporationDate' | 'capitalAmount' | 'capitalCurrency' | 'parentLegalEntityId'>,
+  draft: Pick<LegalEntityProfileDraft, 'commonName' | 'englishName' | 'legalForm' | 'incorporationDate' | 'capitalAmount' | 'capitalCurrency' | 'parentLegalEntityId'>,
 ): CompanyFactsRecord | undefined {
   const facts: CompanyFactsRecord = {};
+  if (draft.commonName.trim()) facts.commonName = draft.commonName.trim();
+  if (draft.englishName.trim()) facts.englishName = draft.englishName.trim();
   if (draft.legalForm.trim()) facts.legalForm = draft.legalForm.trim();
   if (draft.incorporationDate.trim()) facts.incorporationDate = draft.incorporationDate.trim();
   const amount = capitalAmountOf(draft.capitalAmount);
@@ -371,6 +377,9 @@ export function legalEntityProfileLocalProblems(
     .filter((row) => (row.typeCode === '') !== (row.number === ''));
   if (halfRows.length > 0) {
     problems['profiles[0].taxRegistrationNumbers'] = halfRows.map((row) => `第 ${row.index + 1} 行：类型与号要成对填`);
+  }
+  for (const field of ['commonName', 'englishName'] as const) {
+    if (/[\r\n\0]/.test(draft[field].trim())) problems['profiles[0].companyFacts.' + field] = ['请填写单行名称'];
   }
   // 邮箱与网址服务端只看这两条（ProfileChannels 的构造门），这里先说，省一次往返。
   if (draft.companyEmail.trim() !== '' && (!draft.companyEmail.includes('@') || /\s/.test(draft.companyEmail.trim()))) {
@@ -879,6 +888,8 @@ export function profileDraftContentOf(
     correspondenceCity: content.correspondenceAddress?.city ?? '',
     correspondenceSubdivision: content.correspondenceAddress?.subdivision ?? '',
     correspondencePostalCode: content.correspondenceAddress?.postalCode ?? '',
+    commonName: content.companyFacts?.commonName ?? '',
+    englishName: content.companyFacts?.englishName ?? '',
     legalForm: content.companyFacts?.legalForm ?? '',
     incorporationDate: content.companyFacts?.incorporationDate ?? '',
     capitalAmount: content.companyFacts?.registeredCapital?.amount ?? '',

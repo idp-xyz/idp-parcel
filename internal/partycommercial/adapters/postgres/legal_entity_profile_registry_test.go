@@ -12,6 +12,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/application"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
+	"go.idp.xyz/idp-parcel/internal/partycommercial/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
@@ -283,5 +284,37 @@ func TestLegalEntityProfileWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	}
 	if _, err := profiles.SaveLegalEntityProfile(t.Context(), domain.LegalEntityProfileRevision{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务 SaveLegalEntityProfile 应返回 ErrTransactionRequired，实得：%v", err)
+	}
+}
+
+// Covers: 目录检索只采用同租户当前生效资料的名称，排期版、历史版与开票抬头均不参与。
+func TestCompanyDirectorySearchesCurrentProfileNames(t *testing.T) {
+	fixture := newLegalEntityProfileFixture(t)
+	today := time.Now().UTC()
+	register := func(revision int, at time.Time, common, english string) {
+		t.Helper()
+		cmd := profileAt(t, revision, at, "CN", "SYN 地址", "SYN Invoice Only")
+		cmd.Supplement.CompanyFacts = &domain.LegalEntityCompanyFacts{CommonName: common, EnglishName: english}
+		if got := fixture.registerProfile(t, cmd); got.Outcome() != application.LegalEntityProfileRegistered {
+			t.Fatalf("登记资料修订 %d：%s（%v）", revision, got.Outcome(), got.Cause())
+		}
+	}
+	register(1, today.Add(-2*time.Hour), "SYN 旧名", "")
+	register(2, today.Add(-time.Hour), "SYN 速运", "SYN Freight")
+	register(3, today.Add(24*time.Hour), "SYN 未来", "")
+	for _, tc := range []struct {
+		tenant, q string
+		want      int
+	}{
+		{"tenant-1", "速运", 1}, {"tenant-1", "freight", 1}, {"tenant-1", "旧名", 0}, {"tenant-1", "未来", 0}, {"tenant-1", "Invoice", 0}, {"tenant-2", "速运", 0},
+	} {
+		query, err := ports.GroupLegalEntityPages.DecodeRaw("q=" + tc.q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := rowsOf(fixture.catalogue.ListGroupLegalEntities(t.Context(), pcTenant(t, tc.tenant), 10, query))
+		if err != nil || len(rows) != tc.want {
+			t.Errorf("%s %q 返回 %d，期望 %d：%v", tc.tenant, tc.q, len(rows), tc.want, err)
+		}
 	}
 }

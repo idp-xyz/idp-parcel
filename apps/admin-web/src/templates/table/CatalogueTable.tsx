@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 import { useTabScroll } from '../workspace-view-state';
 import { selectedOnPage, toggleAllOnPage, toggleSelected } from '../list-selection';
-import { PageSelectAllCheckbox, checkboxClass } from '../selection-checkbox';
+import { PageSelectAllCheckbox } from '../selection-checkbox';
 import { useEnterpriseTable } from './useEnterpriseTable';
 import { EnterpriseRows } from './EnterpriseRows';
 
@@ -45,7 +45,7 @@ export function CatalogueTable<Row>({ name, rows, rowKey, columns, selection, ro
           <thead className="sticky top-0 z-10 bg-idpxyz-editor text-left text-idpxyz-textMuted">
             <tr>
               {selection && (
-                <th scope="col" className="w-8 py-1" style={grid.cell(null, true)}>
+                <th scope="col" className="py-1" style={grid.cell(null, true)}>
                   <PageSelectAllCheckbox
                     label={selection.allLabel}
                     state={selectedOnPage(selection.selected, keys)}
@@ -77,7 +77,7 @@ export function CatalogueTable<Row>({ name, rows, rowKey, columns, selection, ro
                       className={`border-t border-idpxyz-border align-top ${onActivate ? 'cursor-pointer' : ''} ${rowClass?.(row) ?? ''}`}>
                       {selection && (
                         <td className="py-1.5" style={grid.cell(null)} onClick={event => event.stopPropagation()}>
-                          <input type="checkbox" className={checkboxClass} aria-label={selection.label(row)}
+                          <input type="checkbox" aria-label={selection.label(row)}
                             checked={model.getIsSelected()} onChange={() => toggle?.(model.id)} />
                         </td>
                       )}

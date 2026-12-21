@@ -80,12 +80,16 @@ function TabCount({ count }: { count: number | null | undefined }) {
 
 export function LegalEntityDetailPanel({
   row,
+  requestedEdit,
+  onEditReceived,
   onClose,
   onOpenObjectPage,
   onChanged,
   typeNameOf,
 }: {
   row: GroupLegalEntityRecord;
+  requestedEdit?: ProfileEditRequest;
+  onEditReceived?: () => void;
   onClose: () => void;
   onOpenObjectPage: () => void;
   /** 停用落册后回调；列表页借它重取法人册（GroupLegalEntitiesPage 的 renderDetail 传 retry）。 */
@@ -131,10 +135,16 @@ export function LegalEntityDetailPanel({
     setTab(next);
     setVisited((previous) => (previous.has(next) ? previous : new Set(previous).add(next)));
   };
-  const onEdit = mayWrite && !activeEditing ? (request: ProfileEditRequest) => {
+  const beginEdit = (request: ProfileEditRequest) => {
     selectTab(request.section === 'contacts' ? 'contacts' : 'overview');
     setEditing(profileSectionEditingOf(row.legalEntityId, request));
-  } : undefined;
+  };
+  const onEdit = mayWrite && !activeEditing ? beginEdit : undefined;
+  useEffect(() => {
+    if (!requestedEdit) return;
+    if (mayWrite) beginEdit(requestedEdit);
+    onEditReceived?.();
+  }, [requestedEdit, row.legalEntityId, mayWrite]);
   // 整张「更新公司资料」是对象页的编辑态（票 company-subject-section-edit/03）：把人带到对象页带编辑键的地址，栏里不再开抽屉。
   const openProfileForm = () => {
     window.location.hash = profileEditHash(objectHash(row.legalEntityId), true);

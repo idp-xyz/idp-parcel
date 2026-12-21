@@ -113,6 +113,9 @@ var registeredCapitalAmountShape = regexp.MustCompile(`^(0|[1-9][0-9]{0,17})(\.[
 //
 // ParentLegalEntityID 指向同一租户里的另一个责任法人。它只说归属，不带持股比例，也不改任何单据上谁是开立方。
 type LegalEntityCompanyFacts struct {
+	// 仅用于识别与检索，不替代法定名称或任何语言的开票抬头。
+	CommonName          string             `json:"commonName,omitempty"`
+	EnglishName         string             `json:"englishName,omitempty"`
 	LegalForm           string             `json:"legalForm,omitempty"`
 	IncorporationDate   string             `json:"incorporationDate,omitempty"`
 	RegisteredCapital   *RegisteredCapital `json:"registeredCapital,omitempty"`
@@ -121,14 +124,21 @@ type LegalEntityCompanyFacts struct {
 
 const legalFormLengthLimit = 100
 
-// NewLegalEntityCompanyFacts 交回规范写法；nil 或四格都空交回 nil，即这一版不带公司概况。
+// NewLegalEntityCompanyFacts 交回规范写法；nil 或全部为空交回 nil，即这一版不带公司概况。
 func NewLegalEntityCompanyFacts(value *LegalEntityCompanyFacts) (*LegalEntityCompanyFacts, error) {
 	if value == nil {
 		return nil, nil
 	}
 	facts := LegalEntityCompanyFacts{
+		CommonName:          strings.TrimSpace(value.CommonName),
+		EnglishName:         strings.TrimSpace(value.EnglishName),
 		LegalForm:           strings.TrimSpace(value.LegalForm),
 		ParentLegalEntityID: strings.TrimSpace(value.ParentLegalEntityID),
+	}
+	for _, name := range []string{facts.CommonName, facts.EnglishName} {
+		if strings.ContainsAny(name, "\r\n\x00") {
+			return nil, fmt.Errorf("%w: company name must be single-line text", ErrInvalidLegalEntityProfile)
+		}
 	}
 	if len([]rune(facts.LegalForm)) > legalFormLengthLimit || strings.ContainsAny(facts.LegalForm, "\r\n") {
 		return nil, fmt.Errorf("%w: legal form is too long or spans lines", ErrInvalidLegalEntityProfile)

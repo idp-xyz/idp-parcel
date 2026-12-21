@@ -2,6 +2,26 @@
 @tailwind components;
 @tailwind utilities;
 
+/* 统一原生复选框，保留系统的勾选、半选和高对比度绘制。 */
+input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  vertical-align: middle;
+  accent-color: var(--idpxyz-accent);
+}
+input[type='checkbox']:not(:disabled) { cursor: pointer; }
+input[type='checkbox']:disabled { cursor: not-allowed; }
+input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--idpxyz-accent);
+  outline-offset: 2px;
+}
+
+:is(th, td) > input[type='checkbox']:only-child {
+  display: block;
+  margin-inline: auto;
+}
+
 /* 外壳主题变量沿用 idp-ui loms-web 的取值：@idpxyz/ui-workspace 的组件按
    --idpxyz-* 这套 CSS 变量取色，这里是它们在本应用的唯一定义处。
    两组值逐一与 loms-web 的 index.css 相同，只有归组不同：手册「主题策略」要企业

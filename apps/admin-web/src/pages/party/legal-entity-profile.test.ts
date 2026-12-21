@@ -715,7 +715,7 @@ test('证照有效期与默认收款账户：进载荷、带入保全、两个�
 // 公司标志带入再保存保全且不与来源共享；版本比较逐格列出。
 test('公司概况与公司标志：进载荷、带入保全、本地先提、版本比较逐格列出', () => {
   const source = revision({
-    companyFacts: { legalForm: '有限责任公司', incorporationDate: '2019-07-01', registeredCapital: { amount: '5000000.00', currency: 'CNY' }, parentLegalEntityId: 'SYN-LE-HQ' },
+    companyFacts: { commonName: 'SYN', englishName: 'SYN Logistics Ltd.', legalForm: '有限责任公司', incorporationDate: '2019-07-01', registeredCapital: { amount: '5000000.00', currency: 'CNY' }, parentLegalEntityId: 'SYN-LE-HQ' },
     logo: { mediaType: 'image/png', data: 'iVBORw0KGgo=' },
   });
   const content = profileDraftContentOf(source);
@@ -751,6 +751,8 @@ test('公司概况与公司标志：进载荷、带入保全、本地先提、�
   deepEqual(
     changes.map((field) => [field.field, field.kind, field.after]),
     [
+      ['常用名', 'added', 'SYN'],
+      ['英文名称', 'added', 'SYN Logistics Ltd.'],
       ['法律形式', 'added', '有限责任公司'],
       ['成立日期', 'added', '2019-07-01'],
       ['注册资本', 'added', '5000000.00 CNY'],
@@ -758,4 +760,16 @@ test('公司概况与公司标志：进载荷、带入保全、本地先提、�
       ['公司标志', 'added', '已登记（12 字符）'],
     ],
   );
+});
+
+test('公司常用名与英文名称可以分别填写、清空，不能替代开票抬头', () => {
+  const entry = draft({ commonName: ' SYN ', englishName: '  SYN Express  ' });
+  const item = legalEntityProfilePayloadOf(entry, 'UTC').profiles[0];
+  deepEqual(item.companyFacts, { commonName: 'SYN', englishName: 'SYN Express' });
+  equal(item.invoiceTitle, undefined);
+  const cleared = legalEntityProfilePayloadOf(draft({ commonName: '  ', englishName: '' }), 'UTC').profiles[0];
+  equal(cleared.companyFacts, undefined);
+  const problems = legalEntityProfileLocalProblems(draft({ commonName: 'A\nB', englishName: 'A\rB' }), 'UTC');
+  equal(problems['profiles[0].companyFacts.commonName']?.length, 1);
+  equal(problems['profiles[0].companyFacts.englishName']?.length, 1);
 });

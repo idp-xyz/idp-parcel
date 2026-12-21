@@ -159,6 +159,8 @@ export function compareLegalEntityProfiles(
   };
   // 标志只说有没有、换没换：图本身摆不进一格文字。换了图 base64 的长度几乎必变，这一格就不一样。
   const logo = (content: LegalEntityProfileContent) => (content.logo ? `已登记（${content.logo.data.length} 字符）` : '');
+  add('common-name', '公司概况', '常用名', before.companyFacts?.commonName ?? '', after.companyFacts?.commonName ?? '');
+  add('english-name', '公司概况', '英文名称', before.companyFacts?.englishName ?? '', after.companyFacts?.englishName ?? '');
   add('legal-form', '公司概况', '法律形式', before.companyFacts?.legalForm ?? '', after.companyFacts?.legalForm ?? '');
   add('incorporation-date', '公司概况', '成立日期', before.companyFacts?.incorporationDate ?? '', after.companyFacts?.incorporationDate ?? '');
   add('registered-capital', '公司概况', '注册资本', capital(before), capital(after));

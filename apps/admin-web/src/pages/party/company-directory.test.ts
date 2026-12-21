@@ -1,0 +1,72 @@
+import { test } from 'node:test';
+import { deepEqual, equal } from 'node:assert/strict';
+import type { GroupLegalEntityRecord, LegalEntityProfileRevisionRecord } from './api';
+import { companySummary, lastProfileChange, matchesCompanyTask } from './company-directory';
+import type { ProfileStatusCell } from './legal-entity-references';
+
+const today = '2026-11-01';
+const row: GroupLegalEntityRecord = {
+  tenantId: 'SYN-T', legalEntityId: 'SYN-L', partyId: 'SYN-P', partyNameKnown: true,
+  status: 'EFFECTIVE', kind: 'RESPONSIBLE_LEGAL_ENTITY', registeredAt: today, effectiveFrom: today,
+  identityLayerRegistered: true, basis: 'SYN', revision: 1,
+};
+const profile: LegalEntityProfileRevisionRecord = {
+  tenantId: row.tenantId, legalEntityId: row.legalEntityId, registeredAt: today, revision: 2,
+  basis: 'SYN', effectiveFrom: today, registeredAddress: { country: 'CN', lines: ['SYN'] },
+  invoicingRegistered: true, invoiceTitle: 'SYN', contacts: [{ name: 'SYN', phone: '001' }],
+  representative: { kind: 'LEGAL_REPRESENTATIVE', name: 'SYN' }, taxRegistrationNumbers: [],
+};
+const ready: ProfileStatusCell = {
+  kind: 'status', effectiveRevision: 2, status: { label: '可开票', tone: 'good', description: '' },
+};
+
+test('可开票也可以缺收款账户，维护建议与开票待补各自判断', () => {
+  const s = companySummary(ready, profile, today);
+  equal(matchesCompanyTask('bank', row, s), true);
+  equal(matchesCompanyTask('invoice', row, s), false);
+  equal(matchesCompanyTask('maintenance', row, s), true);
+  equal(s.notes[0].kind, 'bank');
+  equal(s.maintenance, '待完善');
+  const account = { holderName: 'SYN', bankName: 'SYN', accountNumber: '0001', currency: 'USD' };
+  const complete = companySummary(ready, { ...profile, bankAccounts: [account, account, { ...account, currency: 'CNY' }] }, today);
+  equal(complete.bankCount, 3);
+  deepEqual(complete.currencies, ['CNY', 'USD']);
+  equal(complete.count, 0);
+});
+
+test('无资料版本、读取中、读取失败和版本不对应时不误报缺少收款账户', () => {
+  const statuses: ProfileStatusCell[] = [
+    { kind: 'pending' }, { kind: 'unavailable' }, { ...ready, effectiveRevision: undefined }, { ...ready, effectiveRevision: 3 },
+  ];
+  for (const cell of statuses) {
+    const summary = companySummary(cell, profile, today);
+    equal(summary.profile, undefined);
+    equal(matchesCompanyTask('bank', row, summary), false);
+    equal(matchesCompanyTask('maintenance', row, summary), false);
+  }
+  const missing = companySummary({ ...ready, effectiveRevision: undefined, needsInvoice: true }, undefined, today);
+  equal(missing.count, 1);
+  equal(matchesCompanyTask('invoice', row, missing), true);
+});
+
+test('过期优先于临期，到期当天仍属临期，保留原证照编辑位置', () => {
+  const summary = companySummary(ready, { ...profile, taxRegistrationNumbers: [
+    { typeCode: 'SYN', number: 'A', validUntil: today },
+    { typeCode: 'SYN', number: 'B', validUntil: '2026-10-31' },
+  ] }, today);
+  equal(summary.maintenance, '证照已过期');
+  equal(summary.expired, 1);
+  equal(summary.soon, 1);
+  equal(summary.notes[0].edit.focus?.row, 1);
+  equal(matchesCompanyTask('soon', row, summary), true);
+  equal(matchesCompanyTask('expired', row, summary), true);
+  equal(matchesCompanyTask('identity', row, summary), false);
+  equal(matchesCompanyTask('identity', { ...row, partyNameKnown: false }, summary), true);
+});
+
+test('最近操作按本公司资料的最新登记版本，与版本返回顺序无关', () => {
+  const newer = { ...profile, revision: 4, registeredBy: 'SYN-A' };
+  const unrelated = { ...profile, revision: 8, legalEntityId: 'SYN-OTHER' };
+  equal(lastProfileChange([newer, unrelated, profile], row.legalEntityId), newer);
+  equal(lastProfileChange([unrelated], row.legalEntityId), undefined);
+});

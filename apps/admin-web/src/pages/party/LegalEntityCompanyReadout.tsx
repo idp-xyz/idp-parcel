@@ -38,6 +38,8 @@ export function LegalEntityCompanyReadout({ content, legalEntityId }: { content?
     <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
       <div className="min-w-0 flex-1 basis-[18rem]">
         <ProfileReadoutGrid>
+          <ProfileReadoutField label="常用名" value={facts?.commonName} />
+          <ProfileReadoutField label="英文名称" value={facts?.englishName} />
           <ProfileReadoutField label="法律形式" value={facts?.legalForm} />
           <ProfileReadoutField label="成立日期" value={facts?.incorporationDate} />
           <ProfileReadoutField

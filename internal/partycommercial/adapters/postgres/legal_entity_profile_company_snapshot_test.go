@@ -98,3 +98,24 @@ func TestCompanyDetailsRequireTheirShape(t *testing.T) {
 		}
 	}
 }
+
+// Covers: 新名称保留在资料修订中，缺席时仍能重建原版快照。
+func TestCompanyNamesRoundTripUnderTheirShape(t *testing.T) {
+	for _, names := range []string{`"commonName":"SYN Express",`, `"englishName":"SYN Logistics Ltd.",`, `"commonName":"合成","englishName":"SYN",`} {
+		raw := strings.Replace(lep6Snapshot, `"companyFacts":{`, `"companyFacts":{`+names, 1)
+		current := strings.Replace(raw, "LEP-6", "LEP-7", 1)
+		revision, err := legalEntityProfileFromSnapshot([]byte(current))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := json.Marshal(documentOfLegalEntityProfile(revision)); err != nil || string(got) != current {
+			t.Fatalf("公司名称未原样读回：%s %v", got, err)
+		}
+		if _, err := legalEntityProfileFromSnapshot([]byte(raw)); err == nil {
+			t.Fatal("旧形状不应接纳新字段")
+		}
+	}
+	if _, err := legalEntityProfileFromSnapshot([]byte(strings.Replace(lep6Snapshot, "LEP-6", "LEP-7", 1))); err == nil {
+		t.Fatal("无名称不应写入 LEP-7")
+	}
+}

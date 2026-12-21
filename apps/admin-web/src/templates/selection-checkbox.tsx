@@ -5,7 +5,12 @@ import type { PageSelectionState } from './list-selection';
 
 // 复选用原生 input 而不是 ui-primitives 的 Checkbox（Radix，渲成 button）：表格里一列几十个复选，原生控件自带 indeterminate 三态、
 // 键盘与 AT 语义，且与仓内既有表单（party/* 的 checkbox）同一个控件；accent 色让它吃主题令牌。
-export const checkboxClass = 'accent-idpxyz-accent';
+export const selectionColumnWidth = 48;
+export const selectionCell = {
+  // 自动布局下用 0% 排除剩余宽度分配。固定布局由 colgroup 使用同一个像素值。
+  width: '0%', minWidth: selectionColumnWidth, maxWidth: selectionColumnWidth,
+  paddingInline: 0, textAlign: 'center', verticalAlign: 'middle',
+} as const;
 
 // 表头复选。indeterminate 只是 DOM 属性、不是 HTML 特性，React 声明不了它，只能在提交后对着节点设；
 // checked 只在「全」时为真——「部分」既不算勾也不算空，由 indeterminate 表达。
@@ -28,7 +33,6 @@ export function PageSelectAllCheckbox({
     <input
       ref={ref}
       type="checkbox"
-      className={checkboxClass}
       aria-label={label}
       checked={state === 'all'}
       disabled={disabled}

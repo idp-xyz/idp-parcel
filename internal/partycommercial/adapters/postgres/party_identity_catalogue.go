@@ -291,12 +291,20 @@ var groupLegalEntityListed = `WITH entity AS (
                    WHEN entity.effective_from <= now() THEN 'EFFECTIVE'
                    ELSE 'REGISTERED'
                END AS status,
-               ` + identityNumbersText("entity") + ` AS registration_numbers
+               ` + identityNumbersText("entity") + ` AS registration_numbers,
+               CASE WHEN entity.effective_from <= now() AND (entity.deactivated_at IS NULL OR entity.deactivated_at > now())
+                    THEN (SELECT concat_ws(' ', profile.snapshot #>> '{companyFacts,commonName}',
+                                                profile.snapshot #>> '{companyFacts,englishName}')
+                            FROM party_commercial.legal_entity_profile_revision AS profile
+                           WHERE profile.tenant_id = entity.tenant_id AND profile.legal_entity_id = entity.legal_entity_id
+                             AND profile.effective_from <= now()
+                           ORDER BY profile.revision DESC LIMIT 1)
+               END AS profile_names
           FROM entity
           LEFT JOIN party ON party.party_id = entity.party_id
      )`
 
-// groupLegalEntityRead：q 覆盖法人号、所钉参与方的标识与名称、注册国家与终身注册号，即管理台检索的那几格。
+// groupLegalEntityRead：q 覆盖法人号、所钉参与方的标识与名称、注册国家与终身注册号。资料名称按当前时点取已生效的最高修订。
 var groupLegalEntityRead = catalogueRead[ports.GroupLegalEntityRow]{
 	binding: ports.GroupLegalEntityPages.MustBind(cataloguepage.Columns{
 		Sorts: map[string]string{
@@ -305,7 +313,7 @@ var groupLegalEntityRead = catalogueRead[ports.GroupLegalEntityRow]{
 		Identity: []string{"legal_entity_id"},
 		Filters:  map[string]string{"status": "status", "registrationCountry": "registration_country"},
 		Keyword: []string{
-			"legal_entity_id", "party_id", "party_name", "registration_country", "registration_numbers",
+			"legal_entity_id", "party_id", "party_name", "registration_country", "registration_numbers", "profile_names",
 		},
 	}),
 	listed: groupLegalEntityListed,

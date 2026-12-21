@@ -1,3 +1,4 @@
+import { selectionCell } from '../../templates/selection-checkbox';
 import { CatalogueTable } from '../../templates/table/CatalogueTable';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { useCallback, useEffect, useState } from 'react';
@@ -799,7 +800,7 @@ function LibraryPicker({ onClose }: { onClose: () => void }) {
                   const on = selected.has(row.code);
                   return (
                     <tr key={row.code} className="align-top">
-                      <td className="w-6 py-1">
+                      <td style={selectionCell} className="py-1">
                         <input
                           type="checkbox"
                           checked={on || row.registeredAs !== undefined}

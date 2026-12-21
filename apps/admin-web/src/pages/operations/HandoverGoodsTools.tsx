@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { Button, Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle, Input } from '@idpxyz/ui-primitives';
 import { statusToneBanner } from '../../components/status-tone';
-import { checkboxClass } from '../../templates/selection-checkbox';
 import { formatInstant } from '../moment';
 import { listShipmentRequestViews } from '../shipment-request/api';
 import { parcelNoOf, shipmentDisplayNoOf } from '../shipment-request/ref-no';
@@ -170,14 +169,14 @@ function GoodsPickerDialog({ source, onAdd, onClose }: { source: GoodsSource; on
           {rows.length > 0 ? (
             <div className="rounded border border-idpxyz-border">
               <label className="flex cursor-pointer items-center gap-2 border-b border-idpxyz-border px-3 py-2 text-idpxyz-textMuted">
-                <input type="checkbox" className={checkboxClass} checked={allPicked} onChange={(event) => toggle(rows, event.target.checked)} />
+                <input type="checkbox" checked={allPicked} onChange={(event) => toggle(rows, event.target.checked)} />
                 <span>全选列出的 {rows.length} 行{rows.length === rowsPerRead ? '；没列全的按号找' : ''}</span>
               </label>
               <ul className="max-h-[45vh] overflow-y-auto">
                 {rows.map((row) => (
                   <li key={row.key}>
                     <label className="flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-idpxyz-hover">
-                      <input type="checkbox" className={checkboxClass} checked={picked.has(row.key)} onChange={(event) => toggle([row], event.target.checked)} />
+                      <input type="checkbox" checked={picked.has(row.key)} onChange={(event) => toggle([row], event.target.checked)} />
                       <span className="font-mono text-idpxyz-textBright">{row.title}</span>
                       <span className="min-w-0 truncate text-idpxyz-breadcrumb">{row.detail(customerNameOf)}</span>
                     </label>

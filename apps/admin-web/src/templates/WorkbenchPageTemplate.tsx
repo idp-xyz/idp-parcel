@@ -13,7 +13,7 @@ import { CursorPaginationBar, type ListCursorPaginationProps } from './ListPageT
 import { useAddressSavedViews } from './saved-address-view';
 import { clearSelection, rowsToCsv, selectedOnPage, toggleAllOnPage, toggleSelected } from './list-selection';
 import { skeletonOf } from './loading-shape';
-import { PageSelectAllCheckbox, checkboxClass, stopRowEvent } from './selection-checkbox';
+import { PageSelectAllCheckbox, stopRowEvent } from './selection-checkbox';
 import { StateSlot, type StateSlotProps, type TemplateViewState } from './state-slot';
 import { listRatioCap, stepSelection, workbenchDetailMinWidth, workbenchKeyAction, type WorkbenchFocus, type WorkbenchSort } from './workbench';
 import { useTabViewRef } from './workspace-view-state';
@@ -62,6 +62,7 @@ export interface WorkbenchColumn<Row> {
   /** 列表可用宽度达到此像素值才展示；随分栏拖动和窗口缩放更新，与详情是否打开无关。 */
   minListWidth?: number;
   width?: string;
+  defaultHidden?: boolean;
   defaultPin?: 'left' | 'right';
   /** 导出列需明确给出文本，避免导出动作、隐藏字段或界面内部标识。 */
   csvText?: (row: Row) => string;
@@ -392,9 +393,7 @@ export function WorkbenchPageTemplate<Row>({
         <thead className="sticky top-0 z-10 bg-idpxyz-panelBg">
           <tr className="border-b border-idpxyz-border text-left text-idpxyz-breadcrumb">
             {selection && (
-              // 宽度写成很小的百分比而不只是 w-8：别的列都按内容定了宽、又没有一列吃宽度时（列表窄到把文字列收起之后），
-              // 表多出来的宽度会全落到这一列上，勾选框旁边空出一大块。
-              <th scope="col" className="py-2 pl-6 pr-0 text-center" style={{ width: '1%', ...grid.cell(null, true) }}>
+              <th scope="col" className="py-2" style={grid.cell(null, true)}>
                 <PageSelectAllCheckbox
                   state={selectedOnPage(selection.selected, selectable)}
                   disabled={selectable.length === 0}
@@ -469,10 +468,9 @@ export function WorkbenchPageTemplate<Row>({
                 >
                   {selection && (
                     // 勾一行是圈进批量动作，不是看它：格内的点击不冒泡成行的单击，详情栏不跟着开合。
-                    <td style={grid.cell(null, false, selected)} className={`py-2.5 pl-6 pr-0 text-center ${cellAlign}`} onClick={stopRowEvent}>
+                    <td style={grid.cell(null, false, selected)} className="py-2.5" onClick={stopRowEvent}>
                       <input
                         type="checkbox"
-                        className={checkboxClass}
                         aria-label={`选择 ${key}`}
                         disabled={!model.getCanSelect()}
                         checked={model.getIsSelected()}

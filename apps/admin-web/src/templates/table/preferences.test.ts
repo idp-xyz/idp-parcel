@@ -83,3 +83,14 @@ test('默认固定的是操作列，用户可以取消固定或移动、隐藏�
   const raw = JSON.stringify({ columns: [{ id: 'name' }, { id: 'action', hidden: true }] });
   deepEqual(readPreferences(raw, ['action', 'name'], pins).columns, [{ id: 'name' }, { id: 'action', hidden: true }]);
 });
+
+test('新加的选配列默认隐藏，已主动显示的列刷新后仍显示，重置后回到默认', () => {
+  const hidden = new Set(['operator', 'city']);
+  const columns = ['company', 'operator', 'city'];
+  const defaults = readPreferences(null, columns, undefined, hidden);
+  deepEqual(defaults.columns.map(c => !!c.hidden), [false, true, true]);
+  const old = JSON.stringify({ columns: [{ id: 'operator' }, { id: 'company' }] });
+  const saved = readPreferences(old, columns, undefined, hidden);
+  deepEqual(saved.columns, [{ id: 'operator' }, { id: 'company' }, { id: 'city', hidden: true }]);
+  deepEqual(readPreferences(null, columns, undefined, hidden), defaults);
+});

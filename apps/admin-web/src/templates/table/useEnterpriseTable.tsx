@@ -1,3 +1,4 @@
+import { selectionCell, selectionColumnWidth } from '../selection-checkbox';
 import { isValidElement, useLayoutEffect, useMemo, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import {
   columnOrderingFeature, columnPinningFeature, columnSizingFeature, columnVisibilityFeature,
@@ -19,6 +20,7 @@ interface Definition {
   width?: string | number;
   sortKey?: string;
   defaultPin?: Pin;
+  defaultHidden?: boolean;
 }
 const idOf = (column: Definition) => column.key ?? column.id!;
 function labelOf(node: ReactNode): string {
@@ -48,6 +50,7 @@ interface Options<Row, Column> {
 // 同一模板切换子页时按键读取，不把上一次渲染的偏好写进下一张表。
 function usePreferences(name: string, columns: Definition[]) {
   const ids = columns.map(idOf);
+  const hidden = new Set(columns.filter(c => c.defaultHidden).map(idOf));
   const pins = new Map<string, Pin>();
   for (const c of columns) if (c.defaultPin) pins.set(idOf(c), c.defaultPin);
   const storage = usePersonalStorage();
@@ -55,8 +58,8 @@ function usePreferences(name: string, columns: Definition[]) {
   const key = 'parcel-admin-web:columns:v1:' + JSON.stringify([module, name]);
   const [cache, setCache] = useState(() => ({ storage, key, raw: storage.getItem(key) }));
   if (cache.key !== key || cache.storage !== storage) setCache({ storage, key, raw: storage.getItem(key) });
-  const current = readPreferences(cache.raw, ids, pins);
-  const defaults = readPreferences(null, ids, pins);
+  const current = readPreferences(cache.raw, ids, pins, hidden);
+  const defaults = readPreferences(null, ids, pins, hidden);
   function save(next: Preferences) {
     const raw = JSON.stringify(next) === JSON.stringify(defaults) ? null : JSON.stringify(next);
     if (raw === null) storage.removeItem(key);
@@ -90,7 +93,7 @@ export function useEnterpriseTable<Row, Column extends Definition>({
   const visible = [...table.getStartVisibleLeafColumns(), ...table.getCenterVisibleLeafColumns(), ...table.getEndVisibleLeafColumns()];
   const body = table.getRowModel().rows;
   const virtual = shouldVirtualize(policy, current.mode, rows.length);
-  const leading = selection ? 44 : 0;
+  const leading = selection ? selectionColumnWidth : 0;
   const layout = columnLayout(visible.map(c => ({
     id: c.id, size: c.getSize(), fluid: byId.get(c.id)?.width === undefined, custom: state.columnSizing[c.id] !== undefined,
     pin: c.getIsPinned() === 'start' ? 'left' : c.getIsPinned() === 'end' ? 'right' : undefined,
@@ -101,12 +104,30 @@ export function useEnterpriseTable<Row, Column extends Definition>({
   useLayoutEffect(() => {
     const container = scrollRef.current;
     if (!container || !pinned) return;
-    const measure = () => { if (container.clientWidth) setAvailable(container.clientWidth); };
+    // 只有被横向滚动遮住的边界需要分隔线，滚动时不重绘所有行。
+    const edges = () => {
+      const x = container.scrollLeft;
+      const end = container.scrollWidth - container.clientWidth;
+      container.style.setProperty('--table-start-edge', x > 0 ? 'inset -1px 0 var(--idpxyz-border)' : 'none');
+      container.style.setProperty('--table-end-edge', x > 0 && x < end - 1 ? 'inset 1px 0 var(--idpxyz-border)' : 'none');
+    };
+    const measure = () => {
+      if (container.clientWidth) setAvailable(container.clientWidth);
+      edges();
+    };
+    container.addEventListener('scroll', edges, { passive: true });
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(container);
-    return () => observer.disconnect();
-  }, [scrollRef, pinned, rows.length]);
+    const tableElement = container.querySelector('table');
+    if (tableElement) observer.observe(tableElement);
+    return () => {
+      observer.disconnect();
+      container.removeEventListener('scroll', edges);
+      container.style.removeProperty('--table-start-edge');
+      container.style.removeProperty('--table-end-edge');
+    };
+  }, [scrollRef, pinned, rows.length, layout.total]);
   const freeze = pinned && available >= layout.pinnedWidth + 96;
   const tableStyle: CSSProperties | undefined = fixed ? {
     tableLayout: 'fixed', width: layout.stretch ? '100%' : layout.total, minWidth: layout.total,
@@ -117,18 +138,23 @@ export function useEnterpriseTable<Row, Column extends Definition>({
       {visible.map(c => <col key={c.id} style={{ width: c.id === layout.stretch ? undefined : c.getSize() }} />)}
     </colgroup>
   ) : null;
+  const left = table.getStartVisibleLeafColumns();
+  const leftEdge = left[left.length - 1]?.id ?? null;
+  const rightEdge = table.getEndVisibleLeafColumns()[0]?.id;
   function cell(id: string | null, header = false, active = false): CSSProperties | undefined {
     const pin = id === null ? { side: 'left', offset: 0 } : layout.offsets.get(id);
     const base: CSSProperties = header ? {
       position: surface === 'sidebar' ? 'sticky' : 'relative',
       ...(fixed ? { whiteSpace: 'normal', overflowWrap: 'anywhere' } : {}),
     } : fixed ? { overflowWrap: 'anywhere', overflow: 'hidden' } : {};
-    if (!pin || !freeze) return header || fixed ? base : undefined;
+    if (id === null) Object.assign(base, selectionCell);
+    if (!pin || !freeze) return id === null || header || fixed ? base : undefined;
     const color = active ? 'activeItem' : surface;
     return {
       ...base, position: 'sticky', [pin.side]: pin.offset, zIndex: header ? 12 : 1,
       backgroundColor: 'var(--idpxyz-' + color + ')',
-      boxShadow: 'inset ' + (pin.side === 'left' ? '-1px' : '1px') + ' 0 var(--idpxyz-border)',
+      boxShadow: id === leftEdge ? 'var(--table-start-edge, none)' :
+        id === rightEdge ? 'var(--table-end-edge, none)' : undefined,
     };
   }
   function handle(id: string) {

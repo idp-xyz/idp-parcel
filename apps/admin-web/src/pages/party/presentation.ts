@@ -507,7 +507,7 @@ export const registrationSnapshotHints: Record<SnapshotRegistrationKind, string>
     'profiles 数组里一项的键：legalEntityId、revision、basis、effectiveFrom，可选 registeredAddress{country, lines}、' +
       'taxRegistrationNumbers[{countryCode, typeCode, number}]（countryCode 只在号是别的国家 / 地区发的时候带）、channels{phone, email, website}、invoiceTitle、contacts[{name, email, phone, department, position, purposes, primaryFor}]、representative{kind, name}、officeAddress 与 correspondenceAddress{country, lines}。三种地址都可带 city、subdivision、postalCode；' +
       '登记号可带 validUntil（YYYY-MM-DD）；bankAccounts 一项可带 clearingCode、intermediaryBankName、intermediarySwiftCode、defaultForCurrency（一个币种至多一个）；' +
-      'companyFacts{legalForm, incorporationDate, registeredCapital{amount, currency}, parentLegalEntityId}（上级公司须已登记、不能绕回自己）；' +
+      'companyFacts{commonName, englishName, legalForm, incorporationDate, registeredCapital{amount, currency}, parentLegalEntityId}（上级公司须已登记、不能绕回自己）；' +
       'logo{mediaType, data}（PNG 或 JPEG 的 base64，至多 48 KB）。新修订从它的生效时点起' +
       '取代前一修订，可以登记未来生效的修订；注册地址的国家须与法人身份上的注册国家 / 地区一致。不填 invoiceTitle 表示' +
       '这一笔不带开票资料，填空字符串会被拒。',

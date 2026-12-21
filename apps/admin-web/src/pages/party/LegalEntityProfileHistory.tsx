@@ -303,6 +303,8 @@ function Snapshot({ revision, typeNameOf }: { revision: LegalEntityProfileRevisi
       <section>
         <h6 className="font-medium text-idpxyz-text">公司概况</h6>
         <dl className="mt-1 grid gap-2 sm:grid-cols-2">
+          <Metadata label="常用名" value={facts?.commonName || absentValueMark} />
+          <Metadata label="英文名称" value={facts?.englishName || absentValueMark} />
           <Metadata label="法律形式" value={facts?.legalForm || absentValueMark} />
           <Metadata label="成立日期" value={facts?.incorporationDate || absentValueMark} />
           <Metadata label="注册资本" value={facts?.registeredCapital ? `${groupedAmount(facts.registeredCapital.amount)} ${facts.registeredCapital.currency}` : absentValueMark} />

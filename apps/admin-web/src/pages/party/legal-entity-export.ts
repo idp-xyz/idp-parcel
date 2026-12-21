@@ -61,10 +61,12 @@ function columnsOf(names: LegalEntityExportNames, today: string): Column[] {
     { id: 'effective-from', header: '生效时间', text: ({ entity }) => names.instant(entity.effectiveFrom) },
     {
       id: 'profile-status',
-      header: '资料状态',
+      header: '开票资料',
       text: ({ resolution }) => (resolution.kind === 'outcome' ? legalEntityProfileStatusOf(resolution.body).label : '读不到'),
     },
     { id: 'profile-revision', header: '资料版本', text: (_item, profile) => (profile ? String(profile.revision) : '') },
+    { id: 'common-name', header: '常用名', text: (_item, profile) => facts(profile)?.commonName ?? '' },
+    { id: 'english-name', header: '英文名称', text: (_item, profile) => facts(profile)?.englishName ?? '' },
     { id: 'legal-form', header: '法律形式', text: (_item, profile) => facts(profile)?.legalForm ?? '' },
     { id: 'incorporation-date', header: '成立日期', text: (_item, profile) => facts(profile)?.incorporationDate ?? '' },
     { id: 'capital-amount', header: '注册资本', text: (_item, profile) => facts(profile)?.registeredCapital?.amount ?? '' },

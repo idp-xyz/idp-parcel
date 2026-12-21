@@ -1,9 +1,10 @@
+import { CountryLabel } from '../refdata-labels';
 import { canReviseCompanyProfile } from './identity-write-entries';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMarkUnsavedInput } from '../../templates/unsaved-input';
 import { useOwnAddressChange } from '../../templates/use-own-address-change';
 import { usePushedAddress } from '../../templates/use-pushed-address';
-import { AlertTriangle, ArrowLeft, Clock, Info, Plus, X } from 'lucide-react';
+import { ArrowLeft, Info, Plus, X } from 'lucide-react';
 import {
   Button,
   ConfirmDialog,
@@ -19,14 +20,12 @@ import {
   WorkbenchPageTemplate,
   toggleWorkbenchSort,
   useTabReturn,
-  type WorkbenchColumn,
   type WorkbenchSort,
 } from '../../templates';
 import { moduleInfoById } from '../../navigation';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 import { hasUnsavedDraft, registrationGroup } from './unsaved-guard';
 import { primaryActionClass } from '../../components/primary-action';
-import { statusToneSurface, statusToneText } from '../../components/status-tone';
 import { catalogueViewState } from '../catalogue-view';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
@@ -51,17 +50,14 @@ import { countryLabel, currencyLabel } from '../refdata-names';
 import { labelFor } from '../../vocabulary/status';
 import { useBoundTenant } from '../use-operator-binding';
 import { groupLegalEntitiesViewOf, objectHash, profileEditHash, profileEditRequested, registerViewHash } from './group-legal-entities-address';
-import { identityLayerAbsentNote } from './presentation';
 import { LegalEntityRegistrationForm } from './LegalEntityRegistrationForm';
 import {
-  identityLayerCellsOf,
   registrationNumberTypeNamesOf,
   type RegistrationNumberTypeNameOf,
 } from './legal-entity-identity';
 import { LegalEntityDetailPage } from './LegalEntityDetailPage';
 import { LegalEntityDetailPanel } from './LegalEntityDetailPanel';
-import { filterSelectClass, Instant, UnknownPartyName } from './detail-primitives';
-import { StatusPill } from '../../components/StatusPill';
+import { filterSelectClass } from './detail-primitives';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { useRegisterList } from './register-list';
 import { sortableOr } from './list-order';
@@ -77,13 +73,12 @@ import {
   type LegalEntityStatusFilter,
 } from './legal-entity-list';
 import { useMayWriteRegistry } from '../use-operator-grants';
-import { CountryLabel } from '../refdata-labels';
 import { entryHint } from '../operator-grants';
-import { legalEntityReadVersion, neighborsOf, prefetchLegalEntityReads } from './legal-entity-reads';
-import { useCurrentLegalEntityProfile } from './CurrentLegalEntityProfile';
-import { CompanyLogoMark } from './CompanyLogoMark';
-import { ProfileStatusValue } from './LegalEntityHeaderParts';
-import { useCompanyProfiles } from './use-company-profiles';
+import { neighborsOf, prefetchLegalEntityReads } from './legal-entity-reads';
+import { companyDirectoryColumns, CompanyMaintenanceDialog } from './CompanyDirectoryColumns';
+import { companySummary, matchesCompanyTask, type CompanyTask } from './company-directory';
+import type { ProfileEditRequest } from './legal-entity-profile-sections';
+import { useCompanyDirectoryProfiles } from './use-company-profiles';
 import { readCompanyById } from './legal-entity-intake-reads';
 import { useLoaded } from './PublicationFormFields';
 
@@ -141,163 +136,6 @@ function LegalEntityStatusFilters({ items }: { items: LegalEntityFilterItem[] })
       ))}
     </div>
   );
-}
-
-// 行首圆点的颜色随身份状态；待补的行圆点闪，与参照页「逾期 / 暂挂」同一个记号。
-const statusDotClass: Record<string, string> = {
-  REGISTERED: statusToneSurface.warning,
-  EFFECTIVE: statusToneSurface.success,
-  DEACTIVATED: 'bg-idpxyz-textMuted',
-};
-
-// 行里的编码与注册号不做点击复制（票 company-subject-ux/14 第 4 条）：行点击是选中、开详情栏，两种点击叠在一格上会冲突——
-// 想复制号的人一点，详情栏切到了别的行；复制只在详情栏与对象页的头区做，那里号是 RefText。主列的编码同此。
-//
-// 身份两格号在上、类型名与国家小字在下，与主列「名称 / 编码」两层同形（票 company-subject-ux/08 第 6 条）：号才是要认的，
-// 类型名（演示目录的长名）不该比号还显眼。国家经基础数据目录译成「中国（CN）」（码仍在括号里，查不到原样显示，
-// ADR-0335 决定七），类型码经注册号类型目录译成「统一社会信用代码」（查法由页面读一次目录折成，译不出原样显码，
-// legal-entity-identity.ts）；号本身照答复原样。最新修订登记于身份层落地之前时如实写 identityLayerAbsentNote。
-function IdentityLayerCell({ row, typeNameOf }: { row: GroupLegalEntityRecord; typeNameOf: RegistrationNumberTypeNameOf }) {
-  const cells = identityLayerCellsOf(row, typeNameOf);
-  if (cells === null) return <span className="text-idpxyz-breadcrumb">{identityLayerAbsentNote}</span>;
-  const country = cells.country === '' ? null : <CountryLabel code={cells.country} />;
-  if (cells.numberCells.length === 0) {
-    return <p className="min-w-40 type-value leading-5 text-idpxyz-text">{country}</p>;
-  }
-  return (
-    <div className="min-w-40">
-      <p className="font-mono type-value leading-5 text-idpxyz-text">{cells.numberCells.map((cell) => cell.number).join('；')}</p>
-      <p className="mt-0.5 truncate type-body leading-4 text-idpxyz-breadcrumb" title={cells.numbers}>
-        {cells.numberCells.map((cell) => cell.typeName).join('；')}
-        {country ? <> · {country}</> : null}
-      </p>
-    </div>
-  );
-}
-
-// 骨架期这里列过「运营集团租户」——ADR-0003 里那一级是配置与隔离边界本身，读面本来就在单租户
-// 作用域内取数，整列同值没有信息，接线时按 live 页惯例撤下。「对象类型」列同一判据撤下（票 01 第 3 条）：
-// 本册今天只有 RESPONSIBLE_LEGAL_ENTITY 一格，种类进详情栏与对象页。
-//
-// 列表是函数不是常量：注册号那一列要带目录查法，目录是页面挂载后读回的；页面用 useMemo 只在查法变时重建。
-//
-// 列宽：除最后一列外都写成很小的百分比，按内容收住。表格撑满列表区时，多出来的宽度只落在最后一列里、
-// 字仍靠左，空档在行尾。若让状态和两个日期列一起吃宽度，生效时间与登记时间会被彼此推开。
-// 主列内容另上限 22rem，长名称截断，不跟着列表变宽。
-//
-// 表头可排的只有生效时间。默认仍按登记时间新到旧（读口缺省，不写进查询串）；登记时间在详情的技术详情里，
-// 不占列表。资料状态是另一问（当前资料），列表格用与右栏同一把缓存键。
-/** 按内容定宽。表格多出来的宽度不要落在这些列上，否则后一列会被推到右边。 */
-const contentWidth = '1%';
-
-/** 列表上的资料状态。读的是当前资料，与右栏同一键，预读命中时不再现问。 */
-function ListProfileStatus({ row }: { row: GroupLegalEntityRecord }) {
-  const [cell] = useCompanyProfiles([row]);
-  const mayWrite = useMayWriteRegistry();
-  if (cell.kind === 'unavailable') return <button className="text-idpxyz-accent" onClick={event => {
-    event.stopPropagation();
-    invalidateAnswers([partyAnswersDomain, 'legal-entity', row.legalEntityId]);
-  }}>无法判断 · 重试</button>;
-  if (mayWrite && canReviseCompanyProfile(row) && cell.kind === 'status' && cell.needsInvoice) {
-    return <button type="button" className="whitespace-nowrap hover:underline" title={cell.status.description + ' 点击完善资料'}
-      onClick={event => { event.stopPropagation(); window.location.hash = profileEditHash(objectHash(row.legalEntityId), true); }}>
-      <ProfileStatusValue cell={cell} />
-    </button>;
-  }
-  const title = cell.kind === 'status' ? cell.status.description : undefined;
-  return (
-    <span className="whitespace-nowrap" title={title}>
-      <ProfileStatusValue cell={cell} />
-    </span>
-  );
-}
-
-/** 列表上的公司标记：标志存在当前资料里，与资料状态那一格读同一键，不为它多问一次。 */
-function ListCompanyMark({ row }: { row: GroupLegalEntityRecord }) {
-  const { answer } = useCurrentLegalEntityProfile(row.legalEntityId, legalEntityReadVersion(row));
-  const logo = answer?.kind === 'outcome' && answer.body.legalEntityId === row.legalEntityId ? answer.body.effectiveRevision?.logo : undefined;
-  return <CompanyLogoMark logo={logo} name={row.partyNameKnown ? row.partyName : undefined} />;
-}
-
-function columnsOf(typeNameOf: RegistrationNumberTypeNameOf): WorkbenchColumn<GroupLegalEntityRecord>[] {
-  return [
-  {
-    key: 'party',
-    header: '公司主体',
-    width: contentWidth,
-    // 名称在参与方册上（法人不抄第二份）；转写不到那一格的话与判据在 presentation.ts 的 partyNameUnknownNote。
-    // 主列把名称与法人标识并排成两层，方便扫描；参与方标识、修订号、登记依据仍进详情栏底部的「技术详情」。
-    render: (row) => (
-      <div className="flex min-w-44 max-w-[24rem] items-start gap-2">
-        <span
-          className={`mt-[11px] h-1.5 w-1.5 shrink-0 rounded-full ${statusDotClass[row.status] ?? 'bg-idpxyz-textMuted'} ${
-            legalEntityNeedsAttention(row) ? 'animate-pulse' : ''
-          }`}
-          aria-hidden="true"
-        />
-        <ListCompanyMark row={row} />
-        <span
-          className="min-w-0 truncate type-section font-semibold leading-5 text-idpxyz-textBright"
-          title={row.partyNameKnown ? row.partyName : row.legalEntityId}
-        >
-          <span className="block truncate">{row.partyNameKnown ? row.partyName : <UnknownPartyName />}</span>
-          <span className="mt-0.5 block truncate font-mono type-body font-normal leading-4 text-idpxyz-breadcrumb">
-            {row.legalEntityId}
-          </span>
-        </span>
-        {legalEntityNeedsAttention(row) && (
-          <AlertTriangle className={`mt-1 h-3 w-3 shrink-0 ${statusToneText.warning}`} aria-label="待处理" />
-        )}
-      </div>
-    ),
-  },
-  {
-    key: 'identity-layer',
-    header: '注册地与注册号',
-    minListWidth: 680,
-    width: contentWidth,
-    render: (row) => <IdentityLayerCell row={row} typeNameOf={typeNameOf} />,
-  },
-  {
-    key: 'status',
-    header: '主体状态',
-    width: contentWidth,
-    // 已停用行标出停用时点：停用只自其时点起不再支持新的商业决定，时点是这格状态的内容而不是装饰。
-    // 三个时刻都只显到日期（spec 公司主体 UX「统一用语」）：生效 / 登记 / 停用对运营是「哪一天」，完整时刻在悬停里。
-    render: (row) => (
-      <div className="flex flex-col items-start gap-1">
-        <StatusPill code={row.status} />
-        {row.deactivatedAt ? (
-          <span className="whitespace-nowrap font-mono type-body text-idpxyz-breadcrumb">
-            自 <Instant value={row.deactivatedAt} precision="day" />
-          </span>
-        ) : null}
-      </div>
-    ),
-  },
-  {
-    key: 'effective-from',
-    header: '生效时间',
-    sortKey: 'effective-from',
-    minListWidth: 960,
-    width: contentWidth,
-    // 待生效配一个琥珀色时钟而不是把时刻标琥珀色：琥珀色字落在选中行与关注行的底色上不足 4.5:1（票 group-legal-entities-uiux/08
-    // 评审），图标是非文字，门槛 3:1。
-    render: (row) => (
-      <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono text-idpxyz-text">
-        {row.status === 'REGISTERED' ? (
-          <Clock className={`h-3 w-3 shrink-0 ${statusToneText.warning}`} aria-label="尚未生效" />
-        ) : null}
-        <Instant value={row.effectiveFrom} precision="day" />
-      </span>
-    ),
-  },
-  {
-    key: 'profile-status',
-    header: '资料状态',
-    render: (row) => <ListProfileStatus row={row} />,
-  },
-  ];
 }
 
 // 主体生命周期按目录筛选。身份和开票资料需结合读出的记录判断，目录有多页时明确标出本页范围。
@@ -499,9 +337,12 @@ function LegalEntityListView({
   const [search, setSearch] = useAddressKeyword();
   const [status, setStatus] = useTabViewState<LegalEntityStatusFilter>('legal-entities.status', 'ALL');
   const [registrationCountry, setRegistrationCountry] = useTabViewState('legal-entities.registration-country', 'ALL');
-  const [task, setTask] = useTabViewState<'all' | 'identity' | 'invoice'>('legal-entities.task', 'all');
+  const [task, setTask] = useTabViewState<CompanyTask>('legal-entities.task', 'all');
   const attentionOnly = task === 'identity';
   const invoiceOnly = task === 'invoice';
+  const checkingProfiles = !attentionOnly && task !== 'all';
+  const [tasksId, showTasks] = useState<string | null>(null);
+  const [editTarget, setEditTarget] = useState<{ id: string; request: ProfileEditRequest } | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
   const [storedSort, setSort] = useTabViewState<WorkbenchSort>('legal-entities.sort', defaultLegalEntitySort);
@@ -510,12 +351,16 @@ function LegalEntityListView({
   const [selectedKey, setSelectedKey] = useTabViewState<string | null>('legal-entities.selected', null);
   // 详情栏里的公司资料就地编辑不是模态（票 company-subject-section-edit/02）：换行、关栏会把编辑中的卡连草稿一起卸掉，有没提交的
   // 输入时先问一句。登记簿按组查（unsaved-guard.ts）：资料表单挂着且没提交就在簿上。
-  const [pendingSelect, setPendingSelect] = useState<{ key: string | null } | null>(null);
-  const selectRow = (key: string | null) => {
-    if (key !== selectedKey && hasUnsavedDraft(registrationGroup('legal-entity-profile'))) setPendingSelect({ key });
-    else setSelectedKey(key);
+  const [pendingSelect, setPendingSelect] = useState<{ key: string | null; edit?: ProfileEditRequest } | null>(null);
+  const openRow = (key: string | null, edit?: ProfileEditRequest) => {
+    setEditTarget(edit && key ? { id: key, request: edit } : null);
+    setSelectedKey(key);
   };
-  const columns = useMemo(() => columnsOf(typeNameOf), [typeNameOf]);
+  const selectRow = (key: string | null, edit?: ProfileEditRequest) => {
+    if ((edit || key !== selectedKey) && hasUnsavedDraft(registrationGroup('legal-entity-profile'))) {
+      setPendingSelect({ key, edit });
+    } else openRow(key, edit);
+  };
   // 圈进「导出所选」的那几行。选中集只记键；翻页后被翻走的行靠这份记忆找回来（list-selection.ts 的 retainSelectedRows）。
   const [checked, setChecked] = useState<Set<string>>(() => new Set());
   const checkedRows = useRef<Map<string, GroupLegalEntityRecord>>(new Map());
@@ -525,21 +370,27 @@ function LegalEntityListView({
   const { answer, pagination, retry } = useCatalogueCursor('party', conditions, listGroupLegalEntities, 'listGroupLegalEntities');
   const pageEntities = answer?.kind === 'outcome' ? answer.body.entities : null;
   const entities = pageEntities ?? [];
-  const readiness = useCompanyProfiles(invoiceOnly ? entities : []);
-  const visible = attentionOnly ? entities.filter(legalEntityNeedsAttention) : invoiceOnly
-    ? entities.filter((_, index) => {
-        const cell = readiness[index];
-        return cell.kind === 'status' && cell.needsInvoice;
-      })
-    : entities;
-  const unknown = readiness.filter(cell => cell.kind === 'unavailable').length;
-  const pending = readiness.some(cell => cell.kind === 'pending');
+  const profiles = useCompanyDirectoryProfiles(entities);
+  const today = localDateOf(new Date());
+  const summaries = new Map(entities.map((row, i) => {
+    const { cell, content } = profiles[i];
+    return [row.legalEntityId, companySummary(cell, content, today)];
+  }));
+  const lookup = (row: GroupLegalEntityRecord) => summaries.get(row.legalEntityId)!;
+  const visible = entities.filter(row => matchesCompanyTask(task, row, lookup(row)));
+  const maintenanceRow = visible.find(row => row.legalEntityId === tasksId);
+  const unknown = profiles.filter(({ cell }) => cell.kind === 'unavailable').length;
+  const pending = checkingProfiles && profiles.some(({ cell }) => cell.kind === 'pending');
   // 只有不带条件的目录完整时才显示整册计数。
   const unfiltered = useRegisterList(listGroupLegalEntities);
   const completeEntities = completeRegisterRows(
     unfiltered.answer?.kind === 'outcome' ? unfiltered.answer.body : null,
     (body) => body.entities,
   );
+  const parentNames = new Map((completeEntities ?? entities).filter(row => row.partyNameKnown).map(row => [row.legalEntityId, row.partyName]));
+  const columns = companyDirectoryColumns({
+    typeNameOf, lookup, mayWrite, showTasks, parentName: id => parentNames.get(id) || id,
+  });
   const counts = completeEntities === null ? null : countLegalEntities(completeEntities);
   checkedRows.current = retainSelectedRows(checkedRows.current, checked, entities, (row) => row.legalEntityId);
   // 导出带上每家公司此刻的当前资料：逐家现问一遍（不走缓存——导出去的表会离开这个页面，要的是此刻册上的）。
@@ -663,10 +514,10 @@ function LegalEntityListView({
           ) : null}
         </>
       }
-      search={empty ? undefined : { value: search, onChange: setSearch, placeholder: '搜索公司名称、编码或注册号…' }}
+      search={empty ? undefined : { value: search, onChange: setSearch, placeholder: '搜索名称、编码或注册号…' }}
       // 胶囊与注册地常摆：筛空了也要能点回「全部」。
       extraFilters={empty ? undefined :
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <LegalEntityFilterButton item={allFilter} />
           <div role="group" aria-label="待处理事项筛选" className="flex flex-wrap items-center gap-3">
             <LegalEntityFilterButton item={attentionFilter} />
@@ -677,6 +528,18 @@ function LegalEntityListView({
             </button>}
           </div>
           <LegalEntityStatusFilters items={statusItems} />
+          <select
+            className={filterSelectClass + ' h-[34px] leading-normal'}
+            aria-label="资料维护筛选"
+            value={checkingProfiles && !invoiceOnly ? task : 'all'}
+            onChange={event => setTask(event.target.value as CompanyTask)}
+          >
+            <option value="all">资料维护{localSuffix}</option>
+            <option value="maintenance">全部待完善{localSuffix}</option>
+            <option value="bank">未登记收款账户{localSuffix}</option>
+            <option value="soon">证照临期{localSuffix}</option>
+            <option value="expired">证照已过期{localSuffix}</option>
+          </select>
           <select
             className={filterSelectClass + ' h-[34px] leading-normal'}
             value={registrationCountry}
@@ -717,8 +580,8 @@ function LegalEntityListView({
       sort={sort}
       onSort={(key) => setSort(toggleWorkbenchSort(sort, key))}
       noMatchText={
-        invoiceOnly ? pending ? '正在核对开票资料…' : unknown ? '部分公司的开票资料未能核对，请重试' :
-          pageComplete ? '当前条件下没有待补开票资料的公司' : '本页没有待补开票资料的公司，可翻页查看' :
+        checkingProfiles ? pending ? '正在核对公司资料…' : unknown ? '部分公司的资料未能核对，请重试' :
+          pageComplete ? '当前条件下没有符合该筛选的公司' : '本页没有符合该筛选的公司，可翻页查看' :
         !pageComplete && attentionOnly && entities.length > 0
           ? '本页没有身份待补的公司，可翻页查看'
           : legalEntityNoMatchNote
@@ -729,6 +592,8 @@ function LegalEntityListView({
         return row ? (
           <LegalEntityDetailPanel
             row={row}
+            requestedEdit={editTarget?.id === key ? editTarget.request : undefined}
+            onEditReceived={() => setEditTarget(null)}
             onClose={() => selectRow(null)}
             onOpenObjectPage={() => {
               window.location.hash = objectHash(row.legalEntityId);
@@ -749,6 +614,13 @@ function LegalEntityListView({
         narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
       })}
       />
+      {maintenanceRow && (
+        <CompanyMaintenanceDialog
+          row={maintenanceRow} summary={lookup(maintenanceRow)} typeNameOf={typeNameOf} mayWrite={mayWrite}
+          close={() => showTasks(null)}
+          edit={request => { showTasks(null); selectRow(maintenanceRow.legalEntityId, request); }}
+        />
+      )}
       <DialogContent
         size="lg"
         className="max-h-[80vh] overflow-y-auto"
@@ -778,7 +650,7 @@ function LegalEntityListView({
           <DialogBody className="space-y-4 type-body leading-5 text-idpxyz-text">
             <section>
               <h3 className="font-semibold text-idpxyz-textBright">登记与开票</h3>
-              <p className="mt-1">登记主体后，补充注册地址和开票主抬头。主体与开票资料均已生效时，资料状态显示「可开票」。</p>
+              <p className="mt-1">登记主体后，补充注册地址和开票主抬头。主体与开票资料均已生效时，开票资料显示「可开票」。</p>
             </section>
             <section>
               <h3 className="font-semibold text-idpxyz-textBright">资料维护</h3>
@@ -807,7 +679,7 @@ function LegalEntityListView({
         onConfirm={() => {
           const next = pendingSelect?.key ?? null;
           setPendingSelect(null);
-          setSelectedKey(next);
+          openRow(next, pendingSelect?.edit);
         }}
         onCancel={() => setPendingSelect(null)}
       />

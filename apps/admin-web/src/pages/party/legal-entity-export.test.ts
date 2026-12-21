@@ -44,7 +44,7 @@ const profile: LegalEntityProfileContent = {
   contacts: [{ name: 'SYN 联系人', phone: '+86 000 0000 0000' }],
   bankAccounts: [{ holderName: 'SYN 户名', bankName: 'SYN 银行', accountNumber: 'SYN-0001', currency: 'USD', clearingCode: '000000000', defaultForCurrency: true }],
   channels: { email: 'syn@example.invalid' },
-  companyFacts: { legalForm: '有限责任公司', incorporationDate: '2019-07-01', registeredCapital: { amount: '5000000', currency: 'CNY' }, parentLegalEntityId: 'SYN-LE-HQ' },
+  companyFacts: { commonName: 'SYN', englishName: 'SYN Co', legalForm: '有限责任公司', incorporationDate: '2019-07-01', registeredCapital: { amount: '5000000', currency: 'CNY' }, parentLegalEntityId: 'SYN-LE-HQ' },
 };
 
 const lines = (csv: string) => csv.replace(/^﻿/, '').split('\r\n').filter((line) => line !== '');
@@ -57,8 +57,8 @@ test('一家公司一行，登记事实之外带上此刻的当前资料', () =>
   );
   ok(csv.startsWith('﻿'), 'Excel 靠 BOM 认 UTF-8');
   const [header, row] = lines(csv);
-  ok(header.startsWith('公司编码,公司名称,状态,注册国家 / 地区,注册号,生效时间,资料状态,资料版本,法律形式,成立日期,注册资本,注册资本币种,上级公司编码,上级公司名称'));
-  ok(row.startsWith('SYN-LE-01,SYN 子公司,生效中,中国（CN）,合成注册号 SYN-ID-0001,2026-01-01,可开票,3,有限责任公司,2019-07-01,5000000,CNY,SYN-LE-HQ,SYN 总部'));
+  ok(header.startsWith('公司编码,公司名称,状态,注册国家 / 地区,注册号,生效时间,开票资料,资料版本,常用名,英文名称,法律形式,成立日期,注册资本,注册资本币种,上级公司编码,上级公司名称'));
+  ok(row.startsWith('SYN-LE-01,SYN 子公司,生效中,中国（CN）,合成注册号 SYN-ID-0001,2026-01-01,可开票,3,SYN,SYN Co,有限责任公司,2019-07-01,5000000,CNY,SYN-LE-HQ,SYN 总部'));
   // 含逗号的地址行加引号；单列的三格各占一列。
   ok(row.includes('"SYN 路 1 号 SYN 大厦, 2 层",SYN 市,广东省,518000'), row);
   ok(row.includes('合成税号 SYN-TAX-0001 （有效期至 2026-12-20）；DE SYN-EORI SYN-EORI-0001'), row);

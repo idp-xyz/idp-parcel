@@ -8,7 +8,7 @@ import { legalEntityReadKey, legalEntityReadVersion } from './legal-entity-reads
 import { companyProfileCell } from './legal-entity-references';
 
 // 与详情、资料历史共用按租户、主体和版本隔离的查询。只有无生效版时需要区分未填写和已排期。
-export function useCompanyProfiles(rows: readonly GroupLegalEntityRecord[]) {
+export function useCompanyDirectoryProfiles(rows: readonly GroupLegalEntityRecord[]) {
   const tenant = useTenantKey();
   const profiles = useQueries({
     queries: rows.map((row) => ({
@@ -27,7 +27,17 @@ export function useCompanyProfiles(rows: readonly GroupLegalEntityRecord[]) {
       };
     }),
   });
-  return rows.map((row, i) => companyProfileCell(profiles[i].data ?? null, row.legalEntityId, histories[i].data ?? null));
+  return rows.map((row, i) => {
+    const answer = profiles[i].data;
+    const cell = companyProfileCell(answer ?? null, row.legalEntityId, histories[i].data ?? null);
+    const content = cell.kind === 'status' && cell.effectiveRevision !== undefined && answer?.kind === 'outcome'
+      ? answer.body.effectiveRevision : undefined;
+    return { cell, content };
+  });
+}
+
+export function useCompanyProfiles(rows: readonly GroupLegalEntityRecord[]) {
+  return useCompanyDirectoryProfiles(rows).map(profile => profile.cell);
 }
 
 // 整版和分区都提交完整快照。只用打开时的修订号，避免重读后拿旧草稿覆盖别人刚提交的内容。

@@ -227,6 +227,9 @@ func (document legalEntityProfileDocument) hasCompanyDetails() bool {
 }
 
 func (document legalEntityProfileDocument) minimumShape() string {
+	if facts := document.CompanyFacts; facts != nil && (facts.CommonName != "" || facts.EnglishName != "") {
+		return "LEP-7"
+	}
 	if document.hasCompanyDetails() {
 		return "LEP-6"
 	}
@@ -248,7 +251,7 @@ func (document legalEntityProfileDocument) minimumShape() string {
 }
 
 func (document legalEntityProfileDocument) checkShape() error {
-	if document.Shape != "" && document.Shape != "LEP-2" && document.Shape != "LEP-3" && document.Shape != "LEP-4" && document.Shape != "LEP-5" && document.Shape != "LEP-6" {
+	if document.Shape != "" && document.Shape != "LEP-2" && document.Shape != "LEP-3" && document.Shape != "LEP-4" && document.Shape != "LEP-5" && document.Shape != "LEP-6" && document.Shape != "LEP-7" {
 		return fmt.Errorf("法人资料快照形状 %q 不受本构建支持", document.Shape)
 	}
 	if document.Shape != document.minimumShape() {

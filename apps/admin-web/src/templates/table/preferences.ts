@@ -8,7 +8,7 @@ export const minWidth = 72;
 export const maxWidth = 960;
 export const clampWidth = (width: number) => Math.min(maxWidth, Math.max(minWidth, Math.round(width)));
 
-export function readPreferences(raw: string | null, ids: string[], pins = new Map<string, Pin>()): Preferences {
+export function readPreferences(raw: string | null, ids: string[], pins = new Map<string, Pin>(), hidden = new Set<string>()): Preferences {
   const remaining = new Set(ids);
   const columns: ColumnPreference[] = [];
   let saved;
@@ -23,7 +23,12 @@ export function readPreferences(raw: string | null, ids: string[], pins = new Ma
       columns.push(column);
     }
   }
-  for (const id of remaining) columns.push(pins.has(id) ? { id, pin: pins.get(id) } : { id });
+  for (const id of remaining) {
+    const column: ColumnPreference = { id };
+    if (pins.has(id)) column.pin = pins.get(id);
+    if (hidden.has(id)) column.hidden = true;
+    columns.push(column);
+  }
   if (columns.length && columns.every(c => c.hidden)) delete columns[0].hidden;
   const mode = saved?.mode === 'standard' || saved?.mode === 'virtual' ? saved.mode : 'auto';
   return { columns, mode };

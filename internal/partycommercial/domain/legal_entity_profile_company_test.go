@@ -60,25 +60,27 @@ func TestTaxRegistrationNumbersMayCarryAValidUntilDate(t *testing.T) {
 	}
 }
 
-// Covers: 公司概况各格规范化；四格都空即不带；金额、币种、日期、上级公司的形状不对都拒。
+// Covers: 公司概况各格规范化；全部为空即不带；金额、币种、日期、上级公司的形状不对都拒。
 func TestCompanyFactsAreCanonicalised(t *testing.T) {
 	facts := must(domain.NewLegalEntityCompanyFacts(&domain.LegalEntityCompanyFacts{
-		LegalForm: " 有限责任公司 ", IncorporationDate: "2019-07-01",
+		CommonName: "  SYN Co  ", EnglishName: " SYN Company ", LegalForm: " 有限责任公司 ", IncorporationDate: "2019-07-01",
 		RegisteredCapital: &domain.RegisteredCapital{Amount: " 5000000.00 ", Currency: "CNY"}, ParentLegalEntityID: " SYN-LE-HQ ",
 	}))
-	if facts.LegalForm != "有限责任公司" || facts.IncorporationDate != "2019-07-01" || *facts.RegisteredCapital != (domain.RegisteredCapital{Amount: "5000000.00", Currency: "CNY"}) || facts.ParentLegalEntityID != "SYN-LE-HQ" {
+	if facts.CommonName != "SYN Co" || facts.EnglishName != "SYN Company" || facts.LegalForm != "有限责任公司" || facts.IncorporationDate != "2019-07-01" || *facts.RegisteredCapital != (domain.RegisteredCapital{Amount: "5000000.00", Currency: "CNY"}) || facts.ParentLegalEntityID != "SYN-LE-HQ" {
 		t.Fatalf("facts = %+v %+v", facts, facts.RegisteredCapital)
 	}
-	if empty := must(domain.NewLegalEntityCompanyFacts(&domain.LegalEntityCompanyFacts{LegalForm: "  "})); empty != nil {
-		t.Fatalf("四格都空该是不带：%+v", empty)
+	if empty := must(domain.NewLegalEntityCompanyFacts(&domain.LegalEntityCompanyFacts{CommonName: " ", EnglishName: " ", LegalForm: "  "})); empty != nil {
+		t.Fatalf("全部为空该是不带：%+v", empty)
 	}
 	for name, bad := range map[string]domain.LegalEntityCompanyFacts{
-		"金额带千分位": {RegisteredCapital: &domain.RegisteredCapital{Amount: "5,000,000", Currency: "CNY"}},
-		"金额为负":   {RegisteredCapital: &domain.RegisteredCapital{Amount: "-1", Currency: "CNY"}},
-		"金额前导零":  {RegisteredCapital: &domain.RegisteredCapital{Amount: "0500", Currency: "CNY"}},
-		"币种小写":   {RegisteredCapital: &domain.RegisteredCapital{Amount: "1", Currency: "cny"}},
-		"日期不存在":  {IncorporationDate: "2019-02-30"},
-		"法律形式换行": {LegalForm: "有限\n公司"},
+		"金额带千分位":  {RegisteredCapital: &domain.RegisteredCapital{Amount: "5,000,000", Currency: "CNY"}},
+		"金额为负":    {RegisteredCapital: &domain.RegisteredCapital{Amount: "-1", Currency: "CNY"}},
+		"金额前导零":   {RegisteredCapital: &domain.RegisteredCapital{Amount: "0500", Currency: "CNY"}},
+		"币种小写":    {RegisteredCapital: &domain.RegisteredCapital{Amount: "1", Currency: "cny"}},
+		"日期不存在":   {IncorporationDate: "2019-02-30"},
+		"常用名换行":   {CommonName: "A\nB"},
+		"英文名含空字符": {EnglishName: "A\x00B"},
+		"法律形式换行":  {LegalForm: "有限\n公司"},
 	} {
 		if _, err := domain.NewLegalEntityCompanyFacts(&bad); err == nil {
 			t.Errorf("%s：该拒却收了", name)

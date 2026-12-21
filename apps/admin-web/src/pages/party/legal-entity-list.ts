@@ -2,7 +2,7 @@
 // 页面只负责摆。
 //
 // 检索、状态与注册地筛选、表头排序下推到目录读口（ADR-0144；读口的可排维与筛选维由后端 GroupLegalEntityPages 声明）：
-// legalEntityListConditions 编条件，页面按游标翻页。读口按法人标识、参与方标识与名称、注册地与注册号检索；状态词不在其内，
+// legalEntityListConditions 编条件，页面按游标翻页。读口按法人标识、参与方标识与名称、当前资料的常用名和英文名称、注册地与注册号检索；状态词不在其内，
 // 要按状态看用状态筛选。「待处理」由身份层与名称转写推出来，读口筛不了，在到手的那一页上筛（legalEntityNeedsAttention）：
 // 整册一页装得下时它是精确的，否则只筛本页（complete-register.ts）。
 

@@ -48,7 +48,7 @@ import {
 } from './list-selection';
 import { downloadTextFile } from './download-text-file';
 import { skeletonOf } from './loading-shape';
-import { PageSelectAllCheckbox, checkboxClass, stopRowEvent } from './selection-checkbox';
+import { PageSelectAllCheckbox, stopRowEvent } from './selection-checkbox';
 import { NoResults } from '../components/states';
 import { StateSlot, type TemplateViewState, type StateSlotProps } from './state-slot';
 import { useInspector } from './inspector-context';
@@ -644,7 +644,7 @@ export function ListPageTemplate<Row>({
                   <TableHeader>
                     <TableRow>
                       {selection && (
-                        <TableHead style={grid.cell(null, true)} className="w-8 bg-idpxyz-sidebar text-center">
+                        <TableHead style={grid.cell(null, true)} className="bg-idpxyz-sidebar">
                           <PageSelectAllCheckbox
                             state={pageSelection}
                             disabled={rows.length === 0}
@@ -719,13 +719,12 @@ export function ListPageTemplate<Row>({
                             {selection && (
                               <TableCell
                                 style={grid.cell(null, false, inspected)}
-                                className={`${cellPadding} w-8 text-center`}
+                                className={cellPadding}
                                 onClick={stopRowEvent}
                                 onDoubleClick={stopRowEvent}
                               >
                                 <input
                                   type="checkbox"
-                                  className={checkboxClass}
                                   aria-label={`选择 ${key}`}
                                   checked={model.getIsSelected()}
                                   onChange={() => selection.onChange(toggleSelected(selection.selected, key))}
