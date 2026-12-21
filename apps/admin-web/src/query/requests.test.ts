@@ -56,9 +56,9 @@ test('不同租户、检索词或响应格式不能互相复用', async () => {
   let calls = 0;
   globalThis.fetch = async () => json({ n: ++calls });
   bind('SYN-A');
-  const first = exchangeMasterData('/data?q=A');
+  const first = exchangeMasterData('/label-documents?digest=SYN-A');
   bind('SYN-B');
-  await Promise.all([first, exchangeMasterData('/data?q=A'), exchangeMasterData('/data?q=B'), exchangeMasterDataFile('/data?q=A')]);
+  await Promise.all([first, exchangeMasterData('/label-documents?digest=SYN-A'), exchangeMasterData('/label-documents?digest=SYN-B'), exchangeMasterDataFile('/label-documents?digest=SYN-A')]);
   equal(calls, 4);
 });
 
@@ -73,7 +73,7 @@ test('业务观察者新鲜期内复用成功读，拒绝或断网不缓存成�
     }
   };
   const queryKey = ['SYN-A', 'party', 'list'];
-  const load = () => queryClient.fetchQuery({ queryKey, queryFn: () => exchangeMasterData('/commercial-parties') });
+  const load = () => queryClient.fetchQuery({ queryKey, queryFn: () => exchangeMasterData('/commercial-business-parties') });
   equal((await load()).kind, 'loginRequired');
   equal((await load()).kind, 'transport');
   equal((await load()).kind, 'outcome');
@@ -97,12 +97,12 @@ test('写入只作废当前租户的关联查询，预览、拒绝、传输失�
   await postMasterData('/master-codes/previews', {});
   await postMasterData('/commercial-publication-previews', {});
   globalThis.fetch = async () => json({}, 403);
-  await postMasterData('/commercial-service-product-registrations', {});
+  await postMasterData('/commercial-service-product-form-registrations', {});
   globalThis.fetch = async () => { throw new TypeError('offline'); };
-  await postMasterData('/commercial-service-product-registrations', {});
+  await postMasterData('/commercial-service-product-form-registrations', {});
   deepEqual(invalid(), [false, false, false, false]);
   globalThis.fetch = async () => json({ outcome: 'REGISTERED' });
-  await postMasterData('/commercial-service-product-registrations', {});
+  await postMasterData('/commercial-service-product-form-registrations', {});
   deepEqual(invalid(), [true, true, false, false]);
 });
 
@@ -152,8 +152,8 @@ test('命令不合并、不重放，设备头、文件、令牌和草稿不作�
   const issue = () => postMasterData('/master-codes/assignments', { requestId: 'SYN-INTENT' });
   const file = new FormData();
   const pending = Promise.all([
-    issue(), issue(), postMasterDataForm('/pricing-imports', file),
-    postWorkFact('/warehouse-facts', {}, { deviceId: 'SYN-DEVICE', scopeKind: 'SYN-WORK', scopeReference: 'SYN-SCOPE' }),
+    issue(), issue(), postMasterDataForm('/pricing-price-card-drafts', file),
+    postWorkFact('/warehouse-fulfillment-wave-claims', {}, { deviceId: 'SYN-DEVICE', scopeKind: 'SYN-WORK', scopeReference: 'SYN-SCOPE' }),
   ]);
   await waitForCommands.wait;
   const mutations = queryClient.getMutationCache().getAll();
