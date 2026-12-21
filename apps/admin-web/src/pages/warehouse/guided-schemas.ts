@@ -66,7 +66,7 @@ const returnLineFields: readonly GuidedFieldSpec[] = [
 export const catalogueGuidedForms: Record<string, GuidedFormDefinition> = {
   warehouse: {
     fields: [
-      { path: 'warehouseCode', label: '仓编码', kind: 'text', required: true, placeholder: 'SYN-WH-01' },
+      { path: 'warehouseCode', label: '仓编码', masterKind: 'WAREHOUSE', kind: 'text', required: true, placeholder: 'SYN-WH-01' },
       { path: 'revision', label: '修订号', kind: 'integer', required: true, placeholder: '1', hint: '从 1 起连续，改资料或停用填下一号' },
       { path: 'name', label: '名称', kind: 'text', required: true, placeholder: '深圳一号仓' },
       { path: 'kind', label: '仓种类', kind: 'select', required: true, options: warehouseKindOptions, hint: '登记后不可改' },
@@ -89,7 +89,7 @@ export const catalogueGuidedForms: Record<string, GuidedFormDefinition> = {
   },
   'location-type': {
     fields: [
-      { path: 'locationTypeCode', label: '库位类型编码', kind: 'text', required: true, placeholder: 'SYN-LT-01' },
+      { path: 'locationTypeCode', label: '库位类型编码', masterKind: 'LOCATION_TYPE', kind: 'text', required: true, placeholder: 'SYN-LT-01' },
       { path: 'revision', label: '修订号', kind: 'integer', required: true, placeholder: '1' },
       { path: 'name', label: '名称', kind: 'text', required: true, placeholder: '标准货架位' },
       { path: 'deactivated', label: '停用这个类型', kind: 'boolean', omitWhenFalse: true },
@@ -108,7 +108,7 @@ export const catalogueGuidedForms: Record<string, GuidedFormDefinition> = {
   },
   packaging: {
     fields: [
-      { path: 'packagingMaterialCode', label: '包材编码', kind: 'text', required: true, placeholder: 'SYN-BOX-01' },
+      { path: 'packagingMaterialCode', label: '包材编码', masterKind: 'PACKAGING_MATERIAL', kind: 'text', required: true, placeholder: 'SYN-BOX-01' },
       { path: 'revision', label: '修订号', kind: 'integer', required: true, placeholder: '1' },
       { path: 'name', label: '名称', kind: 'text', required: true, placeholder: '一号纸箱' },
       { path: 'dimensions.length', label: '长', kind: 'decimal', required: true, placeholder: '30' },

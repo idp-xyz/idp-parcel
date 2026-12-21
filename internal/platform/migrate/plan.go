@@ -175,6 +175,8 @@ func Plan() ([]Step, error) {
 		return nil, err
 	}
 	steps = append(steps, platform...)
+	// 业务登记册的编码占用触发器依赖编号组件。
+	steps = append(steps, numbering...)
 	steps = append(steps, shipment...)
 	steps = append(steps, routing...)
 	steps = append(steps, nodes...)
@@ -187,7 +189,6 @@ func Plan() ([]Step, error) {
 	steps = append(steps, pricing...)
 	steps = append(steps, collection...)
 	steps = append(steps, access...)
-	steps = append(steps, numbering...)
 	steps = append(steps, warehouse...)
 	steps = append(steps, eventDispatch...)
 	return steps, nil

@@ -57,14 +57,6 @@ export async function collectPages<B extends { page: CataloguePage }, R>(
   return answer.kind === 'outcome' ? items : null;
 }
 
-export function nextCode(codes: string[]) {
-  const taken = new Set(codes);
-  for (let n = 1; ; n++) {
-    const code = 'LE-' + String(n).padStart(4, '0');
-    if (!taken.has(code)) return code;
-  }
-}
-
 export function correctionDraft(row: GroupLegalEntityRecord): LegalEntityDraft {
   return {
     ...emptyLegalEntityDraft(),

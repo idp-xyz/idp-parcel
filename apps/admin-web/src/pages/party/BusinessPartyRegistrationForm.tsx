@@ -1,3 +1,4 @@
+import { CodeIssue, useMasterCode } from '../document-numbering/MasterCodeField';
 import { useEffect, useState } from 'react';
 import { Building2, Receipt } from 'lucide-react';
 import { Button, Input } from '@idpxyz/ui-primitives';
@@ -6,7 +7,6 @@ import { moduleInfoById } from '../../navigation';
 import { RegistrationAnswerNote } from '../../components/registration';
 import { currentDisplayTimeZone } from '../moment';
 import {
-  listBusinessParties,
   partyIdentityOutcomeLabels,
   registerCommercial,
   type BusinessPartyRecord,
@@ -19,7 +19,6 @@ import { businessPartyLocalProblems, businessPartyPayloadOf, type BusinessPartyD
 import {
   effectiveOnboardingDraft,
   emptyPartyOnboardingDraft,
-  nextPartyCode,
   onboardingDefaultBasis,
   onboardingGapPaths,
   onboardingPartyDraftOf,
@@ -27,8 +26,7 @@ import {
   onboardingRelationshipDrafts,
   onboardingRoleCodes,
   onboardingSubmitGaps,
-  partyCodePrefixOf,
-  partyCodeQueryOf,
+  partyCodeKindOf,
   runOnboardingSave,
   type OnboardingSaveResult,
   type PartyOnboardingDraft,
@@ -106,22 +104,9 @@ export function BusinessPartyRegistrationForm({
   }, [onUnsavedChange, unsaved]);
   useEffect(() => () => onUnsavedChange?.(false), [onUnsavedChange]);
 
-  // 建议编码：问登记册这个前缀用到第几号（partyCodeQueryOf）。前缀随角色变，换了就重问；没答出时没有建议值，保存时请人手填。
-  const prefix = partyCodePrefixOf(draft.roles);
-  const [codeBook, setCodeBook] = useState<{ prefix: string; ids: readonly string[] | null } | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    void listBusinessParties(partyCodeQueryOf(prefix)).then((answer) => {
-      if (cancelled) return;
-      setCodeBook({ prefix, ids: answer.kind === 'outcome' ? answer.body.parties.map((row) => row.partyId) : null });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [prefix]);
-  const codeIds = codeBook?.prefix === prefix ? codeBook.ids : null;
-  const suggestedCode = codeIds === null ? null : nextPartyCode(prefix, [...codeIds, ...(knownParties ?? []).map((row) => row.partyId)]);
-  const codePending = codeBook?.prefix !== prefix;
+  const code = useMasterCode(partyCodeKindOf(draft.roles));
+  const suggestedCode = code.preview || null;
+  const codePending = code.pending;
 
   // 候选只列此刻已生效的我方公司：登记册要求双方在关系开始时都已生效，列出未生效或已停用的只会换来一次拒绝。
   const candidates = (ourCompanies ?? []).filter((row) => row.status === 'EFFECTIVE');
@@ -150,12 +135,15 @@ export function BusinessPartyRegistrationForm({
       return;
     }
     form.sendVia(async () => {
+      const assigned = draft.registeredPartyId || draft.partyId || await code.take();
+      if (!assigned) return null;
+      const issuing = { ...filled, partyId: assigned };
       // 已落的那几段不算「已用」：否则重取了关系册之后再保存，同一段会被拼成 -2、再登一遍。
       const takenRelationshipIds = (knownRelationships ?? [])
         .map((row) => row.relationshipId)
         .filter((id) => !filled.registeredRelationshipIds.includes(id));
-      const relationships = onboardingRelationshipDrafts(filled, wallTimeOf(new Date().toISOString(), timeZone), takenRelationshipIds);
-      const result = await runOnboardingSave(filled, relationships, {
+      const relationships = onboardingRelationshipDrafts(issuing, wallTimeOf(new Date().toISOString(), timeZone), takenRelationshipIds);
+      const result = await runOnboardingSave(issuing, relationships, {
         party: (party) => registerCommercial('business-party', businessPartyPayloadOf(party, timeZone)),
         relationship: (relationship) => registerCommercial('party-relationship', partyRelationshipPayloadOf(relationship, timeZone)),
       });
@@ -186,10 +174,10 @@ export function BusinessPartyRegistrationForm({
     : draft.partyId !== ''
       ? `编码 ${draft.partyId}（手填）`
       : suggestedCode !== null
-        ? `编码 ${suggestedCode}（自动）`
+        ? `编码 ${suggestedCode}（预览）`
         : codePending
           ? '正在取编码'
-          : '编码没有取到，请展开填写';
+          : '未能读取编码，请刷新规则';
   const advancedSummary = [
     codeSummary,
     draft.effectiveFrom === openedAt ? '此刻生效' : '生效时间已改',
@@ -281,13 +269,13 @@ export function BusinessPartyRegistrationForm({
                 <Field label="编码" path={onboardingGapPaths.partyId} problems={problems}>
                   <Input
                     value={partyLanded ? draft.registeredPartyId : draft.partyId}
-                    readOnly={identityLocked}
+                    readOnly={identityLocked || !code.rule?.allowManual}
                     className="font-mono type-value"
-                    placeholder={suggestedCode ?? (codePending ? '正在取下一个编码…' : '如 SUP-00001')}
+                    placeholder={suggestedCode ?? (codePending ? '读取编码规则…' : '暂无预览')}
                     onChange={(event) => patch({ partyId: event.target.value })}
                   />
                   <span className="mt-1 block type-body text-idpxyz-breadcrumb">
-                    留空就用自动取的下一个号。想用自己的编码规则直接填；登记后不能改，前后不要带空格。
+                    {code.rule?.allowManual ? '留空时自动取号。登记后编码固定。' : '保存时自动取号。'}
                   </span>
                 </Field>
 
@@ -358,6 +346,7 @@ export function BusinessPartyRegistrationForm({
         <div className="business-party-create-footer-inner flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="min-w-0 flex-1 type-body">
             {stoppedNote ? <p className="leading-5 text-idpxyz-text">{stoppedNote}</p> : null}
+            <CodeIssue code={code} />
             <RegistrationAnswerNote state={form.state} owner={info.owner} outcomeLabels={partyIdentityOutcomeLabels} problemNote={problemNote} />
             {form.state.kind === 'idle' ? <p className="leading-5 text-idpxyz-breadcrumb">{onboardingPlanText(filled, companyNameOf)}</p> : null}
           </div>
@@ -371,7 +360,7 @@ export function BusinessPartyRegistrationForm({
                 取消
               </Button>
             )}
-            <Button variant="default" className={primaryActionClass} onClick={save} disabled={locked || !form.canSend}>
+            <Button variant="default" className={primaryActionClass} onClick={save} disabled={locked || !form.canSend || (!partyLanded && (!code.rule || (!!draft.partyId && !code.rule.allowManual)))}>
               {locked ? '保存中…' : '保存'}
             </Button>
           </div>

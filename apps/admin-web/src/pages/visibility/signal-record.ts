@@ -76,7 +76,7 @@ export function signalRecordOutcomeText(body: ExceptionSignalRecordResponseBody)
     case 'NOT_ACCEPTED':
       return '没有受理：经过没写，或原件编号为空。';
     case 'CASE_NUMBERING_RULE_COLLISION':
-      return '要立案，但案件单据号撞号了，这次没立；请到「设置 · 单据编号」换号码格式，系统会自动补立。';
+      return '要立案，但案件单据号撞号了，这次没立；请到「设置 · 编号规则 · 单据编号」换号码格式，系统会自动补立。';
     default:
       return '登记异常已处理，结果见技术详情。';
   }

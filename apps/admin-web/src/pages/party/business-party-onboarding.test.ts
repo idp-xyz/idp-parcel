@@ -7,7 +7,6 @@ import type { PartyRelationshipDraft } from './party-relationship-form';
 import {
   effectiveOnboardingDraft,
   emptyPartyOnboardingDraft,
-  nextPartyCode,
   onboardingCompaniesOf,
   onboardingDefaultBasis,
   onboardingGapPaths,
@@ -16,8 +15,7 @@ import {
   onboardingRelationshipDrafts,
   onboardingRoleCodes,
   onboardingSubmitGaps,
-  partyCodePrefixOf,
-  partyCodeQueryOf,
+  partyCodeKindOf,
   runOnboardingSave,
   type PartyOnboardingDraft,
 } from './business-party-onboarding';
@@ -35,26 +33,15 @@ const landed = (outcome = 'REGISTERED'): ApiResult<RegistrationResponseBody> =>
   ({ kind: 'outcome', body: { outcome } }) as ApiResult<RegistrationResponseBody>;
 const refused: ApiResult<RegistrationResponseBody> = { kind: 'callerProblem', status: 422, detail: 'SYN refusal' } as ApiResult<RegistrationResponseBody>;
 
-// Covers: 可选的角色是词表去掉授权交付方、次序同词表；前缀——客户 CUS、别的角色 SUP、没选 PTY，同时选了客户与供应商按词表
-// 次序取客户，与点选先后无关。
-test('可选角色与建议编码的前缀', () => {
+test('往来单位按首次选择的角色匹配规则，同时为客户和供应商时优先客户', () => {
   deepEqual([...onboardingRoleCodes], ['CUSTOMER', 'SUPPLIER', 'CARRIER_AGENT', 'RESELLER', 'ACCOUNT_HOLDER']);
-  equal(partyCodePrefixOf([]), 'PTY');
-  equal(partyCodePrefixOf(['CUSTOMER']), 'CUS');
-  equal(partyCodePrefixOf(['CARRIER_AGENT']), 'SUP');
-  equal(partyCodePrefixOf(['SUPPLIER', 'CUSTOMER']), 'CUS');
+  equal(partyCodeKindOf([]), 'BUSINESS_PARTY');
+  equal(partyCodeKindOf(['CUSTOMER']), 'CUSTOMER');
+  equal(partyCodeKindOf(['CARRIER_AGENT']), 'SUPPLIER');
+  equal(partyCodeKindOf(['SUPPLIER', 'CUSTOMER']), 'CUSTOMER');
   // 转售商站在买我们服务的一侧，与客户同前缀；同时又是供应方时照词表次序取头一个。
-  equal(partyCodePrefixOf(['RESELLER']), 'CUS');
-  equal(partyCodePrefixOf(['SUPPLIER', 'RESELLER']), 'SUP');
-});
-
-// Covers: 下一个编码是已有最大流水号加一、定宽五位；只认「前缀-纯数字」——别的前缀、手起的写法、名称里碰巧带这几个字的都不算；
-// 一个都没有从 1 起；超过五位照样往上数。问登记册的那一问带前缀与连字符、按编码倒序。
-test('nextPartyCode 取已有最大号加一', () => {
-  equal(nextPartyCode('SUP', []), 'SUP-00001');
-  equal(nextPartyCode('SUP', ['SUP-00007', 'SUP-00012', 'CUS-00090', 'SUP-OLD', 'SYN-SUP-00099', 'SUP-00003A']), 'SUP-00013');
-  equal(nextPartyCode('CUS', ['CUS-99999']), 'CUS-100000');
-  deepEqual(partyCodeQueryOf('SUP'), { q: 'SUP-', sort: '-partyId', pageSize: 200 });
+  equal(partyCodeKindOf(['RESELLER']), 'CUSTOMER');
+  equal(partyCodeKindOf(['SUPPLIER', 'RESELLER']), 'SUPPLIER');
 });
 
 // Covers: 我方公司的缺省——没动过时只有一家就选它、有几家一家不选；动过照人选的，且只留还在候选里的、次序同候选。

@@ -17,7 +17,7 @@ import { labelFor, toneFor } from './status';
 const lettersOutsideTokens = (text: string) => /[A-Za-z]/.test(text.replace(/\{[a-z0-9:N]+\}/g, ''));
 
 // Covers: 规则册里声明的每一类单据（ADR-0355 决定二所列，加仓配的入库预报、出库请求、退货预报）都有单据名与号名，且是中文。
-// 漏一类，「设置 → 单据编号」那一行就把类型代码当单据名端上屏。
+// 漏一类，「设置 → 编号规则 → 单据编号」那一行就把类型代码当单据名端上屏。
 test('规则册里的每类单据都有中文叫法', () => {
   deepEqual(Object.keys(documentTypeWords).sort(), [
     'AUDITED_PAYABLE',
@@ -90,5 +90,5 @@ test('撞号说法带上那一类的号名，认不出类型就泛说单据号',
   match(numberingCollisionNote('BOOKING'), /订舱号与已有的号重复/);
   match(numberingCollisionNote('TRANSPORT_COMMISSION'), /委托号/);
   match(numberingCollisionNote(), /单据号与已有的号重复/);
-  match(numberingCollisionNote('BOOKING'), /设置 → 单据编号/);
+  match(numberingCollisionNote('BOOKING'), /设置 → 编号规则 → 单据编号/);
 });

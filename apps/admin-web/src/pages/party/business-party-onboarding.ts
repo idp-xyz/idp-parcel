@@ -9,7 +9,6 @@
 // 做的是编码层与呈现层的事：生成建议的编码、把一张表单拆成几笔登记、点名还空着的必填格。
 
 import type { ApiResult } from '../catalogue-api';
-import type { CatalogueConditions } from '../catalogue-query';
 import type { RegistrationResponseBody } from '../../components/registration';
 import { authorizedDeliveringPartyRole } from './authorized-delivery-scope';
 import { emptyBusinessPartyDraft, type BusinessPartyDraft } from './business-party-form';
@@ -63,37 +62,11 @@ export function orderedOnboardingRoles(roles: readonly string[]): string[] {
 /** 来源单据没填时登记的那一句。来源单据是给以后查「凭什么登的」用的，没有单据的日常新增不该被这一格拦住。 */
 export const onboardingDefaultBasis = '新增往来单位';
 
-/**
- * 建议编码的前缀：买我们服务的一侧（客户、转售商，customerSideRoles）CUS，其余角色（都是供应一方）SUP，没选角色 PTY。编码登记后不能改，而角色以后会变，所以前缀只是
- * 让人在名录里一眼分得开，系统不按它判断任何事；想用自己的编码规则，在「高级」里直接改。
- */
-export function partyCodePrefixOf(roles: readonly string[]): string {
+// 角色只在首次建档时选择编码规则，后续变更角色不换码。
+export function partyCodeKindOf(roles: readonly string[]) {
   const ordered = orderedOnboardingRoles(roles);
-  if (ordered.length === 0) return 'PTY';
-  return customerSideRoles.includes(ordered[0]) ? 'CUS' : 'SUP';
-}
-
-/** 流水号的位数：定宽，按文本排序时大的号排在后面，取最大的那一个才不必把整册读回来。 */
-export const partyCodeDigits = 5;
-
-/**
- * 问登记册「这个前缀已经用到第几号」的那一问：检索词取前缀连同连字符，按编码倒序取一页。检索是包含匹配，名称里带这几个字
- * 的别家也会回来，由 nextPartyCode 只认形状对的那些。
- */
-export function partyCodeQueryOf(prefix: string): CatalogueConditions {
-  return { q: `${prefix}-`, sort: '-partyId', pageSize: 200 };
-}
-
-/** 这个前缀的下一个编码：已有的最大流水号加一，一个都没有就从 1 起。只认「前缀-纯数字」的编码，手起的别的写法不算。 */
-export function nextPartyCode(prefix: string, takenIds: readonly string[]): string {
-  let highest = 0;
-  for (const id of takenIds) {
-    if (!id.startsWith(`${prefix}-`)) continue;
-    const digits = id.slice(prefix.length + 1);
-    if (!/^\d+$/.test(digits)) continue;
-    highest = Math.max(highest, Number(digits));
-  }
-  return `${prefix}-${String(highest + 1).padStart(partyCodeDigits, '0')}`;
+  if (ordered.length === 0) return 'BUSINESS_PARTY';
+  return customerSideRoles.includes(ordered[0]) ? 'CUSTOMER' : 'SUPPLIER';
 }
 
 /**

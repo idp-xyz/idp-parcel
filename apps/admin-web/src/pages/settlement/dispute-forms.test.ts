@@ -103,7 +103,7 @@ test('登记答复说争议号；没号的说为什么；撞号指到规则册',
   );
   match(registrationAnswerText({ outcome: 'DOCUMENT_NUMBER_TOO_LONG', documentType: 'STATEMENT_DISPUTE' }), /法人代码太长.*单据编号/);
   const collided = registrationAnswerText({ outcome: 'NUMBERING_RULE_COLLISION', documentType: 'STATEMENT_DISPUTE' });
-  equal(collided.includes('设置 → 单据编号') && collided.includes('争议号'), true);
+  equal(collided.includes('设置 → 编号规则 → 单据编号') && collided.includes('争议号'), true);
 });
 
 test('争议两口未受理：页面那句之后接服务端的原因与那一格', () => {

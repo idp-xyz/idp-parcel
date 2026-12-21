@@ -1,3 +1,4 @@
+import { MasterCodeField } from '../document-numbering/MasterCodeField';
 import { useEffect } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle, Input } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
@@ -78,14 +79,9 @@ export function CustomerAccountRegistrationForm({
         客户账户是客户在我们这里下单、结算用的账号，钉在一家往来单位上。要更正已登记的账户，填同一个账户编码再保存一次，历次记录都会保留。
       </p>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="账户编码 *" path="customerAccounts[0].accountId" problems={problems}>
-          <Input
-            value={draft.accountId}
-            readOnly={locked}
-            className="font-mono type-value"
-            placeholder="如 ACCOUNT-01"
-            onChange={(event) => patch({ accountId: event.target.value })}
-          />
+        <Field label="账户编码 *" path="customerAccounts[0].accountId" problems={problems} as="div">
+          <MasterCodeField kind="CUSTOMER_ACCOUNT" label="账户编码" value={draft.accountId}
+            disabled={locked} onChange={accountId => patch({ accountId })} />
           <span className="mt-1 block type-body text-idpxyz-breadcrumb">
             {known ? `这个编码已登记在 ${known.customerPartyId} 名下；这次保存会更新它。` : '登记后不能改，前后不要带空格。'}
           </span>

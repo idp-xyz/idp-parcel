@@ -1,16 +1,15 @@
+import { CodeIssue, useMasterCode } from '../document-numbering/MasterCodeField';
 import { useEffect, useState } from 'react';
 import { Input } from '@idpxyz/ui-primitives';
 import type { RegistrationPanelState } from '../../components/registration';
 import { currentDisplayTimeZone, wallTimeOf } from '../moment';
 import { channelProductOutcomeLabels, listBusinessParties, registerCommercial, type ChannelProductRecord } from './api';
-import { nextPartyCode } from './business-party-onboarding';
 import { Field, SearchableSelect, useLoaded } from './PublicationFormFields';
 import { WallTimeField, businessPartyPickerOptions, supplierPickerOptions } from './party-registration-fields';
 import {
   channelProductDirty,
   channelProductDraftFromRecord,
   channelProductGaps,
-  channelProductIdPrefix,
   channelProductOfferedAt,
   channelProductPayload,
   emptyChannelProductDraft,
@@ -53,8 +52,8 @@ export function ChannelProductForm({
     onUnsavedChange?.(dirty);
   }, [dirty]);
 
-  // 不填编号就接着往下数一个；册没读到时数不出来，只能自己填。
-  const suggestedId = channels === null ? '' : nextPartyCode(channelProductIdPrefix, channels.map((row) => row.channelProductId));
+  const code = useMasterCode(editing ? null : 'CHANNEL_PRODUCT');
+  const suggestedId = code.preview;
   const sending: ChannelProductDraft = editing ? draft : { ...draft, channelProductId: draft.channelProductId.trim() || suggestedId, revision: '1' };
   const taken = editing ? undefined : channels?.find((row) => row.channelProductId === sending.channelProductId);
   const gaps = attempted ? channelProductGaps(sending, timeZone) : [];
@@ -63,15 +62,21 @@ export function ChannelProductForm({
   if (taken) problems.channelProductId = [`这个编号已经给了「${taken.name}」。要改那一条，回列表点开它再点「修改」。`];
   const gapCount = gaps.length + (attempted && taken ? 1 : 0);
 
-  const submit = () => {
+  const submit = async () => {
     setAttempted(true);
     const payload = taken ? null : channelProductPayload(sending, timeZone);
-    if (payload === null) {
+    if (payload === null || (!editing && !code.rule)) {
       setState({ kind: 'idle' });
       return;
     }
     setState({ kind: 'submitting' });
-    void registerCommercial('channel-product', payload).then((answer) => {
+    const id = (editing || draft.channelProductId.trim()) ? sending.channelProductId : await code.take();
+    const finalPayload = id && channelProductPayload({ ...sending, channelProductId: id }, timeZone);
+    if (!finalPayload) {
+      setState({ kind: 'idle' });
+      return;
+    }
+    void registerCommercial('channel-product', finalPayload).then((answer) => {
       if (answer.kind === 'outcome' && (answer.body.outcome === 'REGISTERED' || answer.body.outcome === 'ALREADY_REGISTERED')) {
         onSaved(sending.name.trim());
         return;
@@ -116,6 +121,7 @@ export function ChannelProductForm({
   return (
     <div className="flex-1 overflow-auto p-4">
       <div className="mx-auto flex max-w-3xl flex-col gap-4 rounded border border-idpxyz-border bg-idpxyz-bg p-4">
+        <CodeIssue code={code} />
         <Field label="名称 *" path="name" problems={problems}>
           <Input
             value={draft.name}
@@ -171,13 +177,13 @@ export function ChannelProductForm({
             <Field label="渠道产品编号" path="channelProductId" problems={problems}>
               <Input
                 value={draft.channelProductId}
-                disabled={busy}
+                disabled={busy || !code.rule?.allowManual}
                 className="font-mono type-value"
                 placeholder={suggestedId || '如 CH-US-USPS-GA'}
                 onChange={(event) => patch({ channelProductId: event.target.value })}
               />
               <span className="mt-1 block type-body text-idpxyz-breadcrumb">
-                {suggestedId ? `不填就用 ${suggestedId}。` : ''}面单、比价与价格都按编号认它，登记后不能换。
+                {suggestedId ? `取号预览 ${suggestedId}。` : ''}面单、比价与价格都按编号认它，登记后不能换。
               </span>
             </Field>
           )}

@@ -40,6 +40,9 @@ export interface GuidedSelectOption {
 }
 
 export interface GuidedFieldSpec {
+  /** 只给建立主数据身份的编码格，引用现有档案的字段继续使用查找器。 */
+  masterKind?: 'WAREHOUSE' | 'LOGISTICS_NODE'
+    | 'NETWORK_CONNECTION' | 'NETWORK_LINE' | 'SERVICE_AREA' | 'ROUTE_STRATEGY' | 'LOCATION_TYPE' | 'PACKAGING_MATERIAL';
   /** JSON 键路径，支持用点号表达一层嵌套，如 address.country、dimensions.length、weight.value。 */
   path: string;
   label: string;

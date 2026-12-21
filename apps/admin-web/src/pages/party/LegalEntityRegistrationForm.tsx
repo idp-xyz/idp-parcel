@@ -1,3 +1,4 @@
+import { CodeIssue, useMasterCode } from '../document-numbering/MasterCodeField';
 import { FieldLabel } from '../../components/FieldHelp';
 import { companyHelp } from './legal-entity-help';
 import { useEffect, useRef, useState } from 'react';
@@ -40,7 +41,7 @@ import {
   type LegalEntityDraft,
   type LifetimeNumberDraft,
 } from './legal-entity-form';
-import { availableTypes, correctionDraft, effectiveAt, intakeProblems, nextCode, type Mode } from './legal-entity-intake';
+import { availableTypes, correctionDraft, effectiveAt, intakeProblems, type Mode } from './legal-entity-intake';
 import {
   freshFacts,
   partySuggestions,
@@ -152,17 +153,12 @@ export function LegalEntityRegistrationForm({
   const pinned = !!draft.companionRegisteredPartyId;
   const existing = draft.partyMode === 'existing';
   const candidates = useIntakeRead(partySuggestions, search.trim(), refresh, 240, existing && !original);
-  const [occupied, setOccupied] = useState<string[]>([]);
-  const suggestion = nextCode([...occupied, ...(companies ?? []).flatMap((row) => [row.legalEntityId, row.partyId])]);
+  const code = useMasterCode(original || pinned ? null : 'LEGAL_ENTITY');
+  const suggestion = code.preview;
   const input = { ...form.effectiveDraft, legalEntityId: manual || original || pinned ? draft.legalEntityId : suggestion };
   const partyId = effectivePartyIdOf(input);
   const parties = useIntakeRead(readParties, partyId, refresh, 200);
   const party = parties?.find((item) => item.partyId === partyId);
-  useEffect(() => {
-    if (party && !existing && !manual && !pinned && !draft.companionPartyId.trim() && party.partyId === suggestion) {
-      setOccupied((ids) => (ids.includes(suggestion) ? ids : [...ids, suggestion]));
-    }
-  }, [party, existing, manual, pinned, draft.companionPartyId, suggestion]);
   const duplicate = companies?.find((row) => row.legalEntityId === input.legalEntityId.trim());
   const at = effectiveAt(draft, mode, timeZone, clock);
   const available = availableTypes(types ?? [], country, at);
@@ -170,7 +166,7 @@ export function LegalEntityRegistrationForm({
   const hasTax = types?.some((row) => row.layer === 'PROFILE' && !row.deactivatedAt);
   const missing = !!country && !!types && available.length === 0;
   const unsaved = !done && (mode !== 'now' || manual || legalEntityDraftUnsaved(draft, original ? correctionDraft(original) : null));
-  const loading = [countries, companies, types, parties].includes(undefined);
+  const loading = (!original && !pinned && code.pending) || [countries, companies, types, parties].includes(undefined);
   const failed = [countries, companies, types, parties].includes(null);
   const errors = {
     ...intakeProblems(
@@ -188,7 +184,9 @@ export function LegalEntityRegistrationForm({
     ),
     ...checked,
   };
-  const valid = !failed && !loading && !Object.keys(errors).length && form.canSend;
+  const manualDenied = !original && !pinned && manual && (!code.rule?.allowManual ||
+    (!existing && !code.partyManual));
+  const valid = !manualDenied && !failed && !loading && !Object.keys(errors).length && form.canSend;
   const visibleErrors = Object.fromEntries(
     Object.entries(errors).filter(
       ([path]) =>
@@ -254,13 +252,17 @@ export function LegalEntityRegistrationForm({
     saving.current = true;
     form.sendVia(async (_, submitDraft) => {
       try {
-        const facts = await freshFacts(input);
+        // 预览可被另一位操作者抢先用掉。取号后按实际编码重查两册，再用它生成所有关联载荷。
+        const codeToSave = original || pinned || manual ? input.legalEntityId : await code.take();
+        if (!codeToSave) return null;
+        const finalInput = { ...input, legalEntityId: codeToSave };
+        const facts = await freshFacts(finalInput);
         if (!facts) {
           setChecked({ read: ['未能完整核对登记资料，请重新检查后再保存。'] });
           return null;
         }
         const now = new Date();
-        const issues = intakeProblems(input, facts, mode, timeZone, now, original);
+        const issues = intakeProblems(finalInput, facts, mode, timeZone, now, original);
         if (Object.keys(issues).length) {
           setRefresh((n) => n + 1);
           setChecked(issues);
@@ -268,8 +270,8 @@ export function LegalEntityRegistrationForm({
           return null;
         }
         // 两笔写入共用同一时刻，避免跨秒或夏令时重复时段导致关联档案晚于主体生效。
-        const instant = new Date(effectiveAt(input, mode, timeZone, now)).toISOString();
-        const result = await runPairedSave(input, {
+        const instant = new Date(effectiveAt(finalInput, mode, timeZone, now)).toISOString();
+        const result = await runPairedSave(finalInput, {
           party: async (companion) => {
             setPartyState({ kind: 'submitting' });
             const payload = businessPartyPayloadOf(companion, timeZone);
@@ -278,7 +280,7 @@ export function LegalEntityRegistrationForm({
             setPartyState({ kind: 'answered', answer });
             if (partyStepLanded(answer)) {
               remember(companion.partyId);
-              patch({ companionRegisteredPartyId: companion.partyId, legalEntityId: input.legalEntityId });
+              patch({ companionRegisteredPartyId: companion.partyId, legalEntityId: finalInput.legalEntityId });
               setRefresh((n) => n + 1);
             }
             return answer;
@@ -425,7 +427,7 @@ export function LegalEntityRegistrationForm({
                       aria-label="公司编码"
                       value={input.legalEntityId}
                       className="font-mono"
-                      disabled={locked || pinned}
+                      disabled={locked || pinned || !code.rule?.allowManual || (!existing && !code.partyManual)}
                       aria-invalid={invalid(base + 'legalEntityId')}
                       onChange={(e) => {
                         setManual(true);
@@ -433,7 +435,10 @@ export function LegalEntityRegistrationForm({
                       }}
                     />
                   </Field>
-                  {manual && !duplicate && !pinned && <p className={muted}>编码登记后不可修改。</p>}
+                  <CodeIssue code={code} />
+                  {!pinned && !manual && !code.issue && <p className={muted}>{code.reserved ? '已取号，重试时沿用。' : '保存时自动取号，以实际分配为准。'}</p>}
+                  {manual && !pinned && <button type="button" className={action} disabled={locked} onClick={() => setManual(false)}>恢复自动取号</button>}
+                  {manualDenied && <p role="alert" className="text-idpxyz-danger">当前规则要求自动取号，请恢复自动取号。</p>}
                   {duplicate ? (
                     <a className={action} href={objectHash(duplicate.legalEntityId)} target="_blank" rel="noopener">
                       查看已有主体 ↗
@@ -687,7 +692,7 @@ export function LegalEntityRegistrationForm({
                     <Field label="往来单位编码" help={companyHelp.partyCode} path="businessParties[0].partyId" problems={visibleErrors}>
                       <Input
                         value={draft.companionPartyId}
-                        disabled={locked || pinned}
+                        disabled={locked || pinned || !code.partyManual}
                         placeholder={companionPartyIdOf(input)}
                         onChange={(e) => patch({ companionPartyId: e.target.value })}
                       />

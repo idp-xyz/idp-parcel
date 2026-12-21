@@ -29,9 +29,6 @@ export function emptyChannelProductDraft(): ChannelProductDraft {
   return { channelProductId: '', revision: '', name: '', provider: '', carrier: '', basis: '', effectiveStartsAt: '', effectiveEndsAt: '' };
 }
 
-/** 没人起编号时用的前缀，编号由 nextPartyCode 接着往下数。 */
-export const channelProductIdPrefix = 'CH';
-
 /** 改册上的一条：内容照最新一笔带出，序号取下一笔；时刻换回本地墙钟，依据留给人填这一笔自己的。 */
 export function channelProductDraftFromRecord(record: ChannelProductRecord, timeZone: string): ChannelProductDraft {
   return {

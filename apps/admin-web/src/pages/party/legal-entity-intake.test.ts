@@ -4,7 +4,6 @@ import { emptyLegalEntityDraft, legalEntityPayloadOf } from './legal-entity-form
 import {
   availableTypes,
   intakeProblems,
-  nextCode,
   collectPages,
   readThroughPages,
   correctionDraft,
@@ -123,7 +122,6 @@ test('读完所有游标再建议未占用编码，后页故障不能当成空�
     (body) => body.ids,
   );
   deepEqual(rows, ['LE-0001', 'LE-0002']);
-  equal(nextCode([...rows!, 'LE-0003']), 'LE-0004');
   equal(
     await collectPages(
       async (after) =>

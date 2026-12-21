@@ -51,7 +51,7 @@ import { DeliveryScopeFilters, DeliveryScopeReadNote, type DeliveryScopeControls
 import { allStatuses, handoverNotePushedStatus, pushedStatusChips, pushedStatusFilters, rowsOnPage } from './list-conditions';
 
 const info = moduleInfoById['node-operations-review'];
-// 号名取单据编号词典（设置 → 单据编号同一份），不在本页另起叫法。
+// 号名取单据编号词典（设置 → 编号规则 → 单据编号同一份），不在本页另起叫法。
 const numberName = documentTypeWords.DELIVERY_HANDOVER_NOTE.numberName;
 const listBase = '/node-operations-delivery-handover-notes';
 

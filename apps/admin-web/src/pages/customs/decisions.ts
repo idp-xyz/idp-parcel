@@ -149,7 +149,7 @@ export const caseEstablishmentOutcomeLabels: Record<string, string> = {
   NOT_REQUIRED: '按登记的建案要求，这一票不用建清关单',
   NOT_ACCEPTED: '内容不完整或不成立，没有受理',
   PARCEL_NOT_ACCEPTED: '有包裹所在的委托还没有被受理，没有建；等委托受理后再建，或换成已受理的包裹',
-  NUMBERING_RULE_COLLISION: '清关单号与已有的号重复了，没有建；请到「设置 → 单据编号」换格式',
+  NUMBERING_RULE_COLLISION: '清关单号与已有的号重复了，没有建；请到「设置 → 编号规则 → 单据编号」换格式',
   UNDECIDED: '暂时定不了，原因见下',
 };
 

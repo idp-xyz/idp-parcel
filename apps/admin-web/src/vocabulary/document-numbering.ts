@@ -1,4 +1,4 @@
-// 界面用语词典 · 单据编号（设置 → 单据编号，ADR-0355 决定五、六、八）。
+// 界面用语词典 · 单据编号（设置 → 编号规则 → 单据编号，ADR-0355 决定五、六、八）。
 //
 // 规则册读口与预览口交回的全是码：类型代码（`SHIPMENT`）、重置周期（`MONTHLY`）、日期时区来路、登记拒因
 // （`TEMPLATE_REPEATS_ACROSS_PERIODS`）。运营看的是「运单」「每月从 1 重排」「格式缺了年」。这里收随产品发布的界面词，
@@ -273,7 +273,7 @@ export function documentNumberAbsenceNote(code: string): string {
  */
 export function numberingCollisionNote(documentType?: string): string {
   const numberName = (documentType && documentTypeWords[documentType]?.numberName) || '单据号';
-  return `这一次没有开立：按本公司的编号规则出的${numberName}与已有的号重复了。请到「设置 → 单据编号」换一个不会与旧号重复的格式后再试。`;
+  return `这一次没有开立：按本公司的编号规则出的${numberName}与已有的号重复了。请到「设置 → 编号规则 → 单据编号」换一个不会与旧号重复的格式后再试。`;
 }
 
 /**
@@ -286,6 +286,6 @@ export function documentNumberTooLongNote(documentType?: string): string {
   const names = Object.values((documentType && contextTokenWordsByType[documentType]) || {}).join('或') || genericIssuerWord;
   return (
     `这一次没有开立：本公司的编号格式带了${names}代码，而这张单据的${names}代码太长，出的${numberName}超过了 40 个字符。` +
-    '请到「设置 → 单据编号」把格式改短，或去掉代码那一段后再试。'
+    '请到「设置 → 编号规则 → 单据编号」把格式改短，或去掉代码那一段后再试。'
   );
 }

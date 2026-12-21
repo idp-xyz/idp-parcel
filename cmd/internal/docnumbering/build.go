@@ -11,10 +11,12 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/platform/docnumber"
 	"go.idp.xyz/idp-parcel/internal/platform/docnumber/docnumberpg"
+	"go.idp.xyz/idp-parcel/internal/platform/docnumber/mastercode"
 )
 
 // Components 是编号组件在一个进程里的那一套：同一份类型汇总、同一本规则册，加扰密钥也从这本册的存储里读。
 type Components struct {
+	Master *mastercode.Service
 	// Registrations 是包进事务的规则册登记：规则册的写口无事务即拒，登记口与受控登记口都经它写。
 	Registrations Registrations
 	// Reader 答规则册的读与预览，不读也不占序列。
@@ -46,6 +48,10 @@ func Build(db *bentopg.DB) (Components, error) {
 	if err != nil {
 		return Components{}, err
 	}
+	master, err := mastercode.New(db, sequences)
+	if err != nil {
+		return Components{}, err
+	}
 	clock := serverClock{}
 	registrar, err := docnumber.NewRegistrar(docnumber.RegistrarDeps{Catalogue: catalogue, Book: store, Secrets: store, Clock: clock})
 	if err != nil {
@@ -66,6 +72,7 @@ func Build(db *bentopg.DB) (Components, error) {
 		return Components{}, err
 	}
 	return Components{
+		Master:        master.Service(),
 		Registrations: Registrations{transactor: db.Transactor(), inner: registrar, secrets: secrets, store: store, reader: reader},
 		Reader:        reader,
 		Assigner:      assigner,

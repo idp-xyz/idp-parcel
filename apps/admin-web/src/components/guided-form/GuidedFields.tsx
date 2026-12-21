@@ -1,3 +1,4 @@
+import { MasterCodeField } from '../../pages/document-numbering/MasterCodeField';
 import { useId, type ReactNode } from 'react';
 import { Button, Input, Textarea } from '@idpxyz/ui-primitives';
 import { InstantInput } from './InstantInput';
@@ -135,7 +136,9 @@ function ScalarField({
         <span>{field.label}</span>
         {field.required ? <span className="ml-0.5 text-idpxyz-danger">*</span> : null}
       </label>
-      {field.kind === 'select' ? (
+      {field.masterKind ? (
+        <MasterCodeField id={id} kind={field.masterKind} label={field.label} value={text} onChange={onChange} />
+      ) : field.kind === 'select' ? (
         <select id={id} className={selectClass} value={text} onChange={(event) => onChange(event.target.value)}>
           <option value="">请选择…</option>
           {(field.options ?? []).map((option) => (

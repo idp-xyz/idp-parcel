@@ -1,3 +1,4 @@
+import { MasterCodeField } from '../document-numbering/MasterCodeField';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Textarea } from '@idpxyz/ui-primitives';
 import { InstantInput } from '../../components/guided-form/InstantInput';
@@ -93,7 +94,9 @@ function FieldControl({
         <span>{field.label}</span>
         {field.required ? <span className="ml-0.5 text-idpxyz-danger">*</span> : null}
       </label>
-      {field.kind === 'select' ? (
+      {field.masterKind ? (
+        <MasterCodeField kind={field.masterKind} label={field.label} value={text} onChange={onChange} />
+      ) : field.kind === 'select' ? (
         <select className={selectClass} value={text} onChange={(event) => onChange(event.target.value)}>
           <option value="">请选择…</option>
           {(field.options ?? []).map((option) => (

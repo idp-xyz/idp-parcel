@@ -13,6 +13,7 @@ import (
 
 // documentNumberingHandlers 是规则册各口（ADR-0355 决定六）装好的处理器。
 type documentNumberingHandlers struct {
+	master               docnumberhttp.MasterHandlers
 	read                 http.Handler
 	preview              http.Handler
 	ruleRegistration     http.Handler
@@ -54,7 +55,8 @@ func buildDocumentNumberingHandlers(numbers docnumbering.Components, minter *acc
 		return documentNumberingHandlers{}, err
 	}
 	return documentNumberingHandlers{
-		read: read, preview: preview, ruleRegistration: ruleRegistration, timeZoneRegistration: timeZoneRegistration,
+		master: docnumberhttp.NewMasterHandlers(authenticator, authenticator, numbers.Master),
+		read:   read, preview: preview, ruleRegistration: ruleRegistration, timeZoneRegistration: timeZoneRegistration,
 		scrambleSecretGeneration: scrambleSecretGeneration,
 	}, nil
 }

@@ -1,3 +1,4 @@
+import { MasterCodeField } from '../document-numbering/MasterCodeField';
 import { SystemVersionField } from './SystemVersionField';
 import { useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
@@ -218,7 +219,10 @@ function ServiceProductFields({
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 gap-3">
-        {field('objectId', '产品编号 *', '如 PROD-CN-SG-EXPRESS')}
+        <Field label="产品编号 *" path="objectId" problems={form.problems} as="div">
+          <MasterCodeField kind="SERVICE_PRODUCT" label="产品编号" value={draft.objectId}
+            disabled={form.locked} onChange={objectId => onPatch({ objectId })} />
+        </Field>
         <div>
           {field('displayName', '名称', '给人看的叫法，留空就只显示编号')}
           {/* 名称不在发布稿里：在这张表单上点到发布才由表单登上。换人在「审批与发布」里发布时表单已不在，要到详情里补。 */}

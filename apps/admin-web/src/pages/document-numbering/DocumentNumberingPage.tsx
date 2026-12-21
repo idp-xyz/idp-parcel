@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Clock, Settings2, AlertTriangle, X } from 'lucide-react';
-import { Button, Drawer } from '@idpxyz/ui-primitives';
+import { Button, Drawer, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
 import { moduleInfoById } from '../../navigation';
 import { primaryActionClass } from '../../components/primary-action';
@@ -22,6 +22,9 @@ import {
   type RuleRow,
   type SourceFilter,
 } from './rows';
+import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
+import { useOwnAddressChange } from '../../templates/use-own-address-change';
+import { MasterRulesPage } from './MasterRulesPage';
 import { RuleDetailPanel } from './RuleDetailPanel';
 import { ScrambleSecretDialog } from './ScrambleSecretDialog';
 import { TimeZoneDialog } from './TimeZoneDialog';
@@ -142,7 +145,34 @@ function columns(at: string): WorkbenchColumn<RuleRow>[] {
 }
 
 type Editor = { code: string; draft: RuleDraft };
+function numberingTab() {
+  return hashQueryValue(window.location.hash, 'tab') === 'master' ? 'master' : 'documents';
+}
+
 export function DocumentNumberingPage() {
+  const [tab, setTab] = useState(numberingTab);
+  useOwnAddressChange(() => setTab(numberingTab()));
+  const open = (next: string) => {
+    setTab(next);
+    window.location.replace(hashWithQueryValue(window.location.hash, 'tab', next === 'master' ? next : ''));
+  };
+  return (
+    <Tabs value={tab} onValueChange={open} className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden bg-idpxyz-editor">
+      <TabsList className="shrink-0 px-4">
+        <TabsTrigger value="documents">单据编号</TabsTrigger>
+        <TabsTrigger value="master">主数据编码</TabsTrigger>
+      </TabsList>
+      <TabsContent value="documents" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+        {tab === 'documents' && <DocumentRulesPage />}
+      </TabsContent>
+      <TabsContent value="master" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+        {tab === 'master' && <MasterRulesPage />}
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+function DocumentRulesPage() {
   const { answer, body, last, reload, refreshing } = useRulebook();
   const mayWrite = useMayWriteRegistry();
   const active = useWorkspaceTabPanel()?.isActiveTab ?? true;

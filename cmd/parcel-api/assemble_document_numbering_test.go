@@ -24,6 +24,10 @@ func TestDocumentNumberingPathsMatchTheEndpointTable(t *testing.T) {
 		method   string
 		family   faceFamily
 	}{
+		"/master-codes/rules":                             {docnumberhttp.MasterRulesPath, http.MethodGet, faceOperationsRead},
+		"/master-codes/previews":                          {docnumberhttp.MasterPreviewsPath, http.MethodPost, faceOperationsRead},
+		"/master-codes/rule-registrations":                {docnumberhttp.MasterRegistrationPath, http.MethodPost, faceRegistryWrite},
+		"/master-codes/assignments":                       {docnumberhttp.MasterAssignmentsPath, http.MethodPost, faceRegistryWrite},
 		"/document-numbering/rules":                       {docnumberhttp.RulesPath, http.MethodGet, faceOperationsRead},
 		"/document-numbering/previews":                    {docnumberhttp.PreviewsPath, http.MethodPost, faceOperationsRead},
 		"/document-numbering/rule-registrations":          {docnumberhttp.RuleRegistrationsPath, http.MethodPost, faceRegistryWrite},
@@ -106,6 +110,10 @@ func TestDocumentNumberingEndpointsAnswerFromTheOperatorChannel(t *testing.T) {
 		granted *accessidentity.OperatorMinter
 		other   *accessidentity.OperatorMinter
 	}{
+		{func(h documentNumberingHandlers) http.Handler { return h.master.Rules }, http.MethodGet, docnumberhttp.MasterRulesPath, ``, reader, writer},
+		{func(h documentNumberingHandlers) http.Handler { return h.master.Preview }, http.MethodPost, docnumberhttp.MasterPreviewsPath, `{"kind":"WAREHOUSE","revision":0,"prefix":"SYN","start":10,"width":4,"allowManual":true}`, reader, writer},
+		{func(h documentNumberingHandlers) http.Handler { return h.master.Register }, http.MethodPost, docnumberhttp.MasterRegistrationPath, `{"kind":"WAREHOUSE","revision":0,"prefix":"SYN","start":10,"width":4,"allowManual":true,"reason":"SYN"}`, writer, reader},
+		{func(h documentNumberingHandlers) http.Handler { return h.master.Assign }, http.MethodPost, docnumberhttp.MasterAssignmentsPath, `{"kind":"LEGAL_ENTITY","revision":0,"requestId":"SYN-assign"}`, writer, reader},
 		{func(h documentNumberingHandlers) http.Handler { return h.read }, http.MethodGet, docnumberhttp.RulesPath, "", reader, writer},
 		{func(h documentNumberingHandlers) http.Handler { return h.preview }, http.MethodPost, docnumberhttp.PreviewsPath,
 			`{"documentType":"SHIPMENT","template":"P{yyyy}{seq:6}","timeZone":"Asia/Shanghai"}`, reader, writer},

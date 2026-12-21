@@ -18,6 +18,10 @@ type documentNumberingWiring struct {
 func init() {
 	registerEndpoints(endpointFeature[documentNumberingWiring]{
 		lines: map[string]endpointLine{
+			"/master-codes/rules":                             {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
+			"/master-codes/previews":                          {method: http.MethodPost, face: operationsReadFace(), ownIntake: true},
+			"/master-codes/rule-registrations":                {method: http.MethodPost, face: registryWriteFace(), ownIntake: true},
+			"/master-codes/assignments":                       {method: http.MethodPost, face: registryWriteFace(), ownIntake: true},
 			"/document-numbering/rules":                       {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
 			"/document-numbering/previews":                    {method: http.MethodPost, face: operationsReadFace(), ownIntake: true},
 			"/document-numbering/rule-registrations":          {method: http.MethodPost, face: registryWriteFace(), ownIntake: true},
@@ -30,6 +34,10 @@ func init() {
 		},
 		mount: func(_ endpointChannels, wiring documentNumberingWiring) []httpapi.BusinessEndpoint {
 			return []httpapi.BusinessEndpoint{
+				{Pattern: "/master-codes/rules", Handler: docnumberhttp.HandlerOrUnconfigured(wiring.handlers.master.Rules, http.MethodGet)},
+				{Pattern: "/master-codes/previews", Handler: docnumberhttp.HandlerOrUnconfigured(wiring.handlers.master.Preview, http.MethodPost)},
+				{Pattern: "/master-codes/rule-registrations", Handler: docnumberhttp.HandlerOrUnconfigured(wiring.handlers.master.Register, http.MethodPost)},
+				{Pattern: "/master-codes/assignments", Handler: docnumberhttp.HandlerOrUnconfigured(wiring.handlers.master.Assign, http.MethodPost)},
 				// 路径写成字面量：管理台路径门禁只认端点表上的字符串，不认常量引用；与 docnumberhttp 的路径常量同一批，
 				// 由 assemble_document_numbering_test.go 钉住两边一致。
 				{Pattern: "/document-numbering/rules", Handler: docnumberhttp.HandlerOrUnconfigured(wiring.handlers.read, http.MethodGet)},

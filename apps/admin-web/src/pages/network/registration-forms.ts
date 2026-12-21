@@ -193,7 +193,7 @@ export function networkRegistrationForm(family: NetworkCatalogFamily, choices: N
       return {
         fields: [
           writingField,
-          code('网点编码'),
+          { ...code('网点编码'), masterKind: 'LOGISTICS_NODE' },
           { path: 'display_name', label: '网点名称', kind: 'text', hint: '运营认得的叫法，如「上海枢纽」；可不填，不填就以编码称呼' },
           versionField,
           ...effectiveFields,
@@ -205,7 +205,7 @@ export function networkRegistrationForm(family: NetworkCatalogFamily, choices: N
       return {
         fields: [
           writingField,
-          code('连接编码'),
+          { ...code('连接编码'), masterKind: 'NETWORK_CONNECTION' },
           versionField,
           ...effectiveFields,
           direct({ path: 'from_node', label: '出发网点', kind: 'text', required: true, suggestions: choices.nodes }),
@@ -218,7 +218,7 @@ export function networkRegistrationForm(family: NetworkCatalogFamily, choices: N
       return {
         fields: [
           writingField,
-          code('线路编码'),
+          { ...code('线路编码'), masterKind: 'NETWORK_LINE' },
           versionField,
           ...effectiveFields,
           direct({
@@ -268,7 +268,7 @@ export function networkRegistrationForm(family: NetworkCatalogFamily, choices: N
       return {
         fields: [
           writingField,
-          code('区域编码'),
+          { ...code('区域编码'), masterKind: 'SERVICE_AREA' },
           versionField,
           ...effectiveFields,
           direct({ path: 'coverage.country', label: '覆盖的国家或地区', kind: 'text', placeholder: 'CN', suggestions: choices.countries, hint: '两位代码；不登覆盖就都不填' }),
@@ -314,7 +314,7 @@ export function networkRegistrationForm(family: NetworkCatalogFamily, choices: N
       return {
         fields: [
           writingField,
-          code('策略编码'),
+          { ...code('策略编码'), masterKind: 'ROUTE_STRATEGY' },
           versionField,
           ...effectiveFields,
           scopeField(choices),
