@@ -30,6 +30,7 @@ import { useMayWriteRegistry } from '../use-operator-grants';
 import { listSettlementFundsApplications, listSettlementParameters } from './api';
 import { feeItemWithCode } from './fee-item-names';
 import {
+  addedLayout,
   feeItemCostChoices,
   hasLedgerBookProblems,
   ledgerBookAnswerText,
@@ -500,7 +501,7 @@ function LedgerBookForm({
         </div>
       </Section>
 
-      <LayoutSection layout={draft.layout} currencies={choices.currencies} problems={shown('layout')} locked={locked} onChange={(layout) => set({ layout })} />
+      <LayoutSection layouts={draft.layouts} currencies={choices.currencies} problems={shown('layouts')} locked={locked} onChange={(layouts) => set({ layouts })} />
 
       {mayWrite ? (
         <div className="sticky -bottom-4 flex flex-wrap items-center gap-3 border-t border-idpxyz-border bg-idpxyz-editor py-3">
@@ -633,202 +634,249 @@ function PostingTable({
 }
 
 function LayoutSection({
-  layout,
+  layouts,
   currencies,
   problems,
   locked,
   onChange,
 }: {
-  layout: VoucherLayout;
+  layouts: readonly VoucherLayout[];
   currencies: readonly Option[];
   problems: readonly string[];
   locked: boolean;
-  onChange: (layout: VoucherLayout) => void;
+  onChange: (layouts: VoucherLayout[]) => void;
 }) {
-  const [replacing, setReplacing] = useState<VoucherLayout | null>(null);
-  const set = (change: Partial<VoucherLayout>) => onChange({ ...layout, ...change });
-  const adopt = (next: VoucherLayout) => onChange({ ...next, columns: next.columns.map((column) => ({ ...column })) });
-  const setColumn = (index: number, change: Partial<LayoutColumn>) => set({ columns: layout.columns.map((column, at) => (at === index ? { ...column, ...change } : column)) });
-  const text = layout.file !== 'XLSX';
-  const started = layout.columns.length > 0;
-  const words = layout.currencyWords ?? [];
+  const [chosen, setChosen] = useState(0);
+  const [removing, setRemoving] = useState(false);
+  const at = Math.min(chosen, layouts.length - 1);
+  const layout = layouts[at];
   return (
     <Section
       title="导出版式"
-      note="财务系统各产品、各版本的导入模板不一样，从下面选一套参考版式开始，再对着贵司系统的模板改表头和列。参考版式按公开资料整理，没有在真系统里导过：正式用之前先拿一张凭证试导。"
+      note="可以加几套，下载凭证时选用哪一套，默认用头一套。财务系统各产品、各版本的导入模板不一样，加进来后对着贵司系统的模板改表头和列。参考版式按公开资料整理，没有在真系统里导过：正式用之前先拿一张凭证试导。"
       problems={problems}
     >
       {locked ? null : (
-        <div className="flex flex-wrap gap-3">
-          {voucherLayoutTemplates.map((template) => (
-            <button
-              key={template.id}
-              type="button"
-              className="flex max-w-xs flex-col rounded border border-idpxyz-border p-2 text-left hover:bg-idpxyz-hover"
-              onClick={() => (started ? setReplacing(template.layout) : adopt(template.layout))}
-            >
-              <span className="type-body text-idpxyz-textBright">{template.label}</span>
-              <span className="type-caption text-idpxyz-textMuted">{template.note}</span>
-            </button>
-          ))}
+        <div className="flex flex-col gap-2">
+          <p className="type-body text-idpxyz-textMuted">从参考版式加一套：</p>
+          <div className="flex flex-wrap gap-3">
+            {voucherLayoutTemplates.map((template) => (
+              <button
+                key={template.id}
+                type="button"
+                className="flex max-w-xs flex-col rounded border border-idpxyz-border p-2 text-left hover:bg-idpxyz-hover"
+                onClick={() => {
+                  onChange(addedLayout(layouts, template.layout));
+                  setChosen(layouts.length);
+                }}
+              >
+                <span className="type-body text-idpxyz-textBright">{template.label}</span>
+                <span className="type-caption text-idpxyz-textMuted">{template.note}</span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
-      {started ? (
+      {layout ? (
         <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <LabeledField label="版式名称" required>
-              <input className={selectClass} value={layout.name} disabled={locked} onChange={(event) => set({ name: event.target.value })} />
-            </LabeledField>
-            <LabeledField label="文件" required>
-              <select className={selectClass} value={layout.file} disabled={locked} onChange={(event) => set({ file: event.target.value as LayoutFile })}>
-                <option value="XLSX">Excel 工作簿（xlsx）</option>
-                <option value="CSV">CSV</option>
-                <option value="TXT">TXT</option>
-              </select>
-            </LabeledField>
-            <LabeledField label="日期写法" required>
-              <select className={selectClass} value={layout.dateFormat} disabled={locked} onChange={(event) => set({ dateFormat: event.target.value as LayoutDateFormat })}>
-                <option value="YYYY-MM-DD">2026-12-05</option>
-                <option value="YYYY/M/D">2026/12/5</option>
-                <option value="YYYYMMDD">20261205</option>
-              </select>
-            </LabeledField>
-            <LabeledField label="分录号" required>
-              <select className={selectClass} value={layout.entryFromZero ? '0' : '1'} disabled={locked} onChange={(event) => set({ entryFromZero: event.target.value === '0' })}>
-                <option value="1">从 1 起</option>
-                <option value="0">从 0 起</option>
-              </select>
-            </LabeledField>
-            {text ? (
-              <>
-                <LabeledField label="文件编码" required>
-                  <select className={selectClass} value={layout.encoding ?? ''} disabled={locked} onChange={(event) => set({ encoding: (event.target.value || undefined) as LayoutEncoding | undefined })}>
-                    <option value="">请选择</option>
-                    <option value="GB18030">GB18030（兼容 GBK）</option>
-                    <option value="UTF-8">UTF-8</option>
-                  </select>
-                </LabeledField>
-                {layout.file === 'TXT' ? (
-                  <LabeledField label="分隔符" required>
-                    <select className={selectClass} value={layout.separator ?? ''} disabled={locked} onChange={(event) => set({ separator: (event.target.value || undefined) as LayoutSeparator | undefined })}>
-                      <option value="">请选择</option>
-                      <option value="COMMA">逗号</option>
-                      <option value="TAB">制表符</option>
-                    </select>
-                  </LabeledField>
+          <div className="flex flex-wrap items-center gap-2 border-t border-idpxyz-border pt-3">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="账套的导出版式">
+              {layouts.map((row, index) => (
+                <Button key={index} type="button" size="sm" variant={index === at ? 'default' : 'outline'} aria-pressed={index === at} onClick={() => setChosen(index)}>
+                  {row.name.trim() || '没起名'}
+                  {index === 0 && layouts.length > 1 ? '（默认）' : ''}
+                </Button>
+              ))}
+            </div>
+            {locked ? null : (
+              <span className="ml-auto flex gap-1">
+                {at > 0 ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      onChange([layout, ...layouts.filter((_, index) => index !== at)]);
+                      setChosen(0);
+                    }}
+                  >
+                    设为默认
+                  </Button>
                 ) : null}
-                <LabeledField label="首行内容">
-                  <input className={selectClass} value={layout.preamble ?? ''} placeholder="没有就留空" disabled={locked} onChange={(event) => set({ preamble: event.target.value })} />
-                </LabeledField>
-                <label className="flex items-center gap-2 self-end pb-2 type-body text-idpxyz-text">
-                  <input type="checkbox" checked={layout.headerless ?? false} disabled={locked} onChange={(event) => set({ headerless: event.target.checked })} />
-                  不写表头那一行
-                </label>
-              </>
-            ) : (
-              <LabeledField label="工作表名">
-                <input className={selectClass} value={layout.sheet ?? ''} placeholder="凭证" disabled={locked} onChange={(event) => set({ sheet: event.target.value })} />
-              </LabeledField>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setRemoving(true)}>
+                  删掉这套
+                </Button>
+              </span>
             )}
           </div>
-
-          <table className="w-full type-body">
-            <thead>
-              <tr>
-                <th className={`${headCell} w-10`}>列</th>
-                <th className={`${headCell} w-64`}>表头</th>
-                <th className={headCell}>放哪一格</th>
-                <th className="w-48" />
-              </tr>
-            </thead>
-            <tbody>
-              {layout.columns.map((column, index) => (
-                <tr key={index} className="border-t border-idpxyz-border">
-                  <td className="py-1 pr-3 text-idpxyz-textMuted">{index + 1}</td>
-                  <td className="py-1 pr-3">
-                    <input className={selectClass} aria-label={`第 ${index + 1} 列表头`} value={column.header} disabled={locked} onChange={(event) => setColumn(index, { header: event.target.value })} />
-                  </td>
-                  <td className="py-1 pr-3">
-                    <div className="flex gap-2">
-                      <select className={selectClass} aria-label={`第 ${index + 1} 列放哪一格`} value={column.field} disabled={locked} onChange={(event) => setColumn(index, { field: event.target.value as LayoutField })}>
-                        {Object.entries(layoutFieldLabels).map(([field, label]) => (
-                          <option key={field} value={field}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                      {column.field === 'CONSTANT' ? (
-                        <input
-                          className={selectClass}
-                          aria-label={`第 ${index + 1} 列固定内容`}
-                          placeholder="每行都写的内容"
-                          value={column.constant ?? ''}
-                          disabled={locked}
-                          onChange={(event) => setColumn(index, { constant: event.target.value })}
-                        />
-                      ) : null}
-                    </div>
-                  </td>
-                  <td className="whitespace-nowrap py-1 text-right">
-                    {locked ? null : (
-                      <>
-                        <Button type="button" variant="ghost" size="sm" aria-label={`第 ${index + 1} 列上移`} disabled={index === 0} onClick={() => set({ columns: movedColumns(layout.columns, index, -1) })}>
-                          上移
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          aria-label={`第 ${index + 1} 列下移`}
-                          disabled={index === layout.columns.length - 1}
-                          onClick={() => set({ columns: movedColumns(layout.columns, index, 1) })}
-                        >
-                          下移
-                        </Button>
-                        <Remove locked={locked} what={`第 ${index + 1} 列`} onClick={() => set({ columns: layout.columns.filter((_, at) => at !== index) })} />
-                      </>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <AddRow locked={locked} onClick={() => set({ columns: [...layout.columns, { header: '', field: 'BLANK' }] })}>
-            加一列
-          </AddRow>
-
-          <div className="flex flex-col gap-2">
-            <p className="type-body text-idpxyz-textMuted">币种在财务系统里不写三位代码时（如「人民币」「RMB」），在这里写它的叫法；没列的照代码写。</p>
-            {words.map((row, index) => {
-              const change = (next: Partial<typeof row>) => set({ currencyWords: words.map((item, at) => (at === index ? { ...item, ...next } : item)) });
-              return (
-                <div key={index} className="flex items-center gap-2">
-                  <Pick label={`第 ${index + 1} 行币种`} value={row.currency} options={currencies} empty="选币种" disabled={locked} onChange={(currency) => change({ currency })} />
-                  <input className={selectClass} aria-label={`第 ${index + 1} 行写法`} placeholder="如 人民币" value={row.word} disabled={locked} onChange={(event) => change({ word: event.target.value })} />
-                  <Remove locked={locked} what={`第 ${index + 1} 行`} onClick={() => set({ currencyWords: words.filter((_, at) => at !== index) })} />
-                </div>
-              );
-            })}
-            <AddRow locked={locked} onClick={() => set({ currencyWords: [...words, { currency: '', word: '' }] })}>
-              加一种币的写法
-            </AddRow>
-          </div>
+          <LayoutEditor key={at} layout={layout} currencies={currencies} locked={locked} onChange={(next) => onChange(layouts.map((row, index) => (index === at ? next : row)))} />
         </>
       ) : null}
       <ConfirmDialog
         renderFooter={confirmDialogFooter}
-        open={replacing !== null}
+        open={removing && layout !== undefined}
         tone="warning"
-        title="换成这套参考版式？"
-        message="现在的表头和列会整个换掉。保存之前，册上的版式不变。"
-        confirmLabel="换掉"
-        cancelLabel="不换"
+        title={`删掉版式「${layout?.name.trim() || '没起名'}」？`}
+        message="它的表头和列会一起去掉。保存之前，册上的版式不变。"
+        confirmLabel="删掉"
+        cancelLabel="不删"
         onConfirm={() => {
-          if (replacing) adopt(replacing);
-          setReplacing(null);
+          onChange(layouts.filter((_, index) => index !== at));
+          setChosen(Math.max(0, at - 1));
+          setRemoving(false);
         }}
-        onCancel={() => setReplacing(null)}
+        onCancel={() => setRemoving(false)}
       />
     </Section>
+  );
+}
+
+/** 一套版式的各格与各列。 */
+function LayoutEditor({ layout, currencies, locked, onChange }: { layout: VoucherLayout; currencies: readonly Option[]; locked: boolean; onChange: (layout: VoucherLayout) => void }) {
+  const set = (change: Partial<VoucherLayout>) => onChange({ ...layout, ...change });
+  const setColumn = (index: number, change: Partial<LayoutColumn>) => set({ columns: layout.columns.map((column, at) => (at === index ? { ...column, ...change } : column)) });
+  const text = layout.file !== 'XLSX';
+  const words = layout.currencyWords ?? [];
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <LabeledField label="版式名称" required>
+          <input className={selectClass} value={layout.name} disabled={locked} onChange={(event) => set({ name: event.target.value })} />
+        </LabeledField>
+        <LabeledField label="文件" required>
+          <select className={selectClass} value={layout.file} disabled={locked} onChange={(event) => set({ file: event.target.value as LayoutFile })}>
+            <option value="XLSX">Excel 工作簿（xlsx）</option>
+            <option value="CSV">CSV</option>
+            <option value="TXT">TXT</option>
+          </select>
+        </LabeledField>
+        <LabeledField label="日期写法" required>
+          <select className={selectClass} value={layout.dateFormat} disabled={locked} onChange={(event) => set({ dateFormat: event.target.value as LayoutDateFormat })}>
+            <option value="YYYY-MM-DD">2026-12-05</option>
+            <option value="YYYY/M/D">2026/12/5</option>
+            <option value="YYYYMMDD">20261205</option>
+          </select>
+        </LabeledField>
+        <LabeledField label="分录号" required>
+          <select className={selectClass} value={layout.entryFromZero ? '0' : '1'} disabled={locked} onChange={(event) => set({ entryFromZero: event.target.value === '0' })}>
+            <option value="1">从 1 起</option>
+            <option value="0">从 0 起</option>
+          </select>
+        </LabeledField>
+        {text ? (
+          <>
+            <LabeledField label="文件编码" required>
+              <select className={selectClass} value={layout.encoding ?? ''} disabled={locked} onChange={(event) => set({ encoding: (event.target.value || undefined) as LayoutEncoding | undefined })}>
+                <option value="">请选择</option>
+                <option value="GB18030">GB18030（兼容 GBK）</option>
+                <option value="UTF-8">UTF-8</option>
+              </select>
+            </LabeledField>
+            {layout.file === 'TXT' ? (
+              <LabeledField label="分隔符" required>
+                <select className={selectClass} value={layout.separator ?? ''} disabled={locked} onChange={(event) => set({ separator: (event.target.value || undefined) as LayoutSeparator | undefined })}>
+                  <option value="">请选择</option>
+                  <option value="COMMA">逗号</option>
+                  <option value="TAB">制表符</option>
+                </select>
+              </LabeledField>
+            ) : null}
+            <LabeledField label="首行内容">
+              <input className={selectClass} value={layout.preamble ?? ''} placeholder="没有就留空" disabled={locked} onChange={(event) => set({ preamble: event.target.value })} />
+            </LabeledField>
+            <label className="flex items-center gap-2 self-end pb-2 type-body text-idpxyz-text">
+              <input type="checkbox" checked={layout.headerless ?? false} disabled={locked} onChange={(event) => set({ headerless: event.target.checked })} />
+              不写表头那一行
+            </label>
+          </>
+        ) : (
+          <LabeledField label="工作表名">
+            <input className={selectClass} value={layout.sheet ?? ''} placeholder="凭证" disabled={locked} onChange={(event) => set({ sheet: event.target.value })} />
+          </LabeledField>
+        )}
+      </div>
+
+      <table className="w-full type-body">
+        <thead>
+          <tr>
+            <th className={`${headCell} w-10`}>列</th>
+            <th className={`${headCell} w-64`}>表头</th>
+            <th className={headCell}>放哪一格</th>
+            <th className="w-48" />
+          </tr>
+        </thead>
+        <tbody>
+          {layout.columns.map((column, index) => (
+            <tr key={index} className="border-t border-idpxyz-border">
+              <td className="py-1 pr-3 text-idpxyz-textMuted">{index + 1}</td>
+              <td className="py-1 pr-3">
+                <input className={selectClass} aria-label={`第 ${index + 1} 列表头`} value={column.header} disabled={locked} onChange={(event) => setColumn(index, { header: event.target.value })} />
+              </td>
+              <td className="py-1 pr-3">
+                <div className="flex gap-2">
+                  <select className={selectClass} aria-label={`第 ${index + 1} 列放哪一格`} value={column.field} disabled={locked} onChange={(event) => setColumn(index, { field: event.target.value as LayoutField })}>
+                    {Object.entries(layoutFieldLabels).map(([field, label]) => (
+                      <option key={field} value={field}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  {column.field === 'CONSTANT' ? (
+                    <input
+                      className={selectClass}
+                      aria-label={`第 ${index + 1} 列固定内容`}
+                      placeholder="每行都写的内容"
+                      value={column.constant ?? ''}
+                      disabled={locked}
+                      onChange={(event) => setColumn(index, { constant: event.target.value })}
+                    />
+                  ) : null}
+                </div>
+              </td>
+              <td className="whitespace-nowrap py-1 text-right">
+                {locked ? null : (
+                  <>
+                    <Button type="button" variant="ghost" size="sm" aria-label={`第 ${index + 1} 列上移`} disabled={index === 0} onClick={() => set({ columns: movedColumns(layout.columns, index, -1) })}>
+                      上移
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`第 ${index + 1} 列下移`}
+                      disabled={index === layout.columns.length - 1}
+                      onClick={() => set({ columns: movedColumns(layout.columns, index, 1) })}
+                    >
+                      下移
+                    </Button>
+                    <Remove locked={locked} what={`第 ${index + 1} 列`} onClick={() => set({ columns: layout.columns.filter((_, at) => at !== index) })} />
+                  </>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <AddRow locked={locked} onClick={() => set({ columns: [...layout.columns, { header: '', field: 'BLANK' }] })}>
+        加一列
+      </AddRow>
+
+      <div className="flex flex-col gap-2">
+        <p className="type-body text-idpxyz-textMuted">币种在财务系统里不写三位代码时（如「人民币」「RMB」），在这里写它的叫法；没列的照代码写。</p>
+        {words.map((row, index) => {
+          const change = (next: Partial<typeof row>) => set({ currencyWords: words.map((item, at) => (at === index ? { ...item, ...next } : item)) });
+          return (
+            <div key={index} className="flex items-center gap-2">
+              <Pick label={`第 ${index + 1} 行币种`} value={row.currency} options={currencies} empty="选币种" disabled={locked} onChange={(currency) => change({ currency })} />
+              <input className={selectClass} aria-label={`第 ${index + 1} 行写法`} placeholder="如 人民币" value={row.word} disabled={locked} onChange={(event) => change({ word: event.target.value })} />
+              <Remove locked={locked} what={`第 ${index + 1} 行`} onClick={() => set({ currencyWords: words.filter((_, at) => at !== index) })} />
+            </div>
+          );
+        })}
+        <AddRow locked={locked} onClick={() => set({ currencyWords: [...words, { currency: '', word: '' }] })}>
+          加一种币的写法
+        </AddRow>
+      </div>
+    </>
   );
 }

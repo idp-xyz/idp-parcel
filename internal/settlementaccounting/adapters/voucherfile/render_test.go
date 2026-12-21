@@ -21,12 +21,20 @@ func bookWith(t *testing.T, layout domain.VoucherLayout) domain.LedgerBook {
 	}
 	book, err := domain.NewLedgerBook(domain.LedgerBookSpec{
 		LegalEntity: entity, Currency: "CNY", Timezone: "Asia/Shanghai", Word: "记",
-		Kinds: []domain.VoucherCoverage{{Kind: domain.VoucherReceivable, From: "2026-12"}}, Layout: layout,
+		Kinds: []domain.VoucherCoverage{{Kind: domain.VoucherReceivable, From: "2026-12"}}, Layouts: []domain.VoucherLayout{layout},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return book
+}
+
+// render 用登过一遍账套的那份版式写：登记会补上工作表名、按文件种类清掉用不上的格。
+func render(t *testing.T, layout domain.VoucherLayout, vouchers []domain.Voucher) (voucherfile.File, error) {
+	t.Helper()
+	book := bookWith(t, layout)
+	registered, _ := book.Layout("")
+	return voucherfile.Render(book, registered, vouchers)
 }
 
 func columns(fields ...domain.LayoutField) []domain.LayoutColumn {
@@ -69,7 +77,7 @@ func TestATextFileWritesOneLinePerEntry(t *testing.T) {
 			domain.FieldCredit, domain.FieldCurrency, domain.FieldRate, domain.FieldOriginalAmount, domain.FieldForeignAmount, domain.FieldForeignRate,
 			domain.FieldCustomerCode, domain.FieldSupplierName, domain.FieldAuxiliaryItem, domain.FieldBlank, domain.FieldConstant),
 	}
-	file, err := voucherfile.Render(bookWith(t, layout), syntheticVouchers())
+	file, err := render(t, layout, syntheticVouchers())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,9 +100,9 @@ func TestATextFileWritesOneLinePerEntry(t *testing.T) {
 // Covers: CSV 带表头、按规范加引号；工作簿里金额是数值格、科目编码是文本格——写成数值，前导零就丢了。
 func TestCSVAndWorkbookKeepCodesAsText(t *testing.T) {
 	fields := columns(domain.FieldVoucherDate, domain.FieldVoucherNumber, domain.FieldSummary, domain.FieldAccountCode, domain.FieldDebit, domain.FieldCredit)
-	csvFile, err := voucherfile.Render(bookWith(t, domain.VoucherLayout{
+	csvFile, err := render(t, domain.VoucherLayout{
 		Name: "SYN", File: domain.LayoutCSV, Encoding: domain.LayoutUTF8, DateFormat: "YYYY-MM-DD", Columns: fields,
-	}), syntheticVouchers()[:1])
+	}, syntheticVouchers()[:1])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +112,7 @@ func TestCSVAndWorkbookKeepCodesAsText(t *testing.T) {
 		t.Fatalf("CSV = %q", lines)
 	}
 
-	workbook, err := voucherfile.Render(bookWith(t, domain.VoucherLayout{Name: "SYN", File: domain.LayoutWorkbook, DateFormat: "YYYYMMDD", Columns: fields}), syntheticVouchers()[:1])
+	workbook, err := render(t, domain.VoucherLayout{Name: "SYN", File: domain.LayoutWorkbook, DateFormat: "YYYYMMDD", Columns: fields}, syntheticVouchers()[:1])
 	if err != nil {
 		t.Fatal(err)
 	}

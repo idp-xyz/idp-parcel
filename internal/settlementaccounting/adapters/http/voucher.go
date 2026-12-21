@@ -57,6 +57,7 @@ const (
 	outcomeVoucherBatchMoved     = "VOUCHER_BATCH_MOVED"
 	outcomeVoucherBatchStateElse = "VOUCHER_BATCH_STATE_CHANGED"
 	codeVoucherBatchNotFound     = "VOUCHER_BATCH_NOT_FOUND"
+	codeVoucherLayoutNotFound    = "VOUCHER_LAYOUT_NOT_FOUND"
 	maxVoucherSourceRows         = 500
 )
 
@@ -343,15 +344,23 @@ func voucherExportFor(response http.ResponseWriter, request *http.Request, intak
 	return export, true
 }
 
-// NewDownloadVouchersEndpoint 交出一批的导入文件（GET /settlement-voucher-file?batch=）。作废的批次照样能下：对账时要看当时出过什么，
-// 文件名上写明已作废。
+// fileNameUnsafe 把版式名里 Windows 文件名不收的字换掉。
+var fileNameUnsafe = strings.NewReplacer(`\`, "-", "/", "-", ":", "-", "*", "-", "?", "-", `"`, "-", "<", "-", ">", "-", "|", "-")
+
+// NewDownloadVouchersEndpoint 交出一批的导入文件（GET /settlement-voucher-file?batch=&layout=）。layout 点名用账套的哪一套版式，不带用
+// 默认的。作废的批次照样能下：对账时要看当时出过什么，文件名上写明已作废。
 func NewDownloadVouchersEndpoint(intake CatalogueQueryIntake, desk VoucherDesk) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		export, ok := voucherExportFor(response, request, intake, desk)
 		if !ok {
 			return
 		}
-		file, err := voucherfile.Render(export.Book, export.Vouchers)
+		layout, known := export.Book.Layout(request.URL.Query().Get("layout"))
+		if !known {
+			writeProblem(response, http.StatusNotFound, codeVoucherLayoutNotFound)
+			return
+		}
+		file, err := voucherfile.Render(export.Book, layout, export.Vouchers)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
@@ -360,6 +369,7 @@ func NewDownloadVouchersEndpoint(intake CatalogueQueryIntake, desk VoucherDesk) 
 		if export.Batch.State == ports.VoucherBatchVoided {
 			name += "-已作废"
 		}
+		name += "-" + fileNameUnsafe.Replace(layout.Name)
 		response.Header().Set("Content-Type", file.MediaType)
 		response.Header().Set("Content-Disposition", fmt.Sprintf(
 			`attachment; filename="vouchers.%s"; filename*=UTF-8''%s`, file.Extension, url.PathEscape(name+"."+file.Extension)))

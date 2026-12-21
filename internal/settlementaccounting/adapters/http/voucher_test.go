@@ -81,14 +81,20 @@ func syntheticVoucherDesk(t *testing.T) *voucherDeskDouble {
 	book, err := domain.NewLedgerBook(domain.LedgerBookSpec{
 		LegalEntity: entity, Currency: "CNY", Timezone: "Asia/Shanghai", Word: "记",
 		Kinds: []domain.VoucherCoverage{{Kind: domain.VoucherReceivable, From: "2026-12"}},
-		Layout: domain.VoucherLayout{
+		Layouts: []domain.VoucherLayout{{
 			Name: "SYN 版式", File: domain.LayoutCSV, Encoding: domain.LayoutUTF8, DateFormat: "YYYY-MM-DD",
 			Columns: []domain.LayoutColumn{
 				{Header: "日期", Field: domain.FieldVoucherDate}, {Header: "凭证号", Field: domain.FieldVoucherNumber},
 				{Header: "摘要", Field: domain.FieldSummary}, {Header: "科目", Field: domain.FieldAccountCode},
 				{Header: "借方", Field: domain.FieldDebit}, {Header: "贷方", Field: domain.FieldCredit},
 			},
-		},
+		}, {
+			Name: "SYN 用友/U8", File: domain.LayoutText, Encoding: domain.LayoutUTF8, Separator: domain.LayoutTab, DateFormat: "YYYYMMDD", Headerless: true,
+			Columns: []domain.LayoutColumn{
+				{Field: domain.FieldVoucherDate}, {Field: domain.FieldVoucherNumber}, {Field: domain.FieldSummary},
+				{Field: domain.FieldAccountCode}, {Field: domain.FieldDebit}, {Field: domain.FieldCredit},
+			},
+		}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +133,7 @@ func TestVoucherReadsAnswerInMinorUnitStrings(t *testing.T) {
 
 	books := answerOf(t, serveGet(settlementhttp.NewQueryLedgerBooksEndpoint(intake, desk), "/settlement-ledger-books"))
 	book := books["books"].([]any)[0].(map[string]any)
-	if book["legalEntity"] != "SYN-LE-01" || book["revision"] != 2.0 || book["bookCurrency"] != "CNY" || book["layout"].(map[string]any)["file"] != "CSV" {
+	if book["legalEntity"] != "SYN-LE-01" || book["revision"] != 2.0 || book["bookCurrency"] != "CNY" || book["layouts"].([]any)[0].(map[string]any)["file"] != "CSV" {
 		t.Fatalf("账套 = %v", books)
 	}
 
@@ -168,15 +174,24 @@ func TestVoucherReadsAnswerInMinorUnitStrings(t *testing.T) {
 	}
 }
 
-// Covers: 下载导入文件——照账套版式，文件名写明法人、期间与第几批，作废的写明已作废；册上没有答 404。
+// Covers: 下载导入文件——不点名照账套默认的版式，点名照那一套，账套里没有这一套答 404 不拿别的顶；文件名写明法人、期间、第几批与哪套
+// 版式，作废的写明已作废；册上没有这一批答 404。
 func TestTheVoucherFileNamesItsBatch(t *testing.T) {
 	desk := syntheticVoucherDesk(t)
 	endpoint := settlementhttp.NewDownloadVouchersEndpoint(grantedIntake(), desk)
 	response := serveGet(endpoint, "/settlement-voucher-file?batch=SYN")
 	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "text/csv; charset=utf-8" ||
-		!strings.Contains(response.Header().Get("Content-Disposition"), "SYN-LE-01-2026-12-1-%E5%B7%B2%E4%BD%9C%E5%BA%9F.csv") ||
+		!strings.Contains(response.Header().Get("Content-Disposition"), "SYN-LE-01-2026-12-1-%E5%B7%B2%E4%BD%9C%E5%BA%9F-SYN%20%E7%89%88%E5%BC%8F.csv") ||
 		!strings.Contains(response.Body.String(), "2026-12-31,3,SYN 摘要,1122,10.00,0.00") {
 		t.Fatalf("下载 = %d %v\n%s", response.Code, response.Header(), response.Body.String())
+	}
+	named := serveGet(endpoint, "/settlement-voucher-file?batch=SYN&layout=SYN+%E7%94%A8%E5%8F%8B%2FU8")
+	if named.Code != http.StatusOK || !strings.Contains(named.Header().Get("Content-Disposition"), "-SYN%20%E7%94%A8%E5%8F%8B-U8.txt") ||
+		!strings.Contains(named.Body.String(), "20261231\t3\tSYN 摘要\t1122\t10.00\t0.00") {
+		t.Fatalf("点名版式 = %d %v\n%s", named.Code, named.Header(), named.Body.String())
+	}
+	if response := serveGet(endpoint, "/settlement-voucher-file?batch=SYN&layout=SYN"); response.Code != http.StatusNotFound || problemCode(t, response) != "VOUCHER_LAYOUT_NOT_FOUND" {
+		t.Fatalf("没有这一套 = %d %s", response.Code, response.Body.String())
 	}
 	desk.err = application.ErrVoucherBatchNotFound
 	if response := serveGet(endpoint, "/settlement-voucher-file?batch=SYN"); response.Code != http.StatusNotFound || problemCode(t, response) != "VOUCHER_BATCH_NOT_FOUND" {

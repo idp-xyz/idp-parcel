@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { layoutFieldLabels, requiredLayoutFields, voucherLayoutTemplates } from '../../vocabulary/voucher-layouts';
 import {
+  addedLayout,
   feeItemCostChoices,
   hasLedgerBookProblems,
   ledgerBookAnswerText,
@@ -49,14 +50,14 @@ const book: LedgerBookDocument = {
   ],
   feeItemCosts: [{ feeItem: 'SYN-FEE', account: '6401' }],
   rates: [{ currency: 'USD', series: 'SYN-FX' }],
-  layout: general,
+  layouts: [general],
 };
 
 test('新开的一份全空着，问题逐段说；读回的一份原样交回，不多一格也不少一格', () => {
   const blank = ledgerBookProblems(ledgerBookDraft(null));
   equal(blank.basics.length, 3);
   deepEqual(blank.kinds, ['至少选一种由本系统出的凭证']);
-  deepEqual(blank.layout, ['从一套参考版式开始，再照财务系统的导入模板改']);
+  deepEqual(blank.layouts, ['至少加一套参考版式，再照财务系统的导入模板改']);
   deepEqual([blank.postings, blank.costs, blank.rates], [[], [], []]);
 
   const draft = ledgerBookDraft(book);
@@ -118,20 +119,33 @@ test('经营核算已登的折算只带折到本位币、表单上还没有的',
 test('参考版式都登得上：必需的列齐，列词都认得，交出去的不带用不上的格', () => {
   equal(new Set(voucherLayoutTemplates.map((template) => template.id)).size, voucherLayoutTemplates.length);
   for (const template of voucherLayoutTemplates) {
-    const draft = { ...ledgerBookDraft(book), layout: template.layout };
-    deepEqual(ledgerBookProblems(draft).layout, [], template.id);
-    deepEqual(ledgerBookDocument(draft).layout, template.layout, template.id);
+    const draft = { ...ledgerBookDraft(book), layouts: [template.layout] };
+    deepEqual(ledgerBookProblems(draft).layouts, [], template.id);
+    deepEqual(ledgerBookDocument(draft).layouts, [template.layout], template.id);
     for (const column of template.layout.columns) ok(column.field in layoutFieldLabels);
   }
 });
 
 test('版式的问题：缺列、没写表头、TXT 没选编码与分隔；换成工作簿就不交文本文件才有的格', () => {
   const layout = { ...general, file: 'TXT' as const, preamble: '首行', headerless: false, columns: [{ header: '', field: 'SUMMARY' as const }] };
-  const problems = ledgerBookProblems({ ...ledgerBookDraft(book), layout }).layout;
+  const problems = ledgerBookProblems({ ...ledgerBookDraft(book), layouts: [layout] }).layouts;
   ok(problems.includes('选文件编码') && problems.includes('选分隔符') && problems.includes('第 1 列没写表头'));
   equal(problems.filter((problem) => problem.startsWith('缺「')).length, requiredLayoutFields.length - 1);
-  const workbook = ledgerBookDocument({ ...ledgerBookDraft(book), layout: { ...layout, file: 'XLSX', encoding: 'UTF-8', separator: 'TAB', headerless: true } }).layout;
+  const workbook = ledgerBookDocument({ ...ledgerBookDraft(book), layouts: [{ ...layout, file: 'XLSX', encoding: 'UTF-8', separator: 'TAB', headerless: true }] }).layouts[0]!;
   deepEqual([workbook.preamble, workbook.encoding, workbook.separator, workbook.headerless], [undefined, undefined, undefined, undefined]);
+});
+
+test('一个账套能登几套版式：同一套加两次名称接数字，三套一起交；问题点名是哪一套，同名的拦下', () => {
+  const all = voucherLayoutTemplates.reduce<LedgerBookDocument['layouts']>((layouts, template) => addedLayout(layouts, template.layout), []);
+  deepEqual(all.map((layout) => layout.name), voucherLayoutTemplates.map((template) => template.layout.name));
+  const draft = { ...ledgerBookDraft(book), layouts: all };
+  deepEqual(ledgerBookProblems(draft).layouts, []);
+  deepEqual(ledgerBookDocument(draft).layouts, all);
+  equal(addedLayout(all, general)[3]?.name, `${general.name} 2`);
+  deepEqual(ledgerBookProblems({ ...draft, layouts: [general, { ...general, columns: general.columns.slice(1) }] }).layouts, [
+    `${general.name}：缺「凭证日期」这一列`,
+    '有两套版式同名，下载时分不出，改掉一个',
+  ]);
 });
 
 test('挪列到头不动；保存的答复说清存没存上', () => {

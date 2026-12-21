@@ -19,9 +19,9 @@ const ledgerBookInput = `{
   "postings": [{"role": "BANK", "currency": "USD", "fundsSource": "SYN-BANK", "account": "100201"}],
   "feeItemCosts": [{"feeItem": "SYN-FEE", "account": "640101"}],
   "rates": [{"currency": "USD", "series": "SYN-FX-USD-CNY"}],
-  "layout": {"name": "SYN", "file": "CSV", "encoding": "GB18030", "separator": "COMMA", "dateFormat": "YYYY-MM-DD", "columns": [
+  "layouts": [{"name": "SYN", "file": "CSV", "encoding": "GB18030", "separator": "COMMA", "dateFormat": "YYYY-MM-DD", "columns": [
     {"header": "日期", "field": "VOUCHER_DATE"}, {"header": "凭证号", "field": "VOUCHER_NUMBER"}, {"header": "摘要", "field": "SUMMARY"},
-    {"header": "科目", "field": "ACCOUNT_CODE"}, {"header": "借方", "field": "DEBIT"}, {"header": "贷方", "field": "CREDIT"}]}
+    {"header": "科目", "field": "ACCOUNT_CODE"}, {"header": "借方", "field": "DEBIT"}, {"header": "贷方", "field": "CREDIT"}]}]
 }`
 
 // 页面把读到的账套改几格再交回来：译进来再写出去要是同一份，多一个不认识的格不收，填错的格点得出名字。

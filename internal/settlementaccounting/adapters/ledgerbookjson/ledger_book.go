@@ -16,14 +16,14 @@ type Document struct {
 	Postings       []domain.PostingAccount     `json:"postings"`
 	FeeItemCosts   []domain.FeeItemCostAccount `json:"feeItemCosts"`
 	Rates          []domain.BookRate           `json:"rates"`
-	Layout         domain.VoucherLayout        `json:"layout"`
+	Layouts        []domain.VoucherLayout      `json:"layouts"`
 }
 
 func From(book domain.LedgerBook) Document {
 	spec := book.Spec()
 	return Document{
 		BookCurrency: spec.Currency, Timezone: spec.Timezone, Kinds: spec.Kinds, VoucherWord: spec.Word, ExternalSystem: spec.ExternalSystem,
-		Postings: spec.Postings, FeeItemCosts: spec.FeeItemCosts, Rates: spec.Rates, Layout: spec.Layout,
+		Postings: spec.Postings, FeeItemCosts: spec.FeeItemCosts, Rates: spec.Rates, Layouts: spec.Layouts,
 	}
 }
 
@@ -31,6 +31,6 @@ func (document Document) Book(entity domain.LegalEntityReference) (domain.Ledger
 	return domain.NewLedgerBook(domain.LedgerBookSpec{
 		LegalEntity: entity, Currency: document.BookCurrency, Timezone: document.Timezone, Kinds: document.Kinds, Word: document.VoucherWord,
 		ExternalSystem: document.ExternalSystem, Postings: document.Postings, FeeItemCosts: document.FeeItemCosts, Rates: document.Rates,
-		Layout: document.Layout,
+		Layouts: document.Layouts,
 	})
 }

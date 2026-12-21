@@ -136,7 +136,8 @@ type LedgerBookSpec struct {
 	Postings       []PostingAccount
 	FeeItemCosts   []FeeItemCostAccount
 	Rates          []BookRate
-	Layout         VoucherLayout
+	// Layouts 是导出文件的几套版式，名称不重复，头一套是默认的。科目编码与往来单位编码是账套的，几套版式共用。
+	Layouts []VoucherLayout
 }
 
 // LedgerBook 是登记成形的账套。
@@ -252,18 +253,42 @@ func NewLedgerBook(spec LedgerBookSpec) (LedgerBook, error) {
 		rates = append(rates, rate)
 	}
 	spec.Rates = rates
-	layout, err := newVoucherLayout(spec.Layout)
-	if err != nil {
-		return LedgerBook{}, err
+	if len(spec.Layouts) == 0 || len(spec.Layouts) > maxLedgerBookLayouts {
+		return fail("layouts", "导出版式要有一到十套")
 	}
-	spec.Layout = layout
+	layouts := make([]VoucherLayout, 0, len(spec.Layouts))
+	named := map[string]bool{}
+	for _, candidate := range spec.Layouts {
+		layout, err := newVoucherLayout(candidate)
+		if err != nil {
+			return LedgerBook{}, err
+		}
+		if named[layout.Name] {
+			return fail("layouts", "两套导出版式都叫「"+layout.Name+"」，下载时分不出")
+		}
+		named[layout.Name] = true
+		layouts = append(layouts, layout)
+	}
+	spec.Layouts = layouts
 	return LedgerBook{spec: spec}, nil
 }
 
 func (book LedgerBook) Spec() LedgerBookSpec              { return book.spec }
 func (book LedgerBook) LegalEntity() LegalEntityReference { return book.spec.LegalEntity }
 func (book LedgerBook) Currency() string                  { return book.spec.Currency }
-func (book LedgerBook) Layout() VoucherLayout             { return book.spec.Layout }
+
+// Layout 按名称取一套导出版式，不点名取默认的那一套。
+func (book LedgerBook) Layout(name string) (VoucherLayout, bool) {
+	if name == "" {
+		return book.spec.Layouts[0], true
+	}
+	for _, layout := range book.spec.Layouts {
+		if layout.Name == name {
+			return layout, true
+		}
+	}
+	return VoucherLayout{}, false
+}
 
 // Location 是账套的时区。登记时核过，读回来还认得。
 func (book LedgerBook) Location() (*time.Location, error) {

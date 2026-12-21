@@ -38,7 +38,8 @@ export interface LedgerBookDocument {
   postings: PostingAccount[];
   feeItemCosts: { feeItem: string; account: string }[];
   rates: { currency: string; series: string }[];
-  layout: VoucherLayout;
+  /** 几套导出版式，头一套是默认的；下载时按名称点。 */
+  layouts: VoucherLayout[];
 }
 
 export interface LedgerBookRecord extends LedgerBookDocument {
@@ -157,8 +158,9 @@ export function listVoucherSources(
   return exchangeMasterData(`/settlement-voucher-sources?${new URLSearchParams({ batch, voucher: String(voucher) }).toString()}`);
 }
 
-export function downloadVoucherFile(batch: string) {
-  return exchangeMasterDataFile(`/settlement-voucher-file?${new URLSearchParams({ batch }).toString()}`);
+/** layout 是账套里一套版式的名称，空着用默认的那一套。 */
+export function downloadVoucherFile(batch: string, layout: string) {
+  return exchangeMasterDataFile(`/settlement-voucher-file?${new URLSearchParams(layout ? { batch, layout } : { batch }).toString()}`);
 }
 
 export interface VoucherGenerationPayload {

@@ -101,10 +101,9 @@ export interface LedgerBookDraft {
   postings: PostingDraft[];
   feeItemCosts: { feeItem: string; account: string }[];
   rates: { currency: string; series: string }[];
-  layout: VoucherLayout;
+  /** 头一套是默认的。 */
+  layouts: VoucherLayout[];
 }
-
-const emptyLayout: VoucherLayout = { name: '', file: 'XLSX', sheet: '凭证', dateFormat: 'YYYY-MM-DD', columns: [] };
 
 /** 每个用途至少摆一行；登过的照登的摆，按用途的次序。 */
 function postingDrafts(book: LedgerBookDocument | null): PostingDraft[] {
@@ -113,6 +112,16 @@ function postingDrafts(book: LedgerBookDocument | null): PostingDraft[] {
     if (existing.length === 0) return [{ role, currency: '', fundsSource: '', account: '' }];
     return existing.map((posting) => ({ role, currency: posting.currency ?? '', fundsSource: posting.fundsSource ?? '', account: posting.account }));
   });
+}
+
+const copiedLayout = (layout: VoucherLayout): VoucherLayout => ({ ...layout, columns: layout.columns.map((column) => ({ ...column })) });
+
+/** 加一套版式：照参考版式抄一份，名称撞了已有的就在后面接数字——下载时靠名称分。 */
+export function addedLayout(layouts: readonly VoucherLayout[], template: VoucherLayout): VoucherLayout[] {
+  const taken = new Set(layouts.map((layout) => layout.name.trim()));
+  let name = template.name;
+  for (let count = 2; taken.has(name); count += 1) name = `${template.name} ${count}`;
+  return [...layouts, { ...copiedLayout(template), name }];
 }
 
 export function ledgerBookDraft(book: LedgerBookDocument | null): LedgerBookDraft {
@@ -125,7 +134,7 @@ export function ledgerBookDraft(book: LedgerBookDocument | null): LedgerBookDraf
     postings: postingDrafts(book),
     feeItemCosts: (book?.feeItemCosts ?? []).map((row) => ({ ...row })),
     rates: (book?.rates ?? []).map((row) => ({ ...row })),
-    layout: book ? { ...book.layout, columns: book.layout.columns.map((column) => ({ ...column })) } : emptyLayout,
+    layouts: (book?.layouts ?? []).map(copiedLayout),
   };
 }
 
@@ -148,7 +157,7 @@ export function ledgerBookDocument(draft: LedgerBookDraft): LedgerBookDocument {
       })),
     feeItemCosts: draft.feeItemCosts.map((row) => ({ ...row })),
     rates: draft.rates.map((row) => ({ ...row })),
-    layout: layoutDocument(draft.layout),
+    layouts: draft.layouts.map(layoutDocument),
   };
 }
 
@@ -172,14 +181,14 @@ function layoutDocument(layout: VoucherLayout): VoucherLayout {
   };
 }
 
-export type LedgerBookSection = 'basics' | 'kinds' | 'postings' | 'costs' | 'rates' | 'layout';
+export type LedgerBookSection = 'basics' | 'kinds' | 'postings' | 'costs' | 'rates' | 'layouts';
 
 const monthShape = /^\d{4}-(0[1-9]|1[0-2])$/;
 const systemShape = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 
 /** 登不上的问题，按段归，表单摆在那一段下面。 */
 export function ledgerBookProblems(draft: LedgerBookDraft): Record<LedgerBookSection, string[]> {
-  const problems: Record<LedgerBookSection, string[]> = { basics: [], kinds: [], postings: [], costs: [], rates: [], layout: [] };
+  const problems: Record<LedgerBookSection, string[]> = { basics: [], kinds: [], postings: [], costs: [], rates: [], layouts: [] };
   if (draft.bookCurrency === '') problems.basics.push('选记账本位币');
   if (draft.timezone === '') problems.basics.push('选账套的时区');
   const word = draft.voucherWord.trim();
@@ -213,14 +222,21 @@ export function ledgerBookProblems(draft: LedgerBookDraft): Record<LedgerBookSec
   if (new Set(rateCurrencies).size !== rateCurrencies.length) problems.rates.push('同一种外币写了两行');
   if (draft.bookCurrency !== '' && rateCurrencies.includes(draft.bookCurrency)) problems.rates.push('本位币不用折算，删掉这一行');
 
-  problems.layout.push(...layoutProblems(draft.layout));
+  if (draft.layouts.length === 0) problems.layouts.push('至少加一套参考版式，再照财务系统的导入模板改');
+  if (draft.layouts.length > 10) problems.layouts.push('最多十套');
+  for (const layout of draft.layouts) {
+    const said = layoutProblems(layout);
+    problems.layouts.push(...(draft.layouts.length > 1 ? said.map((problem) => `${layout.name.trim() || '没起名的一套'}：${problem}`) : said));
+  }
+  const names = draft.layouts.map((layout) => layout.name.trim()).filter((name) => name !== '');
+  if (new Set(names).size !== names.length) problems.layouts.push('有两套版式同名，下载时分不出，改掉一个');
   return problems;
 }
 
 function layoutProblems(layout: VoucherLayout): string[] {
-  if (layout.columns.length === 0) return ['从一套参考版式开始，再照财务系统的导入模板改'];
   const problems: string[] = [];
-  if (layout.name.trim() === '') problems.push('给这套版式起个名字');
+  if (layout.name.trim() === '' || [...layout.name.trim()].length > 40) problems.push('起个名字，最多 40 个字');
+  if (layout.columns.length === 0) problems.push('还没有列');
   if (layout.file === 'XLSX' && (/[[\]:*?/\\]/.test(layout.sheet ?? '') || [...(layout.sheet ?? '')].length > 31)) {
     problems.push('工作表名最多 31 个字，不能带 [ ] : * ? / \\');
   }

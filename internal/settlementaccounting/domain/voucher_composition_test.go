@@ -42,7 +42,7 @@ func ledgerBookSpecForTest(t *testing.T) domain.LedgerBookSpec {
 		},
 		FeeItemCosts: []domain.FeeItemCostAccount{{FeeItem: "SYN-FEE-FREIGHT", Account: "640101"}},
 		Rates:        []domain.BookRate{{Currency: "USD", Series: "SYN-FX-USD-CNY"}},
-		Layout:       voucherLayoutForTest(),
+		Layouts:      []domain.VoucherLayout{voucherLayoutForTest()},
 	}
 }
 
@@ -353,11 +353,13 @@ func TestLedgerBookRefusesWhatCannotBePosted(t *testing.T) {
 		"应收按资金来源分": func(spec *domain.LedgerBookSpec) { spec.Postings[0].FundsSource = "SYN-BANK-01" },
 		"本位币写了汇率":  func(spec *domain.LedgerBookSpec) { spec.Rates[0].Currency = "CNY" },
 		"版式缺凭证号": func(spec *domain.LedgerBookSpec) {
-			spec.Layout.Columns = append(spec.Layout.Columns[:1:1], spec.Layout.Columns[2:]...)
+			spec.Layouts[0].Columns = append(spec.Layouts[0].Columns[:1:1], spec.Layouts[0].Columns[2:]...)
 		},
-		"文本版式没选编码":   func(spec *domain.LedgerBookSpec) { spec.Layout.File = domain.LayoutCSV },
-		"版式没写表头":     func(spec *domain.LedgerBookSpec) { spec.Layout.Columns[0].Header = "" },
-		"版式的日期写法认不出": func(spec *domain.LedgerBookSpec) { spec.Layout.DateFormat = "DD.MM.YYYY" },
+		"文本版式没选编码":   func(spec *domain.LedgerBookSpec) { spec.Layouts[0].File = domain.LayoutCSV },
+		"版式没写表头":     func(spec *domain.LedgerBookSpec) { spec.Layouts[0].Columns[0].Header = "" },
+		"版式的日期写法认不出": func(spec *domain.LedgerBookSpec) { spec.Layouts[0].DateFormat = "DD.MM.YYYY" },
+		"一套版式都没有":    func(spec *domain.LedgerBookSpec) { spec.Layouts = nil },
+		"两套版式同名":     func(spec *domain.LedgerBookSpec) { spec.Layouts = append(spec.Layouts, voucherLayoutForTest()) },
 	} {
 		spec := ledgerBookSpecForTest(t)
 		change(&spec)
@@ -370,5 +372,22 @@ func TestLedgerBookRefusesWhatCannotBePosted(t *testing.T) {
 	}
 	if ok, _ := domain.PostingReceivable.AcceptsLedgerAccount(domain.LedgerAccountProfitLoss); ok {
 		t.Fatal("应收不能选损益科目")
+	}
+}
+
+// 一个账套可以登几套版式：下载时点名取哪一套，不点名取头一套；点了没有的不拿别的顶。
+func TestLedgerBookKeepsSeveralLayouts(t *testing.T) {
+	book := ledgerBookForTest(t, func(spec *domain.LedgerBookSpec) {
+		second := voucherLayoutForTest()
+		second.Name = "SYN 第二套"
+		spec.Layouts = append(spec.Layouts, second)
+	})
+	for asked, want := range map[string]string{"": "SYN 版式", "SYN 版式": "SYN 版式", "SYN 第二套": "SYN 第二套"} {
+		if layout, known := book.Layout(asked); !known || layout.Name != want {
+			t.Errorf("取「%s」得到 %q %v", asked, layout.Name, known)
+		}
+	}
+	if _, known := book.Layout("SYN 没登过"); known {
+		t.Error("没登过的版式也取到了")
 	}
 }

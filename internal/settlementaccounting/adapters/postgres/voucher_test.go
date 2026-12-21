@@ -23,14 +23,14 @@ func voucherBookForTest(t *testing.T, change func(*domain.LedgerBookSpec)) domai
 		LegalEntity: catalogueRef(t, domain.NewLegalEntityReference, "SYN-LE-01"), Currency: "CNY", Timezone: "Asia/Shanghai", Word: "记",
 		Postings: []domain.PostingAccount{{Role: domain.PostingReceivable, Account: "1122"}, {Role: domain.PostingBank, Account: "100201"}},
 		Rates:    []domain.BookRate{{Currency: "USD", Series: "SYN-FX-USD-CNY"}},
-		Layout: domain.VoucherLayout{
+		Layouts: []domain.VoucherLayout{{
 			Name: "SYN 版式", File: domain.LayoutWorkbook, DateFormat: "YYYY-MM-DD",
 			Columns: []domain.LayoutColumn{
 				{Header: "日期", Field: domain.FieldVoucherDate}, {Header: "凭证号", Field: domain.FieldVoucherNumber},
 				{Header: "摘要", Field: domain.FieldSummary}, {Header: "科目", Field: domain.FieldAccountCode},
 				{Header: "借方", Field: domain.FieldDebit}, {Header: "贷方", Field: domain.FieldCredit},
 			},
-		},
+		}},
 	}
 	for _, kind := range domain.VoucherKinds() {
 		spec.Kinds = append(spec.Kinds, domain.VoucherCoverage{Kind: kind, From: "2026-12"})

@@ -113,15 +113,20 @@ type VoucherLayout struct {
 
 var layoutDateFormats = map[string]string{"YYYY-MM-DD": "2006-01-02", "YYYY/M/D": "2006/1/2", "YYYYMMDD": "20060102"}
 
-const maxLayoutColumns = 100
+const (
+	maxLayoutColumns   = 100
+	maxLayoutNameRunes = 40
+	// maxLedgerBookLayouts 是一个账套能登几套导出版式。
+	maxLedgerBookLayouts = 10
+)
 
 func newVoucherLayout(layout VoucherLayout) (VoucherLayout, error) {
 	fail := func(why string) (VoucherLayout, error) {
-		return VoucherLayout{}, &LedgerBookFieldError{field: "layout", why: why}
+		return VoucherLayout{}, &LedgerBookFieldError{field: "layouts", why: "导出版式「" + layout.Name + "」：" + why}
 	}
 	layout.Name = strings.TrimSpace(layout.Name)
-	if layout.Name == "" {
-		return fail("给这套版式起个名字")
+	if layout.Name == "" || len([]rune(layout.Name)) > maxLayoutNameRunes {
+		return VoucherLayout{}, &LedgerBookFieldError{field: "layouts", why: "给每套导出版式起个名字，最多 40 个字"}
 	}
 	switch layout.File {
 	case LayoutWorkbook:

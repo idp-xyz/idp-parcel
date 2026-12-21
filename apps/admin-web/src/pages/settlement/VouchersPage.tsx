@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, ConfirmDialog, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
+import { Button, ConfirmDialog, DropdownMenu, MenuItem, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
+import { ChevronDown } from 'lucide-react';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 import { LabeledField } from '../../components/FieldHelp';
 import { primaryActionClass } from '../../components/primary-action';
@@ -22,6 +23,7 @@ import { ledgerBooksHash, useLedgerEntities } from './use-ledger-entities';
 import {
   downloadVoucherFile,
   generateVouchers,
+  listLedgerBooks,
   listVoucherBatches,
   listVoucherSources,
   listVouchers,
@@ -482,15 +484,23 @@ function BatchesView({
   const [answer, setAnswer] = useState<ApiResult<{ outcome: string; batches: VoucherBatchRecord[] }> | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [moving, setMoving] = useState<{ move: VoucherBatchMove; batch: VoucherBatchRecord } | null>(null);
+  const [layouts, setLayouts] = useState<string[]>([]);
   const load = useCallback(() => {
     void listVoucherBatches(entity).then(setAnswer);
+    // 读不到账套时照默认版式下载，不挡。
+    void listLedgerBooks().then((next) => {
+      const book = next.kind === 'outcome' ? next.body.books.find((row) => row.legalEntity === entity) : undefined;
+      setLayouts((book?.layouts ?? []).map((layout) => layout.name));
+    });
   }, [entity]);
   useEffect(load, [load, revision]);
-  const download = (batch: VoucherBatchRecord) => {
+  const download = (batch: VoucherBatchRecord, layout: string) => {
     onSaid(null);
-    void downloadVoucherFile(batch.batch).then((next) => {
+    void downloadVoucherFile(batch.batch, layout).then((next) => {
       if (next.kind !== 'file') {
-        onSaid({ done: false, text: '导入文件没有下载下来；稍后再试。' });
+        const gone = 'code' in next && next.code === 'VOUCHER_LAYOUT_NOT_FOUND';
+        onSaid({ done: false, text: gone ? `账套设置里已经没有「${layout}」这套版式，重新选一套下载。` : '导入文件没有下载下来；稍后再试。' });
+        if (gone) load();
         return;
       }
       const url = URL.createObjectURL(next.blob);
@@ -542,9 +552,28 @@ function BatchesView({
                   <Button variant="ghost" size="sm" aria-expanded={open === batch.batch} onClick={() => setOpen(open === batch.batch ? null : batch.batch)}>
                     {open === batch.batch ? '收起' : '看凭证'}
                   </Button>
-                  <Button variant="ghost" size="sm" onClick={() => download(batch)}>
-                    下载
-                  </Button>
+                  {layouts.length > 1 ? (
+                    <DropdownMenu
+                      align="right"
+                      trigger={
+                        <Button variant="ghost" size="sm">
+                          下载
+                          <ChevronDown className="ml-1 h-3.5 w-3.5" aria-hidden="true" />
+                        </Button>
+                      }
+                    >
+                      {layouts.map((layout, index) => (
+                        <MenuItem key={layout} onSelect={() => download(batch, layout)}>
+                          {layout}
+                          {index === 0 ? '（默认）' : ''}
+                        </MenuItem>
+                      ))}
+                    </DropdownMenu>
+                  ) : (
+                    <Button variant="ghost" size="sm" onClick={() => download(batch, '')}>
+                      下载
+                    </Button>
+                  )}
                   {mayPost && batch.state === 'GENERATED' ? (
                     <Button variant="ghost" size="sm" onClick={() => setMoving({ move: 'post', batch })}>
                       登记已入账

@@ -31,9 +31,8 @@ var numericFields = map[domain.LayoutField]bool{
 	domain.FieldForeignAmount: true, domain.FieldForeignRate: true,
 }
 
-// Render 每条分录写一行，同一张凭证的行挨着。
-func Render(book domain.LedgerBook, vouchers []domain.Voucher) (File, error) {
-	layout := book.Layout()
+// Render 照 layout 写，每条分录一行，同一张凭证的行挨着。
+func Render(book domain.LedgerBook, layout domain.VoucherLayout, vouchers []domain.Voucher) (File, error) {
 	rows := make([][]string, 0, len(vouchers)*3)
 	for _, voucher := range vouchers {
 		date, err := time.Parse(time.DateOnly, voucher.Date)
@@ -43,7 +42,7 @@ func Render(book domain.LedgerBook, vouchers []domain.Voucher) (File, error) {
 		for index, entry := range voucher.Entries {
 			row := make([]string, len(layout.Columns))
 			for position, column := range layout.Columns {
-				if row[position], err = cell(book, column, voucher, date, index, entry); err != nil {
+				if row[position], err = cell(book, layout, column, voucher, date, index, entry); err != nil {
 					return File{}, fmt.Errorf("render voucher %d: %w", voucher.Number, err)
 				}
 			}
@@ -56,8 +55,7 @@ func Render(book domain.LedgerBook, vouchers []domain.Voucher) (File, error) {
 	return text(layout, rows)
 }
 
-func cell(book domain.LedgerBook, column domain.LayoutColumn, voucher domain.Voucher, date time.Time, index int, entry domain.VoucherEntry) (string, error) {
-	layout := book.Layout()
+func cell(book domain.LedgerBook, layout domain.VoucherLayout, column domain.LayoutColumn, voucher domain.Voucher, date time.Time, index int, entry domain.VoucherEntry) (string, error) {
 	foreign := voucher.Currency != book.Currency()
 	side := func(debit bool, minor int64, currency string) (string, error) {
 		if entry.Debit != debit {

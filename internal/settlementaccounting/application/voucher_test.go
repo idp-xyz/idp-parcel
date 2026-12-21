@@ -138,14 +138,14 @@ func ledgerBookFor(t *testing.T, change func(*domain.LedgerBookSpec)) domain.Led
 		Kinds:    []domain.VoucherCoverage{{Kind: domain.VoucherReceivable, From: "2026-11"}, {Kind: domain.VoucherPayable, From: "2027-01"}},
 		Postings: []domain.PostingAccount{{Role: domain.PostingReceivable, Account: "1122"}},
 		Rates:    []domain.BookRate{{Currency: "USD", Series: "SYN-FX"}},
-		Layout: domain.VoucherLayout{
+		Layouts: []domain.VoucherLayout{{
 			Name: "SYN 版式", File: domain.LayoutWorkbook, DateFormat: "YYYY-MM-DD",
 			Columns: []domain.LayoutColumn{
 				{Header: "日期", Field: domain.FieldVoucherDate}, {Header: "凭证号", Field: domain.FieldVoucherNumber},
 				{Header: "摘要", Field: domain.FieldSummary}, {Header: "科目", Field: domain.FieldAccountCode},
 				{Header: "借方", Field: domain.FieldDebit}, {Header: "贷方", Field: domain.FieldCredit},
 			},
-		},
+		}},
 	}
 	if change != nil {
 		change(&spec)
@@ -302,7 +302,7 @@ func TestAPostedVoucherBatchIsWithdrawnBeforeVoiding(t *testing.T) {
 	if !slices.Equal(kinds, []ports.VoucherBatchEventKind{ports.VoucherEventPosted, ports.VoucherEventPostingWithdrawn, ports.VoucherEventVoided}) {
 		t.Fatalf("经过 = %v", kinds)
 	}
-	if export, err := handler.Export(t.Context(), command.TenantID, "SYN-BATCH"); err != nil || len(export.Vouchers) != 1 || export.Book.Layout().Name != "SYN 版式" {
+	if export, err := handler.Export(t.Context(), command.TenantID, "SYN-BATCH"); err != nil || len(export.Vouchers) != 1 || export.Book.Spec().Layouts[0].Name != "SYN 版式" {
 		t.Fatalf("导出 = %+v err %v", export, err)
 	}
 	command.Reason = " "
