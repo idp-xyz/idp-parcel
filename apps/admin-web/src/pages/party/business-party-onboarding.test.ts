@@ -31,7 +31,11 @@ function draft(over: Partial<PartyOnboardingDraft> = {}): PartyOnboardingDraft {
 
 const landed = (outcome = 'REGISTERED'): ApiResult<RegistrationResponseBody> =>
   ({ kind: 'outcome', body: { outcome } }) as ApiResult<RegistrationResponseBody>;
-const refused: ApiResult<RegistrationResponseBody> = { kind: 'callerProblem', status: 422, detail: 'SYN refusal' } as ApiResult<RegistrationResponseBody>;
+const refused: ApiResult<RegistrationResponseBody> = {
+  kind: 'callerProblem',
+  status: 422,
+  detail: 'SYN refusal',
+} as ApiResult<RegistrationResponseBody>;
 
 test('往来单位按首次选择的角色匹配规则，同时为客户和供应商时优先客户', () => {
   deepEqual([...onboardingRoleCodes], ['CUSTOMER', 'SUPPLIER', 'CARRIER_AGENT', 'RESELLER', 'ACCOUNT_HOLDER']);
@@ -50,7 +54,10 @@ test('onboardingCompaniesOf 的缺省与落实', () => {
   deepEqual(onboardingCompaniesOf(draft(), ['SYN-LE-01', 'SYN-LE-02']), []);
   deepEqual(onboardingCompaniesOf(draft(), []), []);
   deepEqual(onboardingCompaniesOf(draft({ ourCompanies: [] }), ['SYN-LE-01']), []);
-  deepEqual(onboardingCompaniesOf(draft({ ourCompanies: ['SYN-LE-02', 'SYN-LE-GONE', 'SYN-LE-01'] }), ['SYN-LE-01', 'SYN-LE-02']), ['SYN-LE-01', 'SYN-LE-02']);
+  deepEqual(onboardingCompaniesOf(draft({ ourCompanies: ['SYN-LE-02', 'SYN-LE-GONE', 'SYN-LE-01'] }), ['SYN-LE-01', 'SYN-LE-02']), [
+    'SYN-LE-01',
+    'SYN-LE-02',
+  ]);
 });
 
 // Covers: 落实——编码没填用建议值、填了用填的、单位已落册钉在落册的那一个上；来源单据没填记缺省那一句；角色按词表次序。
@@ -67,7 +74,7 @@ test('effectiveOnboardingDraft 把没填的格落实', () => {
 });
 
 // Covers: 单位那一笔只带单位身份的格；合作关系每个角色对每家公司一段，新单位担任角色，开始时间与单位生效时间同一刻，
-// 缺省带批准（批准单据取来源单据、批准时间取保存那一刻）；勾了待确认就不带批准。
+// 默认待确认。已确认须有独立的批准依据和时间。
 test('一张表单拆成单位一笔与各段合作关系', () => {
   const filled = effectiveOnboardingDraft(
     draft({ roles: ['SUPPLIER', 'CUSTOMER'], ourCompanies: ['SYN-LE-01', 'SYN-LE-02'], basis: 'SYN-CONTRACT-9' }),
@@ -87,7 +94,12 @@ test('一张表单拆成单位一笔与各段合作关系', () => {
     'revision',
   ]);
   equal(party.revision, '1');
-  const relationships = onboardingRelationshipDrafts(filled, '2026-12-15T10:05:00', []);
+  const relationships = onboardingRelationshipDrafts({
+    ...filled,
+    pendingApproval: false,
+    approvalReference: 'SYN-APPROVAL',
+    approvedAt: '2026-12-15T10:05:00',
+  });
   deepEqual(
     relationships.map((entry) => [entry.relationshipId, entry.holder, entry.role, entry.counterparty]),
     [
@@ -102,10 +114,10 @@ test('一张表单拆成单位一笔与各段合作关系', () => {
   equal(first.effectiveEndsAt, '');
   equal(first.scope, '全部业务');
   equal(first.basis, 'SYN-CONTRACT-9');
-  deepEqual([first.approved, first.approvalReference, first.approvedAt], [true, 'SYN-CONTRACT-9', '2026-12-15T10:05:00']);
-  const pending = onboardingRelationshipDrafts({ ...filled, pendingApproval: true }, '2026-12-15T10:05:00', [])[0];
+  deepEqual([first.approved, first.approvalReference, first.approvedAt], [true, 'SYN-APPROVAL', '2026-12-15T10:05:00']);
+  const pending = onboardingRelationshipDrafts(filled)[0];
   deepEqual([pending.approved, pending.approvalReference, pending.approvedAt], [false, '', '']);
-  deepEqual(onboardingRelationshipDrafts({ ...filled, roles: [] }, '2026-12-15T10:05:00', []), []);
+  deepEqual(onboardingRelationshipDrafts({ ...filled, roles: [] }), []);
 });
 
 // Covers: 点保存才露的空格——名称、编码（建议值没取到又没填）、生效时间；选了角色没选公司点名到那一组，没有候选时话不同；
@@ -120,11 +132,18 @@ test('onboardingSubmitGaps 点名还空着的格', () => {
     onboardingGapPaths.partyId,
   ]);
   const roleOnly = effectiveOnboardingDraft(draft({ roles: ['SUPPLIER'] }), 'SUP-00001', ['SYN-LE-01', 'SYN-LE-02']);
-  ok(onboardingSubmitGaps(roleOnly, 2)[onboardingGapPaths.ourCompanies][0].includes('哪家我方公司'));
-  ok(onboardingSubmitGaps(effectiveOnboardingDraft(draft({ roles: ['SUPPLIER'] }), 'SUP-00001', []), 0)[onboardingGapPaths.ourCompanies][0].includes('公司主体'));
+  ok(onboardingSubmitGaps(roleOnly, 2)[onboardingGapPaths.ourCompanies][0].includes('合作公司'));
+  ok(
+    onboardingSubmitGaps(effectiveOnboardingDraft(draft({ roles: ['SUPPLIER'] }), 'SUP-00001', []), 0)[
+      onboardingGapPaths.ourCompanies
+    ][0].includes('公司主体'),
+  );
 });
 
-function recorder(answers: { party?: ApiResult<RegistrationResponseBody>; relationship?: (id: string) => ApiResult<RegistrationResponseBody> }) {
+function recorder(answers: {
+  party?: ApiResult<RegistrationResponseBody>;
+  relationship?: (id: string) => ApiResult<RegistrationResponseBody>;
+}) {
   const sent: string[] = [];
   return {
     sent,
@@ -142,8 +161,11 @@ function recorder(answers: { party?: ApiResult<RegistrationResponseBody>; relati
 }
 
 function plan() {
-  const filled = effectiveOnboardingDraft(draft({ roles: ['SUPPLIER'], ourCompanies: ['SYN-LE-01', 'SYN-LE-02'] }), 'SUP-00001', ['SYN-LE-01', 'SYN-LE-02']);
-  return { filled, relationships: onboardingRelationshipDrafts(filled, opened, []) };
+  const filled = effectiveOnboardingDraft(draft({ roles: ['SUPPLIER'], ourCompanies: ['SYN-LE-01', 'SYN-LE-02'] }), 'SUP-00001', [
+    'SYN-LE-01',
+    'SYN-LE-02',
+  ]);
+  return { filled, relationships: onboardingRelationshipDrafts(filled) };
 }
 
 // Covers: 都过——先单位、再各段关系，按次序各发一次；草稿上记下落了的编码与关系编号；没有停下的那一步。
@@ -185,11 +207,26 @@ test('关系没过停在那一段，再保存只发没落的', async () => {
   equal(done.stopped, null);
 });
 
-// Covers: 预告那一句——没选角色或没选公司只说登单位；选了说对谁担任什么、立即生效还是待确认；公司名查不到的由调用方给的函数兜。
-test('onboardingPlanText 预告保存会登记什么', () => {
-  const nameOf = (id: string) => (id === 'SYN-LE-01' ? '合成我方公司一号' : id);
-  equal(onboardingPlanText(effectiveOnboardingDraft(draft(), 'PTY-00001', []), nameOf), '保存后登记往来单位 PTY-00001；合作关系以后在它的页上再登。');
-  const filled = effectiveOnboardingDraft(draft({ roles: ['CUSTOMER', 'SUPPLIER'] }), 'CUS-00002', ['SYN-LE-01']);
-  equal(onboardingPlanText(filled, nameOf), '保存后登记往来单位 CUS-00002，并登记它对 合成我方公司一号 担任客户、供应商（立即生效）。');
-  ok(onboardingPlanText({ ...filled, pendingApproval: true }, nameOf).includes('先登为待确认'));
+test('角色和公司选择未完成时不预告成功', () => {
+  equal(onboardingPlanText(draft(), []), '仅建立单位档案');
+  equal(onboardingPlanText(draft({ roles: ['CUSTOMER'] }), []), '请选择合作公司');
+  const { filled, relationships } = plan();
+  equal(onboardingPlanText(filled, relationships), '2 家合作公司 · 2 条关系 · 2 条待确认');
+});
+
+test('首版资料失败后先重试资料，已登记身份不再发送', async () => {
+  const { filled, relationships } = plan();
+  const trace = recorder({});
+  const result = await runOnboardingSave(filled, relationships, { ...trace.send, profile: async () => refused });
+  equal(result.stopped?.step, 'profile');
+  deepEqual(trace.sent, ['party:SUP-00001']);
+  const done = await runOnboardingSave(result.draft, relationships, {
+    ...trace.send,
+    profile: async () => {
+      trace.sent.push('profile');
+      return landed('ALREADY_REGISTERED');
+    },
+  });
+  equal(done.draft.profileSaved, true);
+  deepEqual(trace.sent, ['party:SUP-00001', 'profile', ...relationships.map((r) => 'relationship:' + r.relationshipId)]);
 });

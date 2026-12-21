@@ -67,6 +67,8 @@ func TestTheOperatorChannelRegistersThePartyIdentityFamilyAgainstARealDatabase(t
 	relationships := commercialhttp.NewRegisterPartyRelationshipEndpoint(registries.commercial, registration.partyIdentity)
 	deactivations := commercialhttp.NewDeactivatePartyIdentityEndpoint(registries.commercial, registration.partyIdentity)
 
+	preview := commercialhttp.NewPreviewBusinessPartyEndpoint(registries.commercial, registration.partyIdentity)
+	const previewTarget = "/commercial-business-party-previews"
 	const partiesTarget = "/commercial-business-party-registrations"
 	holder := `"businessParties":[{"partyId":"SYN-PARTY-OC04-01","name":"SYN 合成参与方（oc04 持有方）","revision":1,` +
 		`"basis":"SYN-BASIS/oc04-party-01","effectiveFrom":"2026-01-01T00:00:00Z"}]`
@@ -110,13 +112,18 @@ func TestTheOperatorChannelRegistersThePartyIdentityFamilyAgainstARealDatabase(t
 		status   int
 		outcome  string
 	}{
+		{"只有国家不能预检通过", preview, previewTarget, `{` + strings.Replace(holder, `"revision":1`, `"registrationCountry":"CN","revision":1`, 1) + `}`, http.StatusOK, "NOT_ACCEPTED"},
+		{"预检不建档", preview, previewTarget, `{` + holder + `}`, http.StatusOK, "VALIDATED"},
+		{"再次预检仍可用", preview, previewTarget, `{` + holder + `}`, http.StatusOK, "VALIDATED"},
 		{"参与方（持有方）", parties, partiesTarget, `{` + holder + `}`, http.StatusCreated, "REGISTERED"},
+		{"已占用编码不能新建", preview, previewTarget, `{` + holder + `}`, http.StatusOK, "CONTENT_CONFLICT"},
 		{"参与方（相对方）", parties, partiesTarget, `{"businessParties":[{"partyId":"SYN-PARTY-OC04-02","name":"SYN 合成参与方（oc04 相对方）",` +
 			`"revision":1,"basis":"SYN-BASIS/oc04-party-02","effectiveFrom":"2026-01-01T00:00:00Z"}]}`, http.StatusCreated, "REGISTERED"},
 		{"责任法人", legalEntities, "/commercial-legal-entity-registrations", `{"legalEntities":[{"legalEntityId":"SYN-LE-OC04-01",` +
 			`"partyId":"SYN-PARTY-OC04-01","revision":1,"basis":"SYN-BASIS/oc04-le-01","effectiveFrom":"2026-02-01T00:00:00Z",` +
 			`"registrationCountry":"CN","lifetimeRegistrationNumbers":[{"typeCode":"SYN-XA-LIFETIME","number":"SYN-XA-000041"}]}]}`,
 			http.StatusCreated, "REGISTERED"},
+		{"主体已用号码不能再登", preview, previewTarget, `{"businessParties":[{"partyId":"SYN-DUP","name":"SYN Duplicate","basis":"SYN-DUP","revision":1,"effectiveFrom":"2026-03-01T00:00:00Z","registrationCountry":"CN","lifetimeRegistrationNumbers":[{"typeCode":"SYN-XA-LIFETIME","number":"SYN-XA-000041"}]}]}`, http.StatusOK, "NOT_ACCEPTED"},
 		{"货主客户账户", accounts, "/commercial-customer-account-registrations", `{"customerAccounts":[{"accountId":"SYN-ACCT-OC04-01",` +
 			`"customerPartyId":"SYN-PARTY-OC04-01","revision":1,"basis":"SYN-BASIS/oc04-acct-01","effectiveFrom":"2026-02-01T00:00:00Z"}]}`,
 			http.StatusCreated, "REGISTERED"},

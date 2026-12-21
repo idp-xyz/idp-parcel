@@ -173,25 +173,36 @@ export function LogoField({
   patch,
   problems,
   locked,
-}: Pick<Parameters<typeof LegalEntityCompanyFields>[0], 'draft' | 'patch' | 'problems' | 'locked'>) {
+  label = '公司标志',
+  onProcessing,
+}: {
+  draft: Pick<LegalEntityProfileDraft, 'logo'>;
+  patch: (change: Pick<LegalEntityProfileDraft, 'logo'>) => void;
+  problems: Record<string, string[]>;
+  locked: boolean;
+  label?: string;
+  onProcessing?: (active: boolean) => void;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const choose = async (file: File | undefined) => {
     if (!file) return;
     setWorking(true);
+    onProcessing?.(true);
     setRefusal(null);
     const result = await logoFromFile(file);
     setWorking(false);
+    onProcessing?.(false);
     if (result.kind === 'ok') patch({ logo: result.logo });
     else setRefusal(result.reason);
   };
   return (
-    <Field label="公司标志" help={companyHelp.logo} path="profiles[0].logo" problems={problems} as="div">
+    <Field label={label} help={companyHelp.logo} path="profiles[0].logo" problems={problems} as="div">
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex h-16 w-32 shrink-0 items-center justify-center overflow-hidden rounded-md border border-idpxyz-border bg-white p-1.5">
           {draft.logo ? (
-            <img src={logoDataUrl(draft.logo)} alt="公司标志预览" className="max-h-full max-w-full object-contain" />
+            <img src={logoDataUrl(draft.logo)} alt={label + '预览'} className="max-h-full max-w-full object-contain" />
           ) : (
             <span className="type-body text-idpxyz-breadcrumb">未登记</span>
           )}
@@ -200,7 +211,7 @@ export function LogoField({
           ref={input}
           type="file"
           accept={logoAccept}
-          aria-label="选择公司标志图片"
+          aria-label={'选择' + label + '图片'}
           className="sr-only"
           disabled={locked}
           onChange={(event) => {

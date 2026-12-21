@@ -1,13 +1,4 @@
-// 「新增往来单位」一张表单办完的那一件事的纯逻辑：登记这家单位，并登记它对我方公司担任的角色。全部是纯函数，node:test
-// 钉着；组件 BusinessPartyRegistrationForm.tsx 只负责摆与接线。
-//
-// 为什么并成一张：新增一家供应商原来要先登单位、再到另一张表单登合作关系，其间还要各起一个编码、各填一遍时间与来源单据。
-// 人要办的是一件事——「这是我们的新供应商」——所以表单只问名称、它是我们的什么、对哪家我方公司；编码与关系编号按下面的
-// 规则生成，时间预填此刻，来源单据不填就记一句缺省的话。登记口仍是原来那两个，一步一步串着发（runOnboardingSave）。
-//
-// **本文件不判领域规则**（伞票 admin-write-faces/07 硬句）：双方是否在册、角色是否成立、编码是否撞上，都由登记册答。这里
-// 做的是编码层与呈现层的事：生成建议的编码、把一张表单拆成几笔登记、点名还空着的必填格。
-
+// 新建单位的身份、资料与逐条合作关系按顺序保存。每次都先固定办理内容，收到明确结果后才推进。
 import type { ApiResult } from '../catalogue-api';
 import type { RegistrationResponseBody } from '../../components/registration';
 import { authorizedDeliveringPartyRole } from './authorized-delivery-scope';
@@ -20,12 +11,29 @@ import {
 } from './party-relationship-form';
 import { customerSideRoles, partyRoleLabels } from './presentation';
 
+export interface RelationChoice {
+  company: string;
+  role: string;
+  excluded?: boolean;
+  scope?: string;
+  start?: string;
+  end?: string;
+  confirmation?: 'inherit' | 'pending' | 'confirmed';
+  reference?: string;
+  approvedAt?: string;
+}
+
 export interface PartyOnboardingDraft extends BusinessPartyDraft {
   /** 它对我方公司担任的角色，可以几个；空即这次只登单位。 */
   roles: string[];
   /** 对哪几家我方公司；null 即人还没动过这一组，按 onboardingCompaniesOf 的缺省走。 */
   ourCompanies: string[] | null;
-  /** 勾上即合作关系先登为待确认；缺省不勾，保存后立即生效。 */
+  specified: boolean;
+  choices: RelationChoice[];
+  approvalReference: string;
+  approvedAt: string;
+  profileSaved: boolean;
+  /** 默认待确认。登记已有的批准事实必须单独提供依据。 */
   pendingApproval: boolean;
   /** 单位那一步已落册时登记成的编码；空串即还没落。之后的保存只发没落的合作关系。 */
   registeredPartyId: string;
@@ -40,7 +48,12 @@ export function emptyPartyOnboardingDraft(effectiveFrom: string): PartyOnboardin
     effectiveFrom,
     roles: [],
     ourCompanies: null,
-    pendingApproval: false,
+    pendingApproval: true,
+    approvalReference: '',
+    approvedAt: '',
+    profileSaved: false,
+    specified: !!effectiveFrom,
+    choices: [],
     registeredPartyId: '',
     registeredRelationshipIds: [],
   };
@@ -50,9 +63,7 @@ export function emptyPartyOnboardingDraft(effectiveFrom: string): PartyOnboardin
  * 表单上可选的角色：词表里除授权交付方以外的那几个，次序同词表。授权交付方的范围要钉到客户账户与网点，新单位还没有这些，
  * 留给「建立合作关系」那张表单。
  */
-export const onboardingRoleCodes: readonly string[] = Object.keys(partyRoleLabels).filter(
-  (code) => code !== authorizedDeliveringPartyRole,
-);
+export const onboardingRoleCodes: readonly string[] = Object.keys(partyRoleLabels).filter((code) => code !== authorizedDeliveringPartyRole);
 
 /** 选中的角色按词表次序排：点选的先后不该改变生成出来的编码与登记的次序。 */
 export function orderedOnboardingRoles(roles: readonly string[]): string[] {
@@ -98,23 +109,51 @@ export function effectiveOnboardingDraft(
 
 /** 单位那一笔：表单上属于单位身份的那几格，原样取。 */
 export function onboardingPartyDraftOf(draft: PartyOnboardingDraft): BusinessPartyDraft {
-  const { roles: _roles, ourCompanies: _companies, pendingApproval: _pending, registeredPartyId: _party, registeredRelationshipIds: _ids, ...party } = draft;
-  return party;
+  const {
+    partyId,
+    name,
+    revision,
+    basis,
+    effectiveFrom,
+    registrationCountry,
+    lifetimeNumbers,
+    identityCorrectionBasis,
+    externalReferences,
+  } = draft;
+  return {
+    partyId,
+    name,
+    revision,
+    basis,
+    effectiveFrom,
+    registrationCountry,
+    lifetimeNumbers,
+    identityCorrectionBasis,
+    externalReferences,
+  };
 }
 
-/**
- * 这张表单要登的各段合作关系：每个角色对每家选中的我方公司一段，新单位是担任角色的一方。开始时间与单位的生效时间是同一刻
- * ——登记册要求双方在关系开始时都已生效，早一秒就登不上。不勾「待确认」时带上批准：批准单据取来源单据，批准时间取保存的
- * 这一刻（`approvedAt`，墙钟）。`draft` 要是 effectiveOnboardingDraft 落实过的那一份。
- */
+export function choiceOf(draft: PartyOnboardingDraft, company: string, role: string) {
+  return draft.choices.find((c) => c.company === company && c.role === role);
+}
+
+export function updateChoice(draft: PartyOnboardingDraft, company: string, role: string, changes: Partial<RelationChoice>) {
+  const prior = choiceOf(draft, company, role);
+  return [...draft.choices.filter((c) => c !== prior), { ...prior, ...changes, company, role }];
+}
+
+/** 预览、校验、提交都使用同一份组合。覆盖设置只对该公司、角色生效，不能冒用登记依据。 */
 export function onboardingRelationshipDrafts(
   draft: PartyOnboardingDraft,
-  approvedAt: string,
-  takenRelationshipIds: readonly string[],
+  takenRelationshipIds: readonly string[] = [],
 ): PartyRelationshipDraft[] {
   const drafts: PartyRelationshipDraft[] = [];
   for (const role of draft.roles) {
     for (const company of draft.ourCompanies ?? []) {
+      const choice = choiceOf(draft, company, role);
+      if (choice?.excluded) continue;
+      const local = choice?.confirmation === 'confirmed';
+      const approved = local || (!draft.pendingApproval && choice?.confirmation !== 'pending');
       drafts.push({
         ...emptyPartyRelationshipDraft(),
         relationshipId: relationshipIdFor(draft.partyId, role, company, takenRelationshipIds),
@@ -122,12 +161,13 @@ export function onboardingRelationshipDrafts(
         holder: draft.partyId,
         counterparty: company,
         role,
-        scope: defaultRelationshipScope,
+        scope: choice?.scope?.trim() || defaultRelationshipScope,
         basis: draft.basis,
-        effectiveStartsAt: draft.effectiveFrom,
-        approved: !draft.pendingApproval,
-        approvalReference: draft.pendingApproval ? '' : draft.basis,
-        approvedAt: draft.pendingApproval ? '' : approvedAt,
+        effectiveStartsAt: choice?.start || draft.effectiveFrom,
+        effectiveEndsAt: choice?.end || '',
+        approved,
+        approvalReference: approved ? (local ? (choice.reference ?? '') : draft.approvalReference).trim() : '',
+        approvedAt: approved ? (local ? (choice.approvedAt ?? '') : draft.approvedAt) : '',
       });
     }
   }
@@ -152,7 +192,7 @@ export function onboardingSubmitGaps(draft: PartyOnboardingDraft, candidateCount
   if (draft.effectiveFrom.trim() === '') gaps[onboardingGapPaths.effectiveFrom] = ['必填，不能留空'];
   if (draft.roles.length > 0 && (draft.ourCompanies ?? []).length === 0) {
     gaps[onboardingGapPaths.ourCompanies] = [
-      candidateCount === 0 ? '还没有已生效的我方公司：先去「公司主体」新增，或把上面的角色取消、这次只登单位' : '选了角色，要指明是对哪家我方公司',
+      candidateCount === 0 ? '还没有已生效的我方公司：先去「公司主体」新增，或把上面的角色取消、这次只登单位' : '请选择合作公司',
     ];
   }
   return gaps;
@@ -164,6 +204,8 @@ export function onboardingStepLanded(answer: ApiResult<RegistrationResponseBody>
 }
 
 export interface OnboardingSenders {
+  profile?: () => Promise<ApiResult<RegistrationResponseBody>>;
+  checkpoint?: (draft: PartyOnboardingDraft, step: string) => void;
   party: (draft: BusinessPartyDraft) => Promise<ApiResult<RegistrationResponseBody>>;
   relationship: (draft: PartyRelationshipDraft) => Promise<ApiResult<RegistrationResponseBody>>;
 }
@@ -172,7 +214,7 @@ export interface OnboardingSaveResult {
   /** 这一轮之后的草稿：落了的那几步记在上面，下一轮保存只发没落的。 */
   draft: PartyOnboardingDraft;
   /** 没过的那一步的答复；全都落了为 null。 */
-  stopped: { step: 'party' } | { step: 'relationship'; relationship: PartyRelationshipDraft } | null;
+  stopped: { step: 'party' | 'profile' } | { step: 'relationship'; relationship: PartyRelationshipDraft } | null;
   /** 最后发出的那一步的答复；一步都没发（全都早已落册）为 null。 */
   answer: ApiResult<RegistrationResponseBody> | null;
 }
@@ -190,12 +232,20 @@ export async function runOnboardingSave(
   let current = draft;
   let answer: ApiResult<RegistrationResponseBody> | null = null;
   if (current.registeredPartyId === '') {
+    send.checkpoint?.(current, 'party');
     answer = await send.party(onboardingPartyDraftOf(current));
     if (!onboardingStepLanded(answer)) return { draft: current, stopped: { step: 'party' }, answer };
     current = { ...current, registeredPartyId: current.partyId };
   }
+  if (send.profile && !current.profileSaved) {
+    send.checkpoint?.(current, 'profile');
+    answer = await send.profile();
+    if (!onboardingStepLanded(answer)) return { draft: current, stopped: { step: 'profile' }, answer };
+    current = { ...current, profileSaved: true };
+  }
   for (const relationship of relationships) {
     if (current.registeredRelationshipIds.includes(relationship.relationshipId)) continue;
+    send.checkpoint?.(current, relationship.relationshipId);
     answer = await send.relationship(relationship);
     if (!onboardingStepLanded(answer)) return { draft: current, stopped: { step: 'relationship', relationship }, answer };
     current = { ...current, registeredRelationshipIds: [...current.registeredRelationshipIds, relationship.relationshipId] };
@@ -203,14 +253,14 @@ export async function runOnboardingSave(
   return { draft: current, stopped: null, answer };
 }
 
-/** 页脚那一句预告：保存会登记什么。`companyNameOf` 查不到名字的照编码显。 */
-export function onboardingPlanText(draft: PartyOnboardingDraft, companyNameOf: (partyId: string) => string): string {
-  const code = draft.partyId === '' ? '' : ` ${draft.partyId}`;
-  const companies = draft.ourCompanies ?? [];
-  if (draft.roles.length === 0 || companies.length === 0) {
-    return `保存后登记往来单位${code}；合作关系以后在它的页上再登。`;
-  }
-  const roles = draft.roles.map((role) => (partyRoleLabels as Record<string, string>)[role] ?? role).join('、');
-  const state = draft.pendingApproval ? '先登为待确认' : '立即生效';
-  return `保存后登记往来单位${code}，并登记它对 ${companies.map(companyNameOf).join('、')} 担任${roles}（${state}）。`;
+export function onboardingPlanText(draft: PartyOnboardingDraft, relations: readonly PartyRelationshipDraft[]) {
+  if (!draft.roles.length) return '仅建立单位档案';
+  if (!draft.ourCompanies?.length) return '请选择合作公司';
+  if (!relations.length) return '请至少保留一条合作关系';
+  const pending = relations.filter((r) => !r.approved).length;
+  return [
+    new Set(relations.map((r) => r.counterparty)).size + ' 家合作公司',
+    relations.length + ' 条关系',
+    pending ? pending + ' 条待确认' : '按已确认方式登记',
+  ].join(' · ');
 }

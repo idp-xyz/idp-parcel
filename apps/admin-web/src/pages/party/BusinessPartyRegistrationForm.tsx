@@ -1,371 +1,488 @@
-import { CodeIssue, useMasterCode } from '../document-numbering/MasterCodeField';
-import { useEffect, useState } from 'react';
-import { Building2, Receipt } from 'lucide-react';
-import { Button, Input } from '@idpxyz/ui-primitives';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { CheckCircle2, ClipboardList, RotateCw } from 'lucide-react';
+import { Button, ConfirmDialog } from '@idpxyz/ui-primitives';
+import { useToast } from '@idpxyz/ui-theme-runtime';
 import { primaryActionClass } from '../../components/primary-action';
-import { moduleInfoById } from '../../navigation';
-import { RegistrationAnswerNote } from '../../components/registration';
-import { currentDisplayTimeZone } from '../moment';
-import {
-  partyIdentityOutcomeLabels,
-  registerCommercial,
-  type BusinessPartyRecord,
-  type PartyRelationshipRecord,
-} from './api';
-import { labelOf, partyRoleHints, partyRoleLabels, problemNote, type PartyRoleCode } from './presentation';
-import { Field, Problems, fieldLabel } from './PublicationFormFields';
-import { AdvancedGroup, FormGroup, WallTimeField, useRegistrationForm } from './party-registration-fields';
-import { businessPartyLocalProblems, businessPartyPayloadOf, type BusinessPartyDraft } from './business-party-form';
+import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
+import { useViewScope } from '../../shell/view-scope';
+import { viewStorage } from '../../templates/view-memory';
+import { useAnswer } from '../../query/answers';
+import { useBoundTenant } from '../use-operator-binding';
+import { useMasterRules } from '../document-numbering/use-master-rules';
+import { listCountryEnablements } from '../reference-data/api';
+import { enabledCodesFromAnswer } from '../reference-data/enabled-codes';
+import { AddRegistrationType } from '../reference-data/RegistrationNumberTypesTab';
+import { currentDisplayTimeZone, wallTimeTextOf } from '../moment';
+import { listRegistrationNumberTypes, type BusinessPartyRecord } from './api';
+import { partyAnswersDomain } from './party-writes';
+import { registrationNumberTypeCandidateConditions } from './registration-number-type-candidates';
+import { partyRoleLabels, labelOf } from './presentation';
 import {
   effectiveOnboardingDraft,
-  emptyPartyOnboardingDraft,
-  onboardingDefaultBasis,
-  onboardingGapPaths,
+  onboardingCompaniesOf,
   onboardingPartyDraftOf,
   onboardingPlanText,
   onboardingRelationshipDrafts,
-  onboardingRoleCodes,
-  onboardingSubmitGaps,
   partyCodeKindOf,
-  runOnboardingSave,
-  type OnboardingSaveResult,
   type PartyOnboardingDraft,
 } from './business-party-onboarding';
-import { partyRelationshipPayloadOf } from './party-relationship-form';
-import { wallTimeOf } from './party-relationship-end-form';
-import { ProfileReadoutCard } from './LegalEntityProfileReadout';
-import { BusinessPartyIdentificationFields } from './BusinessPartyIdentificationFields';
-import { BusinessPartySimilarParties } from './BusinessPartySimilarParties';
+import { creationIssues, firstProfileOf, instant, relationshipPhase, submissionTime, validTypes } from './party-create';
+import { newSession, restoredCreation, storeCreation, type CreationSession } from './party-creation-session';
+import { saveCreation } from './party-create-save';
+import type { BusinessPartyDraft } from './business-party-form';
+import { BasicFields, CreateSection, IdentityFields } from './PartyCreateFields';
+import { PartyCreateRelationships, companyCaption } from './PartyCreateRelationships';
+import { BusinessPartySimilarParties, useSimilarParties } from './BusinessPartySimilarParties';
+import { businessPartyObjectHash } from './business-parties-address';
 import './business-party-create.css';
 
-/**
- * 「新增往来单位」表单：一张表单办完「这是我们的新客户 / 新供应商」这一件事——登记这家单位，并登记它对我方公司担任的角色
- * （拆法、编码与关系编号的生成规则、串着发的次序都在 business-party-onboarding.ts）。
- *
- * 主区只问三样：名称、它是我们的什么、对哪家我方公司。编码按角色自动取下一个号、生效时间预填打开表单的这一刻、来源单据不填
- * 就记一句缺省的话，都收在「高级」里看得见、改得了；合作关系缺省保存后立即生效，要另行批准的在「高级」里勾成待确认。
- * 联系人、地址、开票与收款账户是资料，保存后在这家单位的页上补——那是另一本册子，新增时不拦人。
- *
- * 这张表单只登新单位：填的编码已在册时就地说明并指去那家单位的页，不把它当成一笔更新送出去——更正住在那一页上，带着它
- * 已登的内容。
- *
- * **本组件不裁任何门、不判领域规则**（伞票 admin-write-faces/07 硬句）：双方是否生效、角色是否成立、名称与号是否合格，一律
- * 原样送上去让登记册逐格答。单位落册而某一段合作关系没过时表单停在原地：单位那几格锁住，改了再保存只发没落的那几段。
- *
- * 版式：各组是带标题的卡（ProfileReadoutCard）；旁边一栏随名称与编码的输入列出名录里相近的单位（BusinessPartySimilarParties.tsx），
- * 只提醒、不拦保存；「取消」「保存」在底部固定的动作条里。排法在 business-party-create.css。
- */
 export interface BusinessPartyRegistrationFormProps {
-  /** 页面已取回的参与方列表：填的编码已在册时据它说出是哪一家。没取到传 null。 */
-  knownParties: readonly BusinessPartyRecord[] | null;
-  /** 页面按类别「我方公司」取回的那一问：「对哪家我方公司」的候选。没取到传 null。 */
   ourCompanies: readonly BusinessPartyRecord[] | null;
-  /** 页面已取回的关系列表：生成关系编号时避开已用的。没取到传 null。 */
-  knownRelationships: readonly PartyRelationshipRecord[] | null;
-  /** 单位与各段合作关系都落册后回调，交回登记成的那一笔单位；页面据它重取并选中刚登的那一行。 */
   onRegistered: (sent: BusinessPartyDraft | null) => void;
-  /** 草稿有没有没提交的输入；页面据此决定离开登记视图前要不要先确认。卸载时报 false。 */
-  onUnsavedChange?: (unsaved: boolean) => void;
-  /** 动作条里的「取消」：离开登记视图。有没提交的输入时要不要先问由页面管，这里只报「人点了取消」。 */
+  onUnsavedChange: (unsaved: boolean) => void;
   onCancel: () => void;
+  leaveCreation: MutableRefObject<(() => void) | null>;
 }
 
-const info = moduleInfoById['business-parties'];
-const advancedPaths = [onboardingGapPaths.partyId, onboardingGapPaths.effectiveFrom, 'businessParties[0].basis'] as const;
-const chipClass = (on: boolean, locked: boolean) =>
-  `inline-flex items-center gap-2 rounded-md border px-3 py-1.5 type-value ${locked ? '' : 'cursor-pointer'} ${
-    on ? 'border-idpxyz-accent bg-idpxyz-activeItem text-idpxyz-textBright' : 'border-idpxyz-border text-idpxyz-text hover:bg-idpxyz-hover'
-  }`;
+export function BusinessPartyRegistrationForm(props: BusinessPartyRegistrationFormProps) {
+  const scope = useViewScope();
+  const tenant = useBoundTenant();
+  if (scope === undefined)
+    return (
+      <div role="status" className="p-5 type-body">
+        正在核对登记身份…
+      </div>
+    );
+  // 只设置既有批准事实的录入偏好，不赋予权限，也不生成批准依据。
+  const confirmed =
+    !!tenant &&
+    String(import.meta.env.VITE_PARTY_CONFIRMED_DEFAULT_TENANTS ?? '')
+      .split(',')
+      .some((t) => t.trim() === tenant);
+  return <CreationForm key={scope ?? 'memory'} {...props} scope={scope} confirmed={confirmed} />;
+}
 
-export function BusinessPartyRegistrationForm({
-  knownParties,
+function CreationForm({
   ourCompanies,
-  knownRelationships,
   onRegistered,
   onUnsavedChange,
   onCancel,
-}: BusinessPartyRegistrationFormProps) {
-  // 生效时间预填打开表单的这一刻。只取一次：空白草稿要是每次渲染都换一个时刻，「有没有没提交的输入」就永远是有。
-  const [openedAt] = useState(() => wallTimeOf(new Date().toISOString(), currentDisplayTimeZone()));
-  const form = useRegistrationForm<PartyOnboardingDraft>({
-    kind: 'business-party',
-    empty: () => emptyPartyOnboardingDraft(openedAt),
-    // 只登新单位，序号恒为 1。
-    suggestion: () => 1,
-    localProblems: businessPartyLocalProblems,
-    payloadOf: (draft, timeZone) => businessPartyPayloadOf(onboardingPartyDraftOf(draft), timeZone),
-    landedOutcome: 'REGISTERED',
-    // 落地由下面的 save 在各步都过之后报：壳的这一个只认单位那一步，报早了页面会在合作关系还没登时就离开。
-    onLanded: () => undefined,
-  });
-  const { draft, patch, locked, timeZone, unsaved } = form;
-  useEffect(() => {
-    onUnsavedChange?.(unsaved);
-  }, [onUnsavedChange, unsaved]);
-  useEffect(() => () => onUnsavedChange?.(false), [onUnsavedChange]);
-
-  const code = useMasterCode(partyCodeKindOf(draft.roles));
-  const suggestedCode = code.preview || null;
-  const codePending = code.pending;
-
-  // 候选只列此刻已生效的我方公司：登记册要求双方在关系开始时都已生效，列出未生效或已停用的只会换来一次拒绝。
-  const candidates = (ourCompanies ?? []).filter((row) => row.status === 'EFFECTIVE');
-  const candidateIds = candidates.map((row) => row.partyId);
-  const filled = effectiveOnboardingDraft(draft, suggestedCode, candidateIds);
-  const partyLanded = draft.registeredPartyId !== '';
-  const identityLocked = locked || partyLanded;
-
-  // 按原串找而不裁空白：载荷也不裁，" X" 送上去就是另一个身份，这里若裁了就会把它说成「已在册」。
-  const taken = partyLanded ? undefined : knownParties?.find((row) => row.partyId === filled.partyId);
-  const collision: Record<string, string[]> = taken
-    ? { [onboardingGapPaths.partyId]: [`这个编码已登记为「${taken.partyName}」，换一个；要改那家单位，在名录里点开它。`] }
-    : {};
-  // 必填空格在点过保存之后才进问题表：表单刚打开不先红一片。
+  leaveCreation,
+  scope,
+  confirmed,
+}: BusinessPartyRegistrationFormProps & { scope: string | null; confirmed: boolean }) {
+  const { addToast } = useToast();
+  const storage = useMemo(() => viewStorage('sessionStorage', scope), [scope]);
+  const [restored] = useState(() => restoredCreation(storage));
+  const [session, setSession] = useState<CreationSession>(() => restored ?? newSession(confirmed));
+  const [recovered, setRecovered] = useState(!!restored);
+  const [storageWarning, setStorageWarning] = useState(false);
   const [attempted, setAttempted] = useState(false);
-  const gaps = attempted ? onboardingSubmitGaps(filled, candidateIds.length) : {};
-  const problems = { ...form.problems, ...collision, ...gaps };
+  const [configuring, setConfiguring] = useState(false);
+  const [processing, setProcessing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [dialog, setDialog] = useState<'cancel' | 'duplicate' | 'discard' | null>(null);
+  const [generation, increment] = useState(0);
+  const [now, setNow] = useState(Date.now);
+  const [continueAfter, setContinueAfter] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const mounted = useRef(true);
+  const running = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    const timer = window.setInterval(() => setNow(Date.now()), 15000);
+    return () => {
+      mounted.current = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+  const { draft: d, profile, progress: job } = session;
+  const zone = job?.zone ?? currentDisplayTimeZone();
+  const dirty = useMemo(() => JSON.stringify(session) !== JSON.stringify(newSession(confirmed)), [session, confirmed]);
+  useEffect(() => {
+    onUnsavedChange(dirty || busy);
+  }, [dirty, busy, onUnsavedChange]);
+  useEffect(() => () => onUnsavedChange(false), [onUnsavedChange]);
 
-  // 上一轮停在了哪一步：单位落了而某一段合作关系没过时，答复区前面要说清哪些已经登上、停在哪一段。
-  const [stopped, setStopped] = useState<OnboardingSaveResult['stopped']>(null);
-  const companyNameOf = (partyId: string) => candidates.find((row) => row.partyId === partyId)?.partyName ?? partyId;
-  const finish = (sent: PartyOnboardingDraft) => onRegistered(onboardingPartyDraftOf(sent));
-  const save = () => {
-    if (Object.keys(onboardingSubmitGaps(filled, candidateIds.length)).length > 0 || taken !== undefined) {
-      setAttempted(true);
-      return;
-    }
-    form.sendVia(async () => {
-      const assigned = draft.registeredPartyId || draft.partyId || await code.take();
-      if (!assigned) return null;
-      const issuing = { ...filled, partyId: assigned };
-      // 已落的那几段不算「已用」：否则重取了关系册之后再保存，同一段会被拼成 -2、再登一遍。
-      const takenRelationshipIds = (knownRelationships ?? [])
-        .map((row) => row.relationshipId)
-        .filter((id) => !filled.registeredRelationshipIds.includes(id));
-      const relationships = onboardingRelationshipDrafts(issuing, wallTimeOf(new Date().toISOString(), timeZone), takenRelationshipIds);
-      const result = await runOnboardingSave(issuing, relationships, {
-        party: (party) => registerCommercial('business-party', businessPartyPayloadOf(party, timeZone)),
-        relationship: (relationship) => registerCommercial('party-relationship', partyRelationshipPayloadOf(relationship, timeZone)),
-      });
-      // 落了的步骤记回草稿，编码钉在登记成的那一个上。
-      patch({
-        registeredPartyId: result.draft.registeredPartyId,
-        registeredRelationshipIds: result.draft.registeredRelationshipIds,
-        ...(result.draft.registeredPartyId !== '' ? { partyId: result.draft.registeredPartyId } : {}),
-      });
-      setStopped(result.stopped);
-      if (result.stopped === null) finish(result.draft);
-      return result.answer;
+  const update = useCallback(
+    (s: CreationSession) => {
+      if (!mounted.current) throw new Error('已退出登记页');
+      setSession(s);
+      const modified = JSON.stringify(s) !== JSON.stringify(newSession(confirmed));
+      setStorageWarning(!storeCreation(storage, modified ? s : null));
+      setError('');
+    },
+    [storage, confirmed],
+  );
+  const patch = (v: Partial<PartyOnboardingDraft>) => update({ ...session, draft: { ...d, ...v } });
+  const reset = () => {
+    update(newSession(confirmed));
+    setRecovered(false);
+    setAttempted(false);
+    setConfiguring(false);
+    increment((v) => v + 1);
+    setDialog(null);
+    setError('');
+    requestAnimationFrame(() => {
+      root.current?.scrollTo(0, 0);
+      root.current?.querySelector<HTMLInputElement>('input[aria-label="单位全称"]')?.focus();
     });
   };
-
-  const toggleRole = (code: string) =>
-    patch({ roles: draft.roles.includes(code) ? draft.roles.filter((role) => role !== code) : [...draft.roles, code] });
-  const toggleCompany = (partyId: string) => {
-    const chosen = filled.ourCompanies ?? [];
-    patch({ ourCompanies: chosen.includes(partyId) ? chosen.filter((id) => id !== partyId) : [...chosen, partyId] });
+  useLayoutEffect(() => {
+    leaveCreation.current = () => {
+      if (busy || processing) return;
+      if (configuring) {
+        setConfiguring(false);
+        return;
+      }
+      if (dirty) setDialog('cancel');
+      else onCancel();
+    };
+    return () => {
+      leaveCreation.current = null;
+    };
+  });
+  const companies = ourCompanies?.filter((c) => c.status === 'EFFECTIVE') ?? null;
+  const candidates = companies?.map((c) => c.partyId) ?? [];
+  const rules = useMasterRules(true);
+  const kind = job?.kind ?? partyCodeKindOf(d.roles);
+  const rule = rules.answer?.kind === 'outcome' ? rules.answer.body.rules.find((r) => r.kind === kind) : undefined;
+  const preview = job?.code || rule?.next || '';
+  const country = d.registrationCountry;
+  const enabled = useAnswer([partyAnswersDomain, 'create-countries'], listCountryEnablements, { fresh: true });
+  const countries = enabledCodesFromAnswer(enabled.answer);
+  const typeQuery = useAnswer(
+    [partyAnswersDomain, 'new-identity-types', country],
+    () => listRegistrationNumberTypes({ ...registrationNumberTypeCandidateConditions('IDENTITY', country), pageSize: 200 }),
+    { enabled: !!country, fresh: true },
+  );
+  const materialize = (at: number) => {
+    const filled = effectiveOnboardingDraft(d, preview, candidates);
+    if (job || d.ourCompanies !== null) filled.ourCompanies = d.ourCompanies;
+    filled.effectiveFrom =
+      job && (job.uncertain || d.registeredPartyId) ? job.at : d.specified ? d.effectiveFrom : submissionTime(at, zone);
+    return filled;
   };
-
-  // 高级组：null 即操作者还没点过；有问题落在里面的格上时自动展开。
-  const [advancedChoice, setAdvancedChoice] = useState<boolean | null>(null);
-  const advancedOpen = advancedChoice ?? advancedPaths.some((path) => (problems[path]?.length ?? 0) > 0);
-  const codeSummary = partyLanded
-    ? `编码 ${draft.registeredPartyId}`
-    : draft.partyId !== ''
-      ? `编码 ${draft.partyId}（手填）`
-      : suggestedCode !== null
-        ? `编码 ${suggestedCode}（预览）`
-        : codePending
-          ? '正在取编码'
-          : '未能读取编码，请刷新规则';
-  const advancedSummary = [
-    codeSummary,
-    draft.effectiveFrom === openedAt ? '此刻生效' : '生效时间已改',
-    draft.basis.trim() === '' ? `来源单据记「${onboardingDefaultBasis}」` : `来源单据 ${draft.basis.trim()}`,
-    ...(draft.roles.length > 0 && draft.pendingApproval ? ['合作关系先登为待确认'] : []),
-  ].join(' · ');
-
-  const stoppedNote =
-    stopped?.step === 'relationship'
-      ? `单位已登记为 ${draft.registeredPartyId}。它对 ${companyNameOf(stopped.relationship.counterparty)} 担任${labelOf(partyRoleLabels, stopped.relationship.role)}这一段没有登上，原因在下面；改好后再点保存，已登上的不会重登。`
+  const filled = materialize(now);
+  const relations = onboardingRelationshipDrafts(filled);
+  const profileItem = firstProfileOf(profile, filled, zone);
+  const types =
+    typeQuery.answer?.kind === 'outcome'
+      ? validTypes(typeQuery.answer.body.registrationNumberTypes, country, instant(filled.effectiveFrom, zone) || now)
       : null;
+  const locked = busy || !!job?.uncertain;
+  const identityLocked = locked || !!d.registeredPartyId;
+  const profileLocked = locked || d.profileSaved || !!d.registeredRelationshipIds.length || (!!job && job.step.startsWith('REL-'));
+  const canRetry = !!job?.uncertain;
+  const similar = useSimilarParties(d, profile, !job);
+  const sameName = similar.matches.find((m) => m.rank === 2);
+  const problemsAt = (unit: PartyOnboardingDraft, at: number) => {
+    const problems = creationIssues({
+      draft: unit,
+      profile,
+      companies: companies ?? [],
+      types,
+      countries,
+      relations: onboardingRelationshipDrafts(unit),
+      zone,
+      now: at,
+    });
+    if (!job && d.roles.length && d.ourCompanies?.some((id) => !candidates.includes(id))) {
+      problems['onboarding.ourCompanies'] = ['请移除已不可用的合作公司'];
+    }
+    if (!job && d.partyId && !rule?.allowManual) problems['businessParties[0].partyId'] = ['当前规则不允许手工编码，请清空后自动取号'];
+    return problems;
+  };
+  const issues = attempted ? problemsAt(filled, now) : {};
+  useEffect(() => {
+    if (!identityLocked && country && types?.length && !d.lifetimeNumbers.length) {
+      patch({ lifetimeNumbers: [{ typeCode: types.length === 1 ? types[0].typeCode : '', number: '' }] });
+    }
+  }, [identityLocked, country, types?.length, d.lifetimeNumbers.length]);
+  const showCompany = (id: string) => {
+    const c = ourCompanies?.find((row) => row.partyId === id);
+    return c ? companyCaption(c) : id;
+  };
+  const displayTime = submissionTime(now, zone);
+  function focusError(key: string) {
+    requestAnimationFrame(() => {
+      const target = root.current?.querySelector<HTMLElement>('[data-field-path="' + CSS.escape(key) + '"]');
+      if (!target) return;
+      const group = target.closest('details');
+      if (group) group.open = true;
+      target.querySelectorAll('details').forEach((s) => (s.open = true));
+      target.scrollIntoView({ block: 'center' });
+      target.querySelector<HTMLElement>('input:not(:disabled),select:not(:disabled),button:not(:disabled)')?.focus({ preventScroll: true });
+    });
+  }
 
+  async function submit(again: boolean, duplicateConfirmed = false) {
+    if (running.current || processing || !rule) return;
+    setDialog(null);
+    setError('');
+    const at = Date.now();
+    setNow(at);
+    const unit = materialize(at);
+    if (!canRetry) {
+      setAttempted(true);
+      const errors = problemsAt(unit, at);
+      const first = Object.keys(errors)[0];
+      if (first) {
+        focusError(first);
+        return;
+      }
+      if (sameName && !duplicateConfirmed) {
+        setContinueAfter(again);
+        setDialog('duplicate');
+        return;
+      }
+    }
+    const destination = window.location.hash;
+    running.current = true;
+    setBusy(true);
+    try {
+      const result = await saveCreation({ session, filled: unit, rule, zone, checkpoint: update });
+      if (!mounted.current) return;
+      if (!result.completed) {
+        rules.retry();
+        setError(result.message || '操作尚未完成，请检查后重试。');
+        return;
+      }
+      const sent = onboardingPartyDraftOf(result.completed);
+      storeCreation(storage, null);
+      onUnsavedChange(false);
+      if (again || window.location.hash !== destination) {
+        reset();
+        rules.retry();
+        addToast({ type: 'success', title: '已登记 ' + sent.name + ' · ' + sent.partyId });
+      } else onRegistered(sent);
+    } catch {
+      if (mounted.current) setError('本次结果待核实，请检查连接并重试原请求。');
+    } finally {
+      running.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+
+  if (configuring) {
+    const back = () => {
+      setConfiguring(false);
+      typeQuery.retry();
+      enabled.retry();
+    };
+    return <AddRegistrationType initialCountry={country} correcting={null} backLabel="返回新增往来单位" onBack={back} onLanded={back} />;
+  }
+  const form = { d, patch, issues, locked: identityLocked };
+  const profileProps = {
+    profile,
+    profileLocked,
+    changeProfile: (v: Partial<typeof profile>) => update({ ...session, profile: { ...profile, ...v } }),
+  };
+  const starts = instant(filled.effectiveFrom, zone);
+  const future = starts > now;
+  const disabled =
+    busy || processing || !rule || (!job && !d.partyId && !preview) || similar.pending || (!job && !!d.roles.length && !companies);
+  const summary = onboardingPlanText(filled, relations);
+  const partial = !!d.registeredPartyId;
+  const count = canRetry ? 0 : Object.keys(issues).length;
+  const resultText = (id: string, done: boolean) =>
+    done ? '已登记' : job?.step === id ? (busy ? '处理中' : job.uncertain ? '待核实' : '未完成') : '待登记';
+  const existing = d.registeredPartyId;
+  const editableCode = !!rule?.allowManual && !job;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="business-party-create-body min-h-0 flex-1 overflow-y-auto">
+      <div className="business-party-create-body min-h-0 flex-1 overflow-y-auto" ref={root} key={generation}>
         <div className="business-party-create-wrap">
-          <ProfileReadoutCard icon={Building2} title="这家单位">
-            <div className="flex flex-col gap-5">
-              <FormGroup title="这家单位" titleHidden>
-                <div className="md:col-span-2">
-                  <Field label="名称 *" path={onboardingGapPaths.name} problems={problems}>
-                    <Input
-                      value={draft.name}
-                      readOnly={identityLocked}
-                      className="type-value"
-                      placeholder="如 深圳某某跨境电商有限公司"
-                      onChange={(event) => patch({ name: event.target.value })}
-                    />
-                  </Field>
+          <div className="min-w-0 space-y-4">
+            {(recovered || storageWarning || job) && (
+              <div className="create-notice flex flex-wrap items-center gap-2" role="status">
+                {storageWarning
+                  ? '浏览器未能保存草稿，离开前请完成登记。'
+                  : job
+                    ? '已保留办理进度，请核对下方结果。'
+                    : '已恢复本账号在当前标签中的草稿。'}
+                <button type="button" disabled={busy} className="create-link" onClick={() => setDialog('discard')}>
+                  {job ? '结束本次办理' : '清空草稿'}
+                </button>
+                {existing && (
+                  <a className="create-link" href={businessPartyObjectHash(existing)}>
+                    查看单位详情
+                  </a>
+                )}
+              </div>
+            )}
+            <BasicFields
+              {...form}
+              {...profileProps}
+              preview={preview}
+              manual={editableCode || (!job && !!d.partyId)}
+              zone={zone}
+              processing={processing}
+              updateLogo={setProcessing}
+            />
+            <PartyCreateRelationships
+              {...form}
+              {...profileProps}
+              locked={locked}
+              fixed={identityLocked}
+              d={{ ...d, ourCompanies: d.ourCompanies ?? onboardingCompaniesOf(d, candidates) }}
+              companies={companies}
+              relations={relations}
+              time={displayTime}
+              now={now}
+              zone={zone}
+            />
+            <IdentityFields
+              {...form}
+              countries={countries}
+              types={types}
+              configure={() => setConfiguring(true)}
+              reload={() => {
+                enabled.retry();
+                if (country) typeQuery.retry();
+              }}
+            />
+          </div>
+          <aside className="business-party-create-similar min-w-0 space-y-4">
+            <CreateSection icon={ClipboardList} title={job ? '办理进度' : '登记预览'}>
+              <div className="space-y-2 type-body">
+                {job?.step === 'assign' && <div role="status">{busy ? '正在取号…' : '请核实取号结果'}</div>}
+                <div className="flex justify-between gap-2">
+                  <span className="text-idpxyz-breadcrumb">单位编码</span>
+                  <span className="break-all font-mono">{filled.partyId || '待获取'}</span>
                 </div>
-
-                <div className="md:col-span-2" role="group" aria-label="它是我们的">
-                  <span className={fieldLabel}>它是我们的</span>
-                  <div className="flex flex-wrap gap-2">
-                    {onboardingRoleCodes.map((code) => {
-                      const on = draft.roles.includes(code);
-                      return (
-                        <label key={code} className={chipClass(on, locked)}>
-                          <input type="checkbox" checked={on} disabled={locked} onChange={() => toggleRole(code)} />
-                          {labelOf(partyRoleLabels, code)}
-                        </label>
-                      );
-                    })}
-                  </div>
-                  <span className="mt-1 block type-body leading-5 text-idpxyz-breadcrumb">
-                    可以多选。暂时说不清就不选，先把单位登上，合作关系以后在它的页上再登。
-                  </span>
-                  {/* 选中的每个角色说一句它是什么意思、登了之后还要办什么（partyRoleHints）。 */}
-                  {draft.roles.length > 0 ? (
-                    <ul className="mt-1.5 flex flex-col gap-1 type-body leading-5 text-idpxyz-text">
-                      {onboardingRoleCodes
-                        .filter((code) => draft.roles.includes(code))
-                        .map((code) => (
-                          <li key={code}>
-                            <span className="font-medium">{labelOf(partyRoleLabels, code)}：</span>
-                            {partyRoleHints[code as PartyRoleCode]}
-                          </li>
-                        ))}
-                    </ul>
-                  ) : null}
+                <div className="flex justify-between gap-2">
+                  <span>单位档案</span>
+                  <strong>{job ? resultText('party', partial) : future ? '待生效' : d.specified ? '按指定时间' : '保存时生效'}</strong>
                 </div>
-
-                {draft.roles.length > 0 ? (
-                  <div className="md:col-span-2" role="group" aria-label="对哪家我方公司" data-field-path={onboardingGapPaths.ourCompanies}>
-                    <span className={fieldLabel}>对哪家我方公司 *</span>
-                    {ourCompanies === null ? (
-                      <p className="type-body leading-5 text-idpxyz-breadcrumb">正在读我方公司…</p>
-                    ) : candidates.length === 0 ? (
-                      <p className="type-body leading-5 text-idpxyz-breadcrumb">还没有已生效的我方公司。</p>
-                    ) : (
-                      <div className="flex flex-wrap gap-2">
-                        {candidates.map((row) => {
-                          const on = (filled.ourCompanies ?? []).includes(row.partyId);
-                          return (
-                            <label key={row.partyId} className={chipClass(on, locked)}>
-                              <input type="checkbox" checked={on} disabled={locked} onChange={() => toggleCompany(row.partyId)} />
-                              {row.partyName}
-                            </label>
-                          );
-                        })}
-                      </div>
-                    )}
-                    <Problems lines={problems[onboardingGapPaths.ourCompanies]} />
+                {(d.specified || job) && (
+                  <div className="text-right type-caption text-idpxyz-breadcrumb">
+                    {wallTimeTextOf(filled.effectiveFrom)} · {zone}
                   </div>
-                ) : null}
-              </FormGroup>
-
-              <AdvancedGroup open={advancedOpen} onToggle={() => setAdvancedChoice(!advancedOpen)} summary={advancedSummary}>
-                <Field label="编码" path={onboardingGapPaths.partyId} problems={problems}>
-                  <Input
-                    value={partyLanded ? draft.registeredPartyId : draft.partyId}
-                    readOnly={identityLocked || !code.rule?.allowManual}
-                    className="font-mono type-value"
-                    placeholder={suggestedCode ?? (codePending ? '读取编码规则…' : '暂无预览')}
-                    onChange={(event) => patch({ partyId: event.target.value })}
-                  />
-                  <span className="mt-1 block type-body text-idpxyz-breadcrumb">
-                    {code.rule?.allowManual ? '留空时自动取号。登记后编码固定。' : '保存时自动取号。'}
-                  </span>
-                </Field>
-
-                <WallTimeField
-                  label="生效时间"
-                  path={onboardingGapPaths.effectiveFrom}
-                  problems={problems}
-                  value={draft.effectiveFrom}
-                  locked={identityLocked}
-                  timeZone={timeZone}
-                  onChange={(effectiveFrom) => patch({ effectiveFrom })}
-                  note="预填的是打开这张表单的时刻；合作关系从同一刻开始。填未来的时间就先显示为待生效。"
-                />
-
-                <Field label="来源单据" path="businessParties[0].basis" problems={problems}>
-                  <Input
-                    value={draft.basis}
-                    readOnly={identityLocked}
-                    className="font-mono type-value"
-                    placeholder={`合同编号、邮件或审批单号；不填记「${onboardingDefaultBasis}」`}
-                    onChange={(event) => patch({ basis: event.target.value })}
-                  />
-                </Field>
-
-                {draft.roles.length > 0 ? (
-                  <label className="flex items-start gap-2 type-value text-idpxyz-text">
-                    <input
-                      type="checkbox"
-                      className="mt-1"
-                      checked={draft.pendingApproval}
-                      disabled={locked}
-                      onChange={(event) => patch({ pendingApproval: event.target.checked })}
-                    />
-                    <span>
-                      合作关系先登为待确认
-                      <span className="block type-body leading-5 text-idpxyz-breadcrumb">
-                        不勾则保存后立即生效；要等内部批准的勾上，批准后在「合作关系」里确认。
+                )}
+                {profileItem && (
+                  <div className="flex justify-between gap-2">
+                    <span>首版资料</span>
+                    <span>{job ? resultText('profile', d.profileSaved) : '同步登记'}</span>
+                  </div>
+                )}
+                <div className="border-t border-idpxyz-border pt-3">{summary}</div>
+                {relations.map((r) => {
+                  const done = d.registeredRelationshipIds.includes(r.relationshipId);
+                  const phase = relationshipPhase(r, now, zone);
+                  return (
+                    <div className="flex justify-between gap-2" key={r.relationshipId}>
+                      <span className="min-w-0 break-words">
+                        {showCompany(r.counterparty)} · {labelOf(partyRoleLabels, r.role)}
                       </span>
-                    </span>
-                  </label>
-                ) : null}
-              </AdvancedGroup>
-            </div>
-          </ProfileReadoutCard>
-
-          {/* 在文档里紧跟第一张卡：只有一列时它就在人正在填的名称下面；宽处由样式表挪到右边一栏。 */}
-          <BusinessPartySimilarParties name={draft.name} partyId={draft.partyId} className="business-party-create-similar" />
-
-          <ProfileReadoutCard icon={Receipt} title="识别信息" extra="选填，以后可以用「更正名称与注册号」补">
-            <div className="flex flex-col gap-5">
-              <FormGroup
-                title="识别信息（选填）"
-                titleHidden
-                description="注册号用来认出同一家公司有没有被登过两次；外部系统编码用来与财务等系统对上。"
-              >
-                <BusinessPartyIdentificationFields draft={draft} patch={patch} problems={problems} locked={identityLocked} />
-              </FormGroup>
-            </div>
-          </ProfileReadoutCard>
-
-          <p className="type-body leading-5 text-idpxyz-breadcrumb">
-            联系人、地址、开票资料与收款账户不在这里填：保存后会打开这家单位，在它的页上补。
-          </p>
+                      <span className="inline-flex shrink-0 items-center gap-1 type-caption">
+                        {done && <CheckCircle2 size={13} aria-hidden />}
+                        {job ? resultText(r.relationshipId, done) : phase}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </CreateSection>
+            {!job && <BusinessPartySimilarParties result={similar} />}
+            <p className="type-caption leading-5 text-idpxyz-breadcrumb">建档后可在单位详情补充联系人、地址、开票及收款资料。</p>
+          </aside>
         </div>
       </div>
-
       <footer className="business-party-create-footer shrink-0 border-t border-idpxyz-border bg-idpxyz-bg">
-        <div className="business-party-create-footer-inner flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div className="min-w-0 flex-1 type-body">
-            {stoppedNote ? <p className="leading-5 text-idpxyz-text">{stoppedNote}</p> : null}
-            <CodeIssue code={code} />
-            <RegistrationAnswerNote state={form.state} owner={info.owner} outcomeLabels={partyIdentityOutcomeLabels} problemNote={problemNote} />
-            {form.state.kind === 'idle' ? <p className="leading-5 text-idpxyz-breadcrumb">{onboardingPlanText(filled, companyNameOf)}</p> : null}
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {partyLanded ? (
-              <Button variant="outline" disabled={locked} onClick={() => finish(filled)}>
-                先去看这家单位
-              </Button>
+        <div className="business-party-create-footer-inner flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1 type-body" aria-live="polite">
+            {!rule || (!preview && !d.partyId) ? (
+              <div>
+                编号规则暂不可用{' '}
+                <button type="button" className="create-link" onClick={rules.retry}>
+                  重新加载
+                </button>
+              </div>
+            ) : error ? (
+              <div role="alert" className="text-idpxyz-danger">
+                {partial ? '单位已登记，仍有未完成项。' : ''}
+                {error}
+              </div>
+            ) : count ? (
+              <button type="button" className="text-left text-idpxyz-danger" onClick={() => focusError(Object.keys(issues)[0])}>
+                请检查 {count} 项 · {Object.values(issues)[0][0]}
+              </button>
             ) : (
-              <Button variant="outline" disabled={locked} onClick={onCancel}>
-                取消
+              <span className="text-idpxyz-breadcrumb">
+                {busy
+                  ? '正在核对并登记…'
+                  : job
+                    ? '已完成的步骤将保留'
+                    : future
+                      ? '单位待生效 · ' + wallTimeTextOf(filled.effectiveFrom) + ' · ' + summary
+                      : summary}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" disabled={busy || processing} onClick={() => leaveCreation.current?.()}>
+              {partial ? '稍后继续' : '取消'}
+            </Button>
+            {!job && (
+              <Button variant="outline" disabled={disabled} onClick={() => void submit(true)}>
+                保存并继续新增
               </Button>
             )}
-            <Button variant="default" className={primaryActionClass} onClick={save} disabled={locked || !form.canSend || (!partyLanded && (!code.rule || (!!draft.partyId && !code.rule.allowManual)))}>
-              {locked ? '保存中…' : '保存'}
+            <Button className={primaryActionClass} disabled={disabled} onClick={() => void submit(false)}>
+              {busy ? (
+                '处理中…'
+              ) : job ? (
+                <>
+                  <RotateCw size={14} aria-hidden />
+                  {canRetry ? '核实并继续' : '重试未完成项'}
+                </>
+              ) : (
+                '保存并查看'
+              )}
             </Button>
           </div>
         </div>
       </footer>
+      <ConfirmDialog
+        open={dialog !== null}
+        renderFooter={confirmDialogFooter}
+        tone="warning"
+        title={
+          dialog === 'duplicate'
+            ? '确认是不同单位？'
+            : dialog === 'discard'
+              ? job
+                ? '结束本次办理？'
+                : '清空草稿？'
+              : job
+                ? '保留进度并离开？'
+                : '离开新增页？'
+        }
+        message={
+          dialog === 'duplicate'
+            ? '名录中已有同名单位 ' + (sameName?.row.partyId ?? '') + '。如为同一单位，请在已有单位下添加合作关系。'
+            : job
+              ? dialog === 'discard'
+                ? '已取出的编码和已完成的登记不会撤销。请先核对结果，结束后未完成的项目需在单位详情中处理。'
+                : '已完成的登记不会撤销。在本浏览器标签中 24 小时内可继续办理。'
+              : '尚未提交的输入将被清除。'
+        }
+        confirmLabel={
+          dialog === 'duplicate' ? '确认新建' : dialog === 'discard' ? (job ? '结束办理' : '清空') : job ? '保留并离开' : '离开'
+        }
+        cancelLabel="继续填写"
+        onCancel={() => setDialog(null)}
+        onConfirm={() => {
+          if (dialog === 'duplicate') void submit(continueAfter, true);
+          else if (dialog === 'discard') reset();
+          else {
+            if (!job) storeCreation(storage, null);
+            onCancel();
+          }
+        }}
+      />
     </div>
   );
 }

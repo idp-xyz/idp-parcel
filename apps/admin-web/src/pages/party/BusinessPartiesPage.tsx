@@ -290,7 +290,7 @@ const registerActionLabels: Record<BusinessPartyRegister, string> = {
 const registerHeadings: Record<RegisterPageBook, { title: string; subtitle: string }> = {
   'business-party': {
     title: '新增往来单位',
-    subtitle: '填名称，选它是我们的客户还是供应商；编码自动生成，保存后立即生效',
+    subtitle: '登记单位基本信息，并按需建立合作关系。',
   },
   'identity-deactivation': {
     title: '停用',
@@ -336,9 +336,8 @@ function roleCountsText(counts: readonly RoleCount[], answered: boolean): string
 function RegisterForms({
   register,
   parties,
-  knownParties,
+  leaveCreation,
   ourCompanies,
-  knownRelationships,
   onPartyRegistered,
   onDeactivated,
   preset,
@@ -348,10 +347,9 @@ function RegisterForms({
   register: RegisterPageBook;
   /** 页面持有的参与方列表答案：停用表单参与方那一册取它，不另读（票 13 第 5 条）。 */
   parties: ApiResult<BusinessPartyListResponseBody> | null;
-  knownParties: readonly BusinessPartyRecord[] | null;
-  /** 新增往来单位那张表单一并登合作关系要的两样：我方公司的候选、已用的关系编号。 */
+  leaveCreation: MutableRefObject<(() => void) | null>;
+  /** 建立合作关系时可选择的我方公司。 */
   ourCompanies: readonly BusinessPartyRecord[] | null;
-  knownRelationships: readonly PartyRelationshipRecord[] | null;
   /** 登记表单落册后的回调，带着登记成的那一笔；页面据它重取并选中刚登的那一行。 */
   onPartyRegistered: (sent: BusinessPartyDraft | null) => void;
   onDeactivated: () => void;
@@ -367,9 +365,8 @@ function RegisterForms({
       {seen('business-party') ? (
         <div className={register === 'business-party' ? 'contents' : 'hidden'}>
           <BusinessPartyRegistrationForm
-            knownParties={knownParties}
+            leaveCreation={leaveCreation}
             ourCompanies={ourCompanies}
-            knownRelationships={knownRelationships}
             onRegistered={onPartyRegistered}
             onUnsavedChange={reportUnsaved['business-party']}
             onCancel={onCancelPartyRegistration}
@@ -848,7 +845,12 @@ export function BusinessPartiesPage() {
   const closeRelationshipForm = () => {
     if (relationshipRegisterAddress) leaveRegister();
   };
-  const requestLeaveRegister = () => (anyUnsaved ? setConfirmingLeave(true) : leaveRegister());
+  const leaveCreation = useRef<(() => void) | null>(null);
+  const requestLeaveRegister = () => {
+    if (registerPage === 'business-party' && leaveCreation.current) return leaveCreation.current();
+    if (anyUnsaved) setConfirmingLeave(true);
+    else leaveRegister();
+  };
   // 登完就去看结果（票 business-party-ux/06）：回列表、选中刚登的那一行，右栏随之打开。离开登记视图会把表单连它的答复区一起
   // 卸掉，所以先报一句 toast，成功不至于没有任何文字反馈。地址用替换而不是后退——后退会带回进登记视图之前那一条地址上的
   // 检索词，刚登的那一行可能正被它筛掉；状态与类型筛选同理由 selectRegistered 清掉。别的表单还有没提交的输入时不自动离开
@@ -866,6 +868,7 @@ export function BusinessPartiesPage() {
     selectRegistered?.();
   };
   const onPartyRegistered = (sent: BusinessPartyDraft | null) => {
+    ourCompanyParties.retry();
     parties.retry();
     // 新增往来单位那张表单一并登了合作关系：关系册也重取，新单位的页上才立刻看得见那几段。
     relationships.retry();
@@ -878,7 +881,14 @@ export function BusinessPartiesPage() {
           setStatus('ALL');
           setType('ALL');
           setService('ALL'); setExtra(emptyDirectoryFilters);
-          setSelectedParty(sent.partyId);
+          setSelectedParty(null);
+          const target = businessPartyObjectHash(sent.partyId);
+          // 先让名录标签退出登记态，再按编码打开独立详情，不依赖排序或分页。
+          window.setTimeout(() => {
+            if (businessPartiesViewOf(window.location.hash).kind === 'list' && window.location.hash.startsWith('#/business-parties')) {
+              window.location.hash = target;
+            }
+          }, 0);
         }),
     );
   };
@@ -1019,6 +1029,7 @@ export function BusinessPartiesPage() {
       <BusinessPartyDetailPage
         partyId={view.partyId}
         row={row}
+        addRelationship={new URLSearchParams(hash.split('?')[1]).get('addRelationship')==='1'}
         objectAnswer={object.answer}
         listAnswer={parties.answer}
         retry={object.retry}
@@ -1060,14 +1071,13 @@ export function BusinessPartiesPage() {
         <RegisterForms
           register={registerPage}
           parties={parties.answer}
-          knownParties={knownParties}
+          leaveCreation={leaveCreation}
           ourCompanies={knownOurCompanies}
-          knownRelationships={knownRelationships}
           onPartyRegistered={onPartyRegistered}
           onDeactivated={parties.retry}
           preset={preset}
           reportUnsaved={reportUnsaved}
-          onCancelPartyRegistration={requestLeaveRegister}
+          onCancelPartyRegistration={leaveRegister}
         />
         <ConfirmDialog
           renderFooter={confirmDialogFooter}

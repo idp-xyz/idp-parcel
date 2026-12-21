@@ -35,6 +35,7 @@ func init() {
 				method: http.MethodGet, face: registryWriteFace(), probe: "/commercial-publication-vocabularies?kind=ACCEPTANCE_RULE_PACKAGE",
 			},
 			"/commercial-business-party-registrations":               {method: http.MethodPost, face: registryWriteFace()},
+			"/commercial-business-party-previews":                    {method: http.MethodPost, face: registryWriteFace()},
 			"/commercial-legal-entity-registrations":                 {method: http.MethodPost, face: registryWriteFace()},
 			"/commercial-customer-account-registrations":             {method: http.MethodPost, face: registryWriteFace()},
 			"/commercial-party-relationship-registrations":           {method: http.MethodPost, face: registryWriteFace()},
@@ -105,6 +106,7 @@ func init() {
 				// 身份族四类登记加停用挂操作者渠道的登记册 Intake（ADR-0100 决定四，票 operator-channel/04）：租户取认证出的身份，
 				// 写开关换不了这几行（ADR-0150 决定三）。
 				{Pattern: "/commercial-business-party-registrations", Handler: commercialhttp.NewRegisterBusinessPartyEndpoint(channels.operatorRegistries.commercial, wiring.partyIdentityRegistration)},
+				{Pattern: "/commercial-business-party-previews", Handler: commercialhttp.NewPreviewBusinessPartyEndpoint(channels.operatorRegistries.commercial, wiring.partyIdentityRegistration)},
 				{Pattern: "/commercial-legal-entity-registrations", Handler: commercialhttp.NewRegisterLegalEntityEndpoint(channels.operatorRegistries.commercial, wiring.partyIdentityRegistration)},
 				{Pattern: "/commercial-customer-account-registrations", Handler: commercialhttp.NewRegisterCustomerAccountEndpoint(channels.operatorRegistries.commercial, wiring.partyIdentityRegistration)},
 				{Pattern: "/commercial-party-relationship-registrations", Handler: commercialhttp.NewRegisterPartyRelationshipEndpoint(channels.operatorRegistries.commercial, wiring.partyIdentityRegistration)},

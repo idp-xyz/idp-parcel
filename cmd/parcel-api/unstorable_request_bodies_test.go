@@ -437,6 +437,7 @@ func TestUnstorableBodiesNeverReachTheRegistersAgainstARealDatabase(t *testing.T
 	sources := endpointSources{db: db, documentNumbers: documentNumberingComponents(t, db)}
 	channels := endpointChannels{operatorRegistries: operatorRegistriesForRegistryWriter(t)}
 	wanted := map[string]bool{
+		"/commercial-business-party-previews":                                  true,
 		"/commercial-business-party-registrations":                             true,
 		"/visibility-catalogue-milestone-mapping-registrations":                true,
 		"/network-catalog-node-registrations":                                  true,

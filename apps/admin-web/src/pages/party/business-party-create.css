@@ -1,66 +1,141 @@
-/* 「新增往来单位」登记视图的排法（票 business-party-redesign/11）：左边一列表单，右边一栏「名录里相近的单位」，底部一条
-   固定的动作条。按正文区此刻的宽度定，不按视口——侧栏可以拖宽，同一个视口下正文区的宽并不固定。 */
+/* 名录侧栏可调宽，布局以可用正文宽度为准。识别信息始终占满表单一行。 */
 .business-party-create-body {
   container: business-party-create / inline-size;
-  padding: 16px 24px 24px;
-  /* 与底部动作条一样留出滚动条的位置：两边可用的宽度相同，表单的左缘、右栏的右缘才与动作条里文字、按钮的左右缘在同一条
-     竖线上。 */
+  padding: 16px clamp(12px, 2vw, 28px) 24px;
   scrollbar-gutter: stable;
 }
 
-/* 行与行之间的空隙用各块自己的下外边距，不用 row-gap：宽处右栏跨着很多行（见下），多出来的空行高为零，有 row-gap 的话每
-   一条空行还要占一份间隙，表单底下会多出一截空白。 */
 .business-party-create-wrap {
   display: grid;
-  grid-template-columns: minmax(0, 720px);
+  grid-template-columns: minmax(0, 810px);
   justify-content: center;
   align-items: start;
+  gap: 16px;
+  color: var(--idpxyz-text);
 }
 
-.business-party-create-wrap > * {
-  grid-column: 1;
-  margin-bottom: 12px;
+.business-party-create-footer {
+  padding: 12px clamp(12px, 2vw, 28px);
+  scrollbar-gutter: stable;
+  overflow-y: auto;
+  max-height: 38%;
 }
 
-.business-party-create-wrap > *:last-child {
-  margin-bottom: 0;
+.business-party-create-footer-inner {
+  max-width: 1190px;
+  margin: auto;
 }
-
-/* 相近单位那一栏在文档里排在「单位身份」那张卡的后面：窄处只有一列，它就紧跟在人正在填的名称与编码下面，不沉到表单底下；
-   宽处挪到第二列、从头一行跨到底，滚动时粘在正文区顶上。跨的行数只要比左边一列的块数多就行，多出来的行是空的。 */
-@container business-party-create (min-width: 900px) {
-  .business-party-create-wrap {
-    grid-template-columns: minmax(0, 720px) clamp(260px, 28cqi, 360px);
-    column-gap: 16px;
+.business-party-create-body .create-section {
+  @apply min-w-0 rounded-lg border border-idpxyz-border bg-idpxyz-bg type-body;
+  container: party-create-section / inline-size;
+}
+.business-party-create-body .create-check,
+.business-party-create-body .create-company {
+  @apply inline-flex cursor-pointer items-center gap-2 rounded-md border border-idpxyz-border bg-idpxyz-bg px-2.5 py-1.5;
+}
+.business-party-create-body .create-check label {
+  @apply inline-flex cursor-pointer items-center gap-2;
+}
+.business-party-create-body .create-company {
+  @apply min-w-0 py-2;
+}
+.business-party-create-body :is(.create-check, .create-company):has(input:checked) {
+  @apply border-idpxyz-accent bg-idpxyz-activeItem;
+}
+.business-party-create-body :is(.create-company, .create-check):has(input:focus-visible) {
+  outline: 2px solid var(--idpxyz-accent);
+  outline-offset: -2px;
+}
+.business-party-create-body .create-matrix :is(th, td) {
+  @apply px-3 py-2;
+}
+.business-party-create-body .create-matrix :is(th) {
+  @apply font-medium text-idpxyz-breadcrumb;
+}
+.business-party-create-body .create-matrix thead {
+  @apply bg-idpxyz-sidebar;
+}
+.business-party-create-body .create-matrix tbody tr {
+  @apply border-t border-idpxyz-border;
+}
+.business-party-create-body .create-relation {
+  @apply rounded-md border border-idpxyz-border px-3 py-2;
+}
+.business-party-create-body .create-more > summary {
+  list-style: none;
+}
+.business-party-create-body .create-more > summary::-webkit-details-marker {
+  display: none;
+}
+.business-party-create-body .create-more:not([open]) > summary > svg {
+  transform: rotate(-90deg);
+}
+.business-party-create-body .create-notice {
+  @apply rounded-md border border-idpxyz-border bg-idpxyz-sidebar p-3 type-body;
+}
+.business-party-create-body .create-link,
+.business-party-create-footer .create-link {
+  @apply type-body text-idpxyz-accent hover:underline;
+}
+.business-party-create-body .create-remove {
+  @apply inline-flex h-8 w-8 items-center justify-center rounded-md text-idpxyz-breadcrumb hover:bg-idpxyz-hover hover:text-idpxyz-danger;
+}
+.business-party-create-body input:not([type='checkbox'], [type='radio'], [type='file']),
+.business-party-create-body select {
+  min-width: 0;
+  width: 100%;
+}
+.business-party-create-body :is(.create-columns, .create-numbers, .create-refs) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.business-party-create-body :is(.create-numbers, .create-refs) {
+  align-items: end;
+}
+.business-party-create-body :is(.create-numbers, .create-refs) > button {
+  justify-self: end;
+}
+@container party-create-section (min-width: 520px) {
+  .business-party-create-body .create-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-
+  .business-party-create-body .create-numbers {
+    grid-template-columns: minmax(0, 2fr) minmax(240px, 3fr) 32px;
+  }
+  .business-party-create-body .create-refs {
+    grid-template-columns: minmax(0, 1fr) minmax(120px, 1fr) minmax(180px, 1.45fr) 32px;
+  }
+}
+@container business-party-create (min-width: 905px) {
+  .business-party-create-wrap {
+    grid-template-columns: minmax(0, 810px) clamp(270px, 28cqi, 364px);
+  }
   .business-party-create-similar {
-    grid-column: 2;
-    grid-row: 1 / span 24;
-    margin-bottom: 0;
-    /* top 取 0：粘住的参照是正文区去掉内边距之后的那一块，取 0 时这一栏的上缘就停在内边距的下沿，与不滚时同一条线。
-       取成内边距那么多的话，它不滚时就比左边第一块低一截（实测于 Chromium）。 */
     position: sticky;
     top: 0;
+    max-height: calc(100dvh - 242px);
+    overflow-y: auto;
   }
 }
-
-/* 动作条自己不滚：overflow 设成 hidden 只为让 scrollbar-gutter 在它身上生效（留位置的规则只对会裁溢出的盒子起作用）。 */
-.business-party-create-footer {
-  container: business-party-create-footer / inline-size;
-  padding: 12px 24px;
-  overflow: hidden;
-  scrollbar-gutter: stable;
-}
-
-/* 动作条里的内容与正文同宽：只有一列时是表单那一列，两列时算上右栏与间隙。 */
-.business-party-create-footer-inner {
-  max-width: 720px;
-  margin: 0 auto;
-}
-
-@container business-party-create-footer (min-width: 900px) {
-  .business-party-create-footer-inner {
-    max-width: calc(720px + 16px + clamp(260px, 28cqi, 360px));
+@container business-party-create (max-width: 904px) {
+  .business-party-create-wrap > div:first-child,
+  .business-party-create-similar {
+    display: contents;
+  }
+  .business-party-create-similar > section:nth-child(2) {
+    order: 2;
+  }
+  .business-party-create-wrap > div:first-child > section:nth-of-type(2) {
+    order: 3;
+  }
+  .business-party-create-wrap > div:first-child > section:nth-of-type(3) {
+    order: 4;
+  }
+  .business-party-create-similar > section:first-child {
+    order: 5;
+  }
+  .business-party-create-similar > p {
+    order: 6;
   }
 }

@@ -596,7 +596,7 @@ function CustomForm({ correcting, onLanded, initialCountry = '' }: { initialCoun
   );
 }
 
-export function AddRegistrationType({ correcting, onBack, onLanded, initialCountry = '' }: { initialCountry?: string; correcting: RegistrationNumberTypeRecord | null; onBack: () => void; onLanded: () => void }) {
+export function AddRegistrationType({ correcting, onBack, onLanded, initialCountry = '', backLabel }: { backLabel?: string; initialCountry?: string; correcting: RegistrationNumberTypeRecord | null; onBack: () => void; onLanded: () => void }) {
   const [references, setReferences] = useState<ApiResult<RegistrationNumberTypeReferenceListResponseBody> | null>(null);
   useEffect(() => {
     if (correcting) return;
@@ -624,12 +624,12 @@ export function AddRegistrationType({ correcting, onBack, onLanded, initialCount
     );
   }
   return (
-    <RegisterView backLabel={initialCountry ? "返回公司主体" : "返回列表"} title="添加注册号类型" onBack={onBack}>
+    <RegisterView backLabel={backLabel ?? (initialCountry ? "返回公司主体" : "返回列表")} title="添加注册号类型" onBack={onBack}>
       <div className="flex flex-1 flex-col gap-4 overflow-auto p-4">
         <section className={card}>
           <h2 className="type-value font-semibold text-idpxyz-textBright">从产品参考表采用</h2>
           <p className="type-body text-idpxyz-textMuted">
-            {initialCountry ? '请选择公司注册号类型，税号在公司资料中登记。' : '选择国家或地区，勾选适用的注册号或税号类型，名称和格式由参考表提供。'}
+            {initialCountry ? '请选择身份注册号类型，税号在资料中登记。' : '选择国家或地区，勾选适用的注册号或税号类型，名称和格式由参考表提供。'}
           </p>
           <AdoptForm initialCountry={initialCountry} references={references} onLanded={onLanded} />
         </section>
