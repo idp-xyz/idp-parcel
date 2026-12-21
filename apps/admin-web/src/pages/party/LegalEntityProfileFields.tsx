@@ -55,6 +55,7 @@ export function LegalEntityProfileFields({
   locked,
   onLeave,
   groups,
+  initialOpenRow,
   hideTitleOf,
   registeredAddressOptional = false,
   taxNumberCountry,
@@ -69,6 +70,7 @@ export function LegalEntityProfileFields({
   onLeave: (href: string) => void;
   /** 只渲染这几组（分区抽屉，票 company-subject-section-edit/01）；不给渲染全部。 */
   groups?: readonly ProfileFieldGroupId[];
+  initialOpenRow?: number;
   /** 这几组不画自己的标题：调用方已经把同一个标题摆成了卡头（往来单位的编辑态），再画一遍就是上下两行同一个词。 */
   hideTitleOf?: readonly ProfileFieldGroupId[];
   /**
@@ -105,8 +107,8 @@ export function LegalEntityProfileFields({
   // 收款账户与联系人平时每行收成一行摘要（ProfileFormRow）；缺必填或被点了问题的行一直开着。新添的行先点开——
   // 它多半也缺必填、本来就开着，记这一笔是为了填完必填之后不在人手底下自己收起来。
   const openBankRows = useOpenRows();
-  const openContactRows = useOpenRows();
-  const openTaxRows = useOpenRows();
+  const openContactRows = useOpenRows(initialOpenRow);
+  const openTaxRows = useOpenRows(initialOpenRow);
   const setTaxNumber = (index: number, change: Partial<LegalEntityProfileDraft['taxNumbers'][number]>) =>
     patch({ taxNumbers: draft.taxNumbers.map((item, at) => (at === index ? { ...item, ...change } : item)) });
   return (
@@ -622,7 +624,10 @@ export function LegalEntityProfileFields({
                         {label}
                       </label>
                       {selected ? (
-                        <label className="flex items-center gap-1 text-idpxyz-breadcrumb">
+                        <label
+                          className="flex items-center gap-1 text-idpxyz-breadcrumb"
+                          data-field-path={`profiles[0].contacts[${index}].primaryFor.${purpose}`}
+                        >
                           <input
                             type="checkbox"
                             aria-label={`联系人 ${index + 1} ${label}主要联系人`}

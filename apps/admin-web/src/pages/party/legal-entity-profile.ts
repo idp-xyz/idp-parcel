@@ -6,6 +6,7 @@
 // 一律送上去让服务端答。本地只多一类「必填未填」的编码层提示（legalEntityProfileMissingFields），那是在说格空着，不是在判
 // 领域规则。载荷镜像受控 CLI `register-legal-entity-profiles` 的一项、不带租户格——理由同法人登记表单（legal-entity-form.ts 文件头）。
 
+import type { ProfileEditRequest } from './legal-entity-profile-sections';
 import { validityNote, validityReminders } from './license-validity';
 import type {
   ContactPurpose,
@@ -723,25 +724,61 @@ export function legalEntityContactCountOf(resolution: LegalEntityProfileResoluti
   return undefined;
 }
 
+export interface ProfileMaintenanceNote {
+  kind: 'expired' | 'soon' | 'representative' | 'bank' | 'contact' | 'primary';
+  title: string;
+  detail?: string;
+  action: '核对' | '补充' | '添加' | '指定';
+  edit: ProfileEditRequest;
+}
+
 export function profileMaintenanceNotes(
   content: LegalEntityProfileContent,
   /** 给了今天的日历日才提证照到期；typeNameOf 把类型码译成目录里的名字，不给按码显。 */
   validity?: { today: string; typeNameOf?: (row: TaxRegistrationNumberRecord) => string },
-): string[] {
-  const notes: string[] = [];
+): ProfileMaintenanceNote[] {
+  const notes: ProfileMaintenanceNote[] = [];
   if (validity) {
     for (const { row, state } of validityReminders(content.taxRegistrationNumbers, validity.today)) {
-      notes.push(`${validity.typeNameOf?.(row) ?? row.typeCode} ${row.number} ${validityNote(state)}（有效期至 ${row.validUntil}）`);
+      // 提醒按到期日排序，编辑表单仍用原登记顺序。
+      const index = content.taxRegistrationNumbers.indexOf(row);
+      notes.push({
+        kind: state.kind,
+        title: `${validity.typeNameOf?.(row) ?? row.typeCode} · ${validityNote(state)}`,
+        detail: `${row.number}\n有效期至 ${row.validUntil}`,
+        action: '核对',
+        edit: { section: 'invoicing', focus: { row: index, path: `profiles[0].taxRegistrationNumbers[${index}].validUntil` } },
+      });
     }
   }
-  if (!content.representative) notes.push('未填写法定代表人或负责人');
-  // 只在有开票抬头时提：没有开票资料的那一版本来就开不了票，再说印不出账户是重复的话。
-  if (content.invoicingRegistered && !content.bankAccounts?.length) notes.push('未登记收款账户，单据将不显示收款信息');
-  if (!content.contacts.some((row) => row.email || row.phone || row.socialAccounts?.length)) notes.push('未填写联系人联系方式');
+  if (!content.representative) {
+    notes.push({
+      kind: 'representative', title: '法定代表人或负责人', action: '补充',
+      edit: { section: 'representativeAndAddresses', focus: { path: 'profiles[0].representative' } },
+    });
+  }
+  if (content.invoicingRegistered && !content.bankAccounts?.length) {
+    notes.push({
+      kind: 'bank', title: '收款账户', detail: '未登记时，单据不显示收款信息。', action: '添加',
+      edit: { section: 'bankAccounts', addRow: true },
+    });
+  }
+  if (!content.contacts.length) {
+    notes.push({ kind: 'contact', title: '业务联系人', action: '添加', edit: { section: 'contacts', addRow: true } });
+  } else if (!content.contacts.some((row) => row.email || row.phone || row.socialAccounts?.length)) {
+    notes.push({
+      kind: 'contact', title: '联系人信息', detail: '可填写电话、邮箱或社交账号。', action: '补充',
+      edit: { section: 'contacts', focus: { row: 0, path: 'profiles[0].contacts[0].email' } },
+    });
+  }
   const purposes = new Set(content.contacts.flatMap((row) => row.purposes ?? []));
   for (const purpose of purposes) {
-    if (!content.contacts.some((row) => row.primaryFor?.includes(purpose)))
-      notes.push(`${contactPurposeLabels[purpose] ?? purpose}主要联系人未指定`);
+    if (content.contacts.some((row) => row.primaryFor?.includes(purpose))) continue;
+    const index = content.contacts.findIndex((row) => row.purposes?.includes(purpose));
+    notes.push({
+      kind: 'primary', title: `${contactPurposeLabels[purpose] ?? purpose}主要联系人`, action: '指定',
+      edit: { section: 'contacts', focus: { row: index, path: `profiles[0].contacts[${index}].primaryFor.${purpose}` } },
+    });
   }
   return notes;
 }

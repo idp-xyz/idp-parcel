@@ -40,7 +40,7 @@ test('社交账号带入再保存保全且不共享可变资料，部分输入�
   const problems = legalEntityProfileLocalProblems(broken, 'UTC');
   equal(problems['profiles[0].contacts[0].socialAccounts[0]']?.length, 1);
   equal(problems['profiles[0].contacts[0].socialAccounts[2]']?.length, 1);
-  equal(profileMaintenanceNotes(source).some(note => note.includes('未填写联系人联系方式')), false);
+  equal(profileMaintenanceNotes(source).some((note) => note.kind === 'contact'), false);
 });
 
 test('联系人计数区分真实零人、没有可读资料与开票不全', () => {
@@ -86,7 +86,7 @@ test('扩展资料带入和再保存保全内容，但不沿用旧登记决定',
   deepEqual(payload.correspondenceAddress, source.correspondenceAddress);
   content.contacts[0].primaryFor!.push('BUSINESS');
   equal(source.contacts[0].primaryFor!.length, 1);
-  deepEqual(profileMaintenanceNotes(source), ['未登记收款账户，单据将不显示收款信息', '商务主要联系人未指定']);
+  deepEqual(profileMaintenanceNotes(source).map((note) => note.title), ['收款账户', '商务主要联系人']);
 });
 
 test('扩展可选格不产生默认值；半填和主要联系人冲突明确报告', () => {
@@ -218,6 +218,28 @@ function revision(over: Partial<LegalEntityProfileRevisionRecord>): LegalEntityP
     ...over,
   };
 }
+
+test('资料建议定位已有联系人和对应分工，只有无人时才新增联系人', () => {
+  deepEqual(profileMaintenanceNotes(revision({})).map((note) => note.edit), [
+    { section: 'representativeAndAddresses', focus: { path: 'profiles[0].representative' } },
+    { section: 'contacts', addRow: true },
+  ]);
+  const source = revision({
+    representative: { kind: 'RESPONSIBLE_PERSON', name: 'SYN' },
+    contacts: [
+      { name: 'SYN-A', purposes: ['FINANCE'], primaryFor: ['FINANCE'] },
+      { name: 'SYN-B', purposes: ['BUSINESS'] },
+      { name: 'SYN-C', purposes: ['BUSINESS'] },
+    ],
+  });
+  deepEqual(profileMaintenanceNotes(source).map((note) => [note.title, note.edit]), [
+    ['联系人信息', { section: 'contacts', focus: { row: 0, path: 'profiles[0].contacts[0].email' } }],
+    ['商务主要联系人', { section: 'contacts', focus: { row: 1, path: 'profiles[0].contacts[1].primaryFor.BUSINESS' } }],
+  ]);
+  source.contacts[2].phone = 'SYN-01';
+  source.contacts[2].primaryFor = ['BUSINESS'];
+  deepEqual(profileMaintenanceNotes(source), []);
+});
 
 // Covers: 修订号建议取已登资料修订的最新一笔 + 1；读不到（null）或没有为 1。
 test('修订号建议', () => {
@@ -478,9 +500,18 @@ test('收款账户：带入与再保存保全、缺项按格点名、重复先�
   );
   deepEqual(duplicated, { 'profiles[0].bankAccounts[2]': ['此币种与账号已经填写'] });
 
-  equal(profileMaintenanceNotes(source).some((note) => note.includes('收款账户')), false);
-  deepEqual(profileMaintenanceNotes(revision({ invoicingRegistered: true, invoiceTitle: 'SYN 抬头', representative: { kind: 'LEGAL_REPRESENTATIVE', name: 'SYN' }, contacts: [{ name: 'SYN', email: 'a@example.invalid' }] })), ['未登记收款账户，单据将不显示收款信息']);
-  equal(profileMaintenanceNotes(revision({})).some((note) => note.includes('收款账户')), false);
+  equal(profileMaintenanceNotes(source).some((note) => note.kind === 'bank'), false);
+  const bankOnly = revision({
+    invoicingRegistered: true, invoiceTitle: 'SYN 抬头',
+    representative: { kind: 'LEGAL_REPRESENTATIVE', name: 'SYN' },
+    contacts: [{ name: 'SYN', email: 'a@example.invalid' }],
+  });
+  deepEqual(profileMaintenanceNotes(bankOnly), [{
+    kind: 'bank', title: '收款账户', detail: '未登记时，单据不显示收款信息。', action: '添加',
+    edit: { section: 'bankAccounts', addRow: true },
+  }]);
+  deepEqual(profileMaintenanceNotes({ ...bankOnly, bankAccounts: source.bankAccounts }), []);
+  equal(profileMaintenanceNotes(revision({})).some((note) => note.kind === 'bank'), false);
 });
 
 // Covers（票 company-subject-ux/06 第 3 条）：主抬头语言与其他语言的抬头带入再保存原样保全、留空缺席、整行空着不送；
@@ -669,11 +700,15 @@ test('证照有效期与默认收款账户：进载荷、带入保全、两个�
     'profiles[0].bankAccounts[1].defaultForCurrency': ['此币种已有默认账户，先取消那一个'],
   });
 
-  equal(profileMaintenanceNotes(source).some((note) => note.includes('到期') || note.includes('过期')), false);
-  deepEqual(
-    profileMaintenanceNotes(source, { today: '2026-12-14', typeNameOf: (row) => (row.typeCode === 'SYN-AEO' ? '合成认证' : row.typeCode) }).slice(0, 2),
-    ['SYN-LIC SYN-LIC-0001 已过期 14 天（有效期至 2026-11-30）', '合成认证 SYN-AEO-0001 还有 6 天到期（有效期至 2026-12-20）'],
-  );
+  equal(profileMaintenanceNotes(source).some((note) => note.edit.section === 'invoicing'), false);
+  const notes = profileMaintenanceNotes(source, {
+    today: '2026-12-14', typeNameOf: (row) => (row.typeCode === 'SYN-AEO' ? '合成认证' : row.typeCode),
+  });
+  deepEqual(notes.map((note) => note.kind), ['expired', 'soon', 'representative', 'contact']);
+  deepEqual(notes.slice(0, 2).map(({ title, detail, edit }) => [title, detail, edit.focus]), [
+    ['SYN-LIC · 已过期 14 天', 'SYN-LIC-0001\n有效期至 2026-11-30', { row: 2, path: 'profiles[0].taxRegistrationNumbers[2].validUntil' }],
+    ['合成认证 · 还有 6 天到期', 'SYN-AEO-0001\n有效期至 2026-12-20', { row: 0, path: 'profiles[0].taxRegistrationNumbers[0].validUntil' }],
+  ]);
 });
 
 // Covers: 公司概况填了的格带键，都空整个键缺席；注册资本的千分位组载荷时去掉、金额与币种要成对、形状先提；上级公司不能是自己；

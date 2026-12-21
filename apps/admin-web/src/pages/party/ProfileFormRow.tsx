@@ -70,8 +70,8 @@ export function ProfileFormRow({
  * 哪几行点开着。按行号记；移除一行后它后面的行号都减一，点开的那几个跟着挪，不然会张冠李戴地打开下一行。
  * 新添的行不用记——它还缺必填，本来就是 forcedOpen；填完之后人自己收。
  */
-export function useOpenRows() {
-  const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set());
+export function useOpenRows(initialRow?: number) {
+  const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set(initialRow === undefined ? [] : [initialRow]));
   return {
     has: (index: number) => open.has(index),
     toggle: (index: number) =>

@@ -16,24 +16,13 @@ import {
   TaxNumberValue,
   absentValueMark,
 } from './LegalEntityProfileReadout';
-import { invoiceTitleRowsOf, languageTagLabel, profileMaintenanceNotes, representativeLabel } from './legal-entity-profile';
+import { invoiceTitleRowsOf, languageTagLabel, representativeLabel } from './legal-entity-profile';
 import type { RegistrationNumberTypeNameOf } from './legal-entity-identity';
 import { ProfileSectionEditor } from './LegalEntityProfileSectionEditor';
 import { LegalEntityCompanyReadout } from './LegalEntityCompanyReadout';
-import { localDateOf } from './license-validity';
+import { LegalEntityProfileReminders } from './LegalEntityProfileReminders';
 import { companyHelp } from './legal-entity-help';
 import { profileSections, type ProfileEditRequest, type ProfileSectionEditing, type ProfileSectionId } from './legal-entity-profile-sections';
-
-/**
- * 此刻当前资料的维护提示：缺的开票要件、没指名的主要联系人，加上快到期与已过期的证照。到期只对当前资料说——旧版里
- * 过期的证照是旧事，不是待办，所以按日期查旧版的读出不走这里。
- */
-export function currentProfileNotesOf(content: ProfileContent, typeNameOf?: RegistrationNumberTypeNameOf): string[] {
-  return profileMaintenanceNotes(content, {
-    today: localDateOf(new Date()),
-    typeNameOf: (row) => typeNameOf?.(row.countryCode ?? content.registeredAddress.country ?? '', row.typeCode, 'PROFILE') ?? row.typeCode,
-  });
-}
 
 /**
  * 当前资料的读出，四张卡（票 company-subject-ux/09）：代表人、地址与联系方式，税务与开票，收款账户，联系人。代表人与地址并成
@@ -72,8 +61,6 @@ export function LegalEntityProfileContent({
 }) {
   const taxTypeName = (row: { countryCode?: string; typeCode: string }) =>
     typeNameOf?.(row.countryCode ?? content?.registeredAddress.country ?? '', row.typeCode, 'PROFILE') ?? row.typeCode;
-  // 到期提醒只对此刻的当前资料说：旧版里过期的证照是旧事，不是待办。
-  const notes = content ? (legalEntityId ? currentProfileNotesOf(content, typeNameOf) : profileMaintenanceNotes(content)) : [];
   const actionsOf = (section: ProfileSectionId) => (onEdit && content && !editing ? <SectionActions section={section} onEdit={onEdit} /> : undefined);
   const editorOf = (section: ProfileSectionId) =>
     editing && editing.section === section && onEditEnd ? <ProfileSectionEditor key={`${editing.legalEntityId}|${section}`} editing={editing} onClose={onEditEnd} /> : null;
@@ -194,16 +181,15 @@ export function LegalEntityProfileContent({
           {editorOf('contacts') ?? <LegalEntityContactCards contacts={contacts} />}
         </ProfileReadoutCard>
       ) : null}
-      {notes.length ? (
-        <div className={`mt-2 border-t border-idpxyz-border pt-4 type-body leading-6 text-idpxyz-breadcrumb ${notesInAside ? 'xl:hidden' : ''}`}>
-          <p className="font-medium text-idpxyz-text">资料维护提示</p>
-          <ul className="mt-1 list-disc pl-4">
-            {notes.map((note) => (
-              <li key={note}>{note}</li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      {content && (
+        <LegalEntityProfileReminders
+          content={content}
+          typeNameOf={typeNameOf}
+          historical={!legalEntityId}
+          onEdit={editing ? undefined : onEdit}
+          className={notesInAside ? 'xl:hidden' : undefined}
+        />
+      )}
     </ProfileCardColumns>
   );
 }

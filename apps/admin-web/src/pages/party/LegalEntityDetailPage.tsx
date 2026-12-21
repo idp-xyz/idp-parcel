@@ -252,8 +252,10 @@ export function LegalEntityDetailPage({
   useEffect(() => {
     if (sectionEditing !== null && row !== null && sectionEditing.legalEntityId !== row.legalEntityId) setSectionEditing(null);
   }, [sectionEditing, row]);
-  const onEdit =
-    mayWrite && row && !editing ? (request: ProfileEditRequest) => setSectionEditing(profileSectionEditingOf(row.legalEntityId, request)) : undefined;
+  const onEdit = mayWrite && row && !editing && !activeEditing ? (request: ProfileEditRequest) => {
+    setTab(request.section === 'contacts' ? 'contacts' : 'summary');
+    setSectionEditing(profileSectionEditingOf(row.legalEntityId, request));
+  } : undefined;
   const onEditEnd = () => setSectionEditing(null);
   // 身份登了下一修订、停用会换身份版本，即换了键；资料更新落册由写口整域作废（party-writes.ts）——当前资料与签上的计数
   // 都随之重读，不另拧钥匙。
@@ -286,7 +288,7 @@ export function LegalEntityDetailPage({
       identifier={row ? undefined : legalEntityId}
       status={row ? <StatusPill code={row.status} /> : undefined}
       avatar={row ? <CompanyLogoMark logo={profileBody?.effectiveRevision?.logo} name={row.partyNameKnown ? row.partyName : undefined} fit /> : undefined}
-      aside={row ? editing ? <div ref={setChangesSlot} /> : <LegalEntityAside row={row} profile={profileBody} references={references} /> : undefined}
+      aside={row ? editing ? <div ref={setChangesSlot} /> : <LegalEntityAside row={row} profile={profileBody} references={references} onEdit={onEdit} /> : undefined}
       headerActions={
         <>
           {row && !editing ? (

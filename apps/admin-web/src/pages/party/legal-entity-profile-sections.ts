@@ -77,17 +77,18 @@ export const profileSections: Record<ProfileSectionId, ProfileSection> = {
 export interface ProfileEditRequest {
   section: ProfileSectionId;
   addRow?: boolean;
+  /** 从资料提醒进入时，展开对应行并定位到要核对的字段。 */
+  focus?: { path: string; row?: number };
 }
 
 /** 页面持有的编辑态：哪家公司的哪一区在编（票 02）；钉住公司，换了行就不算这一份。一次只编一区。 */
-export interface ProfileSectionEditing {
+export interface ProfileSectionEditing extends ProfileEditRequest {
   legalEntityId: string;
-  section: ProfileSectionId;
   addRow: boolean;
 }
 
 export function profileSectionEditingOf(legalEntityId: string, request: ProfileEditRequest): ProfileSectionEditing {
-  return { legalEntityId, section: request.section, addRow: request.addRow === true };
+  return { ...request, legalEntityId, addRow: request.addRow === true };
 }
 
 /** 这条 JSON 路径归不归这一区。 */

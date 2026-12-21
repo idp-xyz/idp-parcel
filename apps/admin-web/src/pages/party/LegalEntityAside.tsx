@@ -10,7 +10,8 @@ import {
 import { RefText } from './detail-primitives';
 import { contactCardOf } from './legal-entity-contact-cards';
 import { registrationNumberTypeNamesOf } from './legal-entity-identity';
-import { currentProfileNotesOf } from './LegalEntityProfileContent';
+import { LegalEntityProfileReminders } from './LegalEntityProfileReminders';
+import type { ProfileEditRequest } from './legal-entity-profile-sections';
 import { referenceLineText, referenceRegisterHash, type ReferenceRowKind } from './legal-entity-references';
 import type { LegalEntityReferences } from './LegalEntityReferencesSection';
 import type { OverviewSectionState } from './party-overview';
@@ -29,11 +30,13 @@ export function LegalEntityAside({
   row,
   profile,
   references,
+  onEdit,
 }: {
   row: GroupLegalEntityRecord;
   /** 这家公司的当前资料；还没读到或读不到时不给，提示与联系人两块显占位。 */
   profile?: LegalEntityProfileResolutionResponseBody;
   references: LegalEntityReferences;
+  onEdit?: (request: ProfileEditRequest) => void;
 }) {
   const typeCatalogue = useLoaded(listRegistrationNumberTypes);
   const typeNameOf = useMemo(
@@ -41,7 +44,6 @@ export function LegalEntityAside({
     [typeCatalogue],
   );
   const content = profile?.effectiveRevision;
-  const notes = content ? currentProfileNotesOf(content, typeNameOf) : [];
   const { states } = references;
   const registers: { kind: ReferenceRowKind; text: string }[] = [
     { kind: 'supplier-agreement', text: lineOf('供应商协议', states.agreements, true) },
@@ -49,24 +51,15 @@ export function LegalEntityAside({
     { kind: 'credit-policy', text: lineOf(policyKindLabels.CREDIT_POLICY, states.credit, false) },
     { kind: 'rule-package', text: lineOf(policyKindLabels.ACCEPTANCE_RULE_PACKAGE, states.rulePackages, false) },
   ];
-  const quiet = 'text-idpxyz-breadcrumb';
   return (
     <>
-      <AsideBlock title="资料完整性" help="列出缺失的资料和证照有效期提醒。开票状态请查看页首的「资料状态」。">
-        {profile === undefined ? (
-          <p className={quiet}>—</p>
-        ) : content === undefined ? (
-          <p className={quiet}>暂无生效资料</p>
-        ) : notes.length ? (
-          <ul className="list-disc space-y-1 pl-4">
-            {notes.map((note) => (
-              <li key={note}>{note}</li>
-            ))}
-          </ul>
-        ) : (
-          <p className={quiet}>暂无待补项</p>
-        )}
-      </AsideBlock>
+      {content ? (
+        <LegalEntityProfileReminders content={content} typeNameOf={typeNameOf} onEdit={onEdit} />
+      ) : (
+        <AsideBlock title="资料提醒">
+          <p className="text-idpxyz-breadcrumb">{profile === undefined ? '—' : '暂无生效资料'}</p>
+        </AsideBlock>
+      )}
       <AsideBlock title="联系人">
         <AsideContacts contacts={profile === undefined ? undefined : (content?.contacts ?? [])} />
       </AsideBlock>

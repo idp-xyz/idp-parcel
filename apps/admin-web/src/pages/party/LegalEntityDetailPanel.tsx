@@ -107,7 +107,6 @@ export function LegalEntityDetailPanel({
   useEffect(() => {
     if (editing !== null && editing.legalEntityId !== row.legalEntityId) setEditing(null);
   }, [editing, row.legalEntityId]);
-  const onEdit = mayWrite ? (request: ProfileEditRequest) => setEditing(profileSectionEditingOf(row.legalEntityId, request)) : undefined;
   const onEditEnd = () => setEditing(null);
   // 身份登了下一修订、停用会换身份版本，即换了键；资料更新落册由写口整域作废（party-writes.ts）——当前资料与签上的计数
   // 都随之重读，不另拧钥匙。
@@ -131,6 +130,10 @@ export function LegalEntityDetailPanel({
     setTab(next);
     setVisited((previous) => (previous.has(next) ? previous : new Set(previous).add(next)));
   };
+  const onEdit = mayWrite && !activeEditing ? (request: ProfileEditRequest) => {
+    selectTab(request.section === 'contacts' ? 'contacts' : 'overview');
+    setEditing(profileSectionEditingOf(row.legalEntityId, request));
+  } : undefined;
   // 整张「更新公司资料」是对象页的编辑态（票 company-subject-section-edit/03）：把人带到对象页带编辑键的地址，栏里不再开抽屉。
   const openProfileForm = () => {
     window.location.hash = profileEditHash(objectHash(row.legalEntityId), true);

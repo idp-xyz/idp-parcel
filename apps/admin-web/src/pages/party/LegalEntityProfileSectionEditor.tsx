@@ -89,6 +89,7 @@ export function ProfileSectionEditor({ editing, onClose }: { editing: ProfileSec
       legalEntityId={legalEntityId}
       section={section}
       addRow={editing.addRow}
+      focus={editing.focus}
       current={resolved.effectiveRevision}
       known={known}
       knownFailed={knownFailed}
@@ -108,6 +109,7 @@ function SectionForm({
   legalEntityId,
   section,
   addRow,
+  focus,
   current,
   known,
   knownFailed,
@@ -118,6 +120,7 @@ function SectionForm({
   legalEntityId: string;
   section: ProfileSection;
   addRow: boolean;
+  focus?: ProfileSectionEditing['focus'];
   current: ProfileContent;
   known: LegalEntityProfileRevisionRecord[] | null;
   knownFailed: boolean;
@@ -147,10 +150,10 @@ function SectionForm({
   });
   const { draft, patch, locked } = form;
   const bodyRef = useRef<HTMLDivElement>(null);
-  // 从「添加」打开：新加的那一空行滚进视野、聚焦它的第一个格。
+  const focusPath = opening.focusPath ?? focus?.path;
   useEffect(() => {
-    if (opening.focusPath !== null) scrollToField(bodyRef.current, opening.focusPath);
-  }, [opening.focusPath]);
+    if (focusPath) scrollToField(bodyRef.current, focusPath);
+  }, [focusPath]);
   const typeNameOf = useTypeNameOf(typeCatalogue);
 
   const [basisEdited, setBasisEdited] = useState(false);
@@ -218,6 +221,7 @@ function SectionForm({
             locked={locked}
             onLeave={requestLeave}
             groups={section.groups}
+            initialOpenRow={focus?.row}
             hideTitleOf={section.groups.length === 1 ? section.groups : undefined}
           />
           <FormGroup title="变更信息">
