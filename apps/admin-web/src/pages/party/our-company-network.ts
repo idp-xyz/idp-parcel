@@ -12,9 +12,11 @@
 import type { BusinessPartyRecord, GroupLegalEntityRecord, PartyRelationshipRecord } from './api';
 import { formatCount, partyLiveRelationshipsOf } from './business-parties-workbench';
 import { liveRelationshipStatuses, relationshipsOfParty, type PartyRelationshipView } from './party-overview';
+import { relationshipLines } from './party-directory';
 import { partyRoleLabels } from './presentation';
 
 export interface RoleCount {
+  scheduled?: number;
   role: string;
   /** 这个角色下还在起作用的段数。 */
   count: number;
@@ -23,6 +25,7 @@ export interface RoleCount {
 }
 
 export interface OurCompanyNetworkRow {
+  directory?: BusinessPartyRecord['directory'];
   partyId: string;
   partyName: string;
   /** 钉着这家参与方的未停用公司主体，按标识排；法人册没读到时为空。 */
@@ -78,9 +81,16 @@ export function ourCompanyNetworkRows(
     return {
       partyId: party.partyId,
       partyName: party.partyName,
-      legalEntityIds: [...new Set(pinning.map((entity) => entity.legalEntityId))].sort(),
-      ...roleCountsBySide(views),
-      ...partyLiveRelationshipsOf(party),
+      ...(party.directory ? { directory: party.directory } : {}),
+      legalEntityIds: party.directory?.activeCompanyIds ?? [...new Set(pinning.map((entity) => entity.legalEntityId))].sort(),
+      ...(party.directory ? {
+        towardIt: party.directory.roles.filter(r => !r.holder),
+        fromIt: party.directory.roles.filter(r => r.holder),
+      } : roleCountsBySide(views)),
+      ...(party.directory ? {
+        live: party.directory.cooperating + party.directory.scheduled + party.directory.candidates,
+        candidates: party.directory.candidates,
+      } : partyLiveRelationshipsOf(party)),
       views,
     };
   });
@@ -91,20 +101,23 @@ export function ourCompanyNetworkRows(
 export function matchesOurCompanySearch(row: OurCompanyNetworkRow, search: string): boolean {
   const needle = search.trim().toLowerCase();
   if (needle === '') return true;
-  return [row.partyName, row.partyId, ...row.legalEntityIds].some((text) => text.toLowerCase().includes(needle));
+  return [row.partyName, row.partyId, row.directory?.commonName ?? '', row.directory?.englishName ?? '', ...row.legalEntityIds].some((text) => text.toLowerCase().includes(needle));
 }
 
 /** 「10 段在用 · 1 段待确认」：名录栏一行名称下的那一句与右栏关系图段头上的数是同一句。没有待确认的不写后半句。 */
-export function ourCompanyLiveText(row: Pick<OurCompanyNetworkRow, 'live' | 'candidates'>): string {
+export function ourCompanyLiveText(row: Pick<OurCompanyNetworkRow, 'live' | 'candidates' | 'directory'>): string {
+  if (row.directory) return relationshipLines(row).join(' · ');
   return `${formatCount(row.live)} 段在用${row.candidates > 0 ? ` · ${formatCount(row.candidates)} 段待确认` : ''}`;
 }
 
 /** 名录栏一行名称下的那一句。段数是读口在行上答的真数，一段在用的都没有就照实说没有。 */
-export function ourCompanyRosterLineOf(row: Pick<OurCompanyNetworkRow, 'live' | 'candidates'>): string {
-  return row.live > 0 ? ourCompanyLiveText(row) : '没有在用的合作关系';
+export function ourCompanyRosterLineOf(row: Pick<OurCompanyNetworkRow, 'live' | 'candidates' | 'directory'>): string {
+  return row.directory || row.live > 0 ? ourCompanyLiveText(row) : '没有在用的合作关系';
 }
 
 /** 按角色的汇总里一行的小字：这个角色下有待确认的就报几段，没有就说都已生效——在用的只有待确认与已生效两种。 */
 export function roleCountNoteOf(count: RoleCount): string {
+  if (count.scheduled) return [count.count - count.candidates - count.scheduled > 0 && '合作中 ' + (count.count - count.candidates - count.scheduled),
+    count.candidates && '待确认 ' + count.candidates, '待生效 ' + count.scheduled].filter(Boolean).join(' · ');
   return count.candidates > 0 ? `其中 ${formatCount(count.candidates)} 段待确认` : '都已生效';
 }

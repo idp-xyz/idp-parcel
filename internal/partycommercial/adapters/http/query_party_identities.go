@@ -118,16 +118,17 @@ type businessPartyListResponse struct {
 // 名称在本册行上是 NOT NULL 的，不像法人与关系那样要左连接过来才有——那两处的
 // 「查无此人」是写入门失败的悬空引用，本册没有那一格可缺。
 type businessPartyBody struct {
-	TenantID          string `json:"tenantId"`
-	PartyID           string `json:"partyId"`
-	PartyName         string `json:"partyName"`
-	Status            string `json:"status"`
-	Revision          int    `json:"revision"`
-	Basis             string `json:"basis"`
-	EffectiveFrom     string `json:"effectiveFrom"`
-	DeactivatedAt     string `json:"deactivatedAt,omitempty"`
-	DeactivationBasis string `json:"deactivationBasis,omitempty"`
-	RegisteredAt      string `json:"registeredAt"`
+	Directory         *partyDirectoryBody `json:"directory,omitempty"`
+	TenantID          string              `json:"tenantId"`
+	PartyID           string              `json:"partyId"`
+	PartyName         string              `json:"partyName"`
+	Status            string              `json:"status"`
+	Revision          int                 `json:"revision"`
+	Basis             string              `json:"basis"`
+	EffectiveFrom     string              `json:"effectiveFrom"`
+	DeactivatedAt     string              `json:"deactivatedAt,omitempty"`
+	DeactivationBasis string              `json:"deactivationBasis,omitempty"`
+	RegisteredAt      string              `json:"registeredAt"`
 	// Categories 与 RelationshipCounts 是装载时点由登记的事实读出的（ADR-0378 决定三），与 status 同一口径：类别永不
 	// 为空、照词表次序；段数只是行数。
 	Categories []string `json:"categories"`
@@ -188,6 +189,9 @@ func businessPartyBodyOf(row ports.BusinessPartyRow) businessPartyBody {
 	if row.HasDeactivation {
 		body.DeactivatedAt = rfc3339(row.DeactivatedAt)
 		body.DeactivationBasis = row.DeactivationBasis
+	}
+	if row.Directory.Relationship != "" {
+		body.Directory = partyDirectoryBodyOf(row.Directory)
 	}
 	body.ContactCount = row.ContactCount
 	if row.HasLeadContact {

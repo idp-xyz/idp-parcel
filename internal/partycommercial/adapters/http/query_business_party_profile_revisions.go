@@ -87,12 +87,14 @@ type businessPartyProfileRevisionListResponse struct {
 // businessPartyProfileRevisionBody 逐字段透出一笔参与方资料修订。子格与法人资料修订的答复同形；各项都可缺，缺即键缺席，
 // 开票资料在不在用显式布尔 invoicingRegistered 说，判据同法人资料。
 type businessPartyProfileRevisionBody struct {
-	TenantID      string `json:"tenantId"`
-	PartyID       string `json:"partyId"`
-	Revision      int    `json:"revision"`
-	Basis         string `json:"basis"`
-	EffectiveFrom string `json:"effectiveFrom"`
-	RegisteredAt  string `json:"registeredAt"`
+	CommonName    string              `json:"commonName,omitempty"`
+	Logo          *domain.ProfileLogo `json:"logo,omitempty"`
+	TenantID      string              `json:"tenantId"`
+	PartyID       string              `json:"partyId"`
+	Revision      int                 `json:"revision"`
+	Basis         string              `json:"basis"`
+	EffectiveFrom string              `json:"effectiveFrom"`
+	RegisteredAt  string              `json:"registeredAt"`
 	// RegisteredBy 是登记这一笔的操作者引用；册上没记（本格落地之前的行、受控命令登记的行）就缺席，不编一个出来。
 	RegisteredBy           string                          `json:"registeredBy,omitempty"`
 	Names                  []domain.LocalizedPartyName     `json:"names,omitempty"`
@@ -121,13 +123,14 @@ func businessPartyProfileRevisionBodyOf(entry ports.RecordedBusinessPartyProfile
 	revision := entry.Revision
 	parts := revision.Content().Parts()
 	body := businessPartyProfileRevisionBody{
-		TenantID:               revision.Tenant().String(),
-		PartyID:                revision.Party().String(),
-		Revision:               revision.Revision(),
-		Basis:                  revision.Basis().String(),
-		EffectiveFrom:          rfc3339(revision.EffectiveFrom()),
-		RegisteredAt:           rfc3339(entry.RecordedAt),
-		RegisteredBy:           entry.RegisteredBy,
+		TenantID:      revision.Tenant().String(),
+		PartyID:       revision.Party().String(),
+		Revision:      revision.Revision(),
+		Basis:         revision.Basis().String(),
+		EffectiveFrom: rfc3339(revision.EffectiveFrom()),
+		RegisteredAt:  rfc3339(entry.RecordedAt),
+		RegisteredBy:  entry.RegisteredBy,
+		CommonName:    parts.CommonName, Logo: parts.Logo,
 		Names:                  parts.Names,
 		RegisteredAddress:      addressBodyOf(parts.RegisteredAddress),
 		OfficeAddress:          addressBodyOf(parts.OfficeAddress),

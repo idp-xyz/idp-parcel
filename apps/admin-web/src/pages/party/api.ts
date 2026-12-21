@@ -573,6 +573,8 @@ export interface LocalizedPartyNameRecord {
 }
 
 export interface BusinessPartyProfileRevisionRecord {
+  commonName?: string;
+  logo?: ProfileLogoRecord;
   tenantId: string;
   partyId: string;
   revision: number;
@@ -742,7 +744,32 @@ export interface PartyRelationshipTallyRecord {
   candidate: number;
 }
 
+// 资料摘要与身份原件分开，避免将关联公司的注册号写回单位身份。
+export interface PartyDirectory {
+  roles: { holder: boolean; role: string; count: number; candidates: number; scheduled: number }[];
+  candidates: number;
+  companyIds: string[];
+  activeCompanyIds: string[];
+  companyId?: string;
+  commonName?: string;
+  englishName?: string;
+  logo?: ProfileLogoRecord;
+  country?: string;
+  numbers: string[];
+  city?: string;
+  partners: string[];
+  pendingRoles: string[];
+  issues: string[];
+  relationship: 'NONE' | 'CANDIDATE' | 'EFFECTIVE' | 'SCHEDULED' | 'ENDED';
+  cooperating: number;
+  scheduled: number;
+  customerAccounts: number;
+  supplierAgreements: number;
+  lastChangedAt: string;
+  lastChangedBy?: string;
+}
 export interface BusinessPartyRecord extends BusinessPartyIdentificationRecord {
+  directory?: PartyDirectory;
   tenantId: string;
   partyId: string;
   partyName: string;
@@ -764,7 +791,7 @@ export interface BusinessPartyRecord extends BusinessPartyIdentificationRecord {
   /** 它名下的关系段数，作为持有方（它担任角色）与作为相对方各记；只是行数，不带判断。 */
   relationshipCounts: { asHolder: PartyRelationshipTallyRecord; asCounterparty: PartyRelationshipTallyRecord };
   /**
-   * 此刻生效的那一版资料上的联系人里摆给名录的那一位：有人被标为主要联系人就是那一位，否则是登记次序的头一位；没登联系人
+   * 此刻生效的那一版资料上的联系人里摆给名录的那一位：优先日常联系、商务及其他主要联系人，其次按登记顺序；没登联系人
    * 即缺席。contactCount 是那一版一共登了几位。
    */
   leadContact?: { name: string; phone?: string; email?: string };

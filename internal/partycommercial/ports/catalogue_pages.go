@@ -36,6 +36,7 @@ var BusinessPartyPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 		{Name: "registeredAt", Kind: cataloguepage.Instant},
 		{Name: "effectiveFrom", Kind: cataloguepage.Instant},
 		{Name: "partyId", Kind: cataloguepage.Text},
+		{Name: "partyName", Kind: cataloguepage.Text},
 	},
 	DefaultSort: cataloguepage.Sort{Field: "registeredAt", Descending: true},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
@@ -43,6 +44,11 @@ var BusinessPartyPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 		{Name: "status", Vocabulary: identityStatuses, Facet: true},
 		{Name: "categories", Vocabulary: domain.PartyCategoryWords(), Facet: true},
 		{Name: "serviceCategories", Vocabulary: domain.PartyServiceCategoryWords(), Facet: true},
+		{Name: "registrationCountry"}, {Name: "companyPartyId"}, {Name: "exactPartyId"},
+		{Name: "relationship", Vocabulary: []string{"NONE", "CANDIDATE", "EFFECTIVE", "SCHEDULED", "ENDED"}},
+		{Name: "maintenance", Vocabulary: []string{"MISSING", "SOON", "EXPIRED"}},
+		{Name: "hasContact", Vocabulary: cataloguepage.BooleanVocabulary()},
+		{Name: "effectiveSince"}, {Name: "effectiveUntil"}, {Name: "registeredSince"}, {Name: "registeredUntil"},
 	},
 })
 

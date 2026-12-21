@@ -34,7 +34,7 @@ test('businessPartyListConditions 按读口声明的维下推', () => {
     catalogueConditionsQuery(businessPartyListConditions(' 承运 ', 'DEACTIVATED', 'ALL', { key: 'registered-at', dir: 1 })),
     'sort=registeredAt&status=DEACTIVATED&q=%E6%89%BF%E8%BF%90',
   );
-  equal(catalogueConditionsQuery(businessPartyListConditions('', 'ALL', 'ALL', { key: 'effective-from', dir: -1 })), '');
+  equal(catalogueConditionsQuery(businessPartyListConditions('', 'ALL', 'ALL', { key: 'effective-from', dir: -1 })), 'sort=-effectiveFrom');
   equal(catalogueConditionsQuery(businessPartyListConditions('', 'ALL', 'ALL', { key: 'registered-at', dir: 1 })), 'sort=registeredAt');
   equal(catalogueConditionsQuery(businessPartyListConditions('', 'ALL', 'ALL', { key: 'party-name', dir: 1 })), '');
   equal(catalogueConditionsQuery(businessPartyListConditions('', 'REGISTERED', 'ALL', { key: 'no-such-column', dir: 1 })), 'status=REGISTERED');
@@ -141,16 +141,16 @@ test('businessPartyRegistrationCountry 我方公司取公司主体的注册地',
 });
 
 // Covers: 详情栏与对象页同一道门——我方公司不摆资料两签；法人册未答出时签条照常，不先多后少。
-test('businessPartyPanelTabsOf 我方公司不摆联系人与资料版本', () => {
+test('businessPartyPanelTabsOf 我方公司可读联系人，资料版本由公司主体维护', () => {
   const all = ['summary', 'contacts', 'profile', 'identity', 'overview'];
   deepEqual(businessPartyPanelTabsOf(false), all);
   deepEqual(businessPartyPanelTabsOf(null), all);
-  deepEqual(businessPartyPanelTabsOf(true), ['summary', 'identity', 'overview']);
+  deepEqual(businessPartyPanelTabsOf(true), ['summary', 'contacts', 'identity', 'overview']);
 });
 
 // Covers: 逐行翻到我方公司时签退回概要，但记下的那一签不被改掉。
 test('shownBusinessPartyPanelTab 记下的签这一行没有就显概要', () => {
-  equal(shownBusinessPartyPanelTab('contacts', businessPartyPanelTabsOf(true)), 'summary');
+  equal(shownBusinessPartyPanelTab('profile', businessPartyPanelTabsOf(true)), 'summary');
   equal(shownBusinessPartyPanelTab('overview', businessPartyPanelTabsOf(true)), 'overview');
   equal(shownBusinessPartyPanelTab('contacts', businessPartyPanelTabsOf(false)), 'contacts');
 });

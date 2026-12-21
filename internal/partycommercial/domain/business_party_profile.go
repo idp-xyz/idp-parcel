@@ -61,6 +61,8 @@ func CheckLocalizedPartyNames(names []LocalizedPartyName) error {
 // BusinessPartyProfileParts 是一笔参与方资料修订正文的各项，交给 NewBusinessPartyProfileContent 复核。指针为空、切片为空即
 // 这一版不带那一项。
 type BusinessPartyProfileParts struct {
+	CommonName            string
+	Logo                  *ProfileLogo
 	Names                 []LocalizedPartyName
 	RegisteredAddress     *RegisteredAddress
 	OfficeAddress         *RegisteredAddress
@@ -94,6 +96,13 @@ func NewBusinessPartyProfileContent(parts BusinessPartyProfileParts) (BusinessPa
 func newBusinessPartyProfileContent(parts BusinessPartyProfileParts) (BusinessPartyProfileContent, error) {
 	var content BusinessPartyProfileContent
 	var err error
+	content.parts.CommonName = strings.TrimSpace(parts.CommonName)
+	if strings.ContainsAny(content.parts.CommonName, "\n\r\x00") {
+		return content, fmt.Errorf("%w: common name must be single-line text", ErrInvalidBusinessPartyProfile)
+	}
+	if content.parts.Logo, err = NewProfileLogo(parts.Logo); err != nil {
+		return content, fmt.Errorf("%w: %v", ErrInvalidBusinessPartyProfile, err)
+	}
 	if content.parts.Names, err = canonicalLocalizedNames(parts.Names); err != nil {
 		return BusinessPartyProfileContent{}, err
 	}
@@ -149,7 +158,7 @@ func newBusinessPartyProfileContent(parts BusinessPartyProfileParts) (BusinessPa
 // 钉成公司主体，先登一版空资料把它撤下。
 func (content BusinessPartyProfileContent) Empty() bool {
 	parts := content.parts
-	return len(parts.Names) == 0 && parts.RegisteredAddress == nil && parts.OfficeAddress == nil &&
+	return parts.CommonName == "" && parts.Logo == nil && len(parts.Names) == 0 && parts.RegisteredAddress == nil && parts.OfficeAddress == nil &&
 		parts.CorrespondenceAddress == nil && len(parts.TaxNumbers) == 0 && parts.Invoicing == nil &&
 		len(parts.Contacts) == 0 && len(parts.BankAccounts) == 0 && parts.Channels == nil &&
 		len(parts.ServiceCategories) == 0
@@ -158,6 +167,10 @@ func (content BusinessPartyProfileContent) Empty() bool {
 // Parts 交回各项的一份拷贝，调用方改它不会改到正文。
 func (content BusinessPartyProfileContent) Parts() BusinessPartyProfileParts {
 	parts := content.parts
+	if parts.Logo != nil {
+		logo := *parts.Logo
+		parts.Logo = &logo
+	}
 	parts.Names = slices.Clone(parts.Names)
 	for _, slot := range []**RegisteredAddress{&parts.RegisteredAddress, &parts.OfficeAddress, &parts.CorrespondenceAddress} {
 		if *slot != nil {

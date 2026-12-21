@@ -1,3 +1,8 @@
+import { useLegalEntityRead } from './legal-entity-reads';
+import { addressText } from './legal-entity-profile';
+import { objectHash } from './group-legal-entities-address';
+import { countryLabel } from '../refdata-names';
+import { relationshipLines, maintenanceLines } from './party-directory';
 import { Fragment, type ReactNode } from 'react';
 import { ArrowRight, ChevronRight, CircleMinus, Clock, Contact, Handshake, Info, Landmark, Link2, Mail, MapPin, MessageCircle, Phone, Receipt, Truck, type LucideIcon } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
@@ -42,7 +47,6 @@ import {
   BusinessPartyProfileVersions,
   BusinessPartyServiceCategories,
   BusinessPartyTaxAndInvoicing,
-  ourCompanyProfileNoteParts,
   serviceCategoriesExtra,
   showsServiceCategories,
 } from './BusinessPartyProfileSection';
@@ -472,19 +476,8 @@ function ProfileColumn({
   onUpdateProfile: (section?: ProfileEditSectionId) => void;
 }) {
   if (state === null) {
-    return (
-      <PanelNoteCard title={ourCompanyProfileNoteParts.title} lines={[ourCompanyProfileNoteParts.line]}>
-        {(entities.kind === 'answered' ? entities.rows : []).map((entity) => (
-          <a
-            key={entity.legalEntityId}
-            href={`#/group-legal-entities/${encodeURIComponent(entity.legalEntityId)}`}
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-idpxyz-border bg-idpxyz-bg px-2.5 type-body text-idpxyz-text hover:bg-idpxyz-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-idpxyz-accent"
-          >
-            打开公司主体 <span className="font-mono">{entity.legalEntityId}</span>
-          </a>
-        ))}
-      </PanelNoteCard>
-    );
+    const ids = row.directory?.companyIds ?? (entities.kind === 'answered' ? entities.rows.map(e => e.legalEntityId) : []);
+    return <CompanyPartyProfile row={row} ids={ids} />;
   }
   if (state.kind === 'note') return <PanelNoteCard lines={[state.text]} />;
   if (state.kind === 'empty') {
@@ -598,6 +591,14 @@ export function BusinessPartyPanelSummary({
           />
         </div>
         <div className="business-party-panel-column">
+          {pinned && row.leadContact && <PanelCard title="主要联系人" icon={Contact} action={
+            <button type="button" className={panelLinkClass} onClick={onOpenContacts}>全部 {row.contactCount} 位</button>}>
+            <p className="type-section">{row.leadContact.name}</p>
+            <div className="mt-1 flex flex-wrap gap-2 type-body">
+              {row.leadContact.phone && <RefText name="电话" value={row.leadContact.phone} />}
+              {row.leadContact.email && <RefText name="邮箱" value={row.leadContact.email} />}
+            </div>
+          </PanelCard>}
           {profile?.kind === 'present' ? (
             <ContactsCard
               state={profile}
@@ -787,4 +788,41 @@ export function BusinessPartyPanelVersions({
       <BusinessPartyProfileVersions partyId={partyId} query={profiles} takesRevisions={takesRevisions} registrationCountry={registrationCountry} />
     </div>
   );
+}
+
+// 公司主体是唯一维护入口。只在详情中读取同一主体的生效资料，列表和导出均不请求完整档案。
+export function CompanyPartyProfile({ row, ids, contactsOnly = false }: {
+  row: BusinessPartyRecord; ids?: readonly string[]; contactsOnly?: boolean;
+}) {
+  const d = row.directory;
+  const companyId = d?.companyId;
+  const { answer, retry } = useLegalEntityRead('profile', companyId, d?.lastChangedAt);
+  const record = answer?.kind === 'outcome' && answer.body.legalEntityId === companyId ? answer.body.effectiveRevision : undefined;
+  const links = (ids ?? d?.companyIds ?? []).map(id =>
+    <a key={id} href={objectHash(id)} className={panelLinkClass}>打开公司主体 {id}</a>);
+  const hint = !companyId ? '关联多家公司，请分别查看公司主体。' : !answer ? '正在读取公司资料…'
+    : answer.kind !== 'outcome' ? '当前无法读取公司资料。' : '暂无生效的公司资料。';
+  const message = <div className="flex flex-wrap items-center gap-2 type-body text-idpxyz-breadcrumb">
+    {hint}{companyId && answer && answer.kind !== 'outcome' && <button type="button" className={panelLinkClass} onClick={retry}>重新加载</button>}
+  </div>;
+  if (contactsOnly) return <>
+    <div className="mb-3 flex flex-wrap items-center gap-3 type-body text-idpxyz-breadcrumb">联系人由公司主体统一维护{links}</div>
+    {!record ? message : !record.contacts.length ? <PanelNoteCard title="尚未登记联系人" lines={[]} /> :
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] items-start gap-3" aria-label="联系人清单">
+        {record.contacts.map((c,i) => <ContactCardView key={i} card={contactCardOf(c)} />)}
+      </ul>}
+  </>;
+  return <PanelCard icon={Landmark} title="公司主体资料" readout>
+    <div className="mb-3 flex flex-wrap gap-2 type-body text-idpxyz-breadcrumb">在公司主体中统一维护{links}</div>
+    <ProfileReadoutGrid>
+      <ProfileReadoutField label="常用名" value={d?.commonName} />
+      <ProfileReadoutField label="英文名称" value={d?.englishName} />
+      <ProfileReadoutField label="注册国家或地区" value={d?.country && countryLabel(d.country)} />
+      <ProfileReadoutField label="注册号" value={d?.numbers.map(n => <RefText key={n} value={n} name="注册号" />)} />
+      {record && <ProfileReadoutField wide label="注册地址" value={addressText(record.registeredAddress)} />}
+      <ProfileReadoutField label="合作关系" value={relationshipLines(row).join(' · ')} />
+      <ProfileReadoutField label="资料维护" value={maintenanceLines(row).join(' · ') || '暂无提醒'} />
+    </ProfileReadoutGrid>
+    {!record && message}
+  </PanelCard>;
 }

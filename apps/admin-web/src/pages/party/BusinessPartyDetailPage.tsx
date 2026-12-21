@@ -21,7 +21,7 @@ import { partyIsOurCompany } from './business-party-list';
 import { panelProfileTabCountsOf, panelRelatedCountOf, type PanelRelatedTarget } from './business-party-panel-content';
 import { panelHeaderActionsOf, panelHintOf } from './business-party-panel-first-screen';
 import { businessPartyProfileVersionFact } from './business-party-profile';
-import { PartyTile } from './party-role-visuals';
+import { CompanyLogoMark } from './CompanyLogoMark';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { PartyRelationshipRegistrationForm } from './PartyRelationshipRegistrationForm';
 import { DetailPageTemplate, type DetailMeta, type TemplateViewState, type WorkspaceTabId } from '../../templates';
@@ -35,7 +35,7 @@ import { StatusPill } from '../../components/StatusPill';
 import { BusinessPartyMoreMenu, BusinessPartyTypeTags } from './BusinessPartyHeaderParts';
 import { BusinessPartyIdentityHistory } from './BusinessPartyIdentityHistory';
 import { BusinessPartyPanelRelated } from './BusinessPartyPanelRelated';
-import { BusinessPartyPanelContacts, BusinessPartyPanelSummary, BusinessPartyPanelVersions } from './BusinessPartyPanelSummary';
+import { CompanyPartyProfile, BusinessPartyPanelContacts, BusinessPartyPanelSummary, BusinessPartyPanelVersions } from './BusinessPartyPanelSummary';
 import { relationshipGraphDraftOf } from './party-relationship-graph';
 import { partyRelationshipsComplete } from './party-relationships-of';
 import { usePartyRelationships } from './use-party-relationships';
@@ -366,7 +366,7 @@ export function BusinessPartyDetailPage({
           </>
         ) : undefined
       }
-      avatar={row ? <PartyTile kind={tileKind} /> : undefined}
+      avatar={row ? <CompanyLogoMark logo={row.directory?.logo} name={row.partyName} fit /> : undefined}
       // 右栏只在「更新资料」时有，装「本次修改」；查看时「找谁」与「有哪些往来」在概要的右列。
       aside={row && editingProfile ? <div ref={setChangesSlot} /> : undefined}
       footer={anyEditing ? <div ref={setFooterSlot} /> : undefined}
@@ -504,7 +504,7 @@ export function BusinessPartyDetailPage({
                 ),
               },
               ...(ours
-                ? []
+                ? [{ id: 'contacts' as const, count: row.contactCount, content: <CompanyPartyProfile row={row} contactsOnly /> }]
                 : [
                     {
                       id: 'contacts' as const,

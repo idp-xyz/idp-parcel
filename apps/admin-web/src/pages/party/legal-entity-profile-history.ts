@@ -159,13 +159,15 @@ export function compareLegalEntityProfiles(
   };
   // 标志只说有没有、换没换：图本身摆不进一格文字。换了图 base64 的长度几乎必变，这一格就不一样。
   const logo = (content: LegalEntityProfileContent) => (content.logo ? `已登记（${content.logo.data.length} 字符）` : '');
+  const replaced = before.logo && after.logo &&
+    (before.logo.data !== after.logo.data || before.logo.mediaType !== after.logo.mediaType);
   add('common-name', '公司概况', '常用名', before.companyFacts?.commonName ?? '', after.companyFacts?.commonName ?? '');
   add('english-name', '公司概况', '英文名称', before.companyFacts?.englishName ?? '', after.companyFacts?.englishName ?? '');
   add('legal-form', '公司概况', '法律形式', before.companyFacts?.legalForm ?? '', after.companyFacts?.legalForm ?? '');
   add('incorporation-date', '公司概况', '成立日期', before.companyFacts?.incorporationDate ?? '', after.companyFacts?.incorporationDate ?? '');
   add('registered-capital', '公司概况', '注册资本', capital(before), capital(after));
   add('parent', '公司概况', '上级公司', before.companyFacts?.parentLegalEntityId ?? '', after.companyFacts?.parentLegalEntityId ?? '');
-  add('logo', '公司概况', '公司标志', logo(before), logo(after));
+  add('logo', '公司概况', '公司标志', logo(before), replaced ? '已更换' : logo(after));
   add('representative', '代表人信息', '代表人 / 负责人', representative(before), representative(after));
   add('registered-address', '地址信息', '注册地址', address(before.registeredAddress), address(after.registeredAddress));
   add('office-address', '地址信息', '办公地址', address(before.officeAddress), address(after.officeAddress));

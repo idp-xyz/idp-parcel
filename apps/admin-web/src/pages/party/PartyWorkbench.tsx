@@ -1,3 +1,6 @@
+import { PageSelectAllCheckbox, selectionColumnWidth, stopRowEvent } from '../../templates/selection-checkbox';
+import { rowsToCsv, selectedOnPage, toggleAllOnPage, toggleSelected } from '../../templates/list-selection';
+import { downloadTextFile } from '../../templates/download-text-file';
 import { useEnterpriseTable } from '../../templates/table/useEnterpriseTable';
 import { EnterpriseRows } from '../../templates/table/EnterpriseRows';
 import {
@@ -59,6 +62,8 @@ export interface PartyWorkbenchColumn<Row> {
   width: number;
   /** 列表窄到首列不够它的定宽时（右栏开着），这一列最多收到这么宽；首列不看它。不给就不收。 */
   narrowWidth?: number;
+  defaultHidden?: boolean;
+  csvText?: (row: Row) => string;
   /** 给了才能点表头排序；值交给 onSort。 */
   sortKey?: string;
   /** 列表可用宽度达到此像素值才展示。 */
@@ -77,6 +82,11 @@ export interface PartyWorkbenchFooter {
 export interface PartyWorkbenchProps<Row> {
   /** 分栏比例与滚动位置按它记在工作区标签上。 */
   viewStateKey: string;
+  selection?: {
+    selected: ReadonlySet<string>;
+    items: Row[];
+    onChange: (keys: Set<string>) => void;
+  };
   search: { value: string; onChange: (value: string) => void; placeholder: string };
   /** 检索框后面的筛选件。拿到工具条此刻的宽度：放得下摆芯片，放不下自己收成下拉，不折行。 */
   filters?: (toolbarWidth: number | null) => ReactNode;
@@ -155,6 +165,7 @@ const SKELETON_ROWS = 14;
 
 export function PartyWorkbench<Row>({
   viewStateKey,
+  selection,
   search,
   filters,
   columns,
@@ -239,24 +250,36 @@ export function PartyWorkbench<Row>({
   }, []);
 
   const grid = useEnterpriseTable({
-    name: 'party.' + viewStateKey, columns, rows, rowKey, sort, scrollRef: listRef,
+    name: 'party.' + viewStateKey, columns, rows, rowKey, sort, selection, scrollRef: listRef,
+    policy: selection ? { estimate: 56, threshold: 200 } : undefined,
     collapsed: new Set(columns.filter(c => c.minListWidth !== undefined && listWidth !== null && listWidth < c.minListWidth).map(c => c.key)),
   });
   const visibleColumns = grid.columns;
+  const keys = grid.rows.map(r => r.id);
+  const csvColumns = visibleColumns.flatMap(c => c.csvText ? [{ id: c.key, header: c.header, text: c.csvText }] : []);
+  const exportSelected = () => {
+    if (!selection || !selection.items.length) return;
+    const csv = rowsToCsv(selection.items, csvColumns, (item, column) => column.text(item));
+    downloadTextFile('往来单位.csv', csv, 'text/csv;charset=utf-8');
+  };
   // 各列怎么排由 partyColumnLayoutOf 定：放得下余量落在行尾；放不下箭头不摆、首列拿剩下的，别的列按需往窄宽收。
   const layout = partyColumnLayoutOf(listWidth, visibleColumns, TRAILING_MIN, FIRST_COLUMN_MIN);
-  const fits = !grid.fixed && layout.fits;
-  const tableStyle = grid.tableStyle ?? (layout.minWidth === null ? undefined : { minWidth: layout.minWidth });
+  const fits = !selection && !grid.fixed && layout.fits;
+  const fluid = visibleColumns.find(c => c.key === 'party') ?? visibleColumns[0];
+  const minimum = selectionColumnWidth + visibleColumns.reduce((n,c) => n + (c.narrowWidth ?? c.width), 0);
+  const tableStyle = grid.tableStyle ?? (selection ? { minWidth: minimum } : layout.minWidth === null ? undefined : { minWidth: layout.minWidth });
   const colgroup = grid.colgroup ?? (
     <colgroup>
+      {selection && <col style={{ width: selectionColumnWidth }} />}
       {visibleColumns.map((column, index) => {
-        const width = layout.widths[index];
+        const width = selection ? (column === fluid ? null :
+          (listWidth ?? 0) >= minimum + 80 ? column.width : column.narrowWidth ?? column.width) : layout.widths[index];
         return <col key={column.key} style={width === null ? undefined : { width }} />;
       })}
       {fits ? <col /> : null}
     </colgroup>
   );
-  const cellPadding = (index: number) => `px-3 ${index === 0 ? 'pl-6' : ''} ${!fits && index === visibleColumns.length - 1 ? 'pr-6' : ''}`;
+  const cellPadding = (index: number) => `px-3 ${index === 0 && !selection ? 'pl-6' : ''} ${!fits && index === visibleColumns.length - 1 ? 'pr-6' : ''}`;
 
   const SortIcon = ({ sortKey }: { sortKey: string }) =>
     !sort || sort.key !== sortKey ? (
@@ -270,6 +293,10 @@ export function PartyWorkbench<Row>({
   const head = (
     <thead className="sticky top-0 z-10 bg-idpxyz-panelBg">
       <tr className="h-9 border-b border-idpxyz-border text-left type-caption text-idpxyz-breadcrumb">
+        {selection && <th scope="col" style={grid.cell(null, true)}>
+          <PageSelectAllCheckbox state={selectedOnPage(selection.selected, keys)} disabled={!ready || held || !keys.length}
+            onToggle={() => selection.onChange(toggleAllOnPage(selection.selected, keys))} />
+        </th>}
         {visibleColumns.map((column, index) => (
           <th
             key={column.key}
@@ -304,11 +331,14 @@ export function PartyWorkbench<Row>({
     rows.length === 0 ? (
       <NoResults message={noMatchText} search={search} onClear={onClearFilters} />
     ) : (
-      <table className="w-full table-fixed type-body" style={tableStyle} aria-busy={held || undefined}>
+      <table className="w-full table-fixed type-body" style={tableStyle} aria-busy={held || undefined}
+        data-virtual={grid.virtual} aria-rowcount={rows.length + 1}>
         {colgroup}
         {head}
         <tbody className={`${held ? 'pointer-events-none' : ''} ${busyShown ? 'opacity-50' : ''}`}>
-          <EnterpriseRows rows={grid.rows} columns={visibleColumns.length} scrollRef={listRef} selectedKey={selectedKey}>
+          <EnterpriseRows rows={grid.rows} columns={visibleColumns.length + Number(!!selection)} scrollRef={listRef} selectedKey={selectedKey}
+            initialOffset={layoutSnapshot.current.scrollTop} estimate={grid.virtual ? 56 : undefined}
+            toggle={selection && !held ? key => selection.onChange(toggleSelected(selection.selected, key)) : undefined}>
             {(row, model, rowProps) => {
               const key = model.id;
               const selected = selectedKey === key;
@@ -321,7 +351,7 @@ export function PartyWorkbench<Row>({
                   onClick={() => (held ? undefined : onSelect(selected ? null : key))}
                   onKeyDown={(event) => onRowKeyDown(event, key)}
                   // 焦点框只画在未选中的行上：焦点与选中落在同一行时，底色加左竖线已经说明了「在这」。
-                  className={`h-12 cursor-pointer border-b border-idpxyz-border ${
+                  className={`${selection ? 'h-14' : 'h-12'} cursor-pointer border-b border-idpxyz-border ${
                     selected
                       ? 'bg-idpxyz-activeItem shadow-[inset_2px_0_0_0_var(--idpxyz-accent)] focus-visible:outline-none'
                       : `focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-idpxyz-accent ${
@@ -329,6 +359,12 @@ export function PartyWorkbench<Row>({
                         }`
                   }`}
                 >
+                  {selection && (
+                    <td style={grid.cell(null, false, selected)} onClick={stopRowEvent} onDoubleClick={stopRowEvent}>
+                      <input type="checkbox" aria-label={'选择 ' + key} checked={model.getIsSelected()} disabled={held}
+                        onChange={() => selection.onChange(toggleSelected(selection.selected, key))} />
+                    </td>
+                  )}
                   {visibleColumns.map((column, index) => (
                     <td key={column.key} style={grid.cell(column.key, false, selected)} className={`overflow-hidden ${cellPadding(index)}`}>
                       {column.render(row)}
@@ -348,7 +384,7 @@ export function PartyWorkbench<Row>({
     );
 
   const skeleton = (
-    <WorkbenchSkeleton colgroup={colgroup} head={head} columns={visibleColumns} cellPadding={cellPadding} trailing={fits} tableStyle={tableStyle} />
+    <WorkbenchSkeleton selectable={!!selection} colgroup={colgroup} head={head} columns={visibleColumns} cellPadding={cellPadding} trailing={fits} tableStyle={tableStyle} />
   );
 
   const pagination = footer.pagination;
@@ -356,12 +392,20 @@ export function PartyWorkbench<Row>({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-idpxyz-panelBg">
-      <div ref={toolbarRef} className="flex shrink-0 items-center gap-2.5 overflow-hidden px-6 py-2.5">
+      <div ref={toolbarRef} className="flex shrink-0 flex-wrap items-center gap-2.5 px-6 py-2.5">
         <PartySearchBox inputRef={searchRef} {...search} className="w-64 shrink-0" />
         {filters?.(toolbarWidth)}
         {viewState.kind !== 'notGranted' && <span className="ml-auto shrink-0">{grid.settings}</span>}
       </div>
 
+      {selection && selection.selected.size > 0 && (
+        <div role="toolbar" aria-label="批量动作" className="flex flex-wrap items-center gap-2 border-t border-idpxyz-border bg-idpxyz-activeItem px-6 py-1.5 type-body">
+          <span>已选 {selection.selected.size} 家</span>
+          <Button size="sm" variant="ghost" disabled={!ready || held || !csvColumns.length || selection.items.length !== selection.selected.size}
+            title="按当前显示的列导出，包含跨页选择" onClick={exportSelected}>导出所选（CSV）</Button>
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => selection.onChange(new Set())}>取消选择</Button>
+        </div>
+      )}
       <div ref={split.containerRef} className="flex min-h-0 flex-1 overflow-hidden border-t border-idpxyz-border">
         <div
           data-pane="list"
@@ -438,6 +482,7 @@ export function PartyWorkbench<Row>({
 
 /** 首次加载的骨架：与真表同一组列宽、同一个表头、同一个行高。答得快时不露（use-delayed-reveal.ts），免得闪一下。 */
 function WorkbenchSkeleton<Row>({
+  selectable,
   colgroup,
   head,
   columns,
@@ -445,6 +490,7 @@ function WorkbenchSkeleton<Row>({
   trailing,
   tableStyle,
 }: {
+  selectable: boolean;
   colgroup: ReactNode;
   head: ReactNode;
   columns: PartyWorkbenchColumn<Row>[];
@@ -461,6 +507,7 @@ function WorkbenchSkeleton<Row>({
       <tbody className="animate-pulse">
         {Array.from({ length: SKELETON_ROWS }, (_, row) => (
           <tr key={row} className="h-12 border-b border-idpxyz-border">
+            {selectable && <td />}
             {columns.map((column, index) => (
               <td key={column.key} className={cellPadding(index)}>
                 {index === 0 ? (

@@ -284,3 +284,23 @@ test('businessPartyProfileRevisionChangesOf：头一版全是新增，后一版�
   equal(grouped.reduce((total, entry) => total + entry.fields.length, 0), later.fields.length);
   equal(new Set(grouped.map((entry) => entry.group)).size, grouped.length);
 });
+
+// Covers: 名录识别字段的预填、保存、清除和修订核对。两个标志的字节长度相同也应识别替换。
+test('外部单位常用名与标志按资料修订保存', () => {
+  const logo = { mediaType: 'image/png', data: 'iVBORw0KGgo=' };
+  const before = { ...record, commonName: 'SYN Transit', logo };
+  const draft = businessPartyProfileDraftBasedOn(record.partyId, before);
+  equal(draft.commonName, before.commonName);
+  const item = businessPartyProfilePayloadOf(draft, 'UTC').profiles[0];
+  equal(item.commonName, draft.commonName);
+  deepEqual(item.logo, logo);
+  equal('companyFacts' in item, false);
+  const changed = { ...draft, commonName: 'SYN Route', logo: { ...logo, data: 'iVBORw0KGas=' } };
+  const sending = businessPartyProfileComparisonOf(before, changed, 'UTC');
+  const history = businessPartyProfileRevisionChangesOf(before, { ...before, commonName: changed.commonName, logo: changed.logo });
+  for (const diff of [sending, history]) {
+    deepEqual(diff.fields.filter(x => x.kind === 'modified').map(x => x.field), ['常用名', '单位标志']);
+  }
+  equal(businessPartyProfileChanged(draft, { ...draft, logo: null }, 'UTC'), true);
+  deepEqual(businessPartyProfileLocalProblems({ ...draft, commonName: 'a\nb' }, 'UTC')['profiles[0].commonName'], ['请填写单行名称']);
+});

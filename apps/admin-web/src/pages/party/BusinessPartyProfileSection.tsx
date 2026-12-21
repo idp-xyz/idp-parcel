@@ -1,3 +1,5 @@
+import { LogoField } from './LegalEntityCompanyFields';
+import { CompanyLogoMark } from './CompanyLogoMark';
 import { useOperatorNames } from '../operator-access/use-operator-names';
 import { registrationLine } from './registrant';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -166,6 +168,9 @@ export function BusinessPartyNamesAndAddresses({ record }: { record: BusinessPar
   return (
     <>
       <ProfileReadoutGrid>
+        <ProfileReadoutField
+          label="常用名" value={record.commonName} />
+        <ProfileReadoutField label="单位标志" value={record.logo && <CompanyLogoMark logo={record.logo} />} />
         <ProfileReadoutField
           label="其他语言名称"
           wide
@@ -647,6 +652,13 @@ function ProfileForm({
                 <FormSection id="names-addresses">
                   <ProfileReadoutCard icon={MapPin} title="名称与地址">
                     <div className="flex flex-col gap-5">
+                      <FormGroup title="单位识别">
+                        <Field label="常用名" path="profiles[0].commonName" problems={problems}>
+                          <Input aria-label="常用名" value={draft.commonName} readOnly={locked}
+                            onChange={e => patch({ commonName: e.target.value })} placeholder="简称或品牌名" />
+                        </Field>
+                        <LogoField {...fields} />
+                      </FormGroup>
                       <FormGroup title="其他语言名称" description="对外单据与海外往来要用的写法，如英文名；身份上的名称不变。都可以不填。">
                         <div className="md:col-span-2 flex flex-col gap-2">
                           {draft.names.map((row, index) => (

@@ -40,7 +40,8 @@ export interface BusinessPartyProfileDraft extends LegalEntityProfileDraft {
   serviceCategories: string[];
 }
 
-export type BusinessPartyProfileItem = Omit<LegalEntityProfileItem, 'legalEntityId' | 'representative'> & {
+export type BusinessPartyProfileItem = Omit<LegalEntityProfileItem, 'legalEntityId' | 'representative' | 'companyFacts'> & {
+  commonName?: string;
   partyId: string;
   names?: LocalizedPartyNameRecord[];
   serviceCategories?: string[];
@@ -59,15 +60,15 @@ export function emptyBusinessPartyProfileDraft(partyId: string): BusinessPartyPr
  * 不送，填了一半照送，由服务端点名）与服务类型（照词表次序，一项没勾即缺席）。
  */
 export function businessPartyProfilePayloadOf(draft: BusinessPartyProfileDraft, timeZone: string): BusinessPartyProfilePayload {
-  // 公司概况与公司标志只属公司主体，往来单位的资料口不收这两键。
+  // 常用名属于本版本，法定名称仍由单位身份登记维护。
   const {
     legalEntityId: _subject,
     representative: _representative,
     companyFacts: _companyFacts,
-    logo: _logo,
     ...content
   } = legalEntityProfilePayloadOf(draft, timeZone).profiles[0];
   const item: BusinessPartyProfileItem = { partyId: draft.partyId.trim(), ...content };
+  if (draft.commonName.trim()) item.commonName = draft.commonName.trim();
   const names = draft.names
     .map((row) => ({ language: row.language.trim(), name: row.name.trim() }))
     .filter((row) => row.language !== '' || row.name !== '');
@@ -85,6 +86,11 @@ export function businessPartyProfileMissingFields(draft: BusinessPartyProfileDra
 /** 本地编码层问题：法人资料那几条，外加其他语言名称成对、语言不重复。 */
 export function businessPartyProfileLocalProblems(draft: BusinessPartyProfileDraft, timeZone: string): Record<string, string[]> {
   const problems = legalEntityProfileLocalProblems(draft, timeZone);
+  const common = 'profiles[0].companyFacts.commonName';
+  if (problems[common]) {
+    problems['profiles[0].commonName'] = problems[common];
+    delete problems[common];
+  }
   // 注册地址在法人资料里是必填（缺项清单管它），这里可缺，就与办公、通信地址同一条：国家与地址行要么都填、要么都空。
   if (Boolean(draft.addressCountry.trim()) !== Boolean(draft.addressLines.trim())) {
     problems['profiles[0].registeredAddress'] = ['国家 / 地区与地址需要一起填写'];
@@ -228,6 +234,8 @@ export function profileVersionsEmptyNoteOf(takesRevisions: boolean): ProfileEmpt
 /** 往来单位的修订折成法人资料内容的形状，好借法人资料的预填折算与保存前的比较：注册地址缺席折成空的。 */
 export function businessPartyProfileContentOf(record: BusinessPartyProfileRevisionRecord): LegalEntityProfileContent {
   return {
+    companyFacts: record.commonName ? { commonName: record.commonName } : undefined,
+    logo: record.logo,
     revision: record.revision,
     basis: record.basis,
     effectiveFrom: record.effectiveFrom,
@@ -316,8 +324,15 @@ function serviceCategoryChanges(before: readonly string[], after: readonly strin
     }));
 }
 
-// 法人资料才有的两组：往来单位的资料没有这几格，借来的比较里它们两边恒为空。
-const legalEntityOnlyGroups = new Set(['公司概况', '代表人信息']);
+// 两类资料共享常用名与标志。单位详情把这两格归入编辑表单的「名称与地址」。
+function partyProfileFields(fields: ProfileFieldChange[]): ProfileFieldChange[] {
+  return fields.flatMap(field => {
+    if (field.group === '代表人信息') return [];
+    if (field.group !== '公司概况') return [field];
+    if (field.id !== 'common-name' && field.id !== 'logo') return [];
+    return [{ ...field, group: '名称与地址', field: field.id === 'logo' ? '单位标志' : field.field }];
+  });
+}
 const blankProfileContent: LegalEntityProfileContent = {
   revision: 0,
   basis: '',
@@ -347,7 +362,7 @@ export function businessPartyProfileRevisionChangesOf(
   const fields = [
     ...serviceCategoryChanges(before?.serviceCategories ?? [], after.serviceCategories ?? [], true),
     ...otherLanguageNameChanges(before?.names ?? [], after.names ?? []),
-    ...comparison.fields.filter((field) => !legalEntityOnlyGroups.has(field.group)),
+    ...partyProfileFields(comparison.fields),
   ].filter((field) => field.before !== '' || field.after !== '');
   if (before) return { ...comparison, fields };
   return {
@@ -394,7 +409,7 @@ export function businessPartyProfileComparisonOf(
     fields: [
       ...serviceCategoryChanges(base.serviceCategories ?? [], sending.serviceCategories ?? []),
       ...otherLanguageNameChanges(base.names ?? [], sending.names ?? []),
-      ...comparison.fields,
+      ...partyProfileFields(comparison.fields),
     ],
   };
 }
@@ -402,7 +417,7 @@ export function businessPartyProfileComparisonOf(
 /** 资料表单的各张卡在差异比较里认领哪几组（compareLegalEntityProfiles 给每一项标的那个词，其他语言名称标的是卡名）。 */
 const profileBasisSections = [
   { title: serviceCategoriesGroup, changeGroups: [serviceCategoriesGroup] },
-  { title: '名称与地址', changeGroups: ['名称与地址', '地址信息', '公司联系方式'] },
+  { title: '名称与地址', changeGroups: ['公司概况', '名称与地址', '地址信息', '公司联系方式'] },
   { title: '税务与开票', changeGroups: ['税务与开票'] },
   { title: '收款账户', changeGroups: ['收款账户'] },
   { title: '联系人', changeGroups: ['联系人'] },

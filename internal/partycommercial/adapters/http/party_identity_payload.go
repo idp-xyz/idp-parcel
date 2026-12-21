@@ -620,6 +620,8 @@ type businessPartyProfileBatchDocument struct {
 
 // businessPartyProfileDocument 是一笔参与方资料：主体是往来单位，另带其他语言名称；其余各格与法人资料同形、都可缺。
 type businessPartyProfileDocument struct {
+	CommonName    string                      `json:"commonName,omitempty"`
+	Logo          *domain.ProfileLogo         `json:"logo,omitempty"`
 	PartyID       string                      `json:"partyId"`
 	Revision      int                         `json:"revision"`
 	Basis         string                      `json:"basis"`
@@ -658,6 +660,7 @@ func (item businessPartyProfileDocument) command(tenant domain.TenantID) (applic
 		Basis:         basis,
 		EffectiveFrom: item.EffectiveFrom,
 		Parts: domain.BusinessPartyProfileParts{
+			CommonName: item.CommonName, Logo: item.Logo,
 			Names:                 item.Names,
 			RegisteredAddress:     parts.registeredAddress,
 			OfficeAddress:         parts.officeAddress,

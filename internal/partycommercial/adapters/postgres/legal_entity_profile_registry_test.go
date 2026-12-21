@@ -318,3 +318,53 @@ func TestCompanyDirectorySearchesCurrentProfileNames(t *testing.T) {
 		}
 	}
 }
+
+// Covers: 身份册与主体册异号；只读关联不回填，按当前资料检索全部联系人，主要联系人按用途选择。
+func TestBusinessPartyDirectoryCompanyProjection(t *testing.T) {
+	f := newLegalEntityProfileFixture(t)
+	now := time.Now().UTC()
+	for i, name := range []string{"SYN Former", "SYN Current", "SYN Scheduled"} {
+		cmd := profileAt(t, i+1, now.Add(time.Duration(2*i-3)*time.Hour), "CN", "SYN Street", "")
+		cmd.Supplement.CompanyFacts = &domain.LegalEntityCompanyFacts{CommonName: name, EnglishName: name + " International"}
+		cmd.Contacts = nil
+		for _, purpose := range []domain.ContactPurpose{domain.ContactFinance, domain.ContactBusiness, domain.ContactGeneral} {
+			uses := []domain.ContactPurpose{purpose}
+			c, err := domain.NewLegalEntityContactWithDetails(name+" "+string(purpose), string(purpose)+"@example.invalid", "+00-000-0088",
+				domain.LegalEntityContactDetails{Purposes: uses, PrimaryFor: uses})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd.Contacts = append(cmd.Contacts, c)
+		}
+		if got := f.registerProfile(t, cmd); got.Outcome() != application.LegalEntityProfileRegistered {
+			t.Fatal(got.Cause())
+		}
+	}
+	for _, tc := range []struct {
+		tenant, raw string
+		want        int64
+	}{
+		{"tenant-1", "q=le-1", 1}, {"tenant-1", "q=SYN-XA-000001", 1},
+		{"tenant-1", "q=current+international&registrationCountry=CN&hasContact=true&relationship=NONE", 1},
+		{"tenant-1", "q=Current+FINANCE", 1}, {"tenant-1", "q=0088", 1}, {"tenant-1", "q=BUSINESS%40example", 1},
+		{"tenant-1", "q=Former", 0}, {"tenant-1", "q=Scheduled", 0}, {"tenant-1", "hasContact=false", 0},
+		{"tenant-2", "q=current", 0}, {"tenant-1", "exactPartyId=party-le", 1}, {"tenant-1", "exactPartyId=le-1", 0},
+		{"tenant-1", "registeredUntil=2000-01-01T00:00:00Z", 0}, {"tenant-1", "effectiveSince=2000-01-01T00:00:00Z", 1},
+	} {
+		q := rawPageQuery(t, ports.BusinessPartyPages, tc.raw)
+		page, err := f.catalogue.ListBusinessParties(t.Context(), pcTenant(t, tc.tenant), 10, q)
+		if err != nil || page.Total != tc.want || int64(len(page.Rows)) != tc.want {
+			t.Errorf("%s %q: total=%d rows=%d: %v", tc.tenant, tc.raw, page.Total, len(page.Rows), err)
+			continue
+		}
+		if tc.want == 0 {
+			continue
+		}
+		r := page.Rows[0]
+		d := r.Directory
+		if r.PartyID != "party-le" || d.CompanyID != "le-1" || d.CommonName != "SYN Current" || d.EnglishName != "SYN Current International" ||
+			r.LeadContact.Name != "SYN Current GENERAL" || r.ContactCount != 3 || len(d.Numbers) != 1 || d.Numbers[0] != "SYN-XA-000001" || len(d.Issues) != 0 {
+			t.Fatalf("unexpected projection: %+v %+v", d, r.LeadContact)
+		}
+	}
+}

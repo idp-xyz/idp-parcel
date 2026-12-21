@@ -36,6 +36,8 @@ var (
 // businessPartyProfileDocument 是一笔修订的快照。子格的形状借法人资料快照的那几种（地址、监管登记号、联系人）：同一种资料
 // 在两本册上写成同一个样子。各项都可缺，缺席的格不落字节。
 type businessPartyProfileDocument struct {
+	CommonName            string                           `json:"commonName,omitempty"`
+	Logo                  *domain.ProfileLogo              `json:"logo,omitempty"`
 	Tenant                string                           `json:"tenant"`
 	Party                 string                           `json:"party"`
 	Revision              int                              `json:"revision"`
@@ -85,11 +87,12 @@ func addressOfDoc(document *legalEntityProfileAddressDoc) (*domain.RegisteredAdd
 func documentOfBusinessPartyProfile(revision domain.BusinessPartyProfileRevision) businessPartyProfileDocument {
 	parts := revision.Content().Parts()
 	document := businessPartyProfileDocument{
-		Tenant:                revision.Tenant().String(),
-		Party:                 revision.Party().String(),
-		Revision:              revision.Revision(),
-		Basis:                 revision.Basis().String(),
-		EffectiveFrom:         revision.EffectiveFrom().UTC(),
+		Tenant:        revision.Tenant().String(),
+		Party:         revision.Party().String(),
+		Revision:      revision.Revision(),
+		Basis:         revision.Basis().String(),
+		EffectiveFrom: revision.EffectiveFrom().UTC(),
+		CommonName:    parts.CommonName, Logo: parts.Logo,
 		Names:                 parts.Names,
 		RegisteredAddress:     addressDocOf(parts.RegisteredAddress),
 		OfficeAddress:         addressDocOf(parts.OfficeAddress),
@@ -136,7 +139,7 @@ func businessPartyProfileFromSnapshot(raw []byte) (domain.BusinessPartyProfileRe
 	if err != nil {
 		return none, err
 	}
-	parts := domain.BusinessPartyProfileParts{Names: document.Names, BankAccounts: document.BankAccounts, Channels: document.Channels}
+	parts := domain.BusinessPartyProfileParts{CommonName: document.CommonName, Logo: document.Logo, Names: document.Names, BankAccounts: document.BankAccounts, Channels: document.Channels}
 	if parts.ServiceCategories, err = domain.NewPartyServiceCategories(document.ServiceCategories); err != nil {
 		return none, err
 	}

@@ -1095,6 +1095,27 @@ type PartyIdentityRegistry interface {
 	IdentificationHolderLookup
 }
 
+// DirectoryRole 按单位、关系方向和角色统计尚未结束的关系。
+type DirectoryRole struct {
+	Scheduled  int    `json:"scheduled"`
+	Role       string `json:"role"`
+	Holder     bool   `json:"holder"`
+	Count      int    `json:"count"`
+	Candidates int    `json:"candidates"`
+}
+
+// PartyDirectory 是名录的展示资料。CompanyIDs 包含历史关联，不能把已停用的我方单位当成可另登资料的外部单位。
+type PartyDirectory struct {
+	Roles                                                                 []DirectoryRole
+	Candidates                                                            int
+	CompanyIDs, ActiveCompanyIDs, Numbers, Partners, PendingRoles, Issues []string
+	CompanyID, CommonName, EnglishName, Country, City, Relationship       string
+	CustomerAccounts, SupplierAgreements, Cooperating, Scheduled          int
+	LastChangedAt                                                         time.Time
+	LastChangedBy                                                         string
+	Logo                                                                  *domain.ProfileLogo
+}
+
 // BusinessPartyRow 是业务参与方身份本体目录上列的一行：一个角色中立的参与方身份的最新
 // 登记修订。
 //
@@ -1111,6 +1132,7 @@ type PartyIdentityRegistry interface {
 // domain.PartyCategoryWords，照词表次序，永不为空。RelationshipCounts 是它名下在用关系的段数，只是行数、不带判断。
 // 行上不带导出它们的那几本册的事实，要别的时点的调用方自己去读。
 type BusinessPartyRow struct {
+	Directory         PartyDirectory
 	TenantID          string
 	PartyID           string
 	PartyName         string
@@ -1127,7 +1149,7 @@ type BusinessPartyRow struct {
 	ServiceCategories  []string
 	RelationshipCounts PartyRelationshipCounts
 	// LeadContact 与 ContactCount 取自此刻生效的那一版参与方资料：名录上摆给人打电话、发邮件的那一位，以及一共登了几位。
-	// 那一位是头一个被标为某项用途主要联系人的；没有人被标，就是登记次序的头一位。没有生效的资料或没登联系人时
+	// 优先日常联系、商务、其他主要联系人，最后按登记顺序。没有生效的资料或没登联系人时
 	// HasLeadContact 为假、ContactCount 为零。
 	LeadContact    PartyLeadContact
 	HasLeadContact bool

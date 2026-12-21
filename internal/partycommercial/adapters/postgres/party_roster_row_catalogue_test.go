@@ -67,7 +67,13 @@ func seedPartyRosterRows(t *testing.T) func(raw string) cataloguepage.Result[por
 		return built
 	}
 	profile := func(party string, revision int, effectiveFrom time.Time, contacts ...domain.LegalEntityContact) {
-		content, err := domain.NewBusinessPartyProfileContent(domain.BusinessPartyProfileParts{Contacts: contacts})
+		parts := domain.BusinessPartyProfileParts{Contacts: contacts}
+		if party == "SYN-ROW-A" {
+			parts.CommonName = "SYN Alias"
+			parts.Names = []domain.LocalizedPartyName{{Language: "ja", Name: "SYN 海運"}, {Language: "en-US", Name: "SYN Shipping"}}
+			parts.Logo = &domain.ProfileLogo{MediaType: "image/png", Data: "iVBORw0KGgo="}
+		}
+		content, err := domain.NewBusinessPartyProfileContent(parts)
 		if err != nil {
 			t.Fatalf("profile content of %s: %v", party, err)
 		}
@@ -196,5 +202,28 @@ func TestBusinessPartyCatalogueSearchesContactsOfTheEffectiveProfile(t *testing.
 		if got := ids(raw); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s = %v, want %v", raw, got, want)
 		}
+	}
+}
+
+// Covers: 已确认与待确认并存时按任一阶段均能筛到；角色方向与段数按整册统计，外部单位的多语言名称参与检索。
+func TestBusinessPartyDirectoryMixedRelationships(t *testing.T) {
+	list := seedPartyRosterRows(t)
+	for _, raw := range []string{"q=alias&relationship=CANDIDATE", "q=海運&relationship=EFFECTIVE", "q=shipping&maintenance=MISSING", "q=alias&hasContact=true"} {
+		p := list(raw)
+		if p.Total != 1 || len(p.Rows) != 1 {
+			t.Fatalf("%s: %d", raw, p.Total)
+		}
+		d := p.Rows[0].Directory
+		if d.Cooperating != 2 || d.Candidates != 1 || d.Relationship != "EFFECTIVE" || len(d.PendingRoles) != 1 || len(d.Roles) != 2 ||
+			!d.Roles[0].Holder || d.EnglishName != "SYN Shipping" || d.CommonName != "SYN Alias" || d.Logo == nil {
+			t.Errorf("%q: %+v", raw, d)
+		}
+	}
+	d := list("exactPartyId=SYN-ROW-OUR-1").Rows[0].Directory
+	if len(d.Roles) != 3 || d.Roles[0].Holder || d.Candidates != 2 {
+		t.Errorf("counterparty: %+v", d)
+	}
+	if list("relationship=NONE&exactPartyId=SYN-ROW-A").Total != 0 {
+		t.Error("有合作关系的单位被算作未建立")
 	}
 }

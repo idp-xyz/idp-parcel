@@ -28,11 +28,11 @@ import { panelProfileTabCountsOf, panelRelatedCountOf, type PanelRelatedTarget }
 import { BusinessPartyIdentityHistory } from './BusinessPartyIdentityHistory';
 import { Fact, Instant } from './detail-primitives';
 import { formatCount, partyLiveRelationshipsOf, partyTileKindOf, type PartyTileKind } from './business-parties-workbench';
-import { PartyTile } from './party-role-visuals';
+import { CompanyLogoMark } from './CompanyLogoMark';
 import { BusinessPartyIdentificationFacts } from './BusinessPartyIdentificationRows';
 import { CopyAside, RefText } from './copy-affordance';
 import { BusinessPartyPanelRelated } from './BusinessPartyPanelRelated';
-import { BusinessPartyPanelContacts, BusinessPartyPanelSummary, BusinessPartyPanelVersions } from './BusinessPartyPanelSummary';
+import { CompanyPartyProfile, BusinessPartyPanelContacts, BusinessPartyPanelSummary, BusinessPartyPanelVersions } from './BusinessPartyPanelSummary';
 
 // 签条：字与图标同色，选中的换成亮字；下划线压在签条的底线上、两端不收圆。不加粗——加粗在中文上落不到字形，只把数字与拉丁字母加粗。
 const tabTriggerClass =
@@ -126,7 +126,7 @@ export function BusinessPartyDetailPanel({
   const shown = shownBusinessPartyPanelTab(tab, tabs);
   // 我方公司不读，法人册答出之前也先不读——同对象页，免得先发一笔再认出是我方公司。
   const profiles = useBusinessPartyProfiles(row.partyId, false, pinned === false);
-  const otherName = otherLanguageNameOf(effectiveProfileOf(profiles, row.partyId).record);
+  const otherName = [row.directory?.commonName, row.directory?.englishName || otherLanguageNameOf(effectiveProfileOf(profiles, row.partyId).record)].filter(Boolean).join(' · ');
   // 没有登记册配置写授予的操作者不摆登记入口（ADR-0315）；摆不摆只是呈现，写口照旧在服务端判授予。
   const mayWrite = useMayWriteRegistry();
   const { addToast } = useToast();
@@ -225,7 +225,7 @@ export function BusinessPartyDetailPanel({
       <div className="space-y-3 px-6 pt-4">
         {/* 名称那一块要 280 才排得开；这一排放不下它与动作时动作整组折到下一行、靠右（ml-auto），不去挤名称。 */}
         <div className="flex flex-wrap items-start gap-x-3.5 gap-y-2.5">
-          <PartyTile large kind={partyTileKindOf(ours, roles)} />
+          <CompanyLogoMark logo={row.directory?.logo} name={row.partyName} fit />
           <div className="min-w-0 flex-[1_1_280px]">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <h2 className="line-clamp-2 min-w-0 break-words type-display font-semibold leading-7 text-idpxyz-textBright" title={row.partyName}>
@@ -331,7 +331,7 @@ export function BusinessPartyDetailPanel({
           {tabs.includes('contacts') ? (
             <TabsTrigger value="contacts" className={tabTriggerClass}>
               <WorkspaceTabLabel id="contacts" />
-              <TabCount value={profileCounts.contacts} />
+              <TabCount value={pinned ? row.contactCount : profileCounts.contacts} />
             </TabsTrigger>
           ) : null}
           {tabs.includes('profile') ? (
@@ -370,13 +370,13 @@ export function BusinessPartyDetailPanel({
         </TabsContent>
         {tabs.includes('contacts') ? (
           <TabsContent value="contacts" forceMount={visited.has('contacts') || undefined} data-tab-scroller className={cardTabClass}>
-            <BusinessPartyPanelContacts
+            {pinned ? <CompanyPartyProfile row={row} contactsOnly /> : <BusinessPartyPanelContacts
               partyId={row.partyId}
               profiles={profiles}
               mayUpdateProfile={mayWrite && takesRevisions}
               takesRevisions={takesRevisions}
               onUpdateProfile={openProfileForm}
-            />
+            />}
           </TabsContent>
         ) : null}
         {tabs.includes('profile') ? (

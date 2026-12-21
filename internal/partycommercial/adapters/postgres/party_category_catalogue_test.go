@@ -480,3 +480,31 @@ func TestPartyRelationshipCatalogueFiltersByEitherPartyAndCountsStatuses(t *test
 		t.Errorf("按相对方筛之后 status 的分面 = %v, want %v", got, want(0, 1, 0))
 	}
 }
+
+// Covers: 名称排序的游标与筛选条件同时生效，跨页不能丢行或重复。
+func TestBusinessPartyDirectoryNameCursor(t *testing.T) {
+	seeded := seedPartyCategories(t)
+	for _, order := range []string{"partyName", "-partyName"} {
+		cond := "sort=" + order + "&categories=CUSTOMER&categories=SUPPLIER"
+		seen := map[string]bool{}
+		for raw := cond; ; {
+			p, err := seeded.parties(rawPageQuery(t, ports.BusinessPartyPages, raw), 2)
+			if err != nil || p.Total != 6 {
+				t.Fatalf("page total %d error %v", p.Total, err)
+			}
+			for _, r := range p.Rows {
+				if seen[r.PartyID] {
+					t.Fatalf("duplicate %s", r.PartyID)
+				}
+				seen[r.PartyID] = true
+			}
+			if p.Next == "" {
+				break
+			}
+			raw = cond + "&after=" + url.QueryEscape(p.Next)
+		}
+		if len(seen) != 6 {
+			t.Fatal(seen)
+		}
+	}
+}

@@ -14,6 +14,7 @@ import { relationshipsOfParty, sectionOf } from './party-overview';
 import { PartyRelationshipGraph } from './PartyRelationshipGraph';
 import { relationshipGraphOf, type RelationshipGraphLimits } from './party-relationship-graph';
 import { partyRelationshipsComplete } from './party-relationships-of';
+import { CompanyLogoMark } from './CompanyLogoMark';
 import { PartyTile, partyRoleTileKind } from './party-role-visuals';
 import { labelOf, partyRoleLabels } from './presentation';
 import { usePartyRelationships } from './use-party-relationships';
@@ -111,7 +112,7 @@ export function OurCompanyNetworkPanel({
       <div className="space-y-3 border-b border-idpxyz-border px-6 pb-3.5 pt-4">
         {/* 与往来单位右栏的头区同一种排法：名称那一块要 280 才排得开，放不下时动作整组折到下一行、靠右。 */}
         <div className="flex flex-wrap items-start gap-x-3.5 gap-y-2.5">
-          <PartyTile large kind="OURS" />
+          <CompanyLogoMark logo={row.directory?.logo} name={row.partyName} fit />
           <div className="min-w-0 flex-[1_1_280px]">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <h2 className="line-clamp-2 min-w-0 break-words type-display font-semibold leading-7 text-idpxyz-textBright" title={name}>
@@ -119,6 +120,7 @@ export function OurCompanyNetworkPanel({
               </h2>
               {party ? <StatusPill code={party.status} /> : null}
             </div>
+            <div className="type-body text-idpxyz-breadcrumb">{[row.directory?.commonName, row.directory?.englishName].filter(Boolean).join(' · ')}</div>
             <div className="mt-1.5">
               <BusinessPartyTypeTags ours roles={roles} />
             </div>
@@ -189,7 +191,7 @@ export function OurCompanyNetworkPanel({
             <>
               {complete ? null : (
                 <p className="border-b border-idpxyz-border px-6 py-2.5 type-body leading-5 text-idpxyz-breadcrumb">
-                  这家公司名下的合作关系不止一页，图与下面按角色的段数只按已取到的那一部分。
+                  关系图只显示已加载的记录。请在「合作关系」中查看全部记录。
                 </p>
               )}
               <div className="overflow-x-auto px-6 pb-[18px] pt-4">
@@ -210,14 +212,14 @@ export function OurCompanyNetworkPanel({
             <RoleSummary
               icon={Users}
               title="对它担任角色的单位"
-              counts={roleCountsBySide(relationshipState.rows).towardIt}
+              counts={row.directory ? row.towardIt : roleCountsBySide(relationshipState.rows).towardIt}
               emptyNote="还没有单位对它担任角色。"
               onPick={onShowRelationships}
             />
             <RoleSummary
               icon={Route}
               title="它对别的单位担任的角色"
-              counts={roleCountsBySide(relationshipState.rows).fromIt}
+              counts={row.directory ? row.fromIt : roleCountsBySide(relationshipState.rows).fromIt}
               emptyNote="它还没有对谁担任角色。"
               onPick={onShowRelationships}
             />

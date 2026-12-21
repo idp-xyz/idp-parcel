@@ -31,35 +31,15 @@ func identityNumbersText(alias string) string {
 		          FROM jsonb_array_elements(` + alias + `.lifetime_registration_numbers) AS entry(value))`
 }
 
-// businessPartyListed 是业务参与方总数与取页共用的前半句。名称就在本册行上，不必连过来。status 的导出与法人册、
-// 客户账户册逐字相同（停用判断在先，其次生效时点），因为它们用的是同一个 domain.IdentityLifecycle。外部编码照管理台的
-// 检索口径每项抽成「系统 编码」一段，q 写系统名加编码也命中；项与项之间用 chr(31) 隔开（理由同 identityNumbersText）。
-//
-// 类别与关系段数（ADR-0378 决定二、三）是 domain.PartyCategoriesAt 的 SQL 镜像：把参与方关系、客户账户、责任法人三本册
-// 各折叠到最新修订，按所指的参与方标识聚成「有没有那样一行」，再左连接到本册——
-//   - held：它作为持有方的在用（候选或已生效）关系，聚出担任的角色与段数；
-//   - faced：它作为相对方的在用关系，只聚段数（别人对它担任角色，不给它角色）；
-//   - billed：它是某个未停用客户账户的所属客户参与方（客户角色的另一条）；
-//   - pinned：它被某个未停用的责任法人钉着（我方公司）。
-//
-// 服务类型取自参与方资料册此刻生效的那一版（生效时点不晚于 now() 的修订里修订号最大的，判据同
-// domain.EffectiveBusinessPartyProfileRevision），读它快照里的 serviceCategories；没有生效的资料、或那一版没登，是空数组。
-//
-// 联系人取自同一版资料快照里的 contacts：行上摆一位（头一个带 primaryFor 的，没有就是登记次序的头一位）与总位数，
-// 另把各位的姓名、电话、邮箱连成一串给 q 检索——接到一个电话，按来电的人或号码找得到是哪家单位。
-//
-// toward 是它担任角色所面对的各方（在用关系的相对方去重）：家数，加按名称排的头三家的名称。名录那一格要答的是「对谁」，
-// 段数答不了；名称在本册查不到的（写入门失败才有的悬空引用）带标识。
-//
-// 「未停用」与 status 那一格同一句判据取反，时点同为 now()。先聚后连而不是逐行去探：探要对每个参与方扫一遍折叠出来的
-// 册，聚一遍之后是按标识的散列连接。类别照词表次序排，一项都没有时是只含无角色的一格，永不为空。
+// 身份与资料分开。单位与主体只按租户内的 party_id 关联，即使两本册的编码不同也不猜测对应关系。
+// 只有当前生效的资料参加展示和检索。多主体没有唯一生效来源时保留关联，避免混用不同主体的联系人。
 var businessPartyListed = `WITH party AS (
         SELECT DISTINCT ON (party_id) *
           FROM party_commercial.business_party_registration
          WHERE tenant_id = $1
          ORDER BY party_id, revision DESC
      ), relation AS (
-        SELECT DISTINCT ON (relationship_id) holder_party_id, counterparty_party_id, role, status
+        SELECT DISTINCT ON (relationship_id) holder_party_id, counterparty_party_id, role, status, effective_starts_at, effective_ends_at
           FROM party_commercial.party_relationship_registration
          WHERE tenant_id = $1
          ORDER BY relationship_id, revision DESC
@@ -97,24 +77,103 @@ var businessPartyListed = `WITH party AS (
          WHERE tenant_id = $1
          ORDER BY account_id, revision DESC
      ), billed AS (
-        SELECT DISTINCT customer_party_id AS party_id
-          FROM account
-         WHERE NOT (deactivated_at IS NOT NULL AND deactivated_at <= now())
+        SELECT customer_party_id AS party_id, count(*) AS accounts,
+               bool_or(deactivated_at IS NULL OR deactivated_at > now()) AS active
+          FROM account GROUP BY customer_party_id
+     ), agreements AS (
+        SELECT supplier_party_id AS party_id, count(DISTINCT object_id) AS agreements
+          FROM party_commercial.supplier_agreement WHERE tenant_id = $1 GROUP BY supplier_party_id
      ), entity AS (
-        SELECT DISTINCT ON (legal_entity_id) party_id, deactivated_at
-          FROM party_commercial.legal_entity_registration
-         WHERE tenant_id = $1
+        SELECT DISTINCT ON (legal_entity_id) legal_entity_id, party_id, effective_from, deactivated_at,
+               registration_country, lifetime_registration_numbers, recorded_at, registered_by
+          FROM party_commercial.legal_entity_registration WHERE tenant_id = $1
          ORDER BY legal_entity_id, revision DESC
-     ), pinned AS (
-        SELECT DISTINCT party_id
-          FROM entity
-         WHERE NOT (deactivated_at IS NOT NULL AND deactivated_at <= now())
+     ), attached AS (
+        SELECT party_id,
+               array_agg(legal_entity_id ORDER BY legal_entity_id) AS ids,
+               array_agg(legal_entity_id ORDER BY legal_entity_id)
+                  FILTER (WHERE deactivated_at IS NULL OR deactivated_at > now()) AS active,
+               array_agg(legal_entity_id) FILTER (WHERE effective_from <= now()
+                  AND (deactivated_at IS NULL OR deactivated_at > now())) AS effective
+          FROM entity GROUP BY party_id
+     ), edges AS (
+        SELECT side.party_id, side.other_id, side.holder, role,
+               CASE WHEN status NOT IN ('EFFECTIVE','CANDIDATE') OR effective_ends_at <= now() THEN 'ENDED'
+                    WHEN status = 'CANDIDATE' THEN 'CANDIDATE'
+                    WHEN effective_starts_at > now() THEN 'SCHEDULED' ELSE 'EFFECTIVE' END AS stage
+          FROM relation CROSS JOIN LATERAL (VALUES
+            (holder_party_id,counterparty_party_id,true),(counterparty_party_id,holder_party_id,false)
+          ) AS side(party_id,other_id,holder)
+     ), role_totals AS (
+        SELECT party_id,holder,role,count(*) AS count,count(*) FILTER (WHERE stage='CANDIDATE') AS candidates,
+               count(*) FILTER (WHERE stage='SCHEDULED') AS scheduled
+          FROM edges WHERE stage <> 'ENDED'
+         GROUP BY party_id,holder,role
+     ), network AS (
+        SELECT party_id,jsonb_agg(jsonb_build_object('holder',holder,'role',role,'count',count,'candidates',candidates,'scheduled',scheduled)
+                     ORDER BY holder,role) AS roles
+          FROM role_totals GROUP BY party_id
+     ), links AS (
+        SELECT e.party_id,
+               count(*) FILTER (WHERE stage = 'CANDIDATE') AS pending,
+               array_agg(DISTINCT stage) AS stages,
+               array_agg(DISTINCT role) FILTER (WHERE holder AND stage = 'CANDIDATE') AS pending_roles,
+               count(*) FILTER (WHERE stage = 'EFFECTIVE') AS cooperating,
+               count(*) FILTER (WHERE stage = 'SCHEDULED') AS scheduled,
+               CASE WHEN bool_or(stage = 'EFFECTIVE') THEN 'EFFECTIVE'
+                    WHEN bool_or(stage = 'CANDIDATE') THEN 'CANDIDATE'
+                    WHEN bool_or(stage = 'SCHEDULED') THEN 'SCHEDULED' ELSE 'ENDED' END AS stage,
+               array_agg(DISTINCT other_id) FILTER (WHERE other.active IS NOT NULL AND stage <> 'ENDED') AS company_ids,
+               array_agg(DISTINCT partner.party_name ORDER BY partner.party_name)
+                  FILTER (WHERE other.active IS NOT NULL AND stage <> 'ENDED') AS names
+          FROM edges e
+          LEFT JOIN attached other ON other.party_id = e.other_id
+          LEFT JOIN party partner ON partner.party_id = e.other_id
+         GROUP BY e.party_id
+     ), sources AS (
+        SELECT p.party_id, a.ids, a.active, owner.legal_entity_id,
+               CASE WHEN a.ids IS NULL THEN p.registration_country ELSE owner.registration_country END AS country,
+               CASE WHEN a.ids IS NULL THEN p.lifetime_registration_numbers ELSE owner.lifetime_registration_numbers END AS numbers,
+               rev.snapshot AS data, rev.recorded_at, rev.registered_by,
+               owner.recorded_at AS owner_at, owner.registered_by AS owner_by
+          FROM party p
+          LEFT JOIN attached a ON a.party_id = p.party_id
+          LEFT JOIN entity owner ON owner.legal_entity_id = CASE
+            WHEN cardinality(a.effective) = 1 THEN a.effective[1]
+            WHEN cardinality(a.active) = 1 THEN a.active[1]
+            WHEN cardinality(a.ids) = 1 THEN a.ids[1] END
+          LEFT JOIN LATERAL (
+            SELECT snapshot, recorded_at, registered_by FROM (
+               SELECT revision,snapshot,recorded_at,registered_by
+                 FROM party_commercial.legal_entity_profile_revision
+                WHERE tenant_id = $1 AND legal_entity_id = owner.legal_entity_id
+                  AND owner.legal_entity_id = ANY(a.effective) AND effective_from <= now()
+               UNION ALL
+               SELECT revision,snapshot,recorded_at,registered_by
+                 FROM party_commercial.business_party_profile_revision
+                WHERE tenant_id = $1 AND party_id = p.party_id AND a.ids IS NULL AND effective_from <= now()
+            ) AS revisions ORDER BY revision DESC LIMIT 1
+          ) rev ON true
      ), profile AS (
-        SELECT DISTINCT ON (party_id) party_id, snapshot -> 'serviceCategories' AS services,
-               snapshot -> 'contacts' AS contacts
-          FROM party_commercial.business_party_profile_revision
-         WHERE tenant_id = $1 AND effective_from <= now()
-         ORDER BY party_id, revision DESC
+        SELECT sources.*, data -> 'contacts' AS contacts, data -> 'serviceCategories' AS services,
+               COALESCE(data #>> '{companyFacts,commonName}',data ->> 'commonName','') AS short_name,
+               COALESCE(data #>> '{companyFacts,englishName}',(
+                 SELECT item ->> 'name' FROM jsonb_array_elements(data -> 'names') item
+                  WHERE lower(split_part(item ->> 'language','-',1))='en' LIMIT 1),'') AS english_name,
+               array_remove(ARRAY[
+                 CASE WHEN data IS NULL OR COALESCE(jsonb_array_length(data -> 'contacts'),0)=0
+                            OR COALESCE(data -> 'address',data -> 'registeredAddress') IS NULL
+                      THEN 'MISSING' END,
+                 CASE WHEN validity.expired THEN 'EXPIRED' END,
+                 CASE WHEN validity.soon THEN 'SOON' END
+               ], NULL) AS issues
+          FROM sources
+          CROSS JOIN LATERAL (
+            SELECT bool_or(item ->> 'validUntil' < to_char(current_date,'YYYY-MM-DD')) AS expired,
+                   bool_or(item ->> 'validUntil' BETWEEN to_char(current_date,'YYYY-MM-DD')
+                            AND to_char(current_date+60,'YYYY-MM-DD')) AS soon
+              FROM jsonb_array_elements(data -> 'taxRegistrationNumbers') item
+          ) validity
      ), listed AS (
         SELECT party.tenant_id, party.party_id, party.party_name,
                party.revision, party.basis_ref, party.effective_from,
@@ -127,7 +186,25 @@ var businessPartyListed = `WITH party AS (
                    WHEN party.effective_from <= now() THEN 'EFFECTIVE'
                    ELSE 'REGISTERED'
                END AS status,
-               ` + identityNumbersText("party") + ` AS registration_numbers,
+               profile.country AS display_country, profile.ids AS company_ids, profile.active AS active_company_ids,
+               profile.legal_entity_id AS company_id, profile.short_name, profile.english_name,
+               profile.data -> 'logo' AS logo,
+               COALESCE(profile.data #>> '{address,city}', profile.data #>> '{registeredAddress,city}','') AS city,
+               ARRAY(SELECT item ->> 'number' FROM jsonb_array_elements(profile.numbers) item) AS display_numbers,
+               (SELECT string_agg(item ->> 'number',chr(31)) FROM jsonb_array_elements(profile.numbers) item) AS registration_numbers,
+               concat_ws(chr(31),profile.short_name,profile.english_name,array_to_string(profile.ids,chr(31)),
+                  (SELECT string_agg(item ->> 'name',chr(31)) FROM jsonb_array_elements(profile.data -> 'names') item)) AS other_names,
+               COALESCE(links.stage,'NONE') AS relationship_stage, links.names AS partners, links.company_ids AS partners_ids,
+               COALESCE(links.cooperating,0) AS cooperating, COALESCE(links.scheduled,0) AS scheduled,
+               links.pending_roles, profile.issues,
+               COALESCE(links.stages,ARRAY['NONE']) AS stages, COALESCE(links.pending,0) AS pending,
+               network.roles AS network_roles,
+               (COALESCE(jsonb_array_length(profile.contacts),0)>0)::text AS has_contact,
+               greatest(party.recorded_at, profile.recorded_at, profile.owner_at) AS last_changed,
+               COALESCE(CASE greatest(party.recorded_at, profile.recorded_at, profile.owner_at)
+                 WHEN profile.recorded_at THEN profile.registered_by
+                 WHEN profile.owner_at THEN profile.owner_by ELSE party.registered_by END,'') AS last_operator,
+               COALESCE(billed.accounts,0) AS customer_accounts, COALESCE(agreements.agreements,0) AS supplier_agreements,
                (SELECT string_agg(concat_ws(' ', entry.value ->> 'system', entry.value ->> 'code'), chr(31))
                   FROM jsonb_array_elements(party.external_references) AS entry(value)) AS external_codes,
                COALESCE((
@@ -135,9 +212,9 @@ var businessPartyListed = `WITH party AS (
                      FROM (
                            SELECT unnest(held.roles) AS word
                            UNION
-                           SELECT '` + string(domain.RoleCategory(domain.CustomerRole)) + `' WHERE billed.party_id IS NOT NULL
+                           SELECT '` + string(domain.RoleCategory(domain.CustomerRole)) + `' WHERE billed.active
                            UNION
-                           SELECT '` + string(domain.OurCompanyCategory) + `' WHERE pinned.party_id IS NOT NULL
+                           SELECT '` + string(domain.OurCompanyCategory) + `' WHERE profile.active IS NOT NULL
                           ) AS found
                ), ARRAY['` + string(domain.NoRoleCategory) + `']) AS categories,
                COALESCE((
@@ -146,7 +223,10 @@ var businessPartyListed = `WITH party AS (
                ), ARRAY[]::text[]) AS service_categories,
                (SELECT entry.value
                   FROM jsonb_array_elements(profile.contacts) WITH ORDINALITY AS entry(value, position)
-                 ORDER BY (jsonb_array_length(COALESCE(entry.value -> 'primaryFor', '[]'::jsonb)) > 0) DESC, entry.position
+                 ORDER BY CASE WHEN entry.value -> 'primaryFor' ? 'GENERAL' THEN 0
+                               WHEN entry.value -> 'primaryFor' ? 'BUSINESS' THEN 1
+                               WHEN jsonb_array_length(entry.value -> 'primaryFor') > 0 THEN 2 ELSE 3 END,
+                          entry.position
                  LIMIT 1) AS lead_contact,
                COALESCE(jsonb_array_length(profile.contacts), 0) AS contact_count,
                (SELECT string_agg(
@@ -159,8 +239,10 @@ var businessPartyListed = `WITH party AS (
           LEFT JOIN held ON held.party_id = party.party_id
           LEFT JOIN faced ON faced.party_id = party.party_id
           LEFT JOIN toward ON toward.party_id = party.party_id
+          LEFT JOIN agreements ON agreements.party_id = party.party_id
           LEFT JOIN billed ON billed.party_id = party.party_id
-          LEFT JOIN pinned ON pinned.party_id = party.party_id
+          LEFT JOIN network ON network.party_id = party.party_id
+          LEFT JOIN links ON links.party_id = party.party_id
           LEFT JOIN profile ON profile.party_id = party.party_id
      )`
 
@@ -175,14 +257,18 @@ var partyServiceCategoryWordsSQL = "ARRAY['" + strings.Join(domain.PartyServiceC
 // 邮箱，即管理台检索的那几格。
 var businessPartyRead = catalogueRead[ports.BusinessPartyRow]{
 	binding: ports.BusinessPartyPages.MustBind(cataloguepage.Columns{
-		Sorts:    map[string]string{"registeredAt": "recorded_at", "effectiveFrom": "effective_from", "partyId": "party_id"},
+		Sorts:    map[string]string{"registeredAt": "recorded_at", "effectiveFrom": "effective_from", "partyId": "party_id", "partyName": "party_name"},
 		Identity: []string{"party_id"},
 		Filters: map[string]string{
 			"status": "status", "categories": "categories", "serviceCategories": "service_categories",
+			"registrationCountry": "display_country", "companyPartyId": "partners_ids", "relationship": "stages", "exactPartyId": "party_id",
+			"maintenance": "issues", "hasContact": "has_contact",
+			"effectiveSince": "effective_from", "effectiveUntil": "effective_from", "registeredSince": "recorded_at", "registeredUntil": "recorded_at",
 		},
 		// 类别与服务类型是多值维：一行的值里有所给的任一个即匹配（ADR-0378 决定四）。
-		MultiValued: []string{"categories", "serviceCategories"},
-		Keyword:     []string{"party_id", "party_name", "registration_numbers", "external_codes", "contact_text"},
+		MultiValued: []string{"categories", "serviceCategories", "maintenance", "companyPartyId", "relationship"},
+		Comparisons: map[string]string{"effectiveSince": ">=", "effectiveUntil": "<=", "registeredSince": ">=", "registeredUntil": "<="},
+		Keyword:     []string{"party_id", "party_name", "registration_numbers", "external_codes", "contact_text", "other_names"},
 	}),
 	listed: businessPartyListed,
 	selection: `tenant_id, party_id, party_name,
@@ -191,7 +277,10 @@ var businessPartyRead = catalogueRead[ports.BusinessPartyRow]{
 		        registration_country, lifetime_registration_numbers,
 		        identity_correction_basis, external_references, status,
 		        categories, service_categories, held_live, held_candidate, faced_live, faced_candidate,
-		        lead_contact, contact_count, toward_names, toward_parties`,
+		        lead_contact, contact_count, toward_names, toward_parties,
+                company_ids, active_company_ids, COALESCE(company_id,''), short_name, english_name, COALESCE(display_country,''),
+                display_numbers, city, partners, relationship_stage, cooperating, scheduled, pending_roles, issues,
+                customer_accounts, supplier_agreements, last_changed, last_operator, logo, pending, network_roles`,
 	scan:     scanBusinessParty,
 	position: businessPartyPosition,
 }
@@ -212,6 +301,7 @@ func scanBusinessParty(rows pgx.Rows) (ports.BusinessPartyRow, error) {
 	var deactivationBasis *string
 	var identification businessPartyIdentificationColumns
 	var leadContact []byte
+	d := &row.Directory
 	if err := rows.Scan(
 		&row.TenantID, &row.PartyID, &row.PartyName,
 		&row.Revision, &row.Basis, &row.EffectiveFrom,
@@ -223,6 +313,9 @@ func scanBusinessParty(rows pgx.Rows) (ports.BusinessPartyRow, error) {
 		&row.RelationshipCounts.AsHolder.Live, &row.RelationshipCounts.AsHolder.Candidate,
 		&row.RelationshipCounts.AsCounterparty.Live, &row.RelationshipCounts.AsCounterparty.Candidate,
 		&leadContact, &row.ContactCount, &row.HeldToward.Names, &row.HeldToward.Parties,
+		&d.CompanyIDs, &d.ActiveCompanyIDs, &d.CompanyID, &d.CommonName, &d.EnglishName, &d.Country, &d.Numbers, &d.City,
+		&d.Partners, &d.Relationship, &d.Cooperating, &d.Scheduled, &d.PendingRoles, &d.Issues,
+		&d.CustomerAccounts, &d.SupplierAgreements, &d.LastChangedAt, &d.LastChangedBy, &d.Logo, &d.Candidates, &d.Roles,
 	); err != nil {
 		return row, err
 	}
@@ -255,6 +348,8 @@ func scanBusinessParty(rows pgx.Rows) (ports.BusinessPartyRow, error) {
 func businessPartyPosition(row ports.BusinessPartyRow, sortField string) cataloguepage.Position {
 	value := row.PartyID
 	switch sortField {
+	case "partyName":
+		value = row.PartyName
 	case "registeredAt":
 		value = cataloguepage.FormatInstant(row.RegisteredAt)
 	case "effectiveFrom":

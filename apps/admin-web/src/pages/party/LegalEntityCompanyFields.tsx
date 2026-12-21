@@ -168,7 +168,7 @@ export function LegalEntityCompanyFields({
 }
 
 /** 公司标志那一格：预览、选图、移除。选的图先在浏览器里缩小（company-logo.ts），缩不下来当场说，不送上去等服务端拒。 */
-function LogoField({
+export function LogoField({
   draft,
   patch,
   problems,

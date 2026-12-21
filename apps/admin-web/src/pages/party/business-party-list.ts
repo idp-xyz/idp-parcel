@@ -2,7 +2,7 @@
 // legal-entity-list.ts 同形）。全部是纯函数，node:test 钉着；页面只负责摆。
 //
 // 检索、状态与类型筛选、表头排序都下推到目录读口（ADR-0144；读口的可排维与筛选维由后端 BusinessPartyPages 声明）：
-// businessPartyListConditions 编条件，页面按游标翻页。读口按参与方标识、名称、注册号与外部编码检索；状态词与类型词不在其内，
+// businessPartyListConditions 编条件，页面按游标翻页。读口按单位与主体编码、多语言名称、注册号、联系人与外部编码检索；状态词与类型词不在其内，
 // 要按状态、类型看用各自的筛选。
 //
 // 「类型」不是身份上的一格：参与方是客户还是承运商，由它在关系册上持有的角色说（CONTEXT：角色由关系表达，身份本体不带角色）；
@@ -90,12 +90,9 @@ export function businessPartyRegistrationCountry(
 /** 往来单位详情栏的签，顺序即签条上的顺序。值存在视图状态里，换名会让旧状态失配。 */
 export type BusinessPartyPanelTab = 'summary' | 'contacts' | 'profile' | 'identity' | 'overview';
 
-/**
- * 详情栏摆哪几张签，判据同对象页：公司主体钉着的往来单位不收往来单位资料（ADR-0369 决定二），「联系人」「资料版本」两签不摆，
- * 概要里只剩一句指向公司主体的话。法人册还没答出（null）时照常摆——签条不因法人册晚到而先多后少，资料等它答出再读。
- */
+/** 公司主体钉着的单位只读主体联系人，资料修订仍由公司主体维护（ADR-0369）。 */
 export function businessPartyPanelTabsOf(pinned: boolean | null): readonly BusinessPartyPanelTab[] {
-  return pinned === true ? ['summary', 'identity', 'overview'] : ['summary', 'contacts', 'profile', 'identity', 'overview'];
+  return pinned === true ? ['summary', 'contacts', 'identity', 'overview'] : ['summary', 'contacts', 'profile', 'identity', 'overview'];
 }
 
 /** 记下的签这一行没有（翻到了我方公司那一行）就显概要；记下的值不动，翻回别的行仍停在那一签。 */
@@ -125,9 +122,12 @@ export function businessPartyCategoryOf(type: Exclude<BusinessPartyTypeFilter, '
   return type;
 }
 
-/** 表头可排的列 → 读口声明的可排维。名称列不可排：读口不按名称排。 */
+/** 表头可排的列 → 读口声明的可排维。名称、编码、登记时间和生效时间都在后端跨页排序。 */
 export const businessPartySortColumns: CatalogueSortColumns = {
   'registered-at': 'registeredAt',
+  'effective-from': 'effectiveFrom',
+  name: 'partyName',
+  code: 'partyId',
 };
 
 /** 默认登记时间新→旧（票 09 裁决 1，判据同票 01 裁决 2：运营配置员最常看「刚登进去的那条」）。 */
@@ -143,10 +143,12 @@ export function businessPartyListConditions(
   type: BusinessPartyTypeFilter,
   sort: WorkbenchSort,
   service: BusinessPartyServiceFilter = 'ALL',
+  extra: Readonly<Record<string, readonly string[]>> = {},
 ): CatalogueConditions {
   return {
     q: keyword,
     filters: {
+      ...extra,
       status: status === 'ALL' ? [] : [status],
       categories: type === 'ALL' ? [] : [businessPartyCategoryOf(type)],
       serviceCategories: service === 'ALL' ? [] : [service],

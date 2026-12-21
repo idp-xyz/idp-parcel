@@ -73,14 +73,17 @@ import {
 import { currentDisplayTimeZone } from '../moment';
 import { BusinessPartyDetailPage } from './BusinessPartyDetailPage';
 import { BusinessPartyDetailPanel } from './BusinessPartyDetailPanel';
-import { BusinessPartyTypeTags } from './BusinessPartyHeaderParts';
+import { retainSelectedRows, selectedRows } from '../../templates/list-selection';
+import { directoryConditions, emptyDirectoryFilters } from './party-directory';
+import { useDirectoryColumns } from './PartyDirectoryColumns';
+import { PartyDirectoryFilters } from './PartyDirectoryFilters';
+import { CompanyLogoMark } from './CompanyLogoMark';
 import {
   AttentionItem,
   BusinessPartiesPageHead,
   BusinessPartiesViewTabs,
   PartyFilterChip,
   PartyRosterHead,
-  PartyTypeChipRow,
   type PartyRefresh,
   type RefreshOutcome,
   type ViewTab,
@@ -89,35 +92,28 @@ import { heldCataloguePage } from './held-catalogue-page';
 import { PartyWorkbench, type PartyWorkbenchColumn } from './PartyWorkbench';
 import { PartyRoster, PartyRosterStatus, partyRosterSelectClass } from './PartyRoster';
 import { partyRosterTypeOf, rememberedPartyExpired, rememberedPartyOnReturn, selectedPartyRowOf, type RememberedParty } from './party-roster';
-import { PartyTile } from './party-role-visuals';
 import {
   facetCountsOf,
   facetOptionShown,
   formatCount,
   partyFilteredFooterCountText,
   partyFooterCountText,
-  partyContactCellOf,
-  partyRelationshipCellOf,
   partyServiceOptionsOf,
   partyStatusOptionsOf,
   partyTileKindOfRow,
   partyTypeAllCount,
-  partyTypeChipsFit,
   partyTypeChipsOf,
   statusCountsOf,
 } from './business-parties-workbench';
 import { EmptyState } from '../../components/states';
-import { CountryLabel } from '../refdata-labels';
 import { PartyRelationshipDetailPanel } from './PartyRelationshipDetailPanel';
 import {
   businessPartyListConditions,
   businessPartyNoMatchNote,
-  businessPartyRegistrationCountry,
   defaultBusinessPartySort,
   ourCompanyCategory,
   partiesPinnedByLegalEntities,
   partyIsOurCompany,
-  partyRegistrationCountriesOf,
   partyRolesOf,
   type BusinessPartyServiceFilter,
   type BusinessPartyStatusFilter,
@@ -134,7 +130,6 @@ import {
   type PartyRelationshipRoleFilter,
   type PartyRelationshipStatusFilter,
 } from './party-relationship-list';
-import { PageOnlyNote } from '../visibility/page-only';
 import { completeRegisterRows } from '../complete-register';
 import { OurCompanyNetworkPanel } from './OurCompanyNetworkPanel';
 import {
@@ -158,7 +153,21 @@ type Book = 'identities' | 'relationships' | 'network';
 
 // 「我方公司」的行从哪来：往来单位读口按类别「我方公司」筛出的那一问（our-company-network.ts 文件头）。写成模块级函数：取数层
 // 按读函数本身认缓存（register-list.ts）。
-const listOurCompanies = () => listBusinessParties({ filters: { categories: [ourCompanyCategory] } });
+async function listOurCompanies(): Promise<ApiResult<BusinessPartyListResponseBody>> {
+  const conditions = { filters: { categories: [ourCompanyCategory] }, pageSize: 200 };
+  const byParty = new Map<string, BusinessPartyRecord>();
+  const cursors = new Set<string>();
+  let next: string | null = null;
+  for (;;) {
+    const result: ApiResult<BusinessPartyListResponseBody> = await listBusinessParties(conditions, next);
+    if (result.kind !== 'outcome') return result;
+    for (const row of result.body.parties) byParty.set(row.partyId, row);
+    next = result.body.page.next;
+    if (!next) return { ...result, body: { ...result.body, parties: [...byParty.values()] } };
+    if (cursors.has(next)) return { kind: 'transport', message: '我方公司分页重复，请刷新后重试' };
+    cursors.add(next);
+  }
+}
 
 // 关系状态的圆点：候选与已生效是在用的两格，三种终局一色——终局之间的分别由状态徽章说，圆点只说「还在不在用」。
 const relationshipStatusDotClass: Record<string, string> = {
@@ -169,160 +178,6 @@ const relationshipStatusDotClass: Record<string, string> = {
   SUPERSEDED: 'bg-gray-400',
 };
 
-// 身份本体册的列（票 business-party-redesign/02 的版式）。主列只留运营要看的：单位（图标块按类型取，名称，名称下是编码与
-// 注册地）、类型（我方公司与持有的角色，成标签）、联系人（生效资料上的那一位与找到他的电话或邮箱）、合作关系（对谁、在用的
-// 有几段、其中待确认几段）、状态、登记时间；修订号与登记依据进详情栏底部的「技术详情」。注册地不单占一列：登了的不多，一列
-// 大半是「—」。停用时点、尚未生效的生效时点与状态同格：看这格的人要知道自何时起；生效时间不另占一列——绝大多数单位登记
-// 当天就生效，一列日期与登记时间几乎逐行相同。登记时间上列是因为默认排序按它排（票 09 裁决 1）——排的键看不见，操作者判
-// 不出「为什么这一条在最上面」。
-// 各列定宽，多出来的宽度落在行尾，数据靠左成一块（PartyWorkbench.tsx）；列表窄了先收登记时间，再收合作关系，再收联系人
-// （各列的门槛是到它为止摆出来的各列定宽之和：放得下就摆），单位、类型、状态三列总在；右栏开着、三列也放不下时类型一列
-// 先收窄，名称那一列后让。时刻只显到日，完整时刻在悬停里。表头可排的只有生效时间与登记时间：排序下推到读口
-// （business-party-list.ts 的 businessPartySortColumns），读口不按名称排。
-// 类型与合作关系两列取读口在行上答的类别与关系段数（ADR-0378，票 business-party-redesign/09），不从别的册推。
-function identityColumnsOf(countries: ReadonlyMap<string, string>): PartyWorkbenchColumn<BusinessPartyRecord>[] {
-  return [
-    {
-      key: 'party',
-      header: '单位',
-      width: 380,
-      render: (row) => {
-        const country = businessPartyRegistrationCountry(row, countries);
-        return (
-          <div className="flex min-w-0 items-center gap-2.5">
-            <PartyTile kind={partyTileKindOfRow(row)} />
-            {/* 名称下一行是编码（对外对账、填单时认的那一串），登了注册地就跟在后面；没登的不占一格「—」。 */}
-            <span className="flex min-w-0 flex-col">
-              <span className="truncate type-section leading-5 text-idpxyz-textBright">{row.partyName}</span>
-              <span className="truncate type-caption leading-4 text-idpxyz-breadcrumb">
-                <span className="font-mono">{row.partyId}</span>
-                {country ? (
-                  <>
-                    {' · '}
-                    <CountryLabel code={country} />
-                  </>
-                ) : null}
-              </span>
-            </span>
-          </div>
-        );
-      },
-    },
-    {
-      key: 'type',
-      header: '类型',
-      width: 240,
-      narrowWidth: 180,
-      skeleton: 96,
-      render: (row) => {
-        const services = serviceCategoriesText(row.serviceCategories);
-        return (
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <BusinessPartyTypeTags ours={partyIsOurCompany(row)} roles={partyRolesOf(row)} />
-            {/* 角色说它对我们是什么，下面这一行说我们向它买什么；没登的不占一行。 */}
-            {services ? (
-              <span className="truncate type-caption leading-4 text-idpxyz-breadcrumb" title={services}>
-                {services}
-              </span>
-            ) : null}
-          </span>
-        );
-      },
-    },
-    {
-      key: 'contact',
-      header: '联系人',
-      width: 200,
-      minListWidth: 970,
-      skeleton: 88,
-      render: (row) => {
-        const cell = partyContactCellOf(row);
-        if (cell === null) return <span className="text-idpxyz-breadcrumb">—</span>;
-        return (
-          <span className="flex min-w-0 flex-col">
-            <span className="truncate text-idpxyz-text">
-              {cell.name}
-              {cell.others > 0 ? <span className="ml-1.5 type-caption text-idpxyz-breadcrumb">另 {formatCount(cell.others)} 位</span> : null}
-            </span>
-            {cell.reach ? (
-              <span className="truncate type-caption leading-4 tabular-nums text-idpxyz-breadcrumb" title={cell.reach}>
-                {cell.reach}
-              </span>
-            ) : null}
-          </span>
-        );
-      },
-    },
-    {
-      key: 'relationships',
-      header: '合作关系',
-      width: 250,
-      minListWidth: 1220,
-      skeleton: 120,
-      render: (row) => {
-        const cell = partyRelationshipCellOf(row);
-        if (cell === null) return <span className="text-idpxyz-breadcrumb">—</span>;
-        return (
-          <span className="flex min-w-0 flex-col">
-            {/* 头一行说对谁；只当相对方的单位（多半是我方公司）没有这一句，头一行就是段数。 */}
-            {cell.toward ? (
-              <span className="truncate text-idpxyz-text" title={cell.toward}>
-                {cell.toward}
-              </span>
-            ) : null}
-            {/* 待确认用色点带出来，字仍是弱色：琥珀色字落在选中行底色上不足 4.5:1，色点是非文字。 */}
-            <span className={`inline-flex items-center gap-1 whitespace-nowrap tabular-nums ${cell.toward ? 'type-caption leading-4 text-idpxyz-breadcrumb' : 'text-idpxyz-text'}`}>
-              {formatCount(cell.count)} 段
-              {cell.candidates > 0 ? (
-                <>
-                  <span className="ml-1 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
-                  {formatCount(cell.candidates)} 段待确认
-                </>
-              ) : null}
-            </span>
-          </span>
-        );
-      },
-    },
-    {
-      key: 'status',
-      header: '状态',
-      width: 120,
-      skeleton: 64,
-      render: (row) => (
-        <div className="flex flex-col items-start gap-0.5 whitespace-nowrap">
-          <StatusPill code={row.status} />
-          {row.deactivatedAt ? (
-            <span className="type-caption leading-4 text-idpxyz-breadcrumb">
-              自 <Instant value={row.deactivatedAt} precision="day" />
-            </span>
-          ) : row.status === 'REGISTERED' ? (
-            // 尚未生效的写出哪一天起生效；已生效的不写——生效那天多半就是登记那天，详情头区里有。
-            <span className="type-caption leading-4 text-idpxyz-breadcrumb">
-              <Instant value={row.effectiveFrom} precision="day" /> 起生效
-            </span>
-          ) : null}
-        </div>
-      ),
-    },
-    {
-      key: 'registered-at',
-      header: '登记时间',
-      width: 120,
-      skeleton: 76,
-      sortKey: 'registered-at',
-      minListWidth: 1340,
-      render: (row) => (
-        <span className="whitespace-nowrap tabular-nums text-idpxyz-breadcrumb">
-          <Instant value={row.registeredAt} precision="day" />
-        </span>
-      ),
-    },
-  ];
-}
-
-// 参与方格：只显名称，标识给悬停与技术详情；名称转写不到是写入门失败才会出现的悬空引用，如实标出并亮灯，不补占位文本。
-// 宽度由列定（PartyWorkbench 的定宽列），长名称在格里截断。
 function PartyCell({ id, name, nameKnown }: { id: string; name: string | undefined; nameKnown: boolean }) {
   return (
     <div className="flex min-w-0 items-center gap-1.5">
@@ -445,7 +300,7 @@ const registerHeadings: Record<RegisterPageBook, { title: string; subtitle: stri
 const registerReturnLabels: Record<Book, string> = {
   identities: '返回名录',
   relationships: '返回合作关系',
-  network: '返回我方公司',
+  network: '返回我方合作网络',
 };
 
 // 列表视图里就地开着的表单有没提交的输入、又要被收掉时问的那句话。
@@ -763,6 +618,10 @@ export function BusinessPartiesPage() {
   const [status, setStatus] = useTabViewState<BusinessPartyStatusFilter>('business-parties.status', 'ALL');
   const [type, setType] = useTabViewState<BusinessPartyTypeFilter>('business-parties.type', 'ALL');
   const [service, setService] = useTabViewState<BusinessPartyServiceFilter>('business-parties.service', 'ALL');
+  const [extra, setExtra] = useTabViewState('business-parties.filter', emptyDirectoryFilters);
+  const [chosen, setChosen] = useState(new Map<string, BusinessPartyRecord>());
+  const directoryAvailable = parties.answer?.kind === 'outcome';
+  useEffect(() => { if (!directoryAvailable) setChosen(new Map()); }, [directoryAvailable]);
   const [sort, setSort] = useTabViewState<WorkbenchSort>('business-parties.sort', defaultBusinessPartySort);
   const [selectedParty, setSelectedParty] = useTabViewState<string | null>('business-parties.selected', null);
   // 选中的那家最后一次在列表里读到的那一行（party-roster.ts 的 selectedPartyRowOf）：翻了页、换了条件之后它不在手上的任何一页里，
@@ -1006,7 +865,7 @@ export function BusinessPartiesPage() {
           setBook('identities');
           setStatus('ALL');
           setType('ALL');
-          setService('ALL');
+          setService('ALL'); setExtra(emptyDirectoryFilters);
           setSelectedParty(sent.partyId);
         }),
     );
@@ -1108,9 +967,9 @@ export function BusinessPartiesPage() {
     () => ourCompanyNetworkRows(knownOurCompanies, knownEntities, knownRelationships ?? []),
     [knownOurCompanies, knownEntities, knownRelationships],
   );
-  const entityCountries = useMemo(() => partyRegistrationCountriesOf(knownEntities), [knownEntities]);
+
   // 合作关系册不带条件的那一页若已是整册就交出它的行（complete-register.ts）：「待查」是页面在到手的行上筛的，整册到手才筛得准；
-  // 「我方公司」按角色分的段数也从这一页数，不是整册就在页上写明。
+  // 我方合作网络的角色段数由名录读口按整册汇总。
   const completeRelationships = completeRegisterRows(
     relationships.answer?.kind === 'outcome' ? relationships.answer.body : null,
     (body) => body.relationships,
@@ -1134,17 +993,21 @@ export function BusinessPartiesPage() {
   // 名录与关系两个视图的那一页游标挂在视图里面，页头的刷新钮经这两样够到它（CursorRefreshReport）。
   const cursorRetry = useRef<() => void>(() => {});
   const [cursorRefresh, setCursorRefresh] = useState<CursorRefreshState>({ pending: true, outcome: { ok: true } });
-  const identityColumns = useMemo(() => identityColumnsOf(entityCountries), [entityCountries]);
+  const identityColumns = useDirectoryColumns();
+  const pinned = (row: BusinessPartyRecord) => row.directory ? row.directory.companyIds.length > 0
+    : entities.answer?.kind === 'outcome' ? pinnedParties.has(row.partyId) : null;
+  const objectId = view.kind === 'object' ? view.partyId : '';
+  const loadObject = useMemo(() => () => listBusinessParties({ filters: { exactPartyId: [objectId] } }), [objectId]);
+  const object = useRegisterList(loadObject, { enabled: !!objectId });
 
   if (view.kind === 'object') {
-    // 对象页的行从不带条件的那一页里认（BusinessPartyDetailPage 的 viewStateOf），与登记表单的候选同一份。
-    const row = knownParties?.find((party) => party.partyId === view.partyId) ?? null;
+    const row = object.answer?.kind === 'outcome' ? object.answer.body.parties.find(p => p.partyId === view.partyId) ?? null : null;
     return (
       <BusinessPartyDetailPage
         partyId={view.partyId}
         row={row}
-        listAnswer={parties.answer}
-        retry={parties.retry}
+        listAnswer={object.answer}
+        retry={object.retry}
         relationships={relationships.answer}
         retryRelationships={relationships.retry}
         onBack={() => tabReturn.returnTo('business-parties')}
@@ -1158,7 +1021,7 @@ export function BusinessPartiesPage() {
         profileEditing={profileEditRequested(hash)}
         onEnterProfileEdit={enterProfileEdit}
         onExitProfileEdit={exitProfileEdit}
-        ours={entities.answer == null ? null : pinnedParties.has(view.partyId)}
+        ours={row ? pinned(row) : null}
         roles={row === null ? [] : partyRolesOf(row)}
         tileKindOf={tileKindOf}
       />
@@ -1274,7 +1137,7 @@ export function BusinessPartiesPage() {
   const viewTabs: ViewTab<Book>[] = [
     { id: 'identities', label: '单位名录', count: partyTotal },
     { id: 'relationships', label: '合作关系', count: relationshipTotal },
-    { id: 'network', label: '我方公司', count: knownOurCompanies !== null ? networkRows.length : null },
+    { id: 'network', label: '我方合作网络', count: knownOurCompanies !== null ? networkRows.length : null },
   ];
 
   // 视图签右端的待办：为零或数不出就不出现；点了带着对应的状态筛选落到那个视图，别的筛选清掉——留着的话落过去可能一行都没有。
@@ -1293,7 +1156,7 @@ export function BusinessPartiesPage() {
     setSearch('');
     setStatus('REGISTERED');
     setType('ALL');
-    setService('ALL');
+    setService('ALL'); setExtra(emptyDirectoryFilters);
   };
   const attention =
     candidateCount || registeredCount ? (
@@ -1329,7 +1192,7 @@ export function BusinessPartiesPage() {
 
   if (book === 'network') {
     const visible = networkRows.filter((row) => matchesOurCompanySearch(row, networkSearch));
-    const relationshipsAnswered = knownRelationships !== null;
+    const relationshipsAnswered = knownRelationships !== null || networkRows.every(r => !!r.directory);
     // 我方公司、对它担任角色的单位、待确认三列总在；列表窄了先收公司主体，再收「它对其担任角色」（右栏开着时就是这样）。
     // 公司名称这一列给得宽：这个视图一行就是一家公司，名称是唯一认得出它的东西。
     const networkColumns: PartyWorkbenchColumn<OurCompanyNetworkRow>[] = [
@@ -1339,17 +1202,17 @@ export function BusinessPartiesPage() {
         width: 340,
         render: (row) => (
           <div className="flex min-w-0 items-center gap-2.5">
-            <PartyTile kind="OURS" />
+            <CompanyLogoMark logo={row.directory?.logo} name={row.partyName} />
             <span className="flex min-w-0 flex-col">
               <span className="truncate type-section leading-5 text-idpxyz-textBright">{row.partyName}</span>
-              <span className="truncate font-mono type-caption leading-4 text-idpxyz-breadcrumb">{row.partyId}</span>
+              <span className="truncate font-mono type-caption leading-4 text-idpxyz-breadcrumb">{[row.directory?.commonName, row.partyId].filter(Boolean).join(' · ')}</span>
             </span>
           </div>
         ),
       },
       {
         key: 'toward',
-        header: '对它担任角色的单位',
+        header: '合作伙伴角色',
         width: 280,
         narrowWidth: 200,
         skeleton: 140,
@@ -1357,7 +1220,7 @@ export function BusinessPartiesPage() {
       },
       {
         key: 'from',
-        header: '它对其担任角色',
+        header: '我方角色',
         width: 280,
         skeleton: 140,
         minListWidth: 990,
@@ -1401,12 +1264,8 @@ export function BusinessPartiesPage() {
       refreshing: networkPending,
       refreshOutcome: refreshOutcomeOf(viewState),
     };
-    const networkNote = '以我方每家公司为主体：谁对它担任什么角色、它又对谁担任什么角色；选一家在右边看它的关系图';
+    const networkNote = '选择我方公司，查看合作伙伴、业务角色和关系图';
     const searchBox = { value: networkSearch, onChange: setNetworkSearch, placeholder: '搜我方公司名称、编码或公司主体' };
-    // 表里按角色分的段数是从合作关系册不带条件的那一页数的，册不止一页时在工具条上写明。分栏之后不必：名录栏那一句是读口在行上
-    // 答的真数，右栏按这家公司筛着读。
-    const firstPageNote =
-      completeRelationships === null && relationshipsAnswered ? <PageOnlyNote>合作关系册不止一页，段数只按第一页数</PageOnlyNote> : null;
     const clearNetworkSearch = () => setNetworkSearch('');
     // 检索只在手上这几行里找，摆出来几家就是几家。
     const footer = { countText: partyFooterCountText(visible.length, visible.length, '家') };
@@ -1421,7 +1280,7 @@ export function BusinessPartiesPage() {
         setBook('identities');
         setStatus('ALL');
         setType('ALL');
-        setService('ALL');
+        setService('ALL'); setExtra(emptyDirectoryFilters);
         setSearch(detailParty === null ? detailRow.partyId : '');
         applyPartySelection(detailRow.partyId, detailParty);
       };
@@ -1439,12 +1298,12 @@ export function BusinessPartiesPage() {
           onSelect={selectOurCompany}
           renderRow={(row) => (
             <>
-              <PartyTile kind="OURS" />
+              <CompanyLogoMark logo={row.directory?.logo} name={row.partyName} />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate type-section leading-5 text-idpxyz-textBright" title={row.partyName}>
                   {row.partyName}
                 </span>
-                <span className="truncate type-body leading-4 text-idpxyz-breadcrumb">{ourCompanyRosterLineOf(row)}</span>
+                <span className="truncate type-body leading-4 text-idpxyz-breadcrumb">{row.partyId} · {ourCompanyRosterLineOf(row)}</span>
               </span>
             </>
           )}
@@ -1481,7 +1340,6 @@ export function BusinessPartiesPage() {
           filters={() => (
             <>
               {/* 段数不全的那一句排在前面、不参与截断：它是提醒，后面那句只是说明。 */}
-              {firstPageNote}
               <span className="min-w-0 truncate type-caption text-idpxyz-breadcrumb" title={networkNote}>
                 {networkNote}
               </span>
@@ -1505,13 +1363,13 @@ export function BusinessPartiesPage() {
     }
   } else if (book === 'identities') {
     // 类型与状态一样下推给读口（ADR-0378 的 categories 维）：筛的是整册，不是到手的这一页。
-    const conditions = businessPartyListConditions(settledSearch, status, type, sort, service);
-    const narrowed = search.trim() !== '' || status !== 'ALL' || type !== 'ALL' || service !== 'ALL';
+    const conditions = businessPartyListConditions(settledSearch, status, type, sort, service, directoryConditions(extra));
+    const narrowed = search.trim() !== '' || status !== 'ALL' || type !== 'ALL' || service !== 'ALL' || Object.values(extra).some(Boolean);
     const clearFilters = () => {
       setSearch('');
       setStatus('ALL');
       setType('ALL');
-      setService('ALL');
+      setService('ALL'); setExtra(emptyDirectoryFilters);
     };
     const emptyTitle = '还没有登记任何往来单位';
     const emptyDescription = `客户、承运商和代理都在这里登记。${entryHint(mayWrite, '')}`;
@@ -1525,6 +1383,8 @@ export function BusinessPartiesPage() {
           const pageRows = answer?.kind === 'outcome' ? answer.body.parties : held ? held.body.parties : [];
           // 类型已由读口筛过：摆出来的就是答回的这一页。
           const visible = pageRows;
+          const checked = new Set(directoryAvailable ? chosen.keys() : []);
+          const memory = retainSelectedRows(chosen, checked, visible, row => row.partyId);
           // 筛出为空不是空态（票 01 裁决 1）：带着下推条件或翻过页的零行报 ready，表格区另显 noMatchText。
           const viewState = held
             ? heldViewState
@@ -1553,7 +1413,7 @@ export function BusinessPartiesPage() {
                     conditionedTotal: answer?.kind === 'outcome' ? answer.body.page.total : null,
                     wholeTotal: partyTotal,
                     wholeStatus: wholePartyStatus,
-                    serviceNarrowed: service !== 'ALL',
+                    serviceNarrowed: service !== 'ALL' || Object.values(extra).some(Boolean),
                   }),
                   selected: type,
                 });
@@ -1660,13 +1520,13 @@ export function BusinessPartiesPage() {
                   renderRow={(row) => {
                     return (
                       <>
-                        <PartyTile kind={partyTileKindOfRow(row)} />
+                        <CompanyLogoMark logo={row.directory?.logo} name={row.partyName} />
                         <span className="flex min-w-0 flex-1 flex-col">
                           <span className="truncate type-section leading-5 text-idpxyz-textBright" title={row.partyName}>
                             {row.partyName}
                           </span>
                           <span className="truncate type-body leading-4 text-idpxyz-breadcrumb">
-                            {[partyRosterTypeOf(partyIsOurCompany(row), partyRolesOf(row)), serviceCategoriesText(row.serviceCategories)]
+                            {[row.partyId, row.directory?.commonName, partyRosterTypeOf(partyIsOurCompany(row), partyRolesOf(row)), serviceCategoriesText(row.serviceCategories)]
                               .filter(Boolean)
                               .join(' · ')}
                           </span>
@@ -1685,7 +1545,7 @@ export function BusinessPartiesPage() {
                       row={detailRow}
                       roles={partyRolesOf(detailRow)}
                       ours={partyIsOurCompany(detailRow)}
-                      pinned={entities.answer == null ? null : pinnedParties.has(detailRow.partyId)}
+                      pinned={pinned(detailRow)}
                       relationships={relationships.answer}
                       retryRelationships={relationships.retry}
                       tileKindOf={tileKindOf}
@@ -1715,43 +1575,16 @@ export function BusinessPartiesPage() {
               <PartyWorkbench<BusinessPartyRecord>
                 viewStateKey="business-parties.identities"
                 search={searchBox}
-                filters={(toolbarWidth) => (
-                  <>
-                    <select
-                      className={`${filterSelectClass} shrink-0`}
-                      value={status}
-                      aria-label="状态"
-                      onChange={(event) => setStatus(event.target.value as BusinessPartyStatusFilter)}
-                    >
-                      {statusOptions.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {`状态：${option.label}${option.count !== null ? `（${formatCount(option.count)}）` : ''}`}
-                        </option>
-                      ))}
-                    </select>
-                    {typeChips === null ? null : (
-                      // 放得下摆一排芯片，放不下收成下拉，不折成第二行（partyTypeChipsFit）。
-                      partyTypeChipsFit(toolbarWidth, typeChips) ? (
-                        <PartyTypeChipRow chips={typeChips} onPick={(next) => setType(next === type ? 'ALL' : next)} />
-                      ) : (
-                        <select
-                          className={`${filterSelectClass} shrink-0`}
-                          value={type}
-                          aria-label="类型"
-                          onChange={(event) => setType(event.target.value as BusinessPartyTypeFilter)}
-                        >
-                          {typeChips.map((chip) => (
-                            <option key={chip.type} value={chip.type} disabled={chip.disabled}>
-                              {`类型：${chip.label}${chip.count !== null ? `（${formatCount(chip.count)}）` : ''}`}
-                            </option>
-                          ))}
-                        </select>
-                      )
-                    )}
-                    {serviceSelect(`${filterSelectClass} shrink-0`, '服务类型：全部', '服务类型：')}
-                    {narrowed ? <ClearFiltersLink onClick={clearFilters} /> : null}
-                  </>
-                )}
+                filters={() => <>
+                  <PartyDirectoryFilters value={{ extra, type, status, sort, service }}
+                    roles={typeChips} statuses={statusOptions} services={serviceOptions} companies={knownOurCompanies}
+                    apply={v => { setType(v.type); setStatus(v.status); setService(v.service); setExtra(v.extra); setSort(v.sort); }} />
+                  {narrowed && <ClearFiltersLink onClick={clearFilters} />}
+                </>}
+                selection={{
+                  selected: checked, items: selectedRows(memory, checked),
+                  onChange: keys => setChosen(retainSelectedRows(memory, keys, visible, row => row.partyId)),
+                }}
                 columns={identityColumns}
                 rows={visible}
                 rowKey={(row) => row.partyId}
