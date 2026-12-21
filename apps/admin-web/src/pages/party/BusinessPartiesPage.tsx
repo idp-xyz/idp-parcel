@@ -338,6 +338,8 @@ function RegisterForms({
   parties,
   leaveCreation,
   ourCompanies,
+  companyReadFailed,
+  retryCompanies,
   onPartyRegistered,
   onDeactivated,
   preset,
@@ -350,6 +352,8 @@ function RegisterForms({
   leaveCreation: MutableRefObject<(() => void) | null>;
   /** 建立合作关系时可选择的我方公司。 */
   ourCompanies: readonly BusinessPartyRecord[] | null;
+  companyReadFailed: boolean;
+  retryCompanies: () => void;
   /** 登记表单落册后的回调，带着登记成的那一笔；页面据它重取并选中刚登的那一行。 */
   onPartyRegistered: (sent: BusinessPartyDraft | null) => void;
   onDeactivated: () => void;
@@ -367,6 +371,8 @@ function RegisterForms({
           <BusinessPartyRegistrationForm
             leaveCreation={leaveCreation}
             ourCompanies={ourCompanies}
+            companyReadFailed={companyReadFailed}
+            retryCompanies={retryCompanies}
             onRegistered={onPartyRegistered}
             onUnsavedChange={reportUnsaved['business-party']}
             onCancel={onCancelPartyRegistration}
@@ -1073,6 +1079,8 @@ export function BusinessPartiesPage() {
           parties={parties.answer}
           leaveCreation={leaveCreation}
           ourCompanies={knownOurCompanies}
+          companyReadFailed={!!ourCompanyParties.answer && ourCompanyParties.answer.kind !== 'outcome'}
+          retryCompanies={ourCompanyParties.retry}
           onPartyRegistered={onPartyRegistered}
           onDeactivated={parties.retry}
           preset={preset}

@@ -6,7 +6,7 @@ import type { BusinessPartyRecord } from './api';
 import { CompanyLogoMark } from './CompanyLogoMark';
 import { choiceOf, onboardingGapPaths, onboardingRoleCodes, updateChoice, type RelationChoice } from './business-party-onboarding';
 import { Problems, selectClass } from './PublicationFormFields';
-import { labelOf, partyRoleHints, partyRoleLabels, type PartyRoleCode } from './presentation';
+import { customerSideRoles, labelOf, partyRoleHints, partyRoleLabels, type PartyRoleCode } from './presentation';
 import { CreateSection, MoreFields, ServiceFields, type FormProps, type ProfileProps } from './PartyCreateFields';
 import { relationshipPhase } from './party-create';
 import type { PartyRelationshipDraft } from './party-relationship-form';
@@ -56,6 +56,8 @@ function Approval({
 
 interface Props extends FormProps, ProfileProps {
   companies: readonly BusinessPartyRecord[] | null;
+  companyReadFailed: boolean;
+  retryCompanies: () => void;
   relations: PartyRelationshipDraft[];
   time: string;
   now: number;
@@ -115,7 +117,16 @@ export function PartyCreateRelationships(props: Props) {
               <FieldLabel label="合作公司 *" help="选择与这家单位开展业务的我方公司。可按公司分别指定角色。" />
             </legend>
             {companies === null ? (
-              <p>正在读取我方公司…</p>
+              props.companyReadFailed ? (
+                <p role="alert">
+                  合作公司读取失败。
+                  <button type="button" className="create-link" onClick={props.retryCompanies}>
+                    重新读取
+                  </button>
+                </p>
+              ) : (
+                <p>正在读取我方公司…</p>
+              )
             ) : !companies.length ? (
               <p>暂无可用的我方公司，请先登记公司主体。</p>
             ) : (
@@ -327,7 +338,7 @@ export function PartyCreateRelationships(props: Props) {
           )}
         </>
       )}
-      {(roles.some((r) => !['CUSTOMER', 'RESELLER'].includes(r)) || props.profile.services.length > 0) && <ServiceFields {...props} />}
+      {(roles.some((r) => !customerSideRoles.includes(r)) || props.profile.services.length > 0) && <ServiceFields {...props} />}
     </CreateSection>
   );
 }

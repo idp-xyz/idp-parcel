@@ -50,6 +50,7 @@ import {
 import { wallTimeOf } from './party-relationship-end-form';
 import { useSettledKeyword } from '../use-catalogue-cursor';
 import { currentDisplayTimeZone } from '../moment';
+import { instant } from './party-create';
 import './party-relationship-registration-form.css';
 
 /**
@@ -148,21 +149,29 @@ export function PartyRelationshipRegistrationForm({
     self === undefined ? {} : side === 'HOLDER' ? { holder: self.partyId } : { counterparty: self.partyId };
   // 开始时间与批准时间预填打开表单的这一刻。只取一次：空白草稿要是每次渲染都换一个时刻，「有没有没提交的输入」就永远是有。
   const [openedAt] = useState(() => wallTimeOf(new Date().toISOString(), currentDisplayTimeZone()));
+  // 从单位详情增加关系时不把登记单据当作批准凭证。既有关系的批准和更正沿用各自的流程。
+  const addingFromParty = !!self && !amending && !prefill;
   const form = useRegistrationForm<PartyRelationshipDraft>({
     kind,
-    // 空白草稿随方向走：只点了「换方向」、别的什么都没填，不算有没提交的输入。缺省立即生效（approved）：日常登记的是已经谈定的
-    // 合作，先登成待确认再批准一遍是多出来的一步。
+    // 空白草稿随方向走，只换方向不算未提交的输入。
     empty: () => ({
       ...emptyPartyRelationshipDraft(),
       scope: defaultRelationshipScope,
       effectiveStartsAt: openedAt,
-      approved: true,
-      approvedAt: openedAt,
+      approved: !addingFromParty,
+      approvedAt: addingFromParty ? '' : openedAt,
       ...prefill,
       ...selfFields(selfSide),
     }),
     suggestion: (draft) => suggestedPartyRelationshipRevision(knownRelationships, draft.relationshipId),
-    localProblems: partyRelationshipLocalProblems,
+    localProblems: (value, zone) => {
+      const issues = partyRelationshipLocalProblems(value, zone);
+      if (addingFromParty && value.approved) {
+        if (!value.approvalReference.trim()) issues['relationships[0].approval.reference'] = ['请填写批准依据'];
+        if (!(instant(value.approvedAt, zone) <= Date.now())) issues['relationships[0].approval.approvedAt'] = ['请填写不晚于当前时间的批准时间'];
+      }
+      return issues;
+    },
     payloadOf: partyRelationshipPayloadOf,
     landedOutcome: 'REGISTERED',
     onLanded: onRegistered,
@@ -248,7 +257,7 @@ export function PartyRelationshipRegistrationForm({
   };
   const gapSummary = partyRelationshipGapSummary(gaps, (path) => fieldLabels[path] ?? path);
   // 修改时覆盖范围摆在外面，高级组里只剩编号、批准与序号，缺省收着——改的人不用看它们。
-  const advancedOpen = advancedGroupOpen(
+  const advancedOpen = (addingFromParty && draft.approved && advancedChoice === null) || advancedGroupOpen(
     advancedChoice,
     problems,
     deliveryScope || amending ? advancedOnlyPaths : advancedAndScopePaths,
@@ -510,10 +519,13 @@ export function PartyRelationshipRegistrationForm({
                   type="checkbox"
                   checked={draft.approved}
                   disabled={locked}
-                  onChange={(event) => patch({ approved: event.target.checked })}
+                  onChange={(event) => {
+                    patch({ approved: event.target.checked });
+                    if (addingFromParty && event.target.checked) setAdvancedChoice(true);
+                  }}
                 />
-                立即生效
-                <span className="type-body text-idpxyz-breadcrumb">要等内部批准的去掉勾，先登为待确认，批准后在这里再确认一次</span>
+                {addingFromParty ? '已确认' : '立即生效'}
+                <span className="type-body text-idpxyz-breadcrumb">{addingFromParty ? '默认待确认。已完成线下审核时，请登记批准依据与时间。' : '要等内部批准的去掉勾，先登为待确认，批准后在这里再确认一次'}</span>
               </label>
             </div>
             )}
@@ -533,17 +545,17 @@ export function PartyRelationshipRegistrationForm({
               </Field>
               {draft.approved ? (
                 <>
-                  <Field label="批准单据" path="relationships[0].approval.reference" problems={problems}>
+                  <Field label={addingFromParty ? '批准依据 *' : '批准单据'} path="relationships[0].approval.reference"  problems={problems}>
                     <Input
                       value={draft.approvalReference}
                       readOnly={locked}
                       className="font-mono type-value"
-                      placeholder="另有审批单号或批准邮件时填；不填同来源单据"
+                      placeholder={addingFromParty ? '批准单据或审核记录编号' : '另有审批单号或批准邮件时填；不填同来源单据'}
                       onChange={(event) => patch({ approvalReference: event.target.value })}
                     />
                   </Field>
                   <WallTimeField
-                    label="批准时间"
+                    label={addingFromParty ? '批准时间 *' : '批准时间'}
                     path="relationships[0].approval.approvedAt"
                     problems={problems}
                     value={draft.approvedAt}
