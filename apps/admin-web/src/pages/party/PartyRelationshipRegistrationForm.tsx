@@ -298,7 +298,7 @@ export function PartyRelationshipRegistrationForm({
       locked={fixed}
       onChange={(value) => patch(side === 'holder' ? { holder: value } : { counterparty: value })}
       answer={parties}
-      optionsOf={businessPartyPickerOptions}
+      optionsOf={body => businessPartyPickerOptions(body).filter(option => option.value !== self?.partyId)}
       emptyNote={`还没有登记任何往来单位；先在「新增往来单位」里登记${self ? '对方' : '双方'}，或直接填编码。`}
       readFace="往来单位"
     />

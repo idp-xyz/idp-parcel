@@ -129,3 +129,15 @@ test('relationshipGraphShapeOf 看两侧各有没有邻居', () => {
   const drafted = relationshipGraphWithDraft(relationshipGraphOf([holder]), { side: 'COUNTERPARTY', otherPartyId: 'P-NEW', otherPartyName: '新单位', role: 'SUPPLIER' });
   equal(relationshipGraphShapeOf(drafted), 'both');
 });
+
+// Covers: 已批准的关系在区间开始前待生效，终点不在区间内，图不改登记事实。
+test('关系图按生效区间区分待生效、进行中和已结束', () => {
+  const r = view({ status: 'EFFECTIVE', side: 'HOLDER', effectiveStartsAt: '2026-01-02T00:00:00Z', effectiveEndsAt: '2026-02-01T00:00:00Z' });
+  const graph = (day: string) => relationshipGraphOf([r], undefined, Date.parse(day + 'T00:00:00Z'));
+  const planned = graph('2026-01-01').fromIt[0];
+  const started = graph('2026-01-02').fromIt[0];
+  equal(planned.kind === 'party' && planned.status, 'SCHEDULED');
+  equal(started.kind === 'party' && started.status, 'EFFECTIVE');
+  equal(graph('2026-02-01').ended, 1);
+  equal(r.status, 'EFFECTIVE');
+});

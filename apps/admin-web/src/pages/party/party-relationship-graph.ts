@@ -33,6 +33,7 @@ export type RelationshipGraphNode =
       count: number;
       /** 组里待确认的段数：连线画成虚线要看它。 */
       candidates: number;
+      scheduled?: number;
     }
   | {
       /** 登记表单里正在填、还没有保存的那一段（票 business-party-redesign/11）：不在册上，只是让人填的时候看得见它会落在哪。 */
@@ -78,6 +79,7 @@ function groupNode(side: string, role: string, views: readonly PartyRelationship
     role,
     count: views.length,
     candidates: views.filter((view) => view.status === 'CANDIDATE').length,
+    scheduled: views.filter((view) => view.status === 'SCHEDULED').length,
   };
 }
 
@@ -108,8 +110,12 @@ function columnOf(side: string, views: readonly PartyRelationshipView[], limits:
 export function relationshipGraphOf(
   views: readonly PartyRelationshipView[],
   limits: RelationshipGraphLimits = defaultLimits,
+  at = Date.now(),
 ): RelationshipGraph {
-  const live = views.filter((view) => liveRelationshipStatuses.has(view.status));
+  // 展示状态与名录的时间区间一致。原始登记状态留给审批和终止操作。
+  const live = views.filter(view => liveRelationshipStatuses.has(view.status) &&
+    (!view.effectiveEndsAt || Date.parse(view.effectiveEndsAt) > at)).map(view =>
+      view.status === 'EFFECTIVE' && Date.parse(view.effectiveStartsAt) > at ? { ...view, status: 'SCHEDULED' } : view);
   return {
     towardIt: columnOf('toward', live.filter((view) => view.side === 'COUNTERPARTY'), limits),
     fromIt: columnOf('from', live.filter((view) => view.side === 'HOLDER'), limits),

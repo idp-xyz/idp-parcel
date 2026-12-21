@@ -1,3 +1,5 @@
+import { useAnswer } from '../../query/answers';
+import { partyAnswersDomain } from './party-writes';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { useMarkUnsavedInput } from '../../templates/unsaved-input';
 import { useOwnAddressChange } from '../../templates/use-own-address-change';
@@ -74,7 +76,7 @@ import { currentDisplayTimeZone } from '../moment';
 import { BusinessPartyDetailPage } from './BusinessPartyDetailPage';
 import { BusinessPartyDetailPanel } from './BusinessPartyDetailPanel';
 import { retainSelectedRows, selectedRows } from '../../templates/list-selection';
-import { directoryConditions, emptyDirectoryFilters } from './party-directory';
+import { directoryConditions, emptyDirectoryFilters, refreshCheckedParties, validityWindow } from './party-directory';
 import { useDirectoryColumns } from './PartyDirectoryColumns';
 import { PartyDirectoryFilters } from './PartyDirectoryFilters';
 import { CompanyLogoMark } from './CompanyLogoMark';
@@ -456,17 +458,24 @@ function CursorRefreshReport({
  * 上去，做法同 CursorRefreshReport。不画任何东西。两个回调要是稳定引用。
  */
 function SelectedPartyMemory({
+  currentPage,
+  onCurrentPage,
   pageRow,
   expired,
   onSeen,
   onExpired,
 }: {
+  currentPage: BusinessPartyRecord[] | null;
+  onCurrentPage: (rows: BusinessPartyRecord[]) => void;
   /** 选中的那家在当前这一页上的行；不在这一页上、或没有选中是 null。 */
   pageRow: BusinessPartyRecord | null;
   expired: boolean;
   onSeen: (row: BusinessPartyRecord) => void;
   onExpired: () => void;
 }) {
+  useLayoutEffect(() => {
+    if (currentPage) onCurrentPage(currentPage);
+  }, [currentPage, onCurrentPage]);
   useEffect(() => {
     if (pageRow !== null) onSeen(pageRow);
   }, [pageRow, onSeen]);
@@ -620,6 +629,9 @@ export function BusinessPartiesPage() {
   const [service, setService] = useTabViewState<BusinessPartyServiceFilter>('business-parties.service', 'ALL');
   const [extra, setExtra] = useTabViewState('business-parties.filter', emptyDirectoryFilters);
   const [chosen, setChosen] = useState(new Map<string, BusinessPartyRecord>());
+  const updateSelection = useCallback((rows: BusinessPartyRecord[]) => {
+    setChosen(previous => refreshCheckedParties(previous, rows));
+  }, []);
   const directoryAvailable = parties.answer?.kind === 'outcome';
   useEffect(() => { if (!directoryAvailable) setChosen(new Map()); }, [directoryAvailable]);
   const [sort, setSort] = useTabViewState<WorkbenchSort>('business-parties.sort', defaultBusinessPartySort);
@@ -997,8 +1009,9 @@ export function BusinessPartiesPage() {
   const pinned = (row: BusinessPartyRecord) => row.directory ? row.directory.companyIds.length > 0
     : entities.answer?.kind === 'outcome' ? pinnedParties.has(row.partyId) : null;
   const objectId = view.kind === 'object' ? view.partyId : '';
-  const loadObject = useMemo(() => () => listBusinessParties({ filters: { exactPartyId: [objectId] } }), [objectId]);
-  const object = useRegisterList(loadObject, { enabled: !!objectId });
+  const windowDates = validityWindow(new Date());
+  const object = useAnswer([partyAnswersDomain, 'directory-object', objectId, windowDates],
+    () => listBusinessParties({ filters: { exactPartyId: [objectId], validityWindow: [windowDates] } }), { enabled: !!objectId });
 
   if (view.kind === 'object') {
     const row = object.answer?.kind === 'outcome' ? object.answer.body.parties.find(p => p.partyId === view.partyId) ?? null : null;
@@ -1006,7 +1019,8 @@ export function BusinessPartiesPage() {
       <BusinessPartyDetailPage
         partyId={view.partyId}
         row={row}
-        listAnswer={object.answer}
+        objectAnswer={object.answer}
+        listAnswer={parties.answer}
         retry={object.retry}
         relationships={relationships.answer}
         retryRelationships={relationships.retry}
@@ -1363,7 +1377,9 @@ export function BusinessPartiesPage() {
     }
   } else if (book === 'identities') {
     // 类型与状态一样下推给读口（ADR-0378 的 categories 维）：筛的是整册，不是到手的这一页。
-    const conditions = businessPartyListConditions(settledSearch, status, type, sort, service, directoryConditions(extra));
+    const conditions = businessPartyListConditions(settledSearch, status, type, sort, service, {
+      ...directoryConditions(extra), validityWindow: [windowDates],
+    });
     const narrowed = search.trim() !== '' || status !== 'ALL' || type !== 'ALL' || service !== 'ALL' || Object.values(extra).some(Boolean);
     const clearFilters = () => {
       setSearch('');
@@ -1393,7 +1409,7 @@ export function BusinessPartiesPage() {
                 endpoint: 'GET /commercial-business-parties',
                 emptyTitle,
                 emptyDescription,
-                narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
+                narrowed: narrowed || !!settledSearch.trim() || pastFirstPage(pagination),
               });
           // 当前条件那一问的分面；这一问还没答出或没答成就是 null——筛选项上不拿 0 占位。垫着的上一页不算：它的数说的是上一组条件。
           const facets = answer?.kind === 'outcome' ? answer.body.facets : null;
@@ -1455,6 +1471,7 @@ export function BusinessPartiesPage() {
                   retry();
                   parties.retry();
                   entities.retry();
+                  ourCompanyParties.retry();
                 }}
                 pending={answer === null}
                 outcome={refreshOutcomeOf(viewState)}
@@ -1462,6 +1479,8 @@ export function BusinessPartiesPage() {
                 onReport={setCursorRefresh}
               />
               <SelectedPartyMemory
+                currentPage={answer?.kind === 'outcome' ? answer.body.parties : null}
+                onCurrentPage={updateSelection}
                 pageRow={selectedParty === null ? null : pageRows.find((party) => party.partyId === selectedParty) ?? null}
                 expired={rememberedPartyExpired(selectedParty, answer !== null, pageRows, knownParties, rememberedParty)}
                 onSeen={rememberPartyRow}

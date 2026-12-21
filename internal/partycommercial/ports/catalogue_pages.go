@@ -44,7 +44,7 @@ var BusinessPartyPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 		{Name: "status", Vocabulary: identityStatuses, Facet: true},
 		{Name: "categories", Vocabulary: domain.PartyCategoryWords(), Facet: true},
 		{Name: "serviceCategories", Vocabulary: domain.PartyServiceCategoryWords(), Facet: true},
-		{Name: "registrationCountry"}, {Name: "companyPartyId"}, {Name: "exactPartyId"},
+		{Name: "registrationCountry"}, {Name: "companyPartyId"}, {Name: "exactPartyId"}, {Name: "validityWindow"},
 		{Name: "relationship", Vocabulary: []string{"NONE", "CANDIDATE", "EFFECTIVE", "SCHEDULED", "ENDED"}},
 		{Name: "maintenance", Vocabulary: []string{"MISSING", "SOON", "EXPIRED"}},
 		{Name: "hasContact", Vocabulary: cataloguepage.BooleanVocabulary()},

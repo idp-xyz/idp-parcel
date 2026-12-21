@@ -76,7 +76,7 @@ function buildMeta(row: BusinessPartyRecord, identification: DetailMeta[], profi
 const flushTabFrame = 'overflow-hidden rounded-lg border border-idpxyz-border bg-idpxyz-bg';
 
 /**
- * 对象页的页面态。没有按标识的读口：行从参与方册列表里认。册已取回却没有这一标识，
+ * 对象页按单位编码精确查询，关系登记等表单另用未筛选的单位候选。未找到时，
  * 答「册上没有这个参与方」——不存在与其他租户的对象在这句话里不分，本页也不另发请求去分辨。
  */
 function viewStateOf(
@@ -118,6 +118,7 @@ function viewStateOf(
 export function BusinessPartyDetailPage({
   partyId,
   row,
+  objectAnswer,
   listAnswer,
   retry,
   relationships,
@@ -137,6 +138,7 @@ export function BusinessPartyDetailPage({
   partyId: string;
   /** 册上对得上的那一行；册已取回却没有则为 null。 */
   row: BusinessPartyRecord | null;
+  objectAnswer: ApiResult<BusinessPartyListResponseBody> | null;
   listAnswer: ApiResult<BusinessPartyListResponseBody> | null;
   retry: () => void;
   relationships: ApiResult<PartyRelationshipListResponseBody> | null;
@@ -188,7 +190,7 @@ export function BusinessPartyDetailPage({
   // 没有登记册配置写授予的操作者不摆登记与发布入口（ADR-0315）；摆不摆只是呈现，写口照旧在服务端判授予。
   const grant = useRegistryWriteGrant();
   const mayWrite = grant.mayWrite;
-  const viewState = viewStateOf(listAnswer, row, retry, mayWrite);
+  const viewState = viewStateOf(objectAnswer, row, retry, mayWrite);
   useWithdrawMissingObject(viewState.kind === 'empty');
   // 查看者拿着编辑态地址进来（票 company-subject-section-edit/05）：授予已答出、明确没有写授予时清掉编辑键（替换地址）。加载期不动。
   useEffect(() => {

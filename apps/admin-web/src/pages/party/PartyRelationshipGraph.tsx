@@ -16,7 +16,7 @@ import './party-relationship-graph.css';
 // 节点与名录的行同一种长相（图标块、名称、编码），一眼认得出图上的这一家就是名录里的那一家。
 
 const roleLabel = (role: string) => partyRoleLabels[role as keyof typeof partyRoleLabels] ?? role;
-const statusLabel = (status: string) => relationshipStatusLabels[status as keyof typeof relationshipStatusLabels] ?? status;
+const statusLabel = (status: string) => status === 'SCHEDULED' ? '待生效' : relationshipStatusLabels[status as keyof typeof relationshipStatusLabels] ?? status;
 
 /** 待确认的段画虚线、用警示色；已生效的画实线、用主色。合成节点只要有一段待确认就按待确认画，提示组里有没定下来的。 */
 function pending(node: RelationshipGraphNode): boolean {
@@ -33,7 +33,8 @@ const fromVoidNote = '它还没有对谁担任角色';
 
 /** 连线下方那半句：单段写状态，合成节点写其中待确认几段（全都已生效就不写）。角色写在连线上方，两半分开放，窄栏里也不截断。 */
 function edgeStatus(node: RelationshipGraphNode): string | null {
-  if (node.kind === 'group') return node.candidates > 0 ? `${node.candidates} 段待确认` : null;
+  if (node.kind === 'group') return [node.candidates && node.candidates + ' 段待确认',
+    node.scheduled && node.scheduled + ' 段待生效'].filter(Boolean).join(' · ') || null;
   if (node.kind === 'draft') return draftEdgeLabel;
   return statusLabel(node.status);
 }
@@ -61,7 +62,7 @@ function Connector({ node }: { node: RelationshipGraphNode }) {
 function sentence(node: RelationshipGraphNode, center: string, side: 'toward' | 'from'): string {
   if (node.kind === 'group') {
     const who = `${node.count} 家单位`;
-    const tail = node.candidates > 0 ? `，其中 ${node.candidates} 段待确认` : '';
+    const tail = edgeStatus(node) ? '，其中' + edgeStatus(node) : '';
     return side === 'toward' ? `${who}对${center}担任${roleLabel(node.role)}${tail}；点开看明细` : `${center}对${who}担任${roleLabel(node.role)}${tail}；点开看明细`;
   }
   const other = node.name ?? `${node.partyId}（${partyNameUnknownNote}）`;

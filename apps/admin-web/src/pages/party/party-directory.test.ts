@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
-import { directoryConditions, emptyDirectoryFilters, maintenanceLines, relationshipLines } from './party-directory';
+import { directoryConditions, emptyDirectoryFilters, maintenanceLines, relationshipLines, refreshCheckedParties, validityWindow } from './party-directory';
 import { viewValue } from '../../templates/view-memory';
 import { businessPartyListConditions } from './business-party-list';
 import type { BusinessPartyRecord } from './api';
@@ -26,4 +26,17 @@ test('单位关系与维护提醒分开显示', () => {
     companyIds: [], issues: ['MISSING', 'EXPIRED'] } } as unknown as BusinessPartyRecord;
   deepEqual(relationshipLines(row), ['合作中 3', '待确认 2', '待生效 1']);
   deepEqual(maintenanceLines(row), ['已过期', '资料待补']);
+});
+
+// Covers: 勾选后刷新，切换到另一页再导出也保留已经展示过的新值。
+test('跨页选择保留最新资料和选择顺序', () => {
+  const a = { partyId: 'SYN-A', partyName: 'SYN old' } as BusinessPartyRecord;
+  const b = { partyId: 'SYN-B' } as BusinessPartyRecord;
+  const changed = { ...a, partyName: 'SYN new' };
+  const original = new Map([[a.partyId, a]]);
+  const page = refreshCheckedParties(original, [changed]);
+  equal(refreshCheckedParties(page, [b]), page);
+  deepEqual([...page.values()], [changed]);
+  equal(original.get(a.partyId), a);
+  equal(validityWindow(new Date(2026, 0, 1, 0, 1)), '2026-01-01..2026-03-02');
 });

@@ -169,9 +169,9 @@ var businessPartyListed = `WITH party AS (
                ], NULL) AS issues
           FROM sources
           CROSS JOIN LATERAL (
-            SELECT bool_or(item ->> 'validUntil' < to_char(current_date,'YYYY-MM-DD')) AS expired,
-                   bool_or(item ->> 'validUntil' BETWEEN to_char(current_date,'YYYY-MM-DD')
-                            AND to_char(current_date+60,'YYYY-MM-DD')) AS soon
+            SELECT bool_or(NULLIF(item ->> 'validUntil','') < split_part($2::text,'..',1)) AS expired,
+                   bool_or(item ->> 'validUntil' BETWEEN split_part($2::text,'..',1)
+                            AND split_part($2::text,'..',2)) AS soon
               FROM jsonb_array_elements(data -> 'taxRegistrationNumbers') item
           ) validity
      ), listed AS (
@@ -196,7 +196,7 @@ var businessPartyListed = `WITH party AS (
                   (SELECT string_agg(item ->> 'name',chr(31)) FROM jsonb_array_elements(profile.data -> 'names') item)) AS other_names,
                COALESCE(links.stage,'NONE') AS relationship_stage, links.names AS partners, links.company_ids AS partners_ids,
                COALESCE(links.cooperating,0) AS cooperating, COALESCE(links.scheduled,0) AS scheduled,
-               links.pending_roles, profile.issues,
+               links.pending_roles, profile.issues, $2::text AS validity_window,
                COALESCE(links.stages,ARRAY['NONE']) AS stages, COALESCE(links.pending,0) AS pending,
                network.roles AS network_roles,
                (COALESCE(jsonb_array_length(profile.contacts),0)>0)::text AS has_contact,
@@ -262,7 +262,7 @@ var businessPartyRead = catalogueRead[ports.BusinessPartyRow]{
 		Filters: map[string]string{
 			"status": "status", "categories": "categories", "serviceCategories": "service_categories",
 			"registrationCountry": "display_country", "companyPartyId": "partners_ids", "relationship": "stages", "exactPartyId": "party_id",
-			"maintenance": "issues", "hasContact": "has_contact",
+			"maintenance": "issues", "hasContact": "has_contact", "validityWindow": "validity_window",
 			"effectiveSince": "effective_from", "effectiveUntil": "effective_from", "registeredSince": "recorded_at", "registeredUntil": "recorded_at",
 		},
 		// 类别与服务类型是多值维：一行的值里有所给的任一个即匹配（ADR-0378 决定四）。
@@ -292,7 +292,19 @@ func (catalogue *OperationsCatalogue) ListBusinessParties(
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.BusinessPartyRow], error) {
-	return businessPartyRead.page(ctx, catalogue.db, "list business parties", limit, query, tenant.String())
+	// 管理台按操作者本地日历传入证照提醒区间。区间也在游标摘要中，跨日不会复用前一天的结果。
+	now := time.Now().UTC()
+	window := now.Format(time.DateOnly) + ".." + now.AddDate(0, 0, 60).Format(time.DateOnly)
+	if values := query.Filters["validityWindow"]; len(values) > 0 {
+		from, until, ok := strings.Cut(values[0], "..")
+		_, fromErr := time.Parse(time.DateOnly, from)
+		_, untilErr := time.Parse(time.DateOnly, until)
+		if len(values) != 1 || !ok || fromErr != nil || untilErr != nil || until < from {
+			return cataloguepage.Result[ports.BusinessPartyRow]{}, &cataloguepage.MalformedQuery{Reason: "validityWindow 要写成起止日期 YYYY-MM-DD..YYYY-MM-DD"}
+		}
+		window = values[0]
+	}
+	return businessPartyRead.page(ctx, catalogue.db, "list business parties", limit, query, tenant.String(), window)
 }
 
 func scanBusinessParty(rows pgx.Rows) (ports.BusinessPartyRow, error) {

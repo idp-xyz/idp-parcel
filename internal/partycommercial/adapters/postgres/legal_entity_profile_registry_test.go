@@ -368,3 +368,31 @@ func TestBusinessPartyDirectoryCompanyProjection(t *testing.T) {
 		}
 	}
 }
+
+// Covers: 到期日当天仍有效，次日才过期。列表、总数与筛选均按查询者的日历日。
+func TestBusinessPartyDirectoryValidityWindow(t *testing.T) {
+	f := newLegalEntityProfileFixture(t)
+	cmd := profileAt(t, 1, time.Now().UTC().Add(-time.Hour), "CN", "SYN Street", "")
+	tax, err := cmd.TaxNumbers[0].WithValidUntil("2028-01-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.TaxNumbers[0] = tax
+	if got := f.registerProfile(t, cmd); got.Outcome() != application.LegalEntityProfileRegistered {
+		t.Fatal(got.Cause())
+	}
+	for _, tc := range []struct {
+		raw  string
+		want int64
+	}{
+		{"validityWindow=2028-01-01..2028-03-01&maintenance=SOON", 1},
+		{"validityWindow=2028-01-01..2028-03-01&maintenance=EXPIRED", 0},
+		{"validityWindow=2028-01-02..2028-03-02&maintenance=EXPIRED", 1},
+		{"validityWindow=2027-01-01..2027-03-02&maintenance=SOON", 0},
+	} {
+		page, err := f.catalogue.ListBusinessParties(t.Context(), pcTenant(t, "tenant-1"), 10, rawPageQuery(t, ports.BusinessPartyPages, tc.raw))
+		if err != nil || page.Total != tc.want || int64(len(page.Rows)) != tc.want {
+			t.Fatalf("%s = %d: %v", tc.raw, page.Total, err)
+		}
+	}
+}
