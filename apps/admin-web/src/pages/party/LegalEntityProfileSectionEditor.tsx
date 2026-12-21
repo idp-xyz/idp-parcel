@@ -1,3 +1,4 @@
+import { companyHelp } from './legal-entity-help';
 import { useProfileRevisionGuard } from './use-company-profiles';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, ConfirmDialog, Input } from '@idpxyz/ui-primitives';
@@ -74,7 +75,7 @@ export function ProfileSectionEditor({ editing, onClose }: { editing: ProfileSec
           <CurrentLegalEntityProfile query={current}>{() => null}</CurrentLegalEntityProfile>
         ) : (
           <p className={note}>
-            当前没有生效的资料（{legalEntityProfileStatusOf(resolved).label}），无从只改「{section.title}」；请用「更新公司资料」登记整版。
+            {legalEntityProfileStatusOf(resolved).label}。请先在「更新公司资料」中登记完整资料。
           </p>
         )}
         <Button variant="outline" size="sm" className="type-body" onClick={onClose}>
@@ -219,11 +220,12 @@ function SectionForm({
             groups={section.groups}
             hideTitleOf={section.groups.length === 1 ? section.groups : undefined}
           />
-          <FormGroup title="这次更新" description="来源单据按这次改动自动写好，也可以改成单据号；生效时间默认现在，要改在高级里。">
+          <FormGroup title="变更信息">
             <FieldAnchor path="profiles[0].basis">
-              <Field label="来源单据 *" path="profiles[0].basis" problems={problems}>
+              <Field label="登记依据 *" help={companyHelp.change} path="profiles[0].basis" problems={problems}>
                 <div className="flex items-center gap-2">
                   <Input
+                    aria-label="登记依据"
                     value={useAutoBasis ? autoBasis : draft.basis}
                     readOnly={locked}
                     className="font-mono type-value"
@@ -243,7 +245,7 @@ function SectionForm({
                         patch({ basis: '' });
                       }}
                     >
-                      用自动写的
+                      恢复建议值
                     </Button>
                   ) : null}
                 </div>
@@ -259,7 +261,7 @@ function SectionForm({
                 value={draft.effectiveFrom}
                 locked={locked}
                 timeZone={timeZone}
-                note="默认是打开这张表单的时刻；可以改到未来。"
+                help={companyHelp.effectiveTime}
                 onChange={(effectiveFrom) => patch({ effectiveFrom })}
               />
             </FieldAnchor>
@@ -276,17 +278,17 @@ function SectionForm({
         <div className="min-w-0 flex-1 type-body">
           {attempted && missing.length > 0 ? (
             <p role="alert" className="text-idpxyz-danger">
-              还有 {missing.length} 项必填未填：{missing.map((field) => field.label).join('、')}
+              待填写 {missing.length} 项 · {missing.map((field) => field.label).join('、')}
             </p>
           ) : null}
           {outsideMissing.length > 0 ? (
             <p role="alert" className="text-idpxyz-danger">
-              其他分区还有必填未填：{outsideMissing.map((field) => field.label).join('、')}。请先用「更新公司资料」整张表单补齐。
+              其他分区待补充项 · {outsideMissing.map((field) => field.label).join('、')}。请在「更新公司资料」中补充。
             </p>
           ) : null}
           {guard.conflict && <p role="alert" className="text-idpxyz-danger">{guard.conflict}</p>}
           <RegistrationAnswerNote state={form.state} owner={info.owner} outcomeLabels={legalEntityProfileOutcomeLabels} problemNote={problemNote} />
-          {!changed && preview === null && form.state.kind === 'idle' ? <p className="text-idpxyz-breadcrumb">没有改动，不用保存。</p> : null}
+          {!changed && preview === null && form.state.kind === 'idle' ? <p className="text-idpxyz-breadcrumb">暂无修改</p> : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {preview !== null ? (
@@ -330,7 +332,7 @@ function SectionForm({
         open={pendingLeave !== null}
         tone="warning"
         title={pendingLeave?.href ? '离开这一页？' : '放弃修改？'}
-        message="有内容还没有保存，离开后填写的内容不会保留。"
+        message="离开将放弃未保存的修改。"
         confirmLabel={pendingLeave?.href ? '离开' : '放弃'}
         cancelLabel="继续编辑"
         onConfirm={() => leave(pendingLeave?.href ?? null)}

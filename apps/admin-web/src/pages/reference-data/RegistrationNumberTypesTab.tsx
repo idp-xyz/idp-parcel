@@ -1,3 +1,4 @@
+import { FieldLabel, LabeledField } from '../../components/FieldHelp';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react';
 import { Button, Dialog, DialogContent, Input } from '@idpxyz/ui-primitives';
@@ -32,6 +33,7 @@ import { useMayWriteRegistry } from '../use-operator-grants';
 import { useRefdataNames } from '../use-refdata-names';
 import {
   adoptionCandidatesOf,
+  matchedNumberText,
   adoptionPayloads,
   customTypePayload,
   customTypeProblem,
@@ -84,13 +86,12 @@ const fieldLabel = 'text-idpxyz-textMuted';
 const compactSelectClass =
   'h-8 w-28 shrink-0 rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 type-body text-idpxyz-text focus:outline-none focus:border-idpxyz-accent';
 
-function Field({ label, note, children }: { label: string; note?: ReactNode; children: ReactNode }) {
+function Field({ label, note, help, children }: { label: string; note?: ReactNode; help?: string; children: ReactNode }) {
   return (
-    <label className="flex flex-col gap-1 type-body">
-      <span className={fieldLabel}>{label}</span>
-      {children}
+    <div className="flex flex-col gap-1 type-body">
+      <LabeledField label={label} help={help}>{children}</LabeledField>
       {note ? <span className="type-caption text-idpxyz-breadcrumb">{note}</span> : null}
-    </label>
+    </div>
   );
 }
 
@@ -122,11 +123,11 @@ function useWallTime(initial?: Date): WallTime {
 }
 
 /** 生效时间一格连同两个快捷键。快捷键是人点的，不是代填。 */
-function EffectiveFromField({ time, label = '从什么时候起可以用' }: { time: WallTime; label?: string }) {
+function EffectiveFromField({ time, label = '生效时间' }: { time: WallTime; label?: string }) {
   const now = () => wallTimeOf(new Date(), time.zone).slice(0, 16);
   return (
     <div className="flex flex-col gap-1 type-body">
-      <span className={fieldLabel}>{label}</span>
+      <FieldLabel label={label} help={effectiveFromNote} required className={fieldLabel} />
       <div className="flex flex-wrap items-center gap-1.5">
         <Input
           type="datetime-local"
@@ -143,7 +144,7 @@ function EffectiveFromField({ time, label = '从什么时候起可以用' }: { t
         </Button>
       </div>
       <span className="type-caption text-idpxyz-breadcrumb">
-        {effectiveFromNote}按本地时刻（{time.zone}）填。
+        时区 · {time.zone}
       </span>
     </div>
   );
@@ -225,14 +226,9 @@ function AdoptForm({
   return (
     <div className="flex flex-col gap-3">
       <Field
-        label="国家 / 地区"
-        note={
-          enabled === null
-            ? `参考表目前收了 ${referenceCountries.length} 个国家 / 地区。没有的，在下面自己登记。`
-            : enabled.length === 0
-              ? `本公司还没有启用任何国家 / 地区：${enableCountriesHint}，再回来加类型。`
-              : `只列本公司已启用、参考表里也有的国家 / 地区（参考表共 ${referenceCountries.length} 个）。要用别的国家，${enableCountriesHint}；参考表里没有的，在下面自己登记。`
-        }
+        label="国家/地区 *"
+        help="选择签发注册号的国家或地区。参考表未收录的类型可在下方自行登记。"
+        note={enabled === null ? '启用范围尚未确认，保存时将核对。' : enabled.length === 0 ? enableCountriesHint : undefined}
       >
         <select className={selectClass} value={country} disabled={!!initialCountry || busy} onChange={(event) => setCountry(event.target.value)}>
           <option value="">选一个国家 / 地区</option>
@@ -245,7 +241,7 @@ function AdoptForm({
       </Field>
       {country !== '' ? (
         <fieldset className="flex flex-col gap-1.5">
-          <legend className={`mb-1 type-body ${fieldLabel}`}>这个国家 / 地区的各类号</legend>
+          <legend className={`mb-1 type-body ${fieldLabel}`}>可选类型</legend>
           {existing === null ? <button className="type-body text-idpxyz-accent" onClick={() => setExistingToken(value => value + 1)}>目录读取失败，重新核对</button>
             : !existingKnown ? <p className="type-caption text-idpxyz-breadcrumb">正在核对目录里已经有哪几类…</p> : null}
           {candidates.map((candidate) => {
@@ -297,7 +293,7 @@ function AdoptForm({
       {country !== '' ? (
         <div className="flex items-center justify-end">
           <Button variant="default" size="sm" className={`${primaryActionClass} type-body`} disabled={payloads.length === 0 || busy} onClick={submit}>
-            {busy ? '采用中…' : payloads.length > 0 ? `采用选中的 ${payloads.length} 类` : chosen.size > 0 ? '先填从什么时候起可以用' : '采用'}
+            {busy ? '采用中…' : payloads.length > 0 ? `采用选中的 ${payloads.length} 类` : chosen.size > 0 ? '请填写生效时间' : '采用'}
           </Button>
         </div>
       ) : null}
@@ -310,7 +306,7 @@ function AdoptForm({
 const segmentInputClass = 'h-8 w-16 font-mono type-body';
 
 /**
- * 「号的格式」这一格：一段段搭（几位数字、几位字母、固定文字），页面替人写成正则。会写正则的可以切过去直接写；
+ * 「号码格式」这一格：一段段搭（几位数字、几位字母、固定文字），页面替人写成正则。会写正则的可以切过去直接写；
  * 更正一条逐段搭不出来的旧格式（带选择、指定字符集）时只有正则那一栏。
  */
 function FormatField({
@@ -329,15 +325,14 @@ function FormatField({
     const back = format.trim() === '' ? [] : buildableSegmentsOf(format);
     return (
       <Field
-        label="号的格式"
+        label="号码格式 *" help="正则表达式必须匹配完整号码。"
         note={
           <>
-            一条正则表达式，整个号都要对得上。如 8 位数字写成 [0-9]{'{8}'}。
             {back === null ? (
-              ' 这条正则逐段搭不出来，只能在这里改。'
+              '该格式仅支持正则表达式。'
             ) : (
               <button type="button" className="ml-2 text-idpxyz-accent hover:underline" onClick={() => onSegments(back)}>
-                改回逐段搭
+                切换到分段设置
               </button>
             )}
           </>
@@ -359,8 +354,7 @@ function FormatField({
   const words = fault === null ? formatWordsOf(patternOfSegments(segments)) : null;
   return (
     <div className="flex flex-col gap-1.5">
-      <span className={`type-body ${fieldLabel}`}>号的格式</span>
-      <p className="type-caption text-idpxyz-breadcrumb">照着号从左到右一段段搭：每段是几位数字、几位字母，或者一段固定不变的文字（如前缀、连字符）。</p>
+      <FieldLabel label="号码格式" required help="按号码顺序添加数字、字母或固定字符。复杂格式可使用正则表达式。" className={fieldLabel} />
       {segments.length > 0 ? (
         <ol className="flex flex-col gap-1.5">
           {segments.map((segment, index) => (
@@ -446,7 +440,7 @@ function FormatField({
         </ol>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <span className="type-body text-idpxyz-breadcrumb">{segments.length === 0 ? '先加第一段：' : '再加一段：'}</span>
+        <span className="type-body text-idpxyz-breadcrumb">添加格式段</span>
         {buildableKinds.map((kind) => (
           <Button key={kind} variant="outline" size="sm" className="type-body" onClick={() => onSegments([...segments, newSegment(kind)])}>
             <Plus className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
@@ -456,14 +450,13 @@ function FormatField({
       </div>
       {words !== null ? (
         <p className="type-body text-idpxyz-text">
-          搭出来的是：<span className="font-semibold text-idpxyz-textBright">{words.lines[0]}</span>
+          格式预览 · <span className="font-semibold text-idpxyz-textBright">{words.lines[0]}</span>
           <span className="ml-2 font-mono type-caption text-idpxyz-breadcrumb">{format}</span>
         </p>
       ) : null}
       <p className="type-caption text-idpxyz-breadcrumb">
-        有几种写法、或者只许其中几个字母的号，逐段搭不出来。
         <button type="button" className="ml-1 text-idpxyz-accent hover:underline" onClick={() => onSegments(null)}>
-          改用正则表达式写
+          使用正则表达式
         </button>
       </p>
     </div>
@@ -508,7 +501,7 @@ function CustomForm({ correcting, onLanded, initialCountry = '' }: { initialCoun
   const problem =
     customTypeProblem(draft, segments === null ? null : segmentsProblem(segments)) ??
     (checkDigitFault === null ? null : `校验位：${checkDigitFault}`) ??
-    (time.instant === null ? '填从什么时候起可以用。' : null);
+    (time.instant === null ? '请填写生效时间。' : null);
   const trial = trialMatch(draft.format, sample, draft.checkDigit);
   const countries = enabled === null ? [...names.countries.keys()].sort() : [...enabled];
 
@@ -529,14 +522,8 @@ function CustomForm({ correcting, onLanded, initialCountry = '' }: { initialCoun
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-3">
         <Field
-          label="国家 / 地区"
-          note={
-            correcting !== null || enabled === null
-              ? undefined
-              : enabled.length === 0
-                ? `本公司还没有启用任何国家 / 地区：${enableCountriesHint}。`
-                : `只列本公司已启用的；要用别的国家，${enableCountriesHint}。`
-          }
+          label="国家/地区 *"
+          note={enabled === null ? '启用范围尚未确认，保存时将核对。' : enabled.length === 0 ? enableCountriesHint : undefined}
         >
           <select className={selectClass} value={draft.countryCode} disabled={!!initialCountry || correcting !== null} onChange={(event) => set({ countryCode: event.target.value })}>
             <option value="">选一个国家 / 地区</option>
@@ -548,13 +535,13 @@ function CustomForm({ correcting, onLanded, initialCountry = '' }: { initialCoun
             ))}
           </select>
         </Field>
-        <Field label="类型代码" note={correcting ? '登记后不变。' : '本公司自己起，登记后不变。如 BIZ_REG。'}>
-          <Input className="font-mono type-body" value={draft.typeCode} disabled={correcting !== null} onChange={(event) => set({ typeCode: event.target.value })} />
+        <Field label="类型代码 *" help="为注册号类型设置内部代码。登记后不可修改。">
+          <Input className="font-mono type-body" value={draft.typeCode} placeholder="如 BIZ_REG" disabled={correcting !== null} onChange={(event) => set({ typeCode: event.target.value })} />
         </Field>
-        <Field label="名称" note="表单和详情里显示的叫法。">
+        <Field label="名称 *">
           <Input className="type-body" value={draft.name} onChange={(event) => set({ name: event.target.value })} placeholder="如 商业登记号" />
         </Field>
-        <Field label="用在哪" note={draft.layer in layerWords ? layerWords[draft.layer].sentence : '登记后不能改。'}>
+        <Field label="适用范围 *" help={draft.layer in layerWords ? layerWords[draft.layer].sentence : '区分公司注册号和税务、海关登记号。登记后不可修改。'}>
           <select className={selectClass} value={draft.layer} disabled={!!initialCountry || correcting !== null} onChange={(event) => set({ layer: event.target.value })}>
             <option value="">选一个</option>
             {Object.entries(layerWords).map(([code, words]) => (
@@ -567,16 +554,9 @@ function CustomForm({ correcting, onLanded, initialCountry = '' }: { initialCoun
       </div>
       <FormatField format={draft.format} segments={segments} onSegments={changeSegments} onFormat={(format) => set({ format })} />
       <Field
-        label="校验位"
-        note={
-          checkDigitFault !== null ? (
-            <span className="text-idpxyz-danger">{checkDigitFault}</span>
-          ) : draft.checkDigit === '' ? (
-            '很多注册号的某一位是按其余各位算出来的，抄错一位就对不上。这一类号有校验位、算法又在列表里的，选上它，登记时系统替你拦下抄错的号。'
-          ) : (
-            `${checkDigitWords[draft.checkDigit]?.hint ?? ''}。选了之后，格式对而校验位不对的号登记不上。`
-          )
-        }
+        label="校验位算法"
+        help={checkDigitWords[draft.checkDigit]?.hint ?? '按发证机构的规则选择算法。启用后，校验位有误的号码将无法登记。'}
+        note={checkDigitFault && <span role="alert" className="text-idpxyz-danger">{checkDigitFault}</span>}
       >
         <select className={selectClass} value={draft.checkDigit} aria-invalid={checkDigitFault !== null} onChange={(event) => set({ checkDigit: event.target.value })}>
           <option value="">不核对</option>
@@ -589,18 +569,9 @@ function CustomForm({ correcting, onLanded, initialCountry = '' }: { initialCoun
         </select>
       </Field>
       <Field
-        label="试一个号（可不填）"
-        note={
-          trial === 'matches'
-            ? draft.checkDigit === ''
-              ? '这个号合这条格式。'
-              : '这个号合这条格式，校验位也对。'
-            : trial === 'differs'
-              ? '这个号不合这条格式。'
-              : trial === 'check-digit-differs'
-                ? '这个号合格式，但校验位不对：要么号抄错了，要么这一类号用的不是选的这种算法。'
-                : '填一个真实会遇到的号看合不合；只是帮你核对，登记时以系统判断为准。'
-        }
+        label="测试号码（选填）"
+        help="仅用于验证格式和校验位，测试号码不会保存。"
+        note={trial === 'matches' ? matchedNumberText(draft.checkDigit) : trial === 'differs' ? '号码格式有误' : trial === 'check-digit-differs' ? '校验位有误' : undefined}
       >
         <Input
           className="w-72 font-mono type-body"
@@ -609,7 +580,7 @@ function CustomForm({ correcting, onLanded, initialCountry = '' }: { initialCoun
           aria-invalid={trial === 'differs' || trial === 'check-digit-differs'}
         />
       </Field>
-      <Field label="来源单据" note={correcting ? '这次更正依据哪份单据。' : '依据哪份文件定的这一类，如官方编码规则的文号。'}>
+      <Field label="登记依据 *" help="填写采用的编码规则名称、文件编号或更正依据。">
         <Input className="type-body" value={draft.basis} onChange={(event) => set({ basis: event.target.value })} />
       </Field>
       <EffectiveFromField time={time} />
@@ -617,7 +588,7 @@ function CustomForm({ correcting, onLanded, initialCountry = '' }: { initialCoun
       <AnswerLine answer={answer} />
       <div className="flex items-center justify-end">
         <Button variant="default" size="sm" className={`${primaryActionClass} type-body`} disabled={busy} onClick={submit}>
-          {busy ? '登记中…' : correcting ? '登记更正' : '登记这一类'}
+          {busy ? '登记中…' : correcting ? '登记更正' : '登记类型'}
         </Button>
       </div>
     </div>
@@ -639,7 +610,7 @@ export function AddRegistrationType({ correcting, onBack, onLanded, initialCount
   const card = 'mx-auto flex w-full max-w-3xl flex-col gap-3 rounded border border-idpxyz-border bg-idpxyz-bg p-4';
   if (correcting) {
     return (
-      <RegisterView title={`更正 ${correcting.typeName}`} subtitle="改名称或格式；国家、类型代码和用在哪不能改" onBack={onBack}>
+      <RegisterView title={`更正 ${correcting.typeName}`} subtitle="改名称或格式；国家、类型代码和适用范围不能改" onBack={onBack}>
         <div className="flex-1 overflow-auto p-4">
           <section className={card}>
             <p className="type-body text-idpxyz-textMuted">
@@ -652,12 +623,12 @@ export function AddRegistrationType({ correcting, onBack, onLanded, initialCount
     );
   }
   return (
-    <RegisterView backLabel={initialCountry ? "返回公司主体" : "返回列表"} title="添加注册号类型" subtitle="从产品参考表里采用，或者自己登记一类" onBack={onBack}>
+    <RegisterView backLabel={initialCountry ? "返回公司主体" : "返回列表"} title="添加注册号类型" onBack={onBack}>
       <div className="flex flex-1 flex-col gap-4 overflow-auto p-4">
         <section className={card}>
           <h2 className="type-value font-semibold text-idpxyz-textBright">从产品参考表采用</h2>
           <p className="type-body text-idpxyz-textMuted">
-            {initialCountry ? '这里仅列公司注册号。没有适用的类型时，请按公司注册文件在下方自行登记。税号请在公司资料中维护。' : '选择国家或地区，勾选适用的注册号或税号类型，名称和格式由参考表提供。'}
+            {initialCountry ? '请选择公司注册号类型，税号在公司资料中登记。' : '选择国家或地区，勾选适用的注册号或税号类型，名称和格式由参考表提供。'}
           </p>
           <AdoptForm initialCountry={initialCountry} references={references} onLanded={onLanded} />
         </section>
@@ -677,7 +648,7 @@ export function AddRegistrationType({ correcting, onBack, onLanded, initialCount
 // —— 只改生效时间 ——
 
 /**
- * 采用的类型名称与格式随参考配置定、不在这里更正，但「从什么时候起可以用」是本公司自己填的，填晚了要能改早——不然生效时间
+ * 采用的类型名称与格式随参考配置定、不在这里更正，但「生效时间」是本公司自己填的，填晚了要能改早——不然生效时间
  * 更早的公司一家也登不进来。改法是在这一类上再登一笔，照原来那一版参考配置再采用一次，只换生效时间。
  */
 function EffectiveTimeDialog({ record, onClose, onLanded }: { record: RegistrationNumberTypeRecord; onClose: () => void; onLanded: () => void }) {
@@ -699,7 +670,7 @@ function EffectiveTimeDialog({ record, onClose, onLanded }: { record: Registrati
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent size="md" className="p-0" aria-label="改生效时间">
         <div className="flex flex-col gap-3 p-5">
-          <h2 className="type-title font-semibold text-idpxyz-textBright">改「{record.typeName}」从什么时候起可以用</h2>
+          <h2 className="type-title font-semibold text-idpxyz-textBright">修改「{record.typeName}」的生效时间</h2>
           <p className="type-body leading-5 text-idpxyz-textMuted">
             现在是 {formatInstant(record.effectiveFrom)}。改了之后，新登记的公司主体、往来单位按新的时间判；已经登记上的不受影响。
           </p>
@@ -813,12 +784,12 @@ function DeactivateDialog({ record, onClose, onLanded }: { record: RegistrationN
           <div className="flex flex-col gap-3 p-5">
             <h2 className="type-title font-semibold text-idpxyz-textBright">停用「{record.typeName}」？</h2>
             <p className="type-body leading-5 text-idpxyz-textMuted">
-              停用之后，新登记公司主体、往来单位或公司资料时选不到这一类；已经登记上的号不受影响。停用不能撤回，这一类也不能再启用——还要用，只能换一个类型代码重新登记。
+              停用后不可撤回，已有记录保留。若需再次使用，请更换类型代码重新登记。
             </p>
-            <Field label="来源单据">
-              <Input className="type-body" value={basis} onChange={(event) => setBasis(event.target.value)} placeholder="停用依据哪份单据" />
+            <Field label="停用依据 *">
+              <Input className="type-body" value={basis} onChange={(event) => setBasis(event.target.value)} placeholder="停用通知或审批单号" />
             </Field>
-            <Field label="从什么时候起停用" note={`按本地时刻（${time.zone}）填；打开时填的是现在。`}>
+            <Field label="停用时间 *" note={`时区 · ${time.zone}`}>
               <Input type="datetime-local" className="w-60 font-mono type-body" value={time.value} onChange={(event) => time.set(event.target.value)} />
             </Field>
             <AnswerLine answer={answer} />
@@ -844,7 +815,7 @@ function DeactivateDialog({ record, onClose, onLanded }: { record: RegistrationN
 const columns: WorkbenchColumn<RegistrationNumberTypeRecord>[] = [
   { key: 'country', header: '国家 / 地区', width: '168px', render: (row) => <span className="text-idpxyz-text">{countryLabel(row.countryCode)}</span> },
   { key: 'name', header: '名称', render: (row) => <span className="font-medium text-idpxyz-textBright">{row.typeName}</span> },
-  { key: 'layer', header: '用在哪', width: '128px', render: (row) => <span className="text-idpxyz-text">{layerShortWords(row.layer)}</span> },
+  { key: 'layer', header: '适用范围', width: '128px', render: (row) => <span className="text-idpxyz-text">{layerShortWords(row.layer)}</span> },
   { key: 'status', header: '状态', width: '104px', render: (row) => <StatusPill code={row.status} /> },
   {
     key: 'source',
@@ -901,9 +872,9 @@ function DetailPanel({
   const words = formatWordsOf(record.formatPattern);
   const facts: { label: string; value: ReactNode }[] = [
     { label: '国家 / 地区', value: countryLabel(record.countryCode) },
-    { label: '用在哪', value: layerShortWords(record.layer) },
+    { label: '适用范围', value: layerShortWords(record.layer) },
     { label: '来源', value: source.words },
-    { label: '从什么时候起可以用', value: formatInstant(record.effectiveFrom) },
+    { label: '生效时间', value: formatInstant(record.effectiveFrom) },
     ...(record.deactivatedAt ? [{ label: '停用时间', value: formatInstant(record.deactivatedAt) }] : []),
   ];
   return (
@@ -947,7 +918,7 @@ function DetailPanel({
           ))}
         </dl>
         <div className="mt-3 rounded-md border border-idpxyz-border bg-idpxyz-sidebar px-3 py-2">
-          <p className="type-body text-idpxyz-breadcrumb">号的格式</p>
+          <p className="type-body text-idpxyz-breadcrumb">号码格式</p>
           {words === null ? (
             <p className="mt-0.5 break-all font-mono type-body text-idpxyz-textBright">{record.formatPattern}</p>
           ) : (
@@ -987,7 +958,7 @@ function DetailPanel({
         ) : null}
         {source.adopted ? (
           <p className="mt-3 type-body leading-5 text-idpxyz-breadcrumb">
-            这一类采用自产品参考表，名称和格式随那一版定，不在这里更正；从什么时候起可以用是本公司填的，可以改。
+            参考类型的名称和格式由参考表确定，仅可调整生效时间。
           </p>
         ) : null}
         <TechnicalDetails
@@ -998,7 +969,7 @@ function DetailPanel({
             { label: '修订号', value: String(record.revision) },
             { label: '格式（正则）', value: record.formatPattern },
             ...(record.checkDigit ? [{ label: '校验位算法', value: record.checkDigit }] : []),
-            { label: source.adopted ? '参考配置' : '来源单据', value: source.detail },
+            { label: source.adopted ? '参考配置' : '登记依据', value: source.detail },
             { label: '登记时间', value: record.registeredAt },
             ...(record.deactivationBasis ? [{ label: '停用依据', value: record.deactivationBasis }] : []),
           ]}
@@ -1062,7 +1033,7 @@ export function RegistrationNumberTypesTab() {
     <>
       <WorkbenchPageTemplate<RegistrationNumberTypeRecord>
         title="注册号类型"
-        subtitle="各国家 / 地区的公司注册号、税号有哪几类、长什么样。登记公司主体和往来单位时，注册号只能从这里有的类型里选。"
+        subtitle="管理各国家和地区的公司注册号、税号及其校验规则。"
         onRefresh={retry}
         refreshing={answer === null}
         primaryAction={
@@ -1132,8 +1103,8 @@ export function RegistrationNumberTypesTab() {
           endpoint: 'GET /commercial-registration-number-types',
           emptyTitle: '还没有任何注册号类型',
           emptyDescription: mayWrite
-            ? '目录空着时，登记公司主体和往来单位选不到注册号类型。点右上的「添加注册号类型」，从产品参考表里采用本公司要用的国家。'
-            : '目录空着时，登记公司主体和往来单位选不到注册号类型。添加要登记册配置写授予，请联系管理员。',
+            ? '添加注册号类型后，即可在公司主体和往来单位中选择。'
+            : '请联系配置员添加注册号类型。',
           narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
         })}
       />

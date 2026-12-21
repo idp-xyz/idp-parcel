@@ -1,3 +1,4 @@
+import { companyHelp } from './legal-entity-help';
 import { useId, useRef, useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { listGroupLegalEntities } from './api';
@@ -58,7 +59,7 @@ export function LegalEntityCompanyFields({
           .map((row) => ({ value: row.legalEntityId, label: row.partyName ? `${row.partyName}（${row.legalEntityId}）` : row.legalEntityId }))
       : null;
   return (
-    <FormGroup title="公司概况" description="登记证照上的基本事实与集团里的上下级。都可以不填。" titleHidden={titleHidden}>
+    <FormGroup title="公司概况" titleHidden={titleHidden}>
       <datalist id={formListId}>
         {legalFormSuggestions.map((form) => (
           <option key={form} value={form} />
@@ -86,6 +87,7 @@ export function LegalEntityCompanyFields({
       </Field>
       <Field
         label="注册资本"
+        help={companyHelp.capital}
         path="profiles[0].companyFacts.registeredCapital"
         alsoPaths={['profiles[0].companyFacts.registeredCapital.currency']}
         problems={problems}
@@ -121,11 +123,10 @@ export function LegalEntityCompanyFields({
             />
           )}
         </div>
-        <span className="mt-1 block type-body text-idpxyz-breadcrumb">
-          {enabledCurrencies === null ? '本公司启用的币种这会儿读不到：先手填 ISO 4217 三位字母码。' : `币种只列已启用的；要用别的，${enableCurrenciesHint}。`}
-        </span>
+        {enabledCurrencies === null && <p className="mt-1 type-body text-idpxyz-breadcrumb">币种读取失败，请输入三位币种代码。</p>}
+        {enabledCurrencies?.length === 0 && <p className="mt-1 type-body text-idpxyz-breadcrumb">{enableCurrenciesHint}</p>}
       </Field>
-      <Field label="上级公司" path="profiles[0].companyFacts.parentLegalEntityId" problems={problems} as="div">
+      <Field label="上级公司" help={companyHelp.parent} path="profiles[0].companyFacts.parentLegalEntityId" problems={problems} as="div">
         {parents !== null ? (
           <SearchableSelect
             ariaLabel="上级公司"
@@ -145,13 +146,8 @@ export function LegalEntityCompanyFields({
             onChange={(event) => patch({ parentLegalEntityId: event.target.value })}
           />
         )}
-        <span className="mt-1 block type-body text-idpxyz-breadcrumb">
-          {parents === null
-            ? '公司主体清单这会儿读不到：先手填上级公司的编码。'
-            : parents.length === 0
-              ? '还没有别的公司主体可选；集团里只有这一家时不用填。'
-              : '集团里直接管着这家公司的那一家；最上面的公司不用填。'}
-        </span>
+        {parents === null && <p className="mt-1 type-body text-idpxyz-breadcrumb">公司列表读取失败，请输入上级公司编码。</p>}
+        {parents?.length === 0 && <p className="mt-1 type-body text-idpxyz-breadcrumb">暂无可选公司</p>}
       </Field>
       <div className="md:col-span-2">
         <LogoField draft={draft} patch={patch} problems={problems} locked={locked} />
@@ -183,7 +179,7 @@ function LogoField({
     else setRefusal(result.reason);
   };
   return (
-    <Field label="公司标志" path="profiles[0].logo" problems={problems} as="div">
+    <Field label="公司标志" help={companyHelp.logo} path="profiles[0].logo" problems={problems} as="div">
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex h-16 w-32 shrink-0 items-center justify-center overflow-hidden rounded-md border border-idpxyz-border bg-white p-1.5">
           {draft.logo ? (
@@ -215,7 +211,6 @@ function LogoField({
         ) : null}
         {draft.logo ? <span className="type-body text-idpxyz-breadcrumb">{logoSizeText(draft.logo)}</span> : null}
       </div>
-      <span className="mt-1 block type-body text-idpxyz-breadcrumb">PNG 或 JPG；选了之后自动缩小再保存，原图不上传。</span>
       {refusal ? <Problems lines={[refusal]} /> : null}
     </Field>
   );

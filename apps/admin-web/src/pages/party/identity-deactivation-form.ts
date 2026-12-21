@@ -185,12 +185,12 @@ export function deactivationConfirmation(
   const revision = draft.revision.trim();
   return {
     title: kindLabel ? `停用这个${kindLabel}？` : '停用这个身份？',
-    message: '停用后不能撤回；要恢复，只能登记一个新的身份。从停用时点起，它不再支持新的商业决定。',
+    message: '停用后不可撤回。自停用时间起，该身份将无法用于新业务。',
     facts: [
       { label: '身份种类', value: kindLabel || '（未选）' },
       { label: '身份', value: id === '' ? '（未填）' : (pickedLabel ?? id) },
       { label: '停用时点', value: instant ? `${formatInstant(instant, { timeZone })}（UTC ${instant}）` : '（未填或格式不对）' },
-      { label: '停用来源单据', value: draft.basis.trim() || '（未填）' },
+      { label: '停用依据', value: draft.basis.trim() || '（未填）' },
       { label: '版本号', value: revision === '' ? '（未填）' : updateOrdinalLabel(Number(revision)) },
     ],
   };

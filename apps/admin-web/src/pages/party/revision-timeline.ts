@@ -65,14 +65,14 @@ export function identityRevisionTimeline<Row extends IdentityRevisionRecord>(
   content: (row: Row) => string,
   revisionLabel: (revision: number) => string = (revision) => `r${revision}`,
   registration: (registeredBy: string | undefined, when: string) => string = (_registeredBy, when) => `登记于 ${when}`,
+  labels = { registration: '来源单据', deactivation: '来源单据' },
 ): RevisionTimelineItem[] {
   return revisions.map((row) => {
     const deactivated = row.deactivatedAt !== undefined;
-    // 「依据」上屏叫「来源单据」（spec 公司主体 UX「统一用语」）：运营的人认的是那张单，不是「依据」这个领域词。
-    let description = `来源单据 ${row.basis} · 生效自 ${format(row.effectiveFrom, { precision: 'day' })} · ${content(row)}`;
+    let description = `${labels.registration} ${row.basis} · 生效自 ${format(row.effectiveFrom, { precision: 'day' })} · ${content(row)}`;
     if (deactivated) {
       // 停用依据在库上与停用时点成对（0015 的 paired 约束），这里仍按键在不在读，不假定一定成对。
-      const basis = row.deactivationBasis !== undefined ? `（来源单据 ${row.deactivationBasis}）` : '';
+      const basis = row.deactivationBasis !== undefined ? `（${labels.deactivation} ${row.deactivationBasis}）` : '';
       description += ` · 停用于 ${format(row.deactivatedAt as string, { precision: 'day' })}${basis}`;
     }
     const label = revisionLabel(row.revision);

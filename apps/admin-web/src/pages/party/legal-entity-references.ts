@@ -6,6 +6,7 @@
 // 客户合同与客户账户不在这里：两册的读口上都没有责任法人一格（customerContractBody 不透出法人，账户只钉客户参与方），
 // 在已取回的行上关联不出来，列一行永远的「—」只是噪音。合同经结算政策的「合同」一格间接可见；后端透出之后再接。
 
+import { companyHelp } from './legal-entity-help';
 import { formatInstant } from '../moment';
 import type { ApiResult } from '../catalogue-api';
 import type {
@@ -116,7 +117,7 @@ export function referencedCountText(count: number | null): string {
 }
 
 /** 「被引用」格悬停那句，说清口径——三本政策册按版本数计，不是在用数。 */
-export const referencedCountNote = '供应商协议的在用版本，加结算政策、信用政策、接单规则包的版本数；任一册读不到显「—」';
+export const referencedCountNote = companyHelp.linked;
 
 /** 按参与方标识查名称；查不到交回 undefined，行上照显标识。 */
 export type PartyNameOf = (partyId: string) => string | undefined;

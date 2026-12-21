@@ -1,3 +1,5 @@
+import { FieldLabel } from '../../components/FieldHelp';
+import { companyHelp } from './legal-entity-help';
 import { useId, useState, type ReactNode } from 'react';
 import { Button, Input, Textarea } from '@idpxyz/ui-primitives';
 import type { ContactPurpose } from './api';
@@ -127,7 +129,7 @@ export function LegalEntityProfileFields({
         />
       ) : null}
       {show('representative') ? (
-      <FormGroup title="代表人 / 负责人" description="按登记资料填写；与业务联系人分别管理。" titleHidden={titleHidden('representative')}>
+      <FormGroup title="代表人 / 负责人" titleHidden={titleHidden('representative')}>
         <Field label="身份类型" path="profiles[0].representative" problems={problems}>
           <select
             aria-label="代表人身份类型"
@@ -157,11 +159,6 @@ export function LegalEntityProfileFields({
       <FormGroup
         title="地址"
         titleHidden={titleHidden('addresses')}
-        description={
-          registeredAddressOptional
-            ? '都可以不填；往来单位登了注册地时，注册地址的国家 / 地区须与它一致。'
-            : '注册地址须与身份的注册国家 / 地区一致；办公和通信地址可分别登记。国家 / 地区只列已启用的。'
-        }
       >
         {(
           [
@@ -202,7 +199,7 @@ export function LegalEntityProfileFields({
                 {path === 'registeredAddress' ? (
                   <span className="mt-1 block type-body text-idpxyz-breadcrumb">
                     {enabledCountries === null
-                      ? '本公司启用的国家 / 地区这会儿读不到，先手填两位国家码。'
+                      ? '国家和地区读取失败，请输入两位国家代码。'
                       : enabledCountries.length === 0
                         ? `本公司还没有启用任何国家 / 地区：${enableCountriesHint}。`
                         : null}
@@ -212,6 +209,7 @@ export function LegalEntityProfileFields({
             </FieldAnchor>
             <FieldAnchor path={`profiles[0].${path}.lines`}>
               <Field
+                help={path === 'registeredAddress' ? companyHelp.address : '与注册地址不同时填写。'}
                 label={`${label}${path === 'registeredAddress' && !registeredAddressOptional ? ' *' : '（选填）'}`}
                 path={`profiles[0].${path}.lines`}
                 problems={problems}
@@ -273,7 +271,6 @@ export function LegalEntityProfileFields({
               {collapsed.map(([path, label]) => (
                 <AddRowButton key={path} disabled={locked} onClick={() => setOpenedAddresses(new Set([...openedAddresses, path]))}>添加{label}</AddRowButton>
               ))}
-              <span className="type-body text-idpxyz-breadcrumb">与注册地址不同时才用填。</span>
             </div>
           ) : null;
         })()}
@@ -283,7 +280,7 @@ export function LegalEntityProfileFields({
       <FormGroup
         title="公司联系方式"
         titleHidden={titleHidden('addresses')}
-        description="公司层面的总机电话、对外邮箱和网址；具体的人登在联系人里。都可以不填。"
+
       >
         <Field label="电话" path="profiles[0].channels.phone" problems={problems}>
           <Input
@@ -317,23 +314,25 @@ export function LegalEntityProfileFields({
       <FormGroup
         title="税务与开票"
         titleHidden={titleHidden('invoicing')}
-        description="开票时使用主抬头，留空会使本版资料无法用于开票。其他语言的抬头可按需添加。"
       >
         <div>
-        <Field label="开票抬头" path="profiles[0].invoiceTitle" problems={problems}>
-          <Input
-            aria-label="开票抬头"
-            value={draft.invoiceTitle}
-            readOnly={locked}
-            onChange={(event) => patch({ invoiceTitle: event.target.value })}
-          />
-        </Field>
+          <Field label="开票抬头" help={companyHelp.title} path="profiles[0].invoiceTitle" problems={problems}>
+            <Input
+              aria-label="开票抬头"
+              value={draft.invoiceTitle}
+              readOnly={locked}
+              onChange={(event) => patch({ invoiceTitle: event.target.value })}
+            />
+          </Field>
+          {!registeredAddressOptional && !draft.invoiceTitle.trim() && (
+            <p className="mt-1 type-body text-idpxyz-breadcrumb">未填写主抬头，可保存资料，但无法开票。</p>
+          )}
           {companyName && draft.invoiceTitle !== companyName && <button type="button" disabled={locked}
             className="mt-1 type-body text-idpxyz-accent hover:underline" onClick={() => patch({ invoiceTitle: companyName })}>
             使用公司法定名称
           </button>}
         </div>
-        <Field label="主抬头语言" path="profiles[0].invoiceTitleLanguage" problems={problems}>
+        <Field label="主抬头语言" help={companyHelp.language} path="profiles[0].invoiceTitleLanguage" problems={problems}>
           <Input
             list={languageListId}
             aria-label="主抬头语言"
@@ -345,7 +344,7 @@ export function LegalEntityProfileFields({
           />
         </Field>
         <div className="md:col-span-2 space-y-2">
-          <p className="type-body font-medium text-idpxyz-text">其他语言的抬头 <span className="font-normal text-idpxyz-breadcrumb">（选填，一种语言一行）</span></p>
+          <p className="type-body font-medium text-idpxyz-text">其他语言的抬头（选填）</p>
           {draft.invoiceTitles.map((row, index) => (
             <div key={index} className="space-y-1">
               <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] items-start gap-2">
@@ -380,7 +379,7 @@ export function LegalEntityProfileFields({
         </div>
         {/* 币种不在本表单：结算政策按公司主体、相对方与合同解析，这里只指路（票 company-subject-ux/04 第 7 项）。 */}
         <p className="md:col-span-2 type-body leading-5 text-idpxyz-breadcrumb">
-          开票币种不在这里定：由「
+          开票币种由
           <a
             href={settlementPolicyHash}
             className="text-idpxyz-accent underline-offset-2 hover:underline"
@@ -389,12 +388,12 @@ export function LegalEntityProfileFields({
               onLeave(settlementPolicyHash);
             }}
           >
-            商业规则 › 结算政策
+            结算政策
           </a>
-          」按公司主体、相对方与合同解析。
+          确定。
         </p>
         <div className="md:col-span-2">
-          <p className="mb-2 type-body font-medium text-idpxyz-text">监管登记号（税务 / 海关）</p>
+          <p className="mb-2 type-body font-medium text-idpxyz-text"><FieldLabel label="监管登记号（税务/海关）" help={companyHelp.tax} /></p>
           <div className="mb-2 space-y-2">
             {draft.taxNumbers.map((row, index) => (
               <TaxNumberRow
@@ -425,15 +424,7 @@ export function LegalEntityProfileFields({
               patch({ taxNumbers: [...draft.taxNumbers, { ...emptyTaxNumberDraft }] });
             }}
           >添加监管登记号</AddRowButton>
-          {/* 税务与海关的号不分两组（ADR-0359 决定一）：判法一样——类型与格式由目录按注册地说，号属税务还是海关也由类型说。 */}
-          <details className="mt-2 type-body leading-5 text-idpxyz-breadcrumb">
-            <summary className="cursor-pointer select-none hover:text-idpxyz-text">哪些号登在这里</summary>
-            <p className="mt-1">
-            税务、海关等监管机关发给公司、可后办可变的登记号都登在这里：税号、海关注册编码、AEO 认证编号、VAT / IOSS / EORI。证照有到期日的把最后一天填进「有效期至」，到期前会提醒；不填即长期有效。
-            别的国家 / 地区发的号（如欧盟的 EORI、英国的 VAT）把「发号国家 / 地区」改成那一国；各国有哪几类在「基础数据 ›
-            注册号类型」配置。
-            </p>
-          </details>
+
         </div>
       </FormGroup>
       ) : null}
@@ -441,11 +432,6 @@ export function LegalEntityProfileFields({
       <FormGroup
         title="收款账户"
         titleHidden={titleHidden('bankAccounts')}
-        description={
-          registeredAddressOptional
-            ? `对方收款用的银行账户，对账与出付款指令时用，可按币种登记多个；同一币种有几个时先用勾了默认的那一个。币种只说这个账户收哪种钱，不决定结算币种，只列已启用的，要用别的${enableCurrenciesHint}。`
-            : `对账单与发票上印的我方银行账户，可按币种登记多个；同一币种有几个时，单据上先用勾了默认的那一个。币种只说这个账户收哪种钱，不决定结算币种，只列已启用的，要用别的${enableCurrenciesHint}。`
-        }
       >
         <div className="md:col-span-2 space-y-2">
           {draft.bankAccounts.map((row, index) => (
@@ -485,7 +471,7 @@ export function LegalEntityProfileFields({
                   <div className="sm:col-span-2">
                     <AddRowButton
                       disabled={locked}
-                      title="跨境汇款要经代理行转一道时才用填"
+                      title="跨境汇款经中间行转账时填写"
                       onClick={() => setOpenedIntermediaries(new Set([...openedIntermediaries, index]))}
                     >添加中间行</AddRowButton>
                   </div>
@@ -518,13 +504,13 @@ export function LegalEntityProfileFields({
                     })
                   }
                 />
-                <span>设为这个币种的默认收款账户</span>
+                <span>设为该币种的默认收款账户</span>
               </label>
               <Problems lines={problems[`profiles[0].bankAccounts[${index}].defaultForCurrency`]} />
               <Problems lines={problems[`profiles[0].bankAccounts[${index}]`]} />
             </ProfileFormRow>
           ))}
-          {draft.bankAccounts.length === 0 ? <p className="type-body text-idpxyz-breadcrumb">还没有登记收款账户。</p> : null}
+          {draft.bankAccounts.length === 0 ? <p className="type-body text-idpxyz-breadcrumb">暂无收款账户</p> : null}
           <AddRowButton
             disabled={locked}
             onClick={() => {
@@ -541,7 +527,7 @@ export function LegalEntityProfileFields({
       </FormGroup>
       ) : null}
       {show('contacts') ? (
-      <FormGroup title="联系人" description="可配置多个用途；每种用途可分别指名一位主要联系人。" titleHidden={titleHidden('contacts')}>
+      <FormGroup title="联系人" titleHidden={titleHidden('contacts')}>
         <div className="md:col-span-2 space-y-2">
           {draft.contacts.map((row, index) => (
             <ProfileFormRow
@@ -590,7 +576,7 @@ export function LegalEntityProfileFields({
                 })}
               </div>
               <div className="mt-4 space-y-2">
-                <p className="type-body font-medium text-idpxyz-text">社交账号 <span className="font-normal text-idpxyz-breadcrumb">（选填，可添加多个）</span></p>
+                <p className="type-body font-medium text-idpxyz-text">社交账号（选填）</p>
                 {(row.socialAccounts ?? []).map((social, accountIndex) => (
                   <div key={accountIndex} className="space-y-1">
                     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] items-start gap-2">
@@ -614,7 +600,8 @@ export function LegalEntityProfileFields({
                 ))}
                 <AddRowButton aria-label={`为联系人 ${index + 1} 添加社交账号`} onClick={() => setContact(index, { socialAccounts: [...(row.socialAccounts ?? []), { platform: '', account: '' }] })}>添加社交账号</AddRowButton>
               </div>
-              <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+              <FieldLabel className="mt-3 type-body font-medium" label="联系人用途" help={companyHelp.contact} helpLabel={`联系人 ${index + 1} 用途`} />
+              <div className="mt-1 flex flex-wrap gap-x-5 gap-y-2">
                 {(Object.entries(contactPurposeLabels) as [ContactPurpose, string][]).map(([purpose, label]) => {
                   const selected = row.purposes?.includes(purpose) ?? false;
                   return (
@@ -661,7 +648,7 @@ export function LegalEntityProfileFields({
               </div>
             </ProfileFormRow>
           ))}
-          {draft.contacts.length === 0 ? <p className="type-body text-idpxyz-breadcrumb">还没有登记联系人。</p> : null}
+          {draft.contacts.length === 0 ? <p className="type-body text-idpxyz-breadcrumb">暂无联系人</p> : null}
           <AddRowButton
             disabled={locked}
             onClick={() => {
@@ -782,10 +769,11 @@ function BankAccountCurrencyField({
   const path = `profiles[0].bankAccounts[${index}].currency`;
   return (
     <FieldAnchor path={path}>
-      <Field label="币种 *" path={path} problems={problems}>
+      <Field label="币种 *" help={companyHelp.bank} helpLabel={`收款账户 ${index + 1} 币种`} path={path} problems={problems}>
         {enabled !== null ? (
           <>
             <SearchableSelect
+              ariaLabel={`收款账户 ${index + 1} 币种`}
               options={enabledCurrencyOptions(enabled, names)}
               value={value}
               disabled={locked}
@@ -806,7 +794,7 @@ function BankAccountCurrencyField({
               readOnly={locked}
               onChange={(event) => onChange(event.target.value)}
             />
-            <span className="mt-1 block type-body text-idpxyz-breadcrumb">本公司启用的币种这会儿读不到：先手填 ISO 4217 三位字母码。</span>
+            <span className="mt-1 block type-body text-idpxyz-breadcrumb">币种读取失败，请输入三位币种代码。</span>
           </>
         )}
       </Field>
@@ -852,10 +840,8 @@ function TaxNumberRow({
   const candidates = useRegistrationNumberTypeCandidates('PROFILE', issuing);
   const types = candidates?.kind === 'outcome' ? candidates.body.registrationNumberTypes : [];
   const options = profileTaxTypeOptions(types, issuing);
-  const hint = registrationNumberHintOf(
-    types.find((type) => type.layer === 'PROFILE' && type.countryCode === issuing && type.typeCode === row.typeCode.trim()),
-    row.number,
-  );
+  const selectedType = types.find((type) => type.layer === 'PROFILE' && type.countryCode === issuing && type.typeCode === row.typeCode.trim());
+  const hint = registrationNumberHintOf(selectedType, row.number);
   const typePath = `profiles[0].taxRegistrationNumbers[${index}].typeCode`;
   // 别国候选：本公司启用着的、不是注册地的那些；这一行已经点名的国家即使后来停用了也照列，不让它从选单里消失。
   const others = [...new Set([...(enabledCountries ?? []), ...(row.country.trim() === '' ? [] : [row.country.trim()])])]
@@ -864,12 +850,12 @@ function TaxNumberRow({
   const countryName = (code: string) => countryLabel(code, refdataNames);
   const reason =
     issuing === ''
-      ? '先填注册地址国家 / 地区，这里才有候选。'
+      ? '请先选择注册地址所在国家或地区。'
       : candidates === null
-        ? '正在读注册号类型目录…'
+        ? '正在读取注册号类型…'
         : candidates.kind === 'outcome'
-          ? `目录里「${issuing}」还没有资料层的注册号类型，可先手填类型码。`
-          : '注册号类型目录暂时读不到，可先手填类型码。';
+          ? `${issuing} 暂无可用的监管登记号类型。`
+          : '注册号类型读取失败，可手动输入类型代码。';
   // 收着时的一行：类型叫什么（目录里有名字用名字，没有按码）、号码、别国发的点出是哪国、有到期日的带上。
   const typeName = options.find((option) => option.value === row.typeCode.trim())?.label ?? row.typeCode.trim();
   const summary = [row.number.trim(), row.country.trim() !== '' && row.country.trim() !== registered ? countryName(row.country.trim()) : '', row.validUntil ? `有效期至 ${row.validUntil}` : '']
@@ -889,11 +875,11 @@ function TaxNumberRow({
       locked={locked}
     >
     <div className="grid grid-cols-2 items-start gap-x-3 gap-y-2">
-      <Field label="发号国家 / 地区" path={`profiles[0].taxRegistrationNumbers[${index}].countryCode`} problems={problems}>
+      <Field label="发号国家 / 地区" help={companyHelp.issuer} helpLabel={`监管登记号 ${index + 1} 发号国家或地区`} path={`profiles[0].taxRegistrationNumbers[${index}].countryCode`} problems={problems}>
         {enabledCountries === null && row.country.trim() === '' ? (
           <Input
             aria-label={`监管登记号 ${index + 1} 发号国家 / 地区`}
-            placeholder="留空即注册地；别国填两位国家码"
+            placeholder="默认使用注册地，可输入两位国家代码"
             value={row.country}
             readOnly={locked}
             onChange={(event) => onChange({ country: event.target.value.toUpperCase(), typeCode: '' })}
@@ -929,25 +915,25 @@ function TaxNumberRow({
               readOnly={locked}
               onChange={(event) => onChange({ typeCode: event.target.value })}
             />
-            <span className="mt-1 block type-body text-idpxyz-breadcrumb">{reason}要加类型，先到「基础数据 › 注册号类型」配置。</span>
+            <span className="mt-1 block type-body text-idpxyz-breadcrumb">{reason}{issuing && candidates?.kind === 'outcome' && '请在「基础数据 › 注册号类型」中配置。'}</span>
           </>
         )}
       </Field>
       <div className="col-span-2">
-        <Field label="号码" path={`profiles[0].taxRegistrationNumbers[${index}].number`} problems={problems}>
+        <Field label="号码" help={registrationNumberHintOf(selectedType, '')?.text} helpLabel={`监管登记号 ${index + 1} 号码`} path={`profiles[0].taxRegistrationNumbers[${index}].number`} problems={problems}>
           <Input
             aria-label={`监管登记号 ${index + 1} 号码`}
-            placeholder="登记号原样填"
+            placeholder="按证照填写登记号"
             className="font-mono type-value"
             value={row.number}
             readOnly={locked}
             onChange={(event) => onChange({ number: event.target.value })}
           />
-          <RegistrationNumberHintLine hint={hint} />
+          {hint?.tone !== 'muted' && <RegistrationNumberHintLine hint={hint} />}
         </Field>
       </div>
       <div className="col-span-2 sm:max-w-[16rem]">
-        <Field label="有效期至（选填）" path={`profiles[0].taxRegistrationNumbers[${index}].validUntil`} problems={problems}>
+        <Field label="有效期至（选填）" help={companyHelp.validUntil} helpLabel={`监管登记号 ${index + 1} 有效期至`} path={`profiles[0].taxRegistrationNumbers[${index}].validUntil`} problems={problems}>
           <Input
             aria-label={`监管登记号 ${index + 1} 有效期至`}
             type="date"

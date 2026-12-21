@@ -47,14 +47,15 @@ export interface LegalEntityHeaderFact {
 export function legalEntityHeaderFacts(
   row: GroupLegalEntityRecord,
   profileCell: ProfileStatusCell,
-  referenced: number | null,
+  referenced?: number | null,
 ): LegalEntityHeaderFact[] {
   return [
     { label: '生效', value: <Instant value={row.effectiveFrom} precision="day" /> },
     ...(row.deactivatedAt ? [{ label: '停用', value: <Instant value={row.deactivatedAt} precision="day" /> }] : []),
     { label: '资料状态', value: <ProfileStatusValue cell={profileCell} /> },
     { label: '资料版本', value: <ProfileVersionValue cell={profileCell} /> },
-    { label: '被引用', value: referencedCountText(referenced), title: referencedCountNote },
+    // 整页详情的关联标签和右侧摘要已显示关联数。
+    ...(referenced === undefined ? [] : [{ label: '关联记录', value: referencedCountText(referenced), title: referencedCountNote }]),
   ];
 }
 
@@ -74,8 +75,7 @@ export function LegalEntityBanners({ row }: { row: GroupLegalEntityRecord }) {
         <div className={`flex items-center gap-2 rounded border px-2.5 py-1.5 type-body ${statusToneBanner.danger}`}>
           <Ban className={`h-3.5 w-3.5 shrink-0 ${statusToneText.danger}`} aria-hidden="true" />
           <span>
-            自 <Instant value={row.deactivatedAt} /> 起停用，新的签约与开票不再用它
-            {row.deactivationBasis ? ` — 来源单据 ${row.deactivationBasis}` : ''}
+            自 <Instant value={row.deactivatedAt} /> 起停用，不能再用于签约或开票。
           </span>
         </div>
       )}
@@ -89,7 +89,7 @@ export function LegalEntityBanners({ row }: { row: GroupLegalEntityRecord }) {
         <div className={`flex items-center gap-2 rounded border px-2.5 py-1.5 type-body ${statusToneBanner.warning}`}>
           <AlertTriangle className={`h-3.5 w-3.5 shrink-0 ${statusToneText.warning}`} aria-hidden="true" />
           <span>
-            待查：{partyNameUnknownNote}（{row.partyId}）。多半是当初登记时出了问题；请到「往来单位」里核对这家单位。
+            {partyNameUnknownNote}（{row.partyId}）。请核对往来单位档案。
           </span>
         </div>
       )}
@@ -160,7 +160,7 @@ export function LegalEntityMoreMenu({
         {canDeactivate ? (
           <MenuItem onSelect={() => setDeactivating(true)}>
             <Ban className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
-            停用这个公司主体…
+            停用公司主体…
           </MenuItem>
         ) : null}
       </DropdownMenu>

@@ -40,7 +40,7 @@ test('社交账号带入再保存保全且不共享可变资料，部分输入�
   const problems = legalEntityProfileLocalProblems(broken, 'UTC');
   equal(problems['profiles[0].contacts[0].socialAccounts[0]']?.length, 1);
   equal(problems['profiles[0].contacts[0].socialAccounts[2]']?.length, 1);
-  equal(profileMaintenanceNotes(source).some(note => note.includes('未配置可联系')), false);
+  equal(profileMaintenanceNotes(source).some(note => note.includes('未填写联系人联系方式')), false);
 });
 
 test('联系人计数区分真实零人、没有可读资料与开票不全', () => {
@@ -86,7 +86,7 @@ test('扩展资料带入和再保存保全内容，但不沿用旧登记决定',
   deepEqual(payload.correspondenceAddress, source.correspondenceAddress);
   content.contacts[0].primaryFor!.push('BUSINESS');
   equal(source.contacts[0].primaryFor!.length, 1);
-  deepEqual(profileMaintenanceNotes(source), ['未登记收款账户，对账单与发票上印不出收款账户', '商务主要联系人未指名']);
+  deepEqual(profileMaintenanceNotes(source), ['未登记收款账户，单据将不显示收款信息', '商务主要联系人未指定']);
 });
 
 test('扩展可选格不产生默认值；半填和主要联系人冲突明确报告', () => {
@@ -292,7 +292,7 @@ test('资料状态按当前查询结果区分暂无生效资料、缺开票抬�
   equal(legalEntityProfileStatusOf({ outcome: 'RESOLVED' }).label, '状态未识别');
 });
 
-// Covers（票 company-subject-ux/04 第 1 项）：基于一版预填只带内容格，来源单据 / 生效时间 / 版本号空着；没有基线即空白草稿。
+// Covers（票 company-subject-ux/04 第 1 项）：基于一版预填只带内容格，登记依据 / 生效时间 / 版本号空着；没有基线即空白草稿。
 test('表单草稿基于一版预填：内容格带入，这一次更新的三格空着', () => {
   const base = revision({ invoicingRegistered: true, invoiceTitle: 'SYN 抬头', contacts: [{ name: 'SYN 甲', email: 'a@example.invalid' }] });
   const based = legalEntityProfileDraftBasedOn('SYN-LE-01', base);
@@ -378,7 +378,7 @@ test('必填未填按表单次序列出，并进问题表', () => {
   deepEqual(legalEntityProfileMissingFields(blank), [
     { path: 'profiles[0].registeredAddress', label: '注册地址国家 / 地区' },
     { path: 'profiles[0].registeredAddress.lines', label: '注册地址' },
-    { path: 'profiles[0].basis', label: '来源单据' },
+    { path: 'profiles[0].basis', label: '登记依据' },
     { path: 'profiles[0].effectiveFrom', label: '生效时间' },
   ]);
   deepEqual(
@@ -386,7 +386,7 @@ test('必填未填按表单次序列出，并进问题表', () => {
     [{ path: 'profiles[0].contacts[1]', label: '联系人 2 姓名' }],
   );
   deepEqual(legalEntityProfileMissingFields(draft({ addressCountry: 'CN', addressLines: 'SYN 地址' })), []);
-  deepEqual(problemsWithMissing({ 'profiles[0].basis': ['服务端的话'] }, [{ path: 'profiles[0].basis', label: '来源单据' }, { path: 'profiles[0].effectiveFrom', label: '生效时间' }]), {
+  deepEqual(problemsWithMissing({ 'profiles[0].basis': ['服务端的话'] }, [{ path: 'profiles[0].basis', label: '登记依据' }, { path: 'profiles[0].effectiveFrom', label: '生效时间' }]), {
     'profiles[0].basis': ['服务端的话', '必填未填'],
     'profiles[0].effectiveFrom': ['必填未填'],
   });
@@ -479,7 +479,7 @@ test('收款账户：带入与再保存保全、缺项按格点名、重复先�
   deepEqual(duplicated, { 'profiles[0].bankAccounts[2]': ['此币种与账号已经填写'] });
 
   equal(profileMaintenanceNotes(source).some((note) => note.includes('收款账户')), false);
-  deepEqual(profileMaintenanceNotes(revision({ invoicingRegistered: true, invoiceTitle: 'SYN 抬头', representative: { kind: 'LEGAL_REPRESENTATIVE', name: 'SYN' }, contacts: [{ name: 'SYN', email: 'a@example.invalid' }] })), ['未登记收款账户，对账单与发票上印不出收款账户']);
+  deepEqual(profileMaintenanceNotes(revision({ invoicingRegistered: true, invoiceTitle: 'SYN 抬头', representative: { kind: 'LEGAL_REPRESENTATIVE', name: 'SYN' }, contacts: [{ name: 'SYN', email: 'a@example.invalid' }] })), ['未登记收款账户，单据将不显示收款信息']);
   equal(profileMaintenanceNotes(revision({})).some((note) => note.includes('收款账户')), false);
 });
 

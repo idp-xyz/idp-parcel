@@ -52,7 +52,6 @@ export function LegalEntityContactsSection({
             ) : (
               <LegalEntityContactCards contacts={profile.contacts} />
             )}
-            {onEdit ? null : <p className="mt-4 type-body leading-6 text-idpxyz-breadcrumb">要改联系人，用右上方的「更新公司资料」。</p>}
           </section>
         );
       }}

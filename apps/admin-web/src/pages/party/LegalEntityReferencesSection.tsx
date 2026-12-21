@@ -86,7 +86,7 @@ function ReferenceBody<Row>({
     case 'loading':
       return <p className={note}>正在读取…</p>;
     case 'unconfigured':
-      return <p className={note}>暂时读不到{what}：接入渠道还没有配置。这不代表没有记录；配置好之后重新打开即可。</p>;
+      return <p className={note}>{what}读取服务未配置，暂时无法查看。</p>;
     case 'loginRequired':
     case 'notGranted':
       return <OperatorRefusalNote kind={state.kind} what={what} className={note} />;
@@ -103,7 +103,7 @@ function ReferenceBody<Row>({
     case 'noAnswer':
       return (
         <SectionError
-          title="没有得到答案"
+          title="读取失败"
           description={problemNote(state.code)}
           technical={httpRows(state.status, state.code)}
           onRetry={retry}
@@ -247,7 +247,7 @@ export function LegalEntityReferencesSection({
         <ReferenceBody
           state={states.agreements}
           what="供应商协议"
-          emptyNote="还没有以这家公司为我方主体的供应商协议。"
+          emptyNote="暂无关联供应商协议"
           retry={retry.agreements}
           renderRow={(row) => (
             <RowLink key={`${row.objectId}@${row.version}`} href={referenceRowHash('supplier-agreement', row.objectId)}>
@@ -264,7 +264,7 @@ export function LegalEntityReferencesSection({
           )}
         />
         {states.agreements.kind === 'answered' ? (
-          <p className={`mt-2 ${note}`}>只发布了版本、还没登记正文的协议看不出我方主体，所以不在此列。</p>
+          <p className={`mt-2 ${note}`}>仅统计已登记正文的协议。</p>
         ) : null}
       </Register>
 
@@ -279,7 +279,7 @@ export function LegalEntityReferencesSection({
         <ReferenceBody
           state={states.settlement}
           what={policyKindLabels.SETTLEMENT_POLICY}
-          emptyNote="还没有以这家公司为我方主体的结算政策。"
+          emptyNote="暂无关联结算政策"
           retry={retry.settlement}
           renderRow={(row) => (
             <RowLink key={`${row.objectId}@${row.version}`} href={referenceRowHash('settlement-policy', row.objectId)}>
@@ -311,7 +311,7 @@ export function LegalEntityReferencesSection({
         <ReferenceBody
           state={states.credit}
           what={policyKindLabels.CREDIT_POLICY}
-          emptyNote="还没有以这家公司为授信主体的信用政策。"
+          emptyNote="暂无关联信用政策"
           retry={retry.credit}
           renderRow={(row) => (
             <RowLink key={`${row.objectId}@${row.version}`} href={referenceRowHash('credit-policy', row.objectId)}>
@@ -338,7 +338,7 @@ export function LegalEntityReferencesSection({
         <ReferenceBody
           state={states.rulePackages}
           what={policyKindLabels.ACCEPTANCE_RULE_PACKAGE}
-          emptyNote="还没有以这家公司为我方主体的接单规则包。"
+          emptyNote="暂无关联接单规则包"
           retry={retry.rulePackages}
           renderRow={(row) => (
             <RowLink key={`${row.objectId}@${row.version}`} href={referenceRowHash('rule-package', row.objectId)}>
@@ -357,9 +357,10 @@ export function LegalEntityReferencesSection({
         />
       </Register>
 
-      <p className={`mt-3 ${note}`}>
-        客户合同与客户账户的记录上没有「我方主体」一格，这里列不出；合同经结算政策与接单规则包的「合同」一格可见。授信余额与运单不在这里显示。
-      </p>
+      <details className={`mt-3 ${note}`}>
+        <summary className="cursor-pointer">关联范围说明</summary>
+        <p className="mt-1">此处仅列出关联的协议、政策和接单规则包。客户合同可通过结算政策或接单规则包查看。</p>
+      </details>
     </div>
   );
 }

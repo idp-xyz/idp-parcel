@@ -1,3 +1,5 @@
+import { FieldLabel } from '../../components/FieldHelp';
+import { companyHelp } from './legal-entity-help';
 import { useMemo, type ReactNode } from 'react';
 import {
   listRegistrationNumberTypes,
@@ -50,11 +52,11 @@ export function LegalEntityAside({
   const quiet = 'text-idpxyz-breadcrumb';
   return (
     <>
-      <AsideBlock title="待补与提醒">
+      <AsideBlock title="资料完整性" help="列出缺失的资料和证照有效期提醒。开票状态请查看页首的「资料状态」。">
         {profile === undefined ? (
           <p className={quiet}>—</p>
         ) : content === undefined ? (
-          <p className={quiet}>此刻没有生效的公司资料。</p>
+          <p className={quiet}>暂无生效资料</p>
         ) : notes.length ? (
           <ul className="list-disc space-y-1 pl-4">
             {notes.map((note) => (
@@ -62,13 +64,13 @@ export function LegalEntityAside({
             ))}
           </ul>
         ) : (
-          <p className={quiet}>没有待补的项。</p>
+          <p className={quiet}>暂无待补项</p>
         )}
       </AsideBlock>
       <AsideBlock title="联系人">
         <AsideContacts contacts={profile === undefined ? undefined : (content?.contacts ?? [])} />
       </AsideBlock>
-      <AsideBlock title="用在哪里">
+      <AsideBlock title="关联业务" help={companyHelp.linked}>
         <ul className="space-y-1">
           {registers.map((register) => (
             <li key={register.kind}>
@@ -92,7 +94,7 @@ function lineOf<Row>(title: string, state: OverviewSectionState<Row & { status?:
 export function AsideContacts({ contacts }: { contacts: readonly LegalEntityContactRecord[] | undefined }) {
   const quiet = 'text-idpxyz-breadcrumb';
   if (contacts === undefined) return <p className={quiet}>—</p>;
-  if (contacts.length === 0) return <p className={quiet}>还没有登记联系人</p>;
+  if (contacts.length === 0) return <p className={quiet}>暂无联系人</p>;
   return (
     <ul className="space-y-2">
       {contacts.slice(0, asideContactLimit).map((contact, index) => {
@@ -115,10 +117,10 @@ export function AsideContacts({ contacts }: { contacts: readonly LegalEntityCont
 }
 
 /** 右栏里的一块：小标题加内容，白底细边，与正文分区同一层面。 */
-export function AsideBlock({ title, children }: { title: string; children: ReactNode }) {
+export function AsideBlock({ title, help, children }: { title: string; help?: string; children: ReactNode }) {
   return (
     <section className="rounded-lg border border-idpxyz-border bg-idpxyz-bg p-3">
-      <h3 className="type-body font-semibold text-idpxyz-textBright">{title}</h3>
+      <h3 className="type-body font-semibold text-idpxyz-textBright"><FieldLabel label={title} help={help} /></h3>
       <div className="mt-2 type-body leading-5 text-idpxyz-text">{children}</div>
     </section>
   );

@@ -3,7 +3,7 @@
 // 登不登得上仍由服务端答。
 
 import { formatWordsOf } from '../reference-data/registration-number-format';
-import { trialMatch } from '../reference-data/registration-number-types';
+import { matchedNumberText, trialMatch } from '../reference-data/registration-number-types';
 
 export interface RegistrationNumberHint {
   /** `warn` 是提醒、不拦保存（收款账户两格用）；`bad` 是登记时会被拒的。 */
@@ -18,16 +18,16 @@ export function registrationNumberHintOf(
 ): RegistrationNumberHint | null {
   if (type === undefined || type.formatPattern.trim() === '') return null;
   const words = formatWordsOf(type.formatPattern);
-  const shape = words === null ? `格式 ${type.formatPattern}` : words.lines.join('；或 ');
-  const checked = (type.checkDigit ?? '') !== '';
+  const shape = words?.lines.join('，或 ');
+  const checked = !!type.checkDigit;
   switch (trialMatch(type.formatPattern, number, type.checkDigit ?? '')) {
     case 'matches':
-      return { tone: 'good', text: checked ? '格式对上了，校验位也对。' : '格式对上了。' };
+      return { tone: 'good', text: matchedNumberText(type.checkDigit) };
     case 'differs':
-      return { tone: 'bad', text: `和这一类号的格式对不上。应为：${shape}。` };
+      return { tone: 'bad', text: shape ? `格式有误，要求为 ${shape}。` : '格式有误，请核对号码和注册号类型。' };
     case 'check-digit-differs':
-      return { tone: 'bad', text: '格式对，但校验位不对：多半是抄错了一位，请对着证照重核。' };
+      return { tone: 'bad', text: '校验位有误，请核对证照上的完整号码。' };
     default:
-      return { tone: 'muted', text: `${shape}${checked ? '；登记时核对校验位' : ''}。` };
+      return { tone: 'muted', text: shape ? `${shape}${checked ? '，系统将核对校验位' : ''}。` : '请按登记文件填写。' };
   }
 }

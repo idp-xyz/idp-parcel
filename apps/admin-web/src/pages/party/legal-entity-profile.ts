@@ -322,11 +322,11 @@ export interface ProfileMissingField {
 }
 
 /**
- * 必填未填的格，按表单从上到下的次序：注册地址国家 / 地区与地址、各联系人的姓名、来源单据、生效时间。只看格空没空，
+ * 必填未填的格，按表单从上到下的次序：注册地址国家 / 地区与地址、各联系人的姓名、登记依据、生效时间。只看格空没空，
  * 国家对不对得上身份、时间连不连续仍由服务端答。联系人行整行空着也算：行是操作者加的，格上标着「姓名 *」，静默丢掉
  * 会让人以为登上去了。
  */
-export function legalEntityProfileMissingFields(draft: LegalEntityProfileDraft): ProfileMissingField[] {
+export function legalEntityProfileMissingFields(draft: LegalEntityProfileDraft, basisLabel = '登记依据'): ProfileMissingField[] {
   const missing: ProfileMissingField[] = [];
   if (draft.addressCountry.trim() === '') missing.push({ path: 'profiles[0].registeredAddress', label: '注册地址国家 / 地区' });
   if (draft.addressLines.trim() === '') missing.push({ path: 'profiles[0].registeredAddress.lines', label: '注册地址' });
@@ -338,7 +338,7 @@ export function legalEntityProfileMissingFields(draft: LegalEntityProfileDraft):
   draft.contacts.forEach((row, index) => {
     if (row.name.trim() === '') missing.push({ path: `profiles[0].contacts[${index}]`, label: `联系人 ${index + 1} 姓名` });
   });
-  if (draft.basis.trim() === '') missing.push({ path: 'profiles[0].basis', label: '来源单据' });
+  if (draft.basis.trim() === '') missing.push({ path: 'profiles[0].basis', label: basisLabel });
   if (draft.effectiveFrom.trim() === '') missing.push({ path: 'profiles[0].effectiveFrom', label: '生效时间' });
   return missing;
 }
@@ -734,20 +734,20 @@ export function profileMaintenanceNotes(
       notes.push(`${validity.typeNameOf?.(row) ?? row.typeCode} ${row.number} ${validityNote(state)}（有效期至 ${row.validUntil}）`);
     }
   }
-  if (!content.representative) notes.push('法定代表人 / 登记负责人未配置');
+  if (!content.representative) notes.push('未填写法定代表人或负责人');
   // 只在有开票抬头时提：没有开票资料的那一版本来就开不了票，再说印不出账户是重复的话。
-  if (content.invoicingRegistered && !content.bankAccounts?.length) notes.push('未登记收款账户，对账单与发票上印不出收款账户');
-  if (!content.contacts.some((row) => row.email || row.phone || row.socialAccounts?.length)) notes.push('未配置可联系的邮箱、电话或社交账号');
+  if (content.invoicingRegistered && !content.bankAccounts?.length) notes.push('未登记收款账户，单据将不显示收款信息');
+  if (!content.contacts.some((row) => row.email || row.phone || row.socialAccounts?.length)) notes.push('未填写联系人联系方式');
   const purposes = new Set(content.contacts.flatMap((row) => row.purposes ?? []));
   for (const purpose of purposes) {
     if (!content.contacts.some((row) => row.primaryFor?.includes(purpose)))
-      notes.push(`${contactPurposeLabels[purpose] ?? purpose}主要联系人未指名`);
+      notes.push(`${contactPurposeLabels[purpose] ?? purpose}主要联系人未指定`);
   }
   return notes;
 }
 
 /**
- * 表单打开时的草稿：基于一版已登记的内容（当前生效的那一版，或操作者另选的）预填内容格；来源单据、生效时间与版本号
+ * 表单打开时的草稿：基于一版已登记的内容（当前生效的那一版，或操作者另选的）预填内容格；登记依据、生效时间与版本号
  * 不沿用——那三格说的是「这一次更新」，不是资料内容。没有基线就是空白草稿。
  */
 export function legalEntityProfileDraftBasedOn(
@@ -761,7 +761,7 @@ export function legalEntityProfileDraftBasedOn(
 /**
  * 草稿折成资料内容的形状，给保存前的差异预览与当前生效版比（compareLegalEntityProfiles）。经载荷折一遍而不直接读草稿：
  * 预览要说的是「将要送上去的」，去空白、空行不送、半空的联系人行丢掉，都与载荷一致；开票抬头缺席即这一版不带开票资料，
- * 与服务端对载荷的读法同一条。版本号、来源单据与生效时间不参与比较，照载荷带着只为凑齐形状。
+ * 与服务端对载荷的读法同一条。版本号、登记依据与生效时间不参与比较，照载荷带着只为凑齐形状。
  */
 export function profileComparisonContentOf(draft: LegalEntityProfileDraft, timeZone: string): LegalEntityProfileContent {
   const item = legalEntityProfilePayloadOf(draft, timeZone).profiles[0];

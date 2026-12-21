@@ -117,12 +117,12 @@ test('自己登记的草稿检查', () => {
   ok(customTypeProblem({ ...draft, typeCode: ' ' })?.includes('类型代码'));
   ok(customTypeProblem({ ...draft, typeCode: 'SYN BIZ' })?.includes('空格'));
   ok(customTypeProblem({ ...draft, name: '' })?.includes('名称'));
-  ok(customTypeProblem({ ...draft, layer: '' })?.includes('用在哪'));
+  ok(customTypeProblem({ ...draft, layer: '' })?.includes('适用范围'));
   ok(customTypeProblem({ ...draft, format: '' })?.includes('格式'));
   ok(customTypeProblem({ ...draft, format: '[0-9' })?.includes('正则'));
-  ok(customTypeProblem({ ...draft, basis: ' ' })?.includes('来源单据'));
+  ok(customTypeProblem({ ...draft, basis: ' ' })?.includes('登记依据'));
   // 逐段搭的时候，格式的毛病由搭的那一侧说，排在「格式空着」之前、国家等格之后。
-  equal(customTypeProblem({ ...draft, format: '' }, '第 1 段的固定文字还空着。'), '号的格式：第 1 段的固定文字还空着。');
+  equal(customTypeProblem({ ...draft, format: '' }, '第 1 段的固定文字还空着。'), '号码格式有误，第 1 段的固定文字还空着。');
   ok(customTypeProblem({ ...draft, name: '' }, '至少搭一段。')?.includes('名称'));
 });
 

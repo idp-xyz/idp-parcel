@@ -1,3 +1,5 @@
+import { FieldLabel } from '../../components/FieldHelp';
+import { companyHelp } from './legal-entity-help';
 import { LegalEntityProfileContent } from './LegalEntityProfileContent';
 import { CurrentLegalEntityProfile, type CurrentLegalEntityProfileQuery } from './CurrentLegalEntityProfile';
 import type { ProfileStatusCell } from './legal-entity-references';
@@ -9,7 +11,7 @@ import { listRegistrationNumberTypes, type LegalEntityProfileResolutionResponseB
 import { profileRevisionLabel } from './presentation';
 import { legalEntityProfileStatusOf } from './legal-entity-profile';
 import { registrationNumberTypeNamesOf, type RegistrationNumberTypeNameOf } from './legal-entity-identity';
-import { Instant, RefText } from './detail-primitives';
+import { Instant } from './detail-primitives';
 import { useLoaded } from './PublicationFormFields';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import type { ProfileEditRequest, ProfileSectionEditing } from './legal-entity-profile-sections';
@@ -72,20 +74,12 @@ function ProfileSummary({
   const effective = body.effectiveRevision;
   return (
     <section className="legal-entity-profile-readout" aria-label="当前有效公司资料">
-      {/* 读出的小标题只说「读的是哪一版」（票 company-subject-ux/08 第 3 条）：资料状态那枚药丸撤掉，它已在头区事实行里，
-          同一块面上出现两次是重复。没有生效版本时没有版可点名，才把结论句「资料状态：…」写在这里。 */}
-      <p className="type-value leading-6 text-idpxyz-breadcrumb">
-        {effective ? (
-          <>
-            当前资料 <span className="tabular-nums text-idpxyz-text">{profileRevisionLabel(effective.revision)}</span> ·{' '}
-            <span className="text-idpxyz-text"><Instant value={effective.effectiveFrom} precision="day" /></span> 起生效 · 来源单据{' '}
-            {/* 来源单据是号码类（票 company-subject-ux/14）：点击即复制；色随外层，这句是弱显的小字，号要正文色，所以套一层。 */}
-            <span className="type-value text-idpxyz-text"><RefText value={effective.basis} name="来源单据" /></span>
-          </>
-        ) : (
-          <>资料状态：{status.label}</>
-        )}
-      </p>
+      {effective && (
+        <div className="flex flex-wrap items-center gap-x-2 type-body text-idpxyz-breadcrumb">
+          <FieldLabel label="当前资料" help={companyHelp.version} />
+          <span>{profileRevisionLabel(effective.revision)} · <Instant value={effective.effectiveFrom} precision="day" /> 生效</span>
+        </div>
+      )}
       {status.tone !== 'good' ? (
         <p className="mt-1 type-value leading-6 text-idpxyz-breadcrumb">{status.description}</p>
       ) : null}
@@ -95,7 +89,7 @@ function ProfileSummary({
         className="mt-4"
         rows={[
           { label: '查询时点', value: formatInstant(body.at) },
-          { label: '资料依据', value: effective?.basis ?? '' },
+          { label: '登记依据', value: effective?.basis ?? '' },
         ]}
       />
     </section>

@@ -1,3 +1,5 @@
+import { FieldLabel } from '../../components/FieldHelp';
+import { companyHelp } from './legal-entity-help';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Card, CardContent, ConfirmDialog, Input } from '@idpxyz/ui-primitives';
 import { moduleInfoById } from '../../navigation';
@@ -329,7 +331,7 @@ export function LegalEntityRegistrationForm({
                   原登记　{original.registrationCountry || '未填注册地'}　
                   {original.lifetimeRegistrationNumbers?.map((n) => n.typeCode + ' ' + n.number).join('、') || '未填注册号'}
                 </p>
-                <p className={muted}>只用于补登或纠正录入错误。公司主体发生变化时请另行新增，原登记记录保留。</p>
+                <p className={muted}>更换法人请新增主体。补登或更正会保留原记录。</p>
               </div>
             ) : (
               <>
@@ -352,7 +354,7 @@ export function LegalEntityRegistrationForm({
                   </div>
                 )}
                 <fieldset className="flex flex-wrap gap-5 type-value" disabled={locked || pinned}>
-                  <legend className="mb-2 font-semibold">档案来源</legend>
+                  <legend className="mb-2 font-semibold"><FieldLabel label="档案来源" help={companyHelp.archive} /></legend>
                   <label>
                     <input type="radio" name="company-source" checked={!existing} onChange={() => patch({ partyMode: 'together' })} />{' '}
                     新建档案
@@ -366,7 +368,6 @@ export function LegalEntityRegistrationForm({
             )}
             <FormGroup
               title={supplement ? '补登注册信息' : original ? '更正登记' : '公司基本信息'}
-              description={original ? '请核对注册信息与生效时间。' : '登记我方签约、开票的公司。客户和供应商请在「往来单位」维护。'}
             >
               {!original &&
                 (existing ? (
@@ -419,7 +420,7 @@ export function LegalEntityRegistrationForm({
                 ))}
               {!original && (
                 <div>
-                  <Field label="公司编码 *" path={base + 'legalEntityId'} problems={visibleErrors}>
+                  <Field label="公司编码 *" help={companyHelp.code} path={base + 'legalEntityId'} problems={visibleErrors}>
                     <Input
                       aria-label="公司编码"
                       value={input.legalEntityId}
@@ -432,13 +433,12 @@ export function LegalEntityRegistrationForm({
                       }}
                     />
                   </Field>
+                  {manual && !duplicate && !pinned && <p className={muted}>编码登记后不可修改。</p>}
                   {duplicate ? (
                     <a className={action} href={objectHash(duplicate.legalEntityId)} target="_blank" rel="noopener">
                       查看已有主体 ↗
                     </a>
-                  ) : (
-                    <p className={muted}>系统建议编码，可修改，登记后固定。</p>
-                  )}
+                  ) : null}
                 </div>
               )}
               {original && (
@@ -458,7 +458,7 @@ export function LegalEntityRegistrationForm({
                   </button>
                 </div>
               )}
-              <Field label="注册地（国家 / 地区）*" path={base + 'registrationCountry'} problems={visibleErrors}>
+              <Field label="注册国家/地区 *" help={companyHelp.country} path={base + 'registrationCountry'} problems={visibleErrors}>
                 <select
                   className={selectClass}
                   aria-label="注册地"
@@ -485,7 +485,7 @@ export function LegalEntityRegistrationForm({
                 </select>
                 {countries?.length === 0 && <span className={muted}>请先在基础数据中启用注册地。</span>}
               </Field>
-              <Field label="生效方式 *" path={base + 'effectiveFrom'} problems={visibleErrors} as="div">
+              <Field label="生效方式 *" help={companyHelp.timing} path={base + 'effectiveFrom'} problems={visibleErrors} as="div">
                 <select
                   className={selectClass}
                   aria-label="生效方式"
@@ -512,13 +512,11 @@ export function LegalEntityRegistrationForm({
                     onChange={(e) => patch({ effectiveFrom: e.target.value })}
                   />
                 )}
-                <p className={muted}>
-                  {mode === 'now' ? '提交时生效' : '按所选时间核对注册号和档案'} · {timeZone}
-                </p>
+                {mode !== 'now' && <p className={muted}>时区 · {timeZone}</p>}
               </Field>
             </FormGroup>
             <div tabIndex={-1} data-numbers="" className="outline-none">
-              <FormGroup title="公司注册号" description="按公司注册文件填写。税号等监管登记号在公司资料中维护。">
+              <FormGroup title="公司注册信息">
                 {!country ? (
                   <p className={muted}>选择注册地后显示可用类型。</p>
                 ) : types === undefined ? (
@@ -532,7 +530,7 @@ export function LegalEntityRegistrationForm({
                           ? '所选生效时点没有可用的公司注册号类型。'
                           : hasTax
                             ? '当前只有税号等监管登记号，需另行配置公司注册号类型。'
-                            : '此注册地尚未配置公司注册号类型。'}
+                            : '该注册地尚未配置公司注册号类型。'}
                     </p>
                     {identity.map((t) => (
                       <p key={t.typeCode} className={muted}>
@@ -559,6 +557,7 @@ export function LegalEntityRegistrationForm({
                     {draft.lifetimeNumbers.map((row, i) => {
                       const path = numberPath + '[' + i + '].';
                       const hint = identityNumberHintOf(available, country, row);
+                      const format = identityNumberHintOf(available, country, { ...row, number: '' });
                       const selected = available.find((t) => t.typeCode === row.typeCode);
                       const example =
                         selected && reference?.kind === 'outcome'
@@ -567,7 +566,8 @@ export function LegalEntityRegistrationForm({
                       return (
                         <div key={i} className="grid items-start gap-3 md:grid-cols-[1fr_1fr_auto]">
                           <Field
-                            label={rowLabel('类型 *', i, draft.lifetimeNumbers.length)}
+                            label={rowLabel('注册号类型 *', i, draft.lifetimeNumbers.length)}
+                            help={companyHelp.numberType}
                             path={path + 'typeCode'}
                             problems={visibleErrors}
                           >
@@ -599,6 +599,7 @@ export function LegalEntityRegistrationForm({
                           </Field>
                           <Field
                             label={rowLabel('注册号码 *', i, draft.lifetimeNumbers.length)}
+                            help={format?.text}
                             path={path + 'number'}
                             problems={visibleErrors}
                           >
@@ -610,7 +611,7 @@ export function LegalEntityRegistrationForm({
                               aria-invalid={invalid(path + 'number')}
                               onChange={(e) => updateNumber(i, { number: e.target.value })}
                             />
-                            {!invalid(path + 'number') && <RegistrationNumberHintLine hint={hint} />}
+                            {hint?.tone !== 'muted' && !invalid(path + 'number') && <RegistrationNumberHintLine hint={hint} />}
                           </Field>
                           {draft.lifetimeNumbers.length > 1 && (
                             <Button
@@ -647,7 +648,7 @@ export function LegalEntityRegistrationForm({
               </FormGroup>
             </div>
             {supplement ? (
-              <Field label="补登依据 *" path={base + 'basis'} problems={visibleErrors}>
+              <Field label="补登依据 *" help={companyHelp.basis} path={base + 'basis'} problems={visibleErrors}>
                 <Input
                   value={draft.basis}
                   aria-label="补登依据"
@@ -658,7 +659,7 @@ export function LegalEntityRegistrationForm({
                 />
               </Field>
             ) : original ? (
-              <Field label="更正依据 *" path={base + 'identityCorrectionBasis'} problems={visibleErrors}>
+              <Field label="更正依据 *" help={companyHelp.correction} path={base + 'identityCorrectionBasis'} problems={visibleErrors}>
                 <Input
                   value={draft.identityCorrectionBasis}
                   aria-label="更正依据"
@@ -671,10 +672,10 @@ export function LegalEntityRegistrationForm({
             ) : (
               <details className="rounded border border-idpxyz-border p-3">
                 <summary className="cursor-pointer type-body text-idpxyz-breadcrumb">
-                  更多设置 · 来源单据{!existing && '、往来单位编码'}
+                  更多设置 · 登记依据{!existing && '、往来单位编码'}
                 </summary>
                 <div className="mt-3 grid gap-3 md:grid-cols-2">
-                  <Field label="来源单据" path={base + 'basis'} problems={visibleErrors}>
+                  <Field label="登记依据" help={companyHelp.basis} path={base + 'basis'} problems={visibleErrors}>
                     <Input
                       value={draft.basis}
                       disabled={locked || pinned}
@@ -683,7 +684,7 @@ export function LegalEntityRegistrationForm({
                     />
                   </Field>
                   {!existing && (
-                    <Field label="往来单位编码" path="businessParties[0].partyId" problems={visibleErrors}>
+                    <Field label="往来单位编码" help={companyHelp.partyCode} path="businessParties[0].partyId" problems={visibleErrors}>
                       <Input
                         value={draft.companionPartyId}
                         disabled={locked || pinned}
@@ -705,7 +706,7 @@ export function LegalEntityRegistrationForm({
             )}
             {pinned && (
               <div role="status" className="type-body">
-                往来单位 {partyId} 已保存。重试时只登记公司主体。
+                往来单位 {partyId} 已保存，重试仅登记公司主体。
                 <Problems lines={errors[partyPath]} />
               </div>
             )}
@@ -749,7 +750,7 @@ export function LegalEntityRegistrationForm({
         </Card>
         {!original && (
           <details className={'rounded border border-idpxyz-border px-4 py-2 ' + muted}>
-            <summary className="cursor-pointer">更多操作 · 批量迁移</summary>
+            <summary className="cursor-pointer">批量导入</summary>
             <RegistrationPanel
               moduleId="group-legal-entities"
               title={registrationTitles[kind]}

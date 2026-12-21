@@ -5,7 +5,7 @@
 // 只是参考配置，本公司点名采用才进自己的目录（ADR-0147）。目录空着时，公司主体和往来单位的登记表单没有类型可选。
 
 import { isOperatorRefusal, operatorRefusalMessage } from '../../auth/access-refusal';
-import { checkDigitName, checkDigitPasses } from './registration-number-check-digit';
+import { checkDigitName, checkDigitPasses, checkDigitWords } from './registration-number-check-digit';
 import type { ApiResult } from '../catalogue-api';
 import type {
   RegistrationNumberTypeDeactivationPayload,
@@ -158,15 +158,15 @@ function wholeMatch(format: string): RegExp | null {
  */
 export function customTypeProblem(draft: CustomTypeDraft, segmentsFault: string | null = null): string | null {
   if (!/^[A-Z]{2}$/.test(draft.countryCode.trim())) return '选一个国家 / 地区。';
-  if (draft.typeCode.trim() === '') return '填类型代码。';
-  if (/\s/.test(draft.typeCode.trim())) return '类型代码里不能有空格。';
-  if (draft.name.trim() === '') return '填这一类号的名称。';
-  if (!(draft.layer in layerWords)) return '选这一类号用在哪。';
+  if (draft.typeCode.trim() === '') return '请填写类型代码。';
+  if (/\s/.test(draft.typeCode.trim())) return '类型代码不能包含空格。';
+  if (draft.name.trim() === '') return '请填写注册号类型名称。';
+  if (!(draft.layer in layerWords)) return '请选择适用范围。';
   // 逐段搭的时候，格式哪里不行由搭的那一侧说（segmentsFault），说得比「正则写得不对」具体。
-  if (segmentsFault !== null) return `号的格式：${segmentsFault}`;
-  if (draft.format.trim() === '') return '填号的格式。';
-  if (wholeMatch(draft.format.trim()) === null) return '号的格式写得不对：它是一条正则表达式，括号、方括号要成对。';
-  if (draft.basis.trim() === '') return '填来源单据。';
+  if (segmentsFault !== null) return `号码格式有误，${segmentsFault}`;
+  if (draft.format.trim() === '') return '请设置号码格式。';
+  if (wholeMatch(draft.format.trim()) === null) return '正则表达式无效，请检查括号是否成对。';
+  if (draft.basis.trim() === '') return '请填写登记依据。';
   return null;
 }
 
@@ -180,6 +180,11 @@ export function trialMatch(format: string, sample: string, checkDigit = ''): 'ma
   if (pattern === null) return 'untested';
   if (!pattern.test(sample.trim())) return 'differs';
   return checkDigitPasses(checkDigit, sample.trim()) === false ? 'check-digit-differs' : 'matches';
+}
+
+// 未指定或尚不支持的算法只能验证格式，不能承诺已校验号码。
+export function matchedNumberText(algorithm?: string) {
+  return algorithm && Object.prototype.hasOwnProperty.call(checkDigitWords, algorithm) ? '校验通过' : '格式正确';
 }
 
 /** 自己登记的载荷。更正时 revision 是册上最新修订加一，层不许改（表单把那一格钉住）。 */
@@ -202,7 +207,7 @@ export function customTypePayload(draft: CustomTypeDraft, revision: number, effe
  * 登记会被拒。所以它不给缺省值——填「现在」的话，早就在经营的公司一家也登不进来。
  */
 export const effectiveFromNote =
-  '登记公司主体、往来单位时，它们的生效时间不能早于这里。要登记早就在经营的公司，这里要填得比它们的生效时间早。';
+  '类型的生效时间应早于或等于使用该类型的主体或资料的生效时间。';
 
 /** 给定时区里今年 1 月 1 日零点的墙钟（`YYYY-01-01T00:00`）：填生效时间时常用的一个早的时刻。 */
 export function yearStartWallTime(wallTimeNow: string): string {

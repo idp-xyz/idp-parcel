@@ -1,3 +1,4 @@
+import { FieldLabel } from '../../components/FieldHelp';
 import { Fragment, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import type { RegisteredAddressRecord } from './api';
@@ -19,12 +20,14 @@ import './legal-entity-profile-readout.css';
 export function ProfileReadoutCard({
   icon: Icon,
   title,
+  help,
   extra,
   actions,
   children,
 }: {
   icon: LucideIcon;
   title: string;
+  help?: string;
   /** 标题后的小字（「2 个」「4 位」），弱显。 */
   extra?: string;
   /** 标题条右端的动作（「编辑」「添加…」，票 company-subject-section-edit/01）；只读的读出不给。 */
@@ -37,7 +40,7 @@ export function ProfileReadoutCard({
     <section className="legal-entity-readout-card overflow-hidden rounded-lg border border-idpxyz-border bg-idpxyz-bg">
       <div className="flex items-center gap-2 border-b border-idpxyz-border bg-idpxyz-editor px-4 py-2">
         <Icon className="h-3.5 w-3.5 shrink-0 text-idpxyz-breadcrumb" aria-hidden="true" />
-        <h4 className="type-section font-semibold leading-5 text-idpxyz-textBright">{title}</h4>
+        <h4 className="type-section font-semibold leading-5 text-idpxyz-textBright"><FieldLabel label={title} help={help} /></h4>
         {extra ? <span className="type-body leading-5 text-idpxyz-breadcrumb">{extra}</span> : null}
         {actions ? <div className="ml-auto flex shrink-0 items-center gap-1">{actions}</div> : null}
       </div>

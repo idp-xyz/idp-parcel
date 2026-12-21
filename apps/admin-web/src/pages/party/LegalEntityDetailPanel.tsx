@@ -159,7 +159,7 @@ export function LegalEntityDetailPanel({
                 size="sm"
                 variant={profileMissing ? 'default' : 'outline'}
                 className={profileMissing ? `${primaryActionClass} type-body` : 'type-body text-idpxyz-breadcrumb'}
-                title={profileMissing ? undefined : '一次改几处、或从旧版本带入时用；只改一块直接点那张卡的「编辑」'}
+                title={profileMissing ? undefined : '编辑全部资料或从历史版本带入'}
                 onClick={openProfileForm}
               >
                 <FileText className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
@@ -257,8 +257,8 @@ export function LegalEntityDetailPanel({
             <TabsContent value="overview" forceMount className="mt-0 data-[state=inactive]:hidden">
               {row.deactivationBasis ? (
                 <dl className="mb-4">
-                  <DetailRow label="停用来源单据">
-                    <RefText value={row.deactivationBasis} name="停用来源单据" />
+                  <DetailRow label="停用依据">
+                    <RefText value={row.deactivationBasis} name="停用依据" />
                   </DetailRow>
                 </dl>
               ) : null}

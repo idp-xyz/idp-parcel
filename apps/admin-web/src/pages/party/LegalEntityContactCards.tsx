@@ -15,7 +15,7 @@ import './legal-entity-profile-readout.css';
  */
 export function LegalEntityContactCards({ contacts }: { contacts: readonly LegalEntityContactRecord[] }) {
   // 整张清单没有人是结论句，照旧用文字（spec 公司主体 UX「统一用语」）。
-  if (!contacts.length) return <p className="type-value leading-6 text-idpxyz-breadcrumb">还没有登记联系人</p>;
+  if (!contacts.length) return <p className="type-value leading-6 text-idpxyz-breadcrumb">暂无联系人</p>;
   return (
     <div className="legal-entity-contact-cards">
       <ul className="legal-entity-contact-cards-grid" aria-label="联系人清单">

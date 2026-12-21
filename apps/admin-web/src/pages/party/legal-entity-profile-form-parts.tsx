@@ -146,9 +146,9 @@ export function LiveChanges({
       </h3>
       <div className="mt-2 type-body leading-5 text-idpxyz-text">
         {comparison === null ? (
-          <p className="text-idpxyz-breadcrumb">这是第一版，没有上一版可比。</p>
+          <p className="text-idpxyz-breadcrumb">首次登记</p>
         ) : changed.length === 0 ? (
-          <p className="text-idpxyz-breadcrumb">还没有改动。</p>
+          <p className="text-idpxyz-breadcrumb">暂无修改</p>
         ) : (
           <ul className="space-y-1">
             {changed.slice(0, liveChangeLimit).map((field) => (
@@ -162,7 +162,7 @@ export function LiveChanges({
         )}
         {missing.length ? (
           <div className="mt-3 border-t border-idpxyz-border pt-2">
-            <p className="font-medium text-idpxyz-text">还差必填 {missing.length} 项</p>
+            <p className="font-medium text-idpxyz-text">待填写 {missing.length} 项</p>
             <ul className="mt-1 list-disc space-y-0.5 pl-4 text-idpxyz-breadcrumb">
               {missing.map((field) => (
                 <li key={field.path}>{field.label}</li>

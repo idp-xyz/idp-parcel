@@ -29,6 +29,32 @@
 - **筛选与检索：已迁到 [ADR-0144](../../docs/adr/0144-catalogue-reads-share-one-cursor-pagination-sort-and-filter-contract.md) 的读口下推，未迁的只在已取回的数据上做。** 迁没迁看端点是否经 `cataloguepage` 解码查询参数，这里不列名单。已迁的：检索词（地址上的 `?q=`）与筛选维原样下推，接模板的游标翻页（`pagination` 的 `mode: 'cursor'`，取数走 `pages/use-catalogue-cursor.ts`），不在答回来的那一页上再筛再排——截断之后再筛，答出的「没有」可能是假的；带条件答出零行是「这组条件下没有」，不是册为空（`catalogueViewState` 的 `narrowed`）。未迁的：读口答满一页就停、不校验多给的键，页面照旧只在已取回的数据上筛，不自造查询参数——被静默忽略的参数会让屏上的筛选条件与答出的列表对不上。
 - **计数摘要必须带 outcome 守卫。** 接入那一格（未配置、需要登录、没有授予）与错误态下不得显示「0 个版本／0 条」：那与状态区「这不是目录为空」直接矛盾，非就绪各态里只有空态配显示零。这条是接线时五页同时踩中后补上的，新页容易原样再犯。
 
+## 字段帮助与界面文案
+
+管理台的表单、详情和弹窗共用 [FieldHelp、FieldLabel 和 LabeledField](src/components/FieldHelp.tsx)。帮助只解释当前字段，读完应能判断填什么或从哪里取值。用户无需打开帮助也应能完成常规录入。
+
+| 场景 | 呈现与措辞 |
+| --- | --- |
+| 标签 | 使用业务名词，如「登记依据」「适用范围」「生效时间」。必填项使用红色星号，成组字段提供可访问名称。 |
+| 辅助说明 | 仅在有歧义时添加信息图标。优先一句话，通常不超过 60 字。示例放占位符，复杂规则放使用说明。 |
+| 校验与风险 | 在对应字段下显示原因和解决方式。保留必填、保存失败、缺少配置、开票限制和不可撤回的后果。操作按钮和链接放在浮层外。 |
+| 状态与空值 | 格式检查成功用「格式正确」，同时验证校验位后用「校验通过」。无记录用「暂无…」，未能读取时提示重试。 |
+| 登记记录 | 文件或审批单号用「登记依据」，身份纠错用「更正依据」，终止使用用「停用依据」。长依据放在可展开的资料来源或版本记录中。 |
+
+```tsx
+import { FieldHelp, FieldLabel, LabeledField } from '../../components/FieldHelp';
+
+<LabeledField label="公司编码" required help="登记前可修改，登记后固定。">
+  <Input value={code} onChange={onChange} />
+</LabeledField>
+<FieldLabel label="关联业务" help={description} />
+<FieldHelp label="资料版本" help={versionHelp} />
+```
+
+- 表单的直接输入控件优先使用 `LabeledField`。已有的参与方表单可传 `<Field help={…}>`。自定义控件用 `FieldLabel` 的 `htmlFor` 对应控件 ID。复合控件需分别命名。重复行的名称带序号。
+- `FieldHelp` 放在标签旁，避免嵌入 `label`、按钮或链接。图标 14px，交互区域 24px。鼠标悬停 300ms 或键盘聚焦时显示，可移入浮层阅读。点击或轻触可固定，重复点按、点外部或按 Esc 关闭。提示宽度上限 320px。
+- 业务解释集中在所属模块，如 [公司主体字段文案](src/pages/party/legal-entity-help.ts)。使用常见中文术语和明确动词，避免内部模型名、技术路径及重复页面标题的说明。
+
 ## 技术栈
 
 Vite + React 19 + TypeScript + Tailwind CSS 3，UI 组件来自 [`idpxyz/idp-ui`](https://github.com/idpxyz/idp-ui) 的 `@idpxyz/*` 包（TypeScript 源码形态发布，消费方自行编译——因此 `tailwind.config.js` 要扫描 `node_modules/@idpxyz/*/src`）。外壳形态参考 myshop-web 的多标签工作区（品牌头 + 左侧导航 + `EditorGroup` 多标签主区 + 右侧检查器栏 + 底部状态栏；hash 仍是位置权威，标签集是它的镜像——取舍见 `src/Layout.tsx` 文件头）。

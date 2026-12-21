@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { loaderKey, useAnswer } from '../../query/answers';
 import { partyAnswersDomain } from './party-writes';
+import { FieldLabel, LabeledField } from '../../components/FieldHelp';
 import { Button, Combobox, Input } from '@idpxyz/ui-primitives';
 import {
   accessRefusalHeadline,
@@ -102,16 +103,10 @@ export function PathProblems({ problems, paths }: { problems: Record<string, str
  * `as="div"`：几格的控件是一组按钮时用 div 不用 label——label 会把点标题读成点第一个按钮。`silent`：给「格就是行」的那种，
  * 问题已由外层 RowFrame 显在行上，这里不再显一遍；认领仍在行那条路径上，不因此少一处渲染。
  */
-export function Field({
-  label,
-  path,
-  problems,
-  alsoPaths = [],
-  as = 'label',
-  silent = false,
-  children,
-}: {
+export function Field(props: {
   label: string;
+  help?: string;
+  helpLabel?: string;
   path: string;
   problems: Record<string, string[]>;
   alsoPaths?: readonly string[];
@@ -119,11 +114,21 @@ export function Field({
   silent?: boolean;
   children: ReactNode;
 }) {
+  const { label, help, helpLabel, path, problems, alsoPaths = [], as = 'label', silent = false, children } = props;
   const lines = silent ? [] : [path, ...alsoPaths].flatMap((candidate) => problems[candidate] ?? []);
+  // 目录加载或输入时说明可能变化。保持控件结构稳定，避免首字符触发重挂而丢失焦点。
+  if ('help' in props) {
+    return (
+      <div className="min-w-0" data-field-path={path}>
+        <LabeledField label={label} help={help} helpLabel={helpLabel} labelClassName={fieldLabel}>{children}</LabeledField>
+        <Problems lines={lines} />
+      </div>
+    );
+  }
   const Wrapper = as;
   return (
     <Wrapper className="block" data-field-path={path}>
-      <span className={fieldLabel}>{label}</span>
+      <span className={fieldLabel}><FieldLabel label={label} /></span>
       {children}
       <Problems lines={lines} />
     </Wrapper>

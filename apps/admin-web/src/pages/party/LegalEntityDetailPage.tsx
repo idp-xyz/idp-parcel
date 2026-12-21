@@ -98,7 +98,6 @@ function buildMeta(
   row: GroupLegalEntityRecord,
   typeNameOf: RegistrationNumberTypeNameOf | undefined,
   profileCell: ProfileStatusCell,
-  referenced: number | null,
 ): DetailMeta[] {
   const identity = identityLayerCellsOf(row, typeNameOf);
   return [
@@ -118,7 +117,7 @@ function buildMeta(
           ))
         : muted(identityLayerAbsentNote),
     },
-    ...legalEntityHeaderFacts(row, profileCell, referenced).map((fact) => ({
+    ...legalEntityHeaderFacts(row, profileCell).map((fact) => ({
       label: fact.label,
       value: fact.title ? <span title={fact.title}>{fact.value}</span> : fact.value,
     })),
@@ -298,7 +297,7 @@ export function LegalEntityDetailPage({
                   // 有当前资料时日常修改走各卡自己的「编辑」，整版表单是次要入口；还没登过资料才是这一页该先做的事。
                   variant={profileMissing ? 'default' : 'outline'}
                   className={profileMissing ? `${primaryActionClass} type-body` : 'type-body text-idpxyz-breadcrumb'}
-                  title={profileMissing ? undefined : '一次改几处、或从旧版本带入时用；只改一块直接点那张卡的「编辑」'}
+                  title={profileMissing ? undefined : '编辑全部资料或从历史版本带入'}
                   onClick={openProfileForm}
                 >
                   <FileText className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
@@ -319,9 +318,9 @@ export function LegalEntityDetailPage({
         </>
       }
       footer={editing ? <div ref={setFooterSlot} /> : undefined}
-      meta={row ? buildMeta(row, typeNameOf, profileCell, referenced) : []}
+      meta={row ? buildMeta(row, typeNameOf, profileCell) : []}
       // 头区 meta 行已把身份事实与关键事实显完，概要卡没有自己的格：技术详情跟在当前资料读出之后（与详情栏概要签同位），
-      // 停用来源单据跟在停用横幅下。传空数组——分签形态下模板按有没有字段判要不要画这张卡，空的不画。
+      // 停用依据跟在停用横幅下。传空数组——分签形态下模板按有没有字段判要不要画这张卡，空的不画。
       basicFields={[]}
       sections={
         row
@@ -336,7 +335,7 @@ export function LegalEntityDetailPage({
                           <LegalEntityBanners row={row} />
                           {row.deactivationBasis ? (
                             <dl>
-                              <DetailRow label="停用来源单据" mono>
+                              <DetailRow label="停用依据" mono>
                                 {row.deactivationBasis}
                               </DetailRow>
                             </dl>
@@ -457,7 +456,7 @@ export function LegalEntityDetailPage({
       open={pendingLeave !== null}
       tone="warning"
       title={pendingLeave?.kind === 'cancel' ? '放弃修改？' : '离开这一页？'}
-      message="有内容还没有保存，离开后填写的内容不会保留。"
+      message="离开将放弃未保存的修改。"
       confirmLabel={pendingLeave?.kind === 'cancel' ? '放弃' : '离开'}
       cancelLabel="继续编辑"
       onConfirm={() => {

@@ -39,7 +39,7 @@ export function LegalEntityDeactivationDialog({
               停用{nounOf('companyEntity')} {name}
             </DialogTitle>
             <DialogDescription className="mt-1">
-              从停用时间起，新的签约、开票不再用它；已有记录保留，停用后不能撤回。
+              停用后不可撤回。该主体将无法用于新签约和开票，历史单据保留。
             </DialogDescription>
           </div>
           <Button type="button" variant="ghost" size="icon" aria-label="关闭" onClick={() => onOpenChange(false)}>
@@ -117,7 +117,7 @@ function DeactivationImpact({
           </p>
         ))}
       </div>
-      <p className="text-idpxyz-breadcrumb">协议按生效状态统计，政策和规则包按登记有效期统计。请核实在用业务是否已安排接替主体。</p>
+      <p className="text-idpxyz-breadcrumb">请确认在用业务已安排接替主体。</p>
       {(counts === null || counts?.includes(null)) && (
         <p role="alert">
           部分关联未能核实，请先核对相关业务。　

@@ -398,7 +398,7 @@ export function GroupLegalEntitiesPage() {
           <div className="min-w-0">
             <h1 className="type-title font-semibold leading-tight text-idpxyz-textBright">新增公司主体</h1>
             <p className="truncate type-body text-idpxyz-breadcrumb">
-              登记我方公司及注册号，完成后可继续完善开票资料
+              登记我方签约、开票和结算主体
             </p>
           </div>
         </div>}
@@ -427,7 +427,7 @@ export function GroupLegalEntitiesPage() {
           open={confirmingLeave}
           tone="warning"
           title="离开这一页？"
-          message="有内容还没有保存，离开后填写的内容不会保留。"
+          message="离开将放弃未保存的修改。"
           confirmLabel="离开"
           cancelLabel="继续填写"
           onConfirm={leaveRegister}
@@ -633,7 +633,7 @@ function LegalEntityListView({
       title={info.title}
       viewStateKey="legal-entities"
       savedModuleId={empty ? undefined : 'group-legal-entities'}
-      subtitle="我们自己签约、开票、结算用的公司"
+      subtitle="管理我方签约、开票和结算主体"
       onRefresh={() => {
         retry();
         unfiltered.retry();
@@ -761,7 +761,7 @@ function LegalEntityListView({
             <div>
               <DialogTitle>使用说明</DialogTitle>
               <DialogDescription className="mt-1">
-                公司主体是我们自己签约、开票、结算用的公司。
+                公司主体用于我方签约、开票和结算。客户和供应商请在「往来单位」登记。
               </DialogDescription>
             </div>
             <Button
@@ -777,26 +777,17 @@ function LegalEntityListView({
           {/* 全文是运营的话（spec 公司主体 UX「统一用语」）：不出现「责任法人」「修订」「身份」这些领域词，它们留在 CONTEXT 与技术详情。 */}
           <DialogBody className="space-y-4 type-body leading-5 text-idpxyz-text">
             <section>
-              <h3 className="font-semibold text-idpxyz-textBright">这里登记谁</h3>
-              <p className="mt-1">
-                这里登记的是我们自己开票、签约用的公司。客户、供应商在「往来单位」里登记。
-              </p>
+              <h3 className="font-semibold text-idpxyz-textBright">登记与开票</h3>
+              <p className="mt-1">登记主体后，补充注册地址和开票主抬头。主体与开票资料均已生效时，资料状态显示「可开票」。</p>
             </section>
             <section>
-              <h3 className="font-semibold text-idpxyz-textBright">状态与待处理</h3>
+              <h3 className="font-semibold text-idpxyz-textBright">资料维护</h3>
               <ul className="mt-1 list-disc space-y-1 pl-4">
-                <li>待生效：已经登记，生效日期还没到。</li>
-                <li>已生效表示主体身份已生效。开票还需当前生效的公司资料中有开票主抬头。</li>
-                <li>已停用：从停用日期起不再用它签新约、开新票，之前的单据不受影响。</li>
-                <li>身份待补表示{attentionFilterTitle}。开票资料待补可直接点击资料状态补录主抬头。</li>
+                <li>「身份待补」表示{attentionFilterTitle}。</li>
+                <li>选择「开票资料待补」，可查看需要补充资料的公司。</li>
+                <li>注册地或注册号录入有误时，请在「更多动作」中更正。更换法人需新增主体。</li>
+                <li>停用后无法恢复，已有单据保留。</li>
               </ul>
-            </section>
-            <section>
-              <h3 className="font-semibold text-idpxyz-textBright">资料怎么维护</h3>
-              <p className="mt-1">
-                录错注册地或注册号时，在更多动作中选择「更正主体信息」并填写依据。更换法人要新增公司主体。开票抬头、监管登记号、收款账户、地址和联系人叫公司资料，在详情里点
-                「更新公司资料」登记，也是一版一版留着；开票时按日期取当天生效的那一版。
-              </p>
             </section>
           </DialogBody>
           <DialogFooter>
@@ -810,7 +801,7 @@ function LegalEntityListView({
         open={pendingSelect !== null}
         tone="warning"
         title="放弃修改？"
-        message="公司资料里有改动还没有保存，换行或关闭详情后这些改动不会保留。"
+        message="切换公司或关闭详情将放弃未保存的修改。"
         confirmLabel="放弃"
         cancelLabel="继续编辑"
         onConfirm={() => {

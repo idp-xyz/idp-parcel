@@ -1,3 +1,4 @@
+import { companyHelp } from './legal-entity-help';
 import { useProfileRevisionGuard } from './use-company-profiles';
 import { statusToneText } from '../../components/status-tone';
 import { LegalEntityProfileContent } from './LegalEntityProfileContent';
@@ -112,7 +113,7 @@ export function LegalEntityProfileSection({
       <section>
         <div>
           <h4 className="type-value font-semibold text-idpxyz-text">资料版本历史</h4>
-          <p className="mt-1 type-body leading-4 text-idpxyz-breadcrumb">每次更新都保留一版；当前生效的那一版显示在概要。</p>
+          <p className="mt-1 type-body leading-4 text-idpxyz-breadcrumb">每次更新保留一个版本，可选择两个版本对比。</p>
         </div>
         <LegalEntityProfileHistory key={legalEntityId} legalEntityId={legalEntityId} typeNameOf={typeNameOf} version={version} />
       </section>
@@ -452,7 +453,6 @@ function ProfileRegistrationForm({
               {first && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-idpxyz-border pb-3">
                 <div>
                   <h3 className="type-value font-semibold text-idpxyz-accent">2　完善开票资料</h3>
-                  <p className="mt-1 type-body text-idpxyz-breadcrumb">保存资料需填写注册地址。要用于开票，请同时核对主抬头。</p>
                 </div>
                 <Button size="sm" variant="outline" disabled={locked} onClick={() => onRequestLeave(null)}>稍后完善</Button>
               </div>}
@@ -516,16 +516,17 @@ function ProfileRegistrationForm({
                 />
               ) : (
                 <div>
-                  <h3 className="type-section font-semibold text-idpxyz-textBright">登记第一版公司资料</h3>
-                  <p className="mt-1 type-body leading-5 text-idpxyz-breadcrumb">这家公司还没有生效的资料，没有上一版可比；确认后登记为第 {form.effectiveDraft.revision.trim() || '?'} 版。</p>
+                  <h3 className="type-section font-semibold text-idpxyz-textBright">登记公司资料</h3>
+                  <p className="mt-1 type-body leading-5 text-idpxyz-breadcrumb">保存后生成第 {form.effectiveDraft.revision.trim() || '?'} 版。</p>
                 </div>
               )}
-              {!draft.invoiceTitle.trim() && <p className={'type-body ' + statusToneText.warning} role="status">本版没有开票主抬头。生效后将无法用于开票，仍可保存其他资料。</p>}
-              <FormGroup title="这次更新" description="每次保存都留一版。来源单据按这次改动自动写好，也可以改成单据号；生效时间默认是打开表单的时刻，可以改到未来。">
+              {!draft.invoiceTitle.trim() && <p className={'type-body ' + statusToneText.warning} role="status">未填写开票主抬头，本版资料生效后将无法开票。</p>}
+              <FormGroup title="变更信息">
                 <FieldAnchor path="profiles[0].basis">
-                  <Field label="来源单据 *" path="profiles[0].basis" problems={problems}>
+                  <Field label="登记依据 *" help={companyHelp.change} path="profiles[0].basis" problems={problems}>
                     <div className="flex items-center gap-2">
                       <Input
+                        aria-label="登记依据"
                         value={basisEdited ? draft.basis : autoBasis}
                         readOnly={locked}
                         className="font-mono type-value"
@@ -546,7 +547,7 @@ function ProfileRegistrationForm({
                             patch({ basis: '' });
                           }}
                         >
-                          用自动写的
+                          恢复建议值
                         </Button>
                       ) : null}
                     </div>
@@ -555,6 +556,7 @@ function ProfileRegistrationForm({
                 <FieldAnchor path="profiles[0].effectiveFrom">
                   <WallTimeField
                     label="生效时间 *"
+                    help={companyHelp.effectiveTime}
                     path="profiles[0].effectiveFrom"
                     problems={problems}
                     value={draft.effectiveFrom}
@@ -588,7 +590,7 @@ function ProfileRegistrationForm({
           {/* 还差哪几格必填一直说着：点过保存之前是平常的字，点过之后才标红——没动手就一片红是在催人。 */}
           {changed && missing.length > 0 ? (
             <p role={attempted ? 'alert' : undefined} className={attempted ? 'text-idpxyz-danger' : 'text-idpxyz-breadcrumb'}>
-              还差 {missing.length} 项必填：{missing.map((field) => field.label).join('、')}
+              待填写 {missing.length} 项 · {missing.map((field) => field.label).join('、')}
             </p>
           ) : null}
           <RegistrationAnswerNote
@@ -598,7 +600,7 @@ function ProfileRegistrationForm({
             problemNote={problemNote}
           />
           {guard.conflict && <p role="alert" className="text-idpxyz-danger">{guard.conflict}</p>}
-          {!changed && form.state.kind === 'idle' ? <p className="text-idpxyz-breadcrumb">资料没有改动，不用保存。</p> : null}
+          {!changed && form.state.kind === 'idle' ? <p className="text-idpxyz-breadcrumb">暂无修改</p> : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Button variant="outline" disabled={locked} onClick={() => onRequestLeave(null)}>
@@ -663,7 +665,7 @@ function BaseLine({
     ) : base.kind === 'revision' && baseContent !== null ? (
       <>已带入 {versionOf(baseContent)}的内容</>
     ) : current !== null ? (
-      <>从空白开始：没填的内容保存后就没有了</>
+      <>从空白开始。保存后，未填写的原有内容将被清空。</>
     ) : (
       <>{noCurrentNote ?? '请先核对资料版本'}</>
     );
@@ -803,7 +805,7 @@ function ResolutionAnswer({
   if (answer === null) return <p className={note}>正在读取该日期的公司资料…</p>;
   if (answer.kind === 'unconfigured') {
     return (
-      <p className={note}>暂时读不到公司资料：接入渠道还没有配置。这不代表资料不全；配置好之后重新打开本页即可。</p>
+      <p className={note}>公司资料读取服务未配置，暂时无法查看。</p>
     );
   }
   if (isOperatorRefusal(answer)) {
@@ -853,7 +855,7 @@ function ResolutionAnswer({
         <dl className="mt-2 grid grid-cols-[6rem_1fr] gap-x-3 gap-y-1">
           <dt className="text-idpxyz-breadcrumb">生效版本</dt>
           <dd>
-            {profileRevisionLabel(effective.revision)} · <Instant value={effective.effectiveFrom} precision="day" /> 起生效 · 来源单据{' '}
+            {profileRevisionLabel(effective.revision)} · <Instant value={effective.effectiveFrom} precision="day" /> 起生效 · 登记依据{' '}
             <span className="font-mono type-value">{effective.basis}</span>
           </dd>
         </dl>

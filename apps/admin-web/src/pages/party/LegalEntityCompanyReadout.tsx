@@ -25,7 +25,7 @@ export function LegalEntityCompanyReadout({ content, legalEntityId }: { content?
   if (!facts && !content?.logo) {
     return (
       <>
-        <p className="type-value leading-6 text-idpxyz-breadcrumb">还没有登记：法律形式、成立日期、注册资本、上级公司与公司标志都可以在这里补。</p>
+        <p className="type-value leading-6 text-idpxyz-breadcrumb">暂无公司概况</p>
         {legalEntityId ? (
           <ProfileReadoutGrid>
             <Subsidiaries parentId={legalEntityId} rows={rows} />

@@ -21,6 +21,7 @@ import type { RegistrationNumberTypeNameOf } from './legal-entity-identity';
 import { ProfileSectionEditor } from './LegalEntityProfileSectionEditor';
 import { LegalEntityCompanyReadout } from './LegalEntityCompanyReadout';
 import { localDateOf } from './license-validity';
+import { companyHelp } from './legal-entity-help';
 import { profileSections, type ProfileEditRequest, type ProfileSectionEditing, type ProfileSectionId } from './legal-entity-profile-sections';
 
 /**
@@ -159,7 +160,7 @@ export function LegalEntityProfileContent({
                 />
                 <ProfileReadoutField
                   label="监管登记号"
-                  title="税务 / 海关的监管登记号"
+                  title="监管登记号（税务/海关）"
                   wide
                   value={
                     content?.taxRegistrationNumbers.length ? (
@@ -182,7 +183,7 @@ export function LegalEntityProfileContent({
               </ProfileReadoutGrid>
               )}
             </ProfileReadoutCard>
-            <ProfileReadoutCard icon={Landmark} title="收款账户" extra={bankAccounts.length ? `${bankAccounts.length} 个` : undefined} actions={actionsOf('bankAccounts')}>
+            <ProfileReadoutCard icon={Landmark} title="收款账户" help={companyHelp.bankUse} extra={bankAccounts.length ? `${bankAccounts.length} 个` : undefined} actions={actionsOf('bankAccounts')}>
               {editorOf('bankAccounts') ?? <LegalEntityBankAccountsTable accounts={bankAccounts} />}
             </ProfileReadoutCard>
         </>
@@ -258,7 +259,7 @@ function DefaultAccountMark() {
  * 表与读出同一把尺（票 company-subject-ux/13 第 3 条）：正文 14、表头与次要行 13、等宽 13，行高一律 6。
  */
 export function LegalEntityBankAccountsTable({ accounts }: { accounts: readonly LegalEntityBankAccountRecord[] }) {
-  if (!accounts.length) return <p className="type-value leading-6 text-idpxyz-breadcrumb">未登记收款账户</p>;
+  if (!accounts.length) return <p className="type-value leading-6 text-idpxyz-breadcrumb">暂无收款账户</p>;
   return (
     <div className="overflow-x-auto">
       <table className="legal-entity-readout-table w-full min-w-[40rem] table-fixed border-collapse text-left type-value leading-6">

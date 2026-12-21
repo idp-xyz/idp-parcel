@@ -142,6 +142,7 @@ export function WallTimeField({
   timeZone,
   onChange,
   note,
+  help,
   shortcuts,
   plain = false,
 }: {
@@ -156,6 +157,7 @@ export function WallTimeField({
   onChange: (value: string) => void;
   /** 时区那句之前再加的一句；不给就只显时区那句。`plain` 时这句单独留，不再跟时区那句。 */
   note?: string;
+  help?: string;
   /** 格下的快捷填：点一下把这个墙钟填进格里（「现在」「今年 1 月 1 日」）。只读时不摆。 */
   shortcuts?: readonly { label: string; value: string }[];
   /**
@@ -165,7 +167,7 @@ export function WallTimeField({
   plain?: boolean;
 }) {
   return (
-    <Field label={label} path={path} alsoPaths={alsoPaths} problems={problems}>
+    <Field label={label} help={help} path={path} alsoPaths={alsoPaths} problems={problems}>
       <Input
         type={plain ? 'text' : 'datetime-local'}
         step={plain ? undefined : 1}
@@ -179,7 +181,7 @@ export function WallTimeField({
         note ? <span className="block type-body text-idpxyz-breadcrumb mt-1">{note}</span> : null
       ) : (
         <span className="block type-body text-idpxyz-breadcrumb mt-1">
-          {note ? `${note} ` : ''}按本地时刻（{timeZone}）填。
+          {note ? `${note} ` : ''}时区 · {timeZone}
         </span>
       )}
       {shortcuts && !locked ? (

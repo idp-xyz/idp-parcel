@@ -99,7 +99,7 @@ export function LegalEntityProfileHistory({
   if (history.kind === 'noAnswer') return <SectionError title="资料版本读取失败" description={problemNote(history.code)} technical={httpRows(history.status, history.code)} onRetry={retry} />;
   if (history.kind === 'transport') return <SectionError title="无法连接主数据读取服务" description={history.message} onRetry={retry} />;
   if (history.kind === 'outcome' && history.body.legalEntityId !== legalEntityId) return <SectionError title="返回的公司资料与当前对象不符" description="为避免展示其他公司的资料，已丢弃这次答案。" onRetry={retry} />;
-  if (revisions.length === 0) return <p className={note}>这家公司还没有登记过资料。</p>;
+  if (revisions.length === 0) return <p className={note}>暂无资料版本</p>;
 
   const selectedIndex = selected ? revisions.findIndex((row) => row.revision === selected.revision) : -1;
   const defaultBaseline = selectedIndex >= 0 ? revisions[selectedIndex + 1] : undefined;
@@ -209,7 +209,7 @@ function RevisionDetails({
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h5 className="type-section font-semibold text-idpxyz-text">{profileRevisionLabel(selected.revision)}</h5>
-          <p className="mt-1 break-words type-body text-idpxyz-breadcrumb">{baseline ? profileComparisonSummary(comparison) : '首次登记，无前一版本可比较'}</p>
+          <p className="mt-1 break-words type-body text-idpxyz-breadcrumb">{baseline ? profileComparisonSummary(comparison) : '首次登记'}</p>
         </div>
         <span className="shrink-0 rounded-md bg-idpxyz-bg px-2 py-1 type-caption text-idpxyz-breadcrumb"><Instant value={selected.registeredAt} precision="minute" /></span>
       </div>
@@ -217,7 +217,7 @@ function RevisionDetails({
         <Metadata label="生效时间" value={<Instant value={selected.effectiveFrom} precision="day" />} />
         <Metadata label="登记时间" value={<Instant value={selected.registeredAt} precision="minute" />} />
         <Metadata label="登记人" value={<span title={selected.registeredBy}>{registrantLabel(selected.registeredBy, operatorNames)}</span>} />
-        <Metadata label="来源单据" value={selected.basis} wide />
+        <Metadata label="登记依据" value={selected.basis} wide />
       </dl>
 
       {baseline ? (
@@ -253,7 +253,7 @@ function RevisionDetails({
                 <TableBody>{fields.map((field) => <ChangeRow key={field.id} field={field} />)}</TableBody>
               </Table>
             </div>
-          ) : <p role="status" className="py-3 type-body text-idpxyz-breadcrumb">{changedOnly ? '这两个版本之间没有资料变化。关闭「只看变化」可查看全部项目。' : '没有可显示的资料项目。'}</p>}
+          ) : <p role="status" className="py-3 type-body text-idpxyz-breadcrumb">{changedOnly ? '两个版本的资料相同。关闭「只看变化」可查看全部字段。' : '没有可显示的资料项目。'}</p>}
         </div>
       ) : null}
 
