@@ -48,6 +48,7 @@ type settlementParameterRegistrar struct {
 	forms            *application.RegisterAllocationFormHandler
 	ledgerAccounts   *application.RegisterLedgerAccountHandler
 	ledgerMappings   *application.RegisterChargeCodeLedgerAccountHandler
+	ledgerBooks      *application.RegisterLedgerBookHandler
 	transactor       bentoapp.Transactor
 }
 
@@ -224,7 +225,19 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 	if err != nil {
 		return fail("会计科目册", err)
 	}
-	ledgerAccountHandler, err := application.NewRegisterLedgerAccountHandler(ledgerAccountStore, ledgerAccountStore, clock)
+	ledgerBookStore, err := sapostgres.NewLedgerBooks(db)
+	if err != nil {
+		return fail("账套册", err)
+	}
+	voucherBatches, err := sapostgres.NewVoucherBatches(db)
+	if err != nil {
+		return fail("凭证批次册", err)
+	}
+	ledgerBookHandler, err := application.NewRegisterLedgerBookHandler(ledgerBookStore, ledgerAccountStore, voucherBatches, feeItemStore, clock)
+	if err != nil {
+		return fail("账套设置登记", err)
+	}
+	ledgerAccountHandler, err := application.NewRegisterLedgerAccountHandler(ledgerAccountStore, ledgerAccountStore, ledgerBookStore, clock)
 	if err != nil {
 		return fail("会计科目登记", err)
 	}
@@ -299,6 +312,7 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 		feeItems:         feeItemHandler,
 		ledgerAccounts:   ledgerAccountHandler,
 		ledgerMappings:   ledgerMappingHandler,
+		ledgerBooks:      ledgerBookHandler,
 		forms:            formHandler,
 		transactor:       db.Transactor(),
 	}, nil
@@ -468,6 +482,27 @@ func parameterStepFor(kind string, raw []byte) (parameterStep, error) {
 				return settlementhttp.ParameterAnswer{}, err
 			}
 			return catalogueOutcome(effect, mapping.ChargeCode().String())
+		}, nil
+	case "ledger-book":
+		tenant, book, err := registrationjson.LedgerBookFromJSON(raw)
+		var unformed *sadomain.LedgerBookFieldError
+		if errors.As(err, &unformed) {
+			refused := settlementhttp.ParameterAnswer{
+				Outcome: settlementhttp.ParameterInputNotAccepted, Detail: unformed.Error(), Field: unformed.Field(),
+			}
+			return func(context.Context, *settlementParameterRegistrar) (settlementhttp.ParameterAnswer, error) {
+				return refused, nil
+			}, nil
+		}
+		if err != nil {
+			return nil, rejected(err)
+		}
+		return func(ctx context.Context, r *settlementParameterRegistrar) (settlementhttp.ParameterAnswer, error) {
+			effect, err := r.ledgerBooks.RegisterLedgerBook(ctx, tenant, book)
+			if err != nil {
+				return settlementhttp.ParameterAnswer{}, err
+			}
+			return catalogueOutcome(effect, book.LegalEntity().String())
 		}, nil
 	case "fee-item":
 		tenant, registration, err := registrationjson.FeeItemFromJSON(raw)

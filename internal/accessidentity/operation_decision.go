@@ -419,6 +419,15 @@ const (
 	DecisionRecoveryAmount DecisionKind = "RECOVERY_AMOUNT"
 )
 
+// 记账凭证的两种运营决定，谁持有是租户取值。
+const (
+	// DecisionVoucherPreparation 是从结算事实生成一批记账凭证，与作废一批还没入账的。
+	DecisionVoucherPreparation DecisionKind = "VOUCHER_PREPARATION"
+	// DecisionVoucherPostingConfirmation 是登记一批凭证在财务系统里已经入账，与撤回这次登记。与生成分开：登记之后这一批就不能再
+	// 作废重出，说「已入账」的该是在财务系统里过账的那个人。
+	DecisionVoucherPostingConfirmation DecisionKind = "VOUCHER_POSTING_CONFIRMATION"
+)
+
 // DecisionShipmentRequestRecordOnBehalf 是运单代录：运营照客户的指令原件，替客户提交运单、撤回运单、取消包裹。三个口共用
 // 这一种授予，每次必带所凭原件、记下代录人，不问合同委派（dox/decisions.md「运单代录」）。谁持有是租户取值。
 const DecisionShipmentRequestRecordOnBehalf DecisionKind = "SHIPMENT_REQUEST_RECORD_ON_BEHALF"
@@ -527,6 +536,7 @@ var decisionKinds = []DecisionKind{
 	DecisionClaimLiabilityConclusion, DecisionClaimLiabilityReview, DecisionClaimCompensation,
 	DecisionRecoveryHandling, DecisionRecoveryClosure, DecisionRecoveryAmount,
 	DecisionFundsMapping, DecisionFundsApplication, DecisionFundsApplicationReversal,
+	DecisionVoucherPreparation, DecisionVoucherPostingConfirmation,
 	DecisionEnvelopeRedelivery,
 	DecisionGovernanceAdmissionOpening, DecisionGovernanceSuspension, DecisionGovernanceProposal,
 	DecisionGovernanceConfirmation, DecisionGovernanceProposalWithdrawal,

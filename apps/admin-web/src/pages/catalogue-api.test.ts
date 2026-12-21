@@ -1,6 +1,6 @@
 import { afterEach, test } from 'node:test';
 import { deepEqual, equal, match, ok } from 'node:assert/strict';
-import { configureMasterDataApi, exchangeMasterData, postMasterData, postMasterDataForm } from './catalogue-api';
+import { configureMasterDataApi, dispositionFileName, exchangeMasterData, postMasterData, postMasterDataForm } from './catalogue-api';
 
 // 五格结果代数的判读是所有主数据页共用的一道门，期望值取 ADR-0022（HTTP 状态只说答案有没有形成）
 // 与 ADR-0055（接入渠道未配置 = 403 + ACCESS_CHANNEL_NOT_CONFIGURED）的原句，不从实现推。
@@ -179,4 +179,11 @@ test('上传写面不自写 Content-Type，403 未配置与 JSON 写面同一格
   deepEqual(captured[0].init?.headers, { Accept: 'application/json' });
   ok(captured[0].init?.body instanceof FormData);
   deepEqual(result, { kind: 'unconfigured' });
+});
+
+test('附件名先认 filename*，编码坏了退回 filename，都没有给个能存的名字', () => {
+  equal(dispositionFileName(`attachment; filename="vouchers.txt"; filename*=UTF-8''%E8%AE%B0%E8%B4%A6%E5%87%AD%E8%AF%81.txt`), '记账凭证.txt');
+  equal(dispositionFileName(`attachment; filename="vouchers.txt"; filename*=UTF-8''%E8%AE`), 'vouchers.txt');
+  equal(dispositionFileName('attachment; filename="price-card.xlsx"'), 'price-card.xlsx');
+  equal(dispositionFileName(''), 'download');
 });

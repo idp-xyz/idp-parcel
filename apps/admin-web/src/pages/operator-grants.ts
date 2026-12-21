@@ -218,6 +218,12 @@ export const recoveryAmountDecision = 'RECOVERY_AMOUNT';
 /** 结束一项追偿的授予，与办理分开，原词取自 accessidentity.DecisionRecoveryClosure。 */
 export const recoveryClosureDecision = 'RECOVERY_CLOSURE';
 
+/** 生成与作废一批记账凭证的授予，原词取自 accessidentity.DecisionVoucherPreparation。 */
+export const voucherPreparationDecision = 'VOUCHER_PREPARATION';
+
+/** 登记一批凭证已入账与撤回的授予，与生成分开，原词取自 accessidentity.DecisionVoucherPostingConfirmation。 */
+export const voucherPostingDecision = 'VOUCHER_POSTING_CONFIRMATION';
+
 /** 运单代录的授予（运营决定一族）：替客户提交、撤回运单与取消包裹共用这一种，原词取自 accessidentity.DecisionShipmentRequestRecordOnBehalf。 */
 export const shipmentRecordOnBehalfDecision = 'SHIPMENT_REQUEST_RECORD_ON_BEHALF';
 

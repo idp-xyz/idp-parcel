@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
+	"io"
+	"strings"
 	"testing"
 
 	"go.idp.xyz/idp-parcel/internal/platform/spreadsheet"
@@ -183,5 +185,36 @@ func TestColumnNames(t *testing.T) {
 		if got := spreadsheet.ColumnName(column); got != want {
 			t.Errorf("ColumnName(%d) = %s, want %s", column, got, want)
 		}
+	}
+}
+
+// 数值列写成数值格、不带引号，列头照旧是文字；不是十进制数的拒写，免得导入时被读成零。
+func TestWriteNumberColumn(t *testing.T) {
+	var buffer bytes.Buffer
+	sheet := spreadsheet.WriteSheet{
+		Name: "S", Columns: []spreadsheet.WriteColumn{{Header: "金额", Number: true}}, Rows: [][]string{{"-12.30"}, {""}},
+	}
+	if err := spreadsheet.Write(&buffer, []spreadsheet.WriteSheet{sheet}); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := zip.NewReader(bytes.NewReader(buffer.Bytes()), int64(buffer.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, err := archive.Open("xl/worksheets/sheet1.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer part.Close()
+	content, err := io.ReadAll(part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), `<c r="A2"><v>-12.30</v></c>`) || !strings.Contains(string(content), `t="inlineStr"`) {
+		t.Fatalf("数值格写法不对：%s", content)
+	}
+	sheet.Rows = [][]string{{"1,200"}}
+	if err := spreadsheet.Write(&buffer, []spreadsheet.WriteSheet{sheet}); err == nil {
+		t.Fatal("带千分位的不是数值格收的写法，该拒")
 	}
 }

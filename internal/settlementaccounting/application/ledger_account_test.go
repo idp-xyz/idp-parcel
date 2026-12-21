@@ -92,7 +92,7 @@ func TestRegisteringALedgerAccountKeepsTheChartConsistent(t *testing.T) {
 	}
 	run := func(registration domain.LedgerAccountRegistration) (*ledgerBooksDouble, error) {
 		books := syntheticLedgerBooks()
-		handler, err := application.NewRegisterLedgerAccountHandler(books, books, fixedClock{at: ledgerAt})
+		handler, err := application.NewRegisterLedgerAccountHandler(books, books, &ledgerBookDouble{}, fixedClock{at: ledgerAt})
 		if err != nil {
 			t.Fatal(err)
 		}

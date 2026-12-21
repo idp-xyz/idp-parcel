@@ -1058,7 +1058,7 @@ const steps: GoLiveStep[] = [
     title: '设备与结算参数',
     goal: '登记作业使用的扫描设备，配置计费、确认、对账与应付所依据的结算参数。',
     owner: '系统管理员（设备）、财务（结算参数）',
-    pages: ['work-devices', 'ledger-accounts', 'fee-items', 'charge-codes', 'settlement-parameters', 'settlement-application'],
+    pages: ['work-devices', 'ledger-accounts', 'fee-items', 'charge-codes', 'ledger-books', 'settlement-parameters', 'settlement-application'],
     checks: [
       check({
         label: '至少一台扫描设备在用',

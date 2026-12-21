@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
@@ -52,22 +53,24 @@ var categoryWords = map[domain.LedgerAccountCategory]string{
 type RegisterLedgerAccountHandler struct {
 	accounts ports.LedgerAccountRegister
 	mappings ports.ChargeCodeLedgerAccountRegister
+	books    ports.LedgerBookRegister
 	clock    ports.Clock
 }
 
 func NewRegisterLedgerAccountHandler(
 	accounts ports.LedgerAccountRegister,
 	mappings ports.ChargeCodeLedgerAccountRegister,
+	books ports.LedgerBookRegister,
 	clock ports.Clock,
 ) (*RegisterLedgerAccountHandler, error) {
-	if accounts == nil || mappings == nil || clock == nil {
+	if accounts == nil || mappings == nil || books == nil || clock == nil {
 		return nil, fmt.Errorf("%w: ledger account register", ErrNilDependency)
 	}
-	return &RegisterLedgerAccountHandler{accounts: accounts, mappings: mappings, clock: clock}, nil
+	return &RegisterLedgerAccountHandler{accounts: accounts, mappings: mappings, books: books, clock: clock}, nil
 }
 
 // RegisterLedgerAccount 判这几条再存：上级要已登记、没停用，下级的类别随上级；已登的编码类别、余额方向与上级不变；停用前下级都已
-// 停用、也没有费用代码还记在它上面——不然凭证会记到一个财务系统里已不用的科目上。
+// 停用、也没有费用代码或账套还记在它上面——不然凭证会记到一个财务系统里已不用的科目上。
 func (handler *RegisterLedgerAccountHandler) RegisterLedgerAccount(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -124,6 +127,18 @@ func (handler *RegisterLedgerAccountHandler) RegisterLedgerAccount(
 			return 0, &LedgerAccountNotAcceptedError{
 				cause: fmt.Sprintf("还有 %d 处费用代码的科目选的是 %s，先到「费用代码」页改选别的科目再停用", mapped, code),
 				field: "inactive",
+			}
+		}
+		books, err := handler.books.ListLedgerBooks(ctx, tenant)
+		if err != nil {
+			return 0, fmt.Errorf("list ledger books: %w", err)
+		}
+		for _, book := range books {
+			if slices.Contains(book.Book.Accounts(), code.String()) {
+				return 0, &LedgerAccountNotAcceptedError{
+					cause: fmt.Sprintf("%s 的账套还选着 %s，先到「记账凭证」页的账套设置改选别的科目再停用", book.Book.LegalEntity(), code),
+					field: "inactive",
+				}
 			}
 		}
 	}

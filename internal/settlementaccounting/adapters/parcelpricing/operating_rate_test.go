@@ -82,6 +82,16 @@ func TestARateCorrectionApprovedLaterDoesNotReachAnEarlierMoment(t *testing.T) {
 	if version, _ := rateAt(laterAt); version != "v2" {
 		t.Fatalf("更正通过之后发生的金额应用更正版，实得 %s", version)
 	}
+
+	// 记账汇率问的是「此刻在用的版本里，业务那天的取值」：更正通过之后出的凭证用更正版，头一次复核之前的日子也答得上。
+	beforeAnyReview := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	if _, found, err := rates.RateAt(ctx, tenant, "SYN-FX-SGD-CNY", beforeAnyReview); err != nil || found {
+		t.Fatalf("复核之前那一刻不该有在用版本：found=%v err=%v", found, err)
+	}
+	rate, found, err := rates.RateOn(ctx, tenant, "SYN-FX-SGD-CNY", laterAt, beforeAnyReview)
+	if err != nil || !found || rate.SeriesVersion != "v2" || rate.Rate != "5.35" {
+		t.Fatalf("此刻在用版本里 %s 的取值 = %+v found=%v err=%v", beforeAnyReview, rate, found, err)
+	}
 }
 
 func fxRegistration(t *testing.T, version, rate string, prior ppdomain.VersionReference, correctionBasis string) ppdomain.ReferenceSeriesRegistration {

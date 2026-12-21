@@ -120,6 +120,8 @@ export const decisionBundles: readonly DecisionBundle[] = [
       'FUNDS_MAPPING',
       'FUNDS_APPLICATION',
       'FUNDS_APPLICATION_REVERSAL',
+      'VOUCHER_PREPARATION',
+      'VOUCHER_POSTING_CONFIRMATION',
     ],
   },
   {

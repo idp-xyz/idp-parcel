@@ -108,7 +108,15 @@ type WarehouseEvaluation struct {
 	TotalMinor int64
 	Currency   string
 	Codes      []string
-	Reason     string
+	// Charges 是每个费用代码各收多少，合计等于 TotalMinor。结算按它把一笔仓储费用拆到各代码的会计科目。
+	Charges []WarehouseChargeAmount
+	Reason  string
+}
+
+// WarehouseChargeAmount 是一个费用代码在一次评价里的金额。
+type WarehouseChargeAmount struct {
+	Code        string
+	AmountMinor int64
 }
 
 // NewWarehousePlan 校验并记下内容摘要。形状不立时交回空方案与原因。
@@ -187,6 +195,7 @@ func EvaluateWarehousePlan(plan WarehousePlan, occurrence WarehouseOccurrenceSna
 	}
 	var total int64
 	var codes []string
+	amounts := map[string]int64{}
 	for _, group := range groups {
 		instances := instancesOf(occurrence, group)
 		if len(instances) == 0 {
@@ -202,13 +211,20 @@ func EvaluateWarehousePlan(plan WarehousePlan, occurrence WarehouseOccurrenceSna
 			}
 			total += amount
 			codes = append(codes, code)
+			amounts[code] += amount
 		}
 	}
 	if len(codes) == 0 {
 		return WarehouseEvaluation{Status: "ZERO", Currency: plan.Currency}
 	}
 	sort.Strings(codes)
-	return WarehouseEvaluation{Status: "COMPLETED", TotalMinor: total, Currency: plan.Currency, Codes: codes}
+	charges := make([]WarehouseChargeAmount, 0, len(amounts))
+	for index, code := range codes {
+		if index == 0 || codes[index-1] != code {
+			charges = append(charges, WarehouseChargeAmount{Code: code, AmountMinor: amounts[code]})
+		}
+	}
+	return WarehouseEvaluation{Status: "COMPLETED", TotalMinor: total, Currency: plan.Currency, Codes: codes, Charges: charges}
 }
 
 type chargeInstanceView struct {

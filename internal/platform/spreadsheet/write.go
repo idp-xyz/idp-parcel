@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"time"
 )
@@ -18,11 +19,13 @@ type WriteSheet struct {
 	Rows    [][]string
 }
 
-// WriteColumn 是一列的列头、列宽（零值取默认宽度）与是否预设为文本格。
+// WriteColumn 是一列的列头、列宽（零值取默认宽度）与是否预设为文本格。Number 为真时这一列的数据行写成数值格——财务软件导入凭证
+// 时认数值格的金额，写成文本会读成零；格里的文字必须是十进制数，原样写进文件、不经浮点。
 type WriteColumn struct {
 	Header string
 	Width  float64
 	Text   bool
+	Number bool
 }
 
 // fixedModified 让同一份输入每次写出逐字节相同的压缩包：入库的模板文件靠逐字节比对防漂。
@@ -155,23 +158,30 @@ func worksheetXML(sheet WriteSheet) ([]byte, error) {
 	for index, column := range sheet.Columns {
 		header[index] = column.Header
 	}
-	writeRow(&buffer, 1, header, func(int) int { return styleTextHeader })
+	writeRow(&buffer, 1, header, func(int) int { return styleTextHeader }, nil)
 	for offset, row := range sheet.Rows {
 		if len(row) > len(sheet.Columns) {
 			return nil, fmt.Errorf("spreadsheet: sheet %q row %d has more cells than columns", sheet.Name, offset+2)
+		}
+		for index, text := range row {
+			if sheet.Columns[index].Number && text != "" && !decimalCell.MatchString(text) {
+				return nil, fmt.Errorf("spreadsheet: sheet %q row %d column %d is not a number: %q", sheet.Name, offset+2, index+1, text)
+			}
 		}
 		writeRow(&buffer, offset+2, row, func(index int) int {
 			if sheet.Columns[index].Text {
 				return styleText
 			}
 			return 0
-		})
+		}, func(index int) bool { return sheet.Columns[index].Number })
 	}
 	buffer.WriteString(`</sheetData></worksheet>`)
 	return buffer.Bytes(), nil
 }
 
-func writeRow(buffer *bytes.Buffer, number int, cells []string, style func(int) int) {
+var decimalCell = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+
+func writeRow(buffer *bytes.Buffer, number int, cells []string, style func(int) int, numeric func(int) bool) {
 	fmt.Fprintf(buffer, `<row r="%d">`, number)
 	for index, text := range cells {
 		if text == "" {
@@ -181,6 +191,10 @@ func writeRow(buffer *bytes.Buffer, number int, cells []string, style func(int) 
 		styleAttribute := ""
 		if applied := style(index); applied != 0 {
 			styleAttribute = ` s="` + strconv.Itoa(applied) + `"`
+		}
+		if numeric != nil && numeric(index) {
+			fmt.Fprintf(buffer, `<c r="%s"%s><v>%s</v></c>`, reference, styleAttribute, text)
+			continue
 		}
 		fmt.Fprintf(buffer, `<c r="%s"%s t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>`, reference, styleAttribute, escape(text))
 	}

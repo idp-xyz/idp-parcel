@@ -5,6 +5,7 @@ import {
   BadgeCheck,
   BadgeDollarSign,
   Banknote,
+  BookCopy,
   BookMarked,
   BookOpen,
   Boxes,
@@ -15,6 +16,7 @@ import {
   Coins,
   Eye,
   FileClock,
+  FileSpreadsheet,
   FileText,
   FlaskConical,
   FolderOpen,
@@ -176,12 +178,15 @@ export const parcelNavigationSections: NavigationSection[] = [
       { id: 'settlement-application', label: '收付款核销', icon: 'settlement-application' },
       { id: 'cod-ledger', label: '代收货款', icon: 'cod-ledger' },
       { id: 'operating-metrics', label: '经营核算', icon: 'operating-metrics' },
+      // 前面几页的结果按月编成凭证交给财务系统，是账务的最后一步。
+      { id: 'vouchers', label: '记账凭证', icon: 'vouchers' },
       // 会计科目、费用项目、费用代码与结算参数都是财务定的主数据与取值，账务各页靠它们走得动；用得最少，排在账务最末。照货代
       // 系统的科目表加费用定义：费用代码逐个选收入科目与成本科目，并归入一个费用项目（结算规则与经营核算的归类）；价卡、仓储
       // 计费方案与结算都只从费用代码选。
       { id: 'ledger-accounts', label: '会计科目', icon: 'ledger-accounts' },
       { id: 'fee-items', label: '费用项目', icon: 'fee-items' },
       { id: 'charge-codes', label: '费用代码', icon: 'charge-codes' },
+      { id: 'ledger-books', label: '账套设置', icon: 'ledger-books' },
       { id: 'settlement-parameters', label: '结算参数', icon: 'settlement-parameters' },
     ],
   },
@@ -365,6 +370,8 @@ export const sidebarIconMap: Record<string, ElementType> = {
   'ledger-accounts': BookMarked,
   'fee-items': ListTree,
   'charge-codes': Tags,
+  'ledger-books': BookCopy,
+  vouchers: FileSpreadsheet,
   'settlement-parameters': SlidersHorizontal,
   'cod-ledger': Coins,
   'stage-admission': ShieldCheck,
@@ -831,6 +838,18 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
     summary: '全公司收付费用的代码、名称、收付各记的会计科目和归入的费用项目：价卡、仓储计费方案与结算都只从这里选。',
     owner: '结算与经营核算（settlement-accounting）；代码目录由计价（parcel-pricing）保管',
     source: 'dox/contexts/settlement-accounting.md 费用形成与确认；dox/contexts/parcel-pricing.md 计价费用代码目录',
+  },
+  'ledger-books': {
+    title: '账套设置',
+    summary: '一家公司主体一份：本位币、由本系统出哪几种凭证、往来与银行记哪个科目、外币用哪条汇率、导入文件的版式。',
+    owner: '结算与经营核算（settlement-accounting）',
+    source: 'dox/contexts/settlement-accounting.md 记账凭证',
+  },
+  vouchers: {
+    title: '记账凭证',
+    summary: '按月把结算结果编成记账凭证，下载后导进用友、金蝶等财务系统。',
+    owner: '结算与经营核算（settlement-accounting）',
+    source: 'dox/contexts/settlement-accounting.md 记账凭证',
   },
   'settlement-parameters': {
     title: '结算参数',

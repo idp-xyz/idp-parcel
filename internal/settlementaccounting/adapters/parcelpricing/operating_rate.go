@@ -12,7 +12,7 @@ import (
 	saports "go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
-// OperatingRateAdapter 实现 saports.OperatingRateView：经营核算换算向计价要某条汇率序列在某一时刻的在用取值。
+// OperatingRateAdapter 实现 saports.OperatingRateView 与 saports.VoucherRateView：经营核算换算与记账向计价要某条汇率序列的在用取值。
 // 在用版本照计价自己的判据（复核通过、那一刻之前最近的一版），期次照 ResolveAt；本适配器只翻译，不另判在用。
 // 最小单位位数取产品内置的币种目录，与页面按主单位写金额的是同一张表。
 type OperatingRateAdapter struct {
@@ -20,7 +20,10 @@ type OperatingRateAdapter struct {
 	versions ppports.ReferenceSeriesVersionLoader
 }
 
-var _ saports.OperatingRateView = (*OperatingRateAdapter)(nil)
+var (
+	_ saports.OperatingRateView = (*OperatingRateAdapter)(nil)
+	_ saports.VoucherRateView   = (*OperatingRateAdapter)(nil)
+)
 
 func NewOperatingRateAdapter(
 	inForce ppports.ReferenceSeriesInForceResolver,
@@ -38,11 +41,20 @@ func (adapter *OperatingRateAdapter) RateAt(
 	series string,
 	at time.Time,
 ) (saports.OperatingRate, bool, error) {
+	return adapter.RateOn(ctx, tenant, series, at, at)
+}
+
+func (adapter *OperatingRateAdapter) RateOn(
+	ctx context.Context,
+	tenant sadomain.TenantID,
+	series string,
+	inForceAt, on time.Time,
+) (saports.OperatingRate, bool, error) {
 	ppTenant, err := ppdomain.NewTenantID(tenant.String())
 	if err != nil {
 		return saports.OperatingRate{}, false, fmt.Errorf("operating rate: tenant: %w", err)
 	}
-	reference, outcome, err := adapter.inForce.ResolveInForce(ctx, ppTenant, ppdomain.ReferenceSeriesExchangeRate, series, at)
+	reference, outcome, err := adapter.inForce.ResolveInForce(ctx, ppTenant, ppdomain.ReferenceSeriesExchangeRate, series, inForceAt)
 	if err != nil {
 		return saports.OperatingRate{}, false, fmt.Errorf("operating rate: in force: %w", err)
 	}
@@ -56,7 +68,7 @@ func (adapter *OperatingRateAdapter) RateAt(
 	if !found {
 		return saports.OperatingRate{}, false, nil
 	}
-	reading, ok := registration.ResolveAt(at)
+	reading, ok := registration.ResolveAt(on)
 	if !ok {
 		return saports.OperatingRate{}, false, nil
 	}

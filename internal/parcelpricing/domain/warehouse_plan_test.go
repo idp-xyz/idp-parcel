@@ -18,6 +18,9 @@ func TestAWarehousePlanPricesPiecesAndStaysPendingWithoutARule(t *testing.T) {
 	if priced.Status != "COMPLETED" || priced.TotalMinor != 400 || len(priced.Codes) != 1 {
 		t.Fatalf("评价 %+v", priced)
 	}
+	if len(priced.Charges) != 1 || priced.Charges[0] != (WarehouseChargeAmount{Code: priced.Codes[0], AmountMinor: 400}) {
+		t.Fatalf("逐代码金额 %+v", priced.Charges)
+	}
 	pending := EvaluateWarehousePlan(plan, WarehouseOccurrenceSnapshot{Kind: "STORAGE"})
 	if pending.Status != "PENDING" {
 		t.Fatalf("没规则 %s", pending.Status)

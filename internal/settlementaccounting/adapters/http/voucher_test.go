@@ -1,0 +1,248 @@
+package settlementhttp_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	settlementhttp "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/http"
+	"go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
+	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
+	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
+)
+
+type voucherDeskDouble struct {
+	preview   application.VoucherPreview
+	export    application.VoucherExport
+	rows      []ports.VouchedSourceRow
+	generated application.GenerateVouchersResult
+	moved     bool
+	err       error
+	plan      application.VoucherPlan
+	command   application.GenerateVouchersCommand
+	batch     application.VoucherBatchCommand
+	did       string
+}
+
+func (desk *voucherDeskDouble) Preview(_ context.Context, plan application.VoucherPlan) (application.VoucherPreview, error) {
+	desk.plan = plan
+	return desk.preview, desk.err
+}
+
+func (desk *voucherDeskDouble) Export(context.Context, domain.TenantID, string) (application.VoucherExport, error) {
+	return desk.export, desk.err
+}
+
+func (desk *voucherDeskDouble) ListLedgerBooks(context.Context, domain.TenantID) ([]ports.LedgerBookRevision, error) {
+	return []ports.LedgerBookRevision{desk.preview.Book}, desk.err
+}
+
+func (desk *voucherDeskDouble) ListVoucherBatches(context.Context, domain.TenantID, domain.LegalEntityReference) ([]ports.VoucherBatch, error) {
+	return []ports.VoucherBatch{desk.export.Batch}, desk.err
+}
+
+func (desk *voucherDeskDouble) VoucherSources(_ context.Context, _ domain.TenantID, _ string, _, limit int) ([]ports.VouchedSourceRow, error) {
+	return desk.rows[:min(limit, len(desk.rows))], desk.err
+}
+
+func (desk *voucherDeskDouble) Generate(_ context.Context, command application.GenerateVouchersCommand) (application.GenerateVouchersResult, error) {
+	desk.command = command
+	return desk.generated, desk.err
+}
+
+func (desk *voucherDeskDouble) decide(name string, command application.VoucherBatchCommand) (bool, error) {
+	desk.did, desk.batch = name, command
+	return desk.moved, desk.err
+}
+
+func (desk *voucherDeskDouble) Void(_ context.Context, command application.VoucherBatchCommand) (bool, error) {
+	return desk.decide("void", command)
+}
+
+func (desk *voucherDeskDouble) ConfirmPosting(_ context.Context, command application.VoucherBatchCommand) (bool, error) {
+	return desk.decide("post", command)
+}
+
+func (desk *voucherDeskDouble) WithdrawPosting(_ context.Context, command application.VoucherBatchCommand) (bool, error) {
+	return desk.decide("withdraw", command)
+}
+
+func syntheticVoucherDesk(t *testing.T) *voucherDeskDouble {
+	t.Helper()
+	entity, err := domain.NewLegalEntityReference("SYN-LE-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	book, err := domain.NewLedgerBook(domain.LedgerBookSpec{
+		LegalEntity: entity, Currency: "CNY", Timezone: "Asia/Shanghai", Word: "记",
+		Kinds: []domain.VoucherCoverage{{Kind: domain.VoucherReceivable, From: "2026-12"}},
+		Layout: domain.VoucherLayout{
+			Name: "SYN 版式", File: domain.LayoutCSV, Encoding: domain.LayoutUTF8, DateFormat: "YYYY-MM-DD",
+			Columns: []domain.LayoutColumn{
+				{Header: "日期", Field: domain.FieldVoucherDate}, {Header: "凭证号", Field: domain.FieldVoucherNumber},
+				{Header: "摘要", Field: domain.FieldSummary}, {Header: "科目", Field: domain.FieldAccountCode},
+				{Header: "借方", Field: domain.FieldDebit}, {Header: "贷方", Field: domain.FieldCredit},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 20, 1, 0, 0, 0, time.UTC)
+	vouchers := []domain.Voucher{{
+		Number: 3, Kind: domain.VoucherReceivable, Date: "2026-12-31", Summary: "SYN 摘要", Party: "SYN-CUST", PartySide: domain.PartyCustomer, Currency: "CNY",
+		Rate: "1", BookMinor: 1000, Entries: []domain.VoucherEntry{
+			{Debit: true, Account: "1122", OriginalMinor: 1000, BookMinor: 1000}, {Account: "6001", OriginalMinor: 1000, BookMinor: 1000},
+		},
+	}}
+	return &voucherDeskDouble{
+		preview: application.VoucherPreview{
+			Outcome: application.VoucherPreviewReady, Book: ports.LedgerBookRevision{Book: book, Revision: 2, RegisteredAt: at}, FirstNumber: 3,
+			Closing: "2026-12-31", Digest: "SYN-DIGEST", Parties: map[string]domain.VoucherParty{"SYN-CUST": {Name: "SYN 客户"}},
+			Composition: domain.VoucherComposition{
+				Vouchers: vouchers, Blocked: 2,
+				Gaps: []domain.VoucherGap{{Cause: domain.GapPartyCode, Subject: "SYN-CUST", Sources: 2, Samples: []string{"CHARGE/CH-1"}}},
+			},
+		},
+		export: application.VoucherExport{
+			Batch: ports.VoucherBatch{
+				ID: "SYN-LE-01/2026-12/1", LegalEntity: "SYN-LE-01", Period: "2026-12", Sequence: 1, FirstNumber: 3, LastNumber: 3, Vouchers: 1, BookMinor: 1000,
+				State: ports.VoucherBatchVoided, Events: []ports.VoucherBatchEvent{{Kind: ports.VoucherEventVoided, At: at, Operator: "OPERATOR/SYN", Reason: "科目选错"}},
+			},
+			Vouchers: vouchers, Book: book,
+		},
+		moved: true,
+	}
+}
+
+// Covers: 看账套、预览、批次、凭证、来源——金额一律整数串；缺往来编码的缺口带上名称；来源过多说明还有；条件不成形答 400。
+func TestVoucherReadsAnswerInMinorUnitStrings(t *testing.T) {
+	desk := syntheticVoucherDesk(t)
+	intake := grantedIntake()
+
+	books := answerOf(t, serveGet(settlementhttp.NewQueryLedgerBooksEndpoint(intake, desk), "/settlement-ledger-books"))
+	book := books["books"].([]any)[0].(map[string]any)
+	if book["legalEntity"] != "SYN-LE-01" || book["revision"] != 2.0 || book["bookCurrency"] != "CNY" || book["layout"].(map[string]any)["file"] != "CSV" {
+		t.Fatalf("账套 = %v", books)
+	}
+
+	previewing := settlementhttp.NewPreviewVouchersEndpoint(intake, desk)
+	preview := answerOf(t, serveGet(previewing, "/settlement-voucher-preview?legalEntity=SYN-LE-01&period=2026-12&firstNumber=3"))
+	gap := preview["gaps"].([]any)[0].(map[string]any)
+	entry := preview["vouchers"].([]any)[0].(map[string]any)["entries"].([]any)[0].(map[string]any)
+	if preview["outcome"] != "VOUCHERS_PREVIEWED" || preview["digest"] != "SYN-DIGEST" || preview["blocked"] != 2.0 || gap["subjectName"] != "SYN 客户" ||
+		entry["bookMinor"] != "1000" || desk.plan.Period.String() != "2026-12" || desk.plan.FirstNumber != 3 {
+		t.Fatalf("预览 = %v，问的 %+v", preview, desk.plan)
+	}
+	for _, broken := range []string{"", "?legalEntity=SYN-LE-01", "?legalEntity=SYN-LE-01&period=2026-13", "?legalEntity=SYN-LE-01&period=2026-12&firstNumber=0"} {
+		if response := serveGet(previewing, "/settlement-voucher-preview"+broken); response.Code != http.StatusBadRequest {
+			t.Errorf("预览 %q = %d，want 400", broken, response.Code)
+		}
+	}
+
+	batches := answerOf(t, serveGet(settlementhttp.NewQueryVoucherBatchesEndpoint(intake, desk), "/settlement-voucher-batches?legalEntity=SYN-LE-01"))
+	batch := batches["batches"].([]any)[0].(map[string]any)
+	if batch["state"] != "VOIDED" || batch["bookMinor"] != "1000" || batch["events"].([]any)[0].(map[string]any)["reason"] != "科目选错" {
+		t.Fatalf("批次 = %v", batches)
+	}
+	listed := answerOf(t, serveGet(settlementhttp.NewQueryVouchersEndpoint(intake, desk), "/settlement-vouchers?batch=SYN-LE-01%2F2026-12%2F1"))
+	if len(listed["vouchers"].([]any)) != 1 || listed["batch"].(map[string]any)["period"] != "2026-12" {
+		t.Fatalf("凭证 = %v", listed)
+	}
+
+	for index := range 501 {
+		desk.rows = append(desk.rows, ports.VouchedSourceRow{Key: fmt.Sprintf("CHARGE/%d", index), Kind: domain.SourceCustomerCharge, Date: "2026-12-05", AmountMinor: 5})
+	}
+	sourcing := settlementhttp.NewQueryVoucherSourcesEndpoint(intake, desk)
+	sources := answerOf(t, serveGet(sourcing, "/settlement-voucher-sources?batch=SYN&voucher=3"))
+	if len(sources["sources"].([]any)) != 500 || sources["truncated"] != true {
+		t.Fatalf("来源 %d 行 truncated %v", len(sources["sources"].([]any)), sources["truncated"])
+	}
+	if response := serveGet(sourcing, "/settlement-voucher-sources?batch=SYN"); response.Code != http.StatusBadRequest {
+		t.Fatalf("没说哪一张 = %d", response.Code)
+	}
+}
+
+// Covers: 下载导入文件——照账套版式，文件名写明法人、期间与第几批，作废的写明已作废；册上没有答 404。
+func TestTheVoucherFileNamesItsBatch(t *testing.T) {
+	desk := syntheticVoucherDesk(t)
+	endpoint := settlementhttp.NewDownloadVouchersEndpoint(grantedIntake(), desk)
+	response := serveGet(endpoint, "/settlement-voucher-file?batch=SYN")
+	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "text/csv; charset=utf-8" ||
+		!strings.Contains(response.Header().Get("Content-Disposition"), "SYN-LE-01-2026-12-1-%E5%B7%B2%E4%BD%9C%E5%BA%9F.csv") ||
+		!strings.Contains(response.Body.String(), "2026-12-31,3,SYN 摘要,1122,10.00,0.00") {
+		t.Fatalf("下载 = %d %v\n%s", response.Code, response.Header(), response.Body.String())
+	}
+	desk.err = application.ErrVoucherBatchNotFound
+	if response := serveGet(endpoint, "/settlement-voucher-file?batch=SYN"); response.Code != http.StatusNotFound || problemCode(t, response) != "VOUCHER_BATCH_NOT_FOUND" {
+		t.Fatalf("册上没有 = %d %s", response.Code, response.Body.String())
+	}
+}
+
+// Covers: 生成、作废、登记已入账与撤回各认各的授予，人与租户取认证结果；生成了 201，没生成 200 带为什么；移不动的说状态已变。
+func TestVoucherDecisionsEachAskTheirOwnGrant(t *testing.T) {
+	var asked []settlementhttp.OperatorDecision
+	desk := syntheticVoucherDesk(t)
+	intake := operatorDecisionIntakeForTest(t, decisionAuthenticator{asked: &asked})
+	post := func(endpoint http.Handler, body string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		endpoint.ServeHTTP(response, commandRequest(body))
+		return response
+	}
+	const operator = "OPERATOR/https://id.syn.example/dex#SYN-FINANCE-01"
+	generating := settlementhttp.NewGenerateVouchersEndpoint(intake, desk)
+	const generation = `{"legalEntity":"SYN-LE-01","period":"2026-12","firstNumber":3,"digest":"SYN-DIGEST"}`
+	desk.generated = application.GenerateVouchersResult{Outcome: application.VoucherBatchCreated, Batch: desk.export.Batch}
+	response := post(generating, generation)
+	if answer := answerOf(t, response); response.Code != http.StatusCreated || answer["batch"].(map[string]any)["sequence"] != 1.0 {
+		t.Fatalf("生成 = %d %v", response.Code, answer)
+	}
+	if desk.command.Digest != "SYN-DIGEST" || desk.command.Plan.FirstNumber != 3 || desk.command.Operator != operator || desk.command.Plan.TenantID.String() != clientTenant {
+		t.Fatalf("交给编排的 = %+v", desk.command)
+	}
+	desk.generated = application.GenerateVouchersResult{Outcome: application.VoucherPreviewStale}
+	if response := post(generating, generation); response.Code != http.StatusOK || answerOf(t, response)["outcome"] != "VOUCHER_PREVIEW_STALE" {
+		t.Fatalf("预览过期 = %d %s", response.Code, response.Body.String())
+	}
+	for _, broken := range []string{strings.Replace(generation, "SYN-DIGEST", "", 1), strings.Replace(generation, `:3`, `:0`, 1), strings.Replace(generation, "}", `,"operator":"SYN"}`, 1)} {
+		if response := post(generating, broken); response.Code != http.StatusBadRequest {
+			t.Errorf("%s = %d，want 400", broken, response.Code)
+		}
+	}
+
+	for _, step := range []struct {
+		did      string
+		decision settlementhttp.OperatorDecision
+		decide   settlementhttp.VoucherBatchDecision
+	}{
+		{"void", settlementhttp.OperatorDecisionVoucherPreparation, desk.Void},
+		{"post", settlementhttp.OperatorDecisionVoucherPostingConfirmation, desk.ConfirmPosting},
+		{"withdraw", settlementhttp.OperatorDecisionVoucherPostingConfirmation, desk.WithdrawPosting},
+	} {
+		asked = nil
+		response := post(settlementhttp.NewDecideVoucherBatchEndpoint(intake, step.decision, step.decide), `{"batch":"SYN-LE-01/2026-12/1","reason":" 科目选错 "}`)
+		if response.Code != http.StatusOK || answerOf(t, response)["outcome"] != "VOUCHER_BATCH_MOVED" || desk.did != step.did || len(asked) != 1 ||
+			asked[0] != step.decision || desk.batch.Reason != "科目选错" || desk.batch.Operator != operator {
+			t.Fatalf("%s = %d %s，问的 %v 交的 %+v", step.did, response.Code, response.Body.String(), asked, desk.batch)
+		}
+	}
+	voiding := settlementhttp.NewDecideVoucherBatchEndpoint(intake, settlementhttp.OperatorDecisionVoucherPreparation, desk.Void)
+	desk.moved = false
+	if answer := answerOf(t, post(voiding, `{"batch":"SYN","reason":"SYN"}`)); answer["outcome"] != "VOUCHER_BATCH_STATE_CHANGED" {
+		t.Fatalf("移不动 = %v", answer)
+	}
+	for err, want := range map[error]int{
+		application.ErrInvalidVoucherCommand: http.StatusBadRequest, application.ErrVoucherBatchNotFound: http.StatusNotFound,
+		errors.New("库不通"): http.StatusInternalServerError,
+	} {
+		desk.err = err
+		if response := post(voiding, `{"batch":"SYN"}`); response.Code != want {
+			t.Errorf("%v = %d，want %d", err, response.Code, want)
+		}
+	}
+}

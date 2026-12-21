@@ -206,8 +206,20 @@ export async function exchangeMasterDataFile(path: string): Promise<{ kind: 'fil
     }
     return classifyMasterDataResponse(response, payload);
   }
-  const matched = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/);
-  return { kind: 'file', blob: await response.blob(), fileName: matched?.[1] ?? 'download' };
+  return { kind: 'file', blob: await response.blob(), fileName: dispositionFileName(response.headers.get('Content-Disposition') ?? '') };
+}
+
+/** 附件的文件名。带中文的名字写在 filename* 上，filename 只是给不认它的客户端的退路。 */
+export function dispositionFileName(disposition: string): string {
+  const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded);
+    } catch {
+      // 编码坏了就用退路那个名字。
+    }
+  }
+  return disposition.match(/filename="([^"]+)"/)?.[1] ?? 'download';
 }
 
 function classifyMasterDataResponse<Body>(

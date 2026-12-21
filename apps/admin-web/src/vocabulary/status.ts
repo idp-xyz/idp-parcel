@@ -372,6 +372,8 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   RECOVERY_HANDLING: muted('追偿办理'),
   RECOVERY_AMOUNT: muted('应追偿金额核定'),
   RECOVERY_CLOSURE: muted('追偿结束'),
+  VOUCHER_PREPARATION: muted('生成记账凭证'),
+  VOUCHER_POSTING_CONFIRMATION: muted('登记凭证已入账'),
   SHIPMENT_REQUEST_RECORD_ON_BEHALF: muted('运单代录'),
   EVIDENCE_SUBMISSION: muted('证据登记'),
   EVIDENCE_APPRAISAL: muted('证据评价'),
