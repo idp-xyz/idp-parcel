@@ -244,6 +244,28 @@ export function initialRouteTieTally(body: PageOf & { ties: { settledAt?: string
   return { total: totalOf(body, body.ties), since: body.ties.map((row) => row.settledAt), oldestInHand: true };
 }
 
+/** 汇率与费率等复核的版本：一条序列可能有几版，时刻是其中最早登的那一版的。 */
+export function seriesReviewTally(body: SeriesPage<{ unreviewedVersionCount: number; waitingReviewSince?: string }>): QueueTally {
+  const waiting = body.series.filter((row) => row.unreviewedVersionCount > 0);
+  return seriesTally(body, waiting.reduce((sum, row) => sum + row.unreviewedVersionCount, 0), waiting.map((row) => row.waitingReviewSince));
+}
+
+/** 该登新一期的汇率与费率：来源按公布周期该有新一期、已经过了时间，或退回的版本还没重登。一条序列算一件。 */
+export function seriesRegistrationTally(body: SeriesPage<{ needsRegistration?: boolean; needsRegistrationSince?: string }>): QueueTally {
+  const lapsed = body.series.filter((row) => row.needsRegistration === true);
+  return seriesTally(body, lapsed.length, lapsed.map((row) => row.needsRegistrationSince));
+}
+
+interface SeriesPage<Row> {
+  series: Row[];
+  page?: { next?: string | null } | null;
+}
+
+/** 读口按名称排、不按时刻排，也不给这两样的总数：一页装得下时数得全，装不下时只敢说「至少」。 */
+function seriesTally(body: SeriesPage<unknown>, total: number, since: (string | undefined)[]): QueueTally {
+  return body.page?.next ? { total, since, atLeast: true } : { total, since, oldestInHand: true };
+}
+
 /** 渠道择优并列待裁：调用方取的是「待裁」那一份，按并列时刻正序。 */
 export function channelTieTally(body: PageOf & { decisions: { decidedAt?: string }[] }): QueueTally {
   return { total: totalOf(body, body.decisions), since: body.decisions.map((row) => row.decidedAt), oldestInHand: true };
@@ -403,16 +425,20 @@ export interface QueueDuty {
   readonly decisions?: readonly string[];
   /** 办法是登配置（批准、发布、补参数）：要登记册配置写。 */
   readonly registryWrite?: boolean;
+  /** 要哪种授予由租户在审批规则里定的动作：给写口的路径，按后端那张入口对照判，不在这里抄一个能力面。 */
+  readonly entry?: string;
 }
 
 export interface DutyStanding {
   mayMakeDecision: (decision: string) => boolean;
   mayWriteRegistry: boolean;
+  mayCallEntry: (endpoint: string) => boolean;
 }
 
 /** 这支队列归不归这个人办。授予没答出时两个判读都答「可以」，于是算归他——不知道就摆，同各页入口的口径。 */
 export function queueIsMine(duty: QueueDuty, standing: DutyStanding): boolean {
   if (duty.registryWrite && standing.mayWriteRegistry) return true;
+  if (duty.entry !== undefined && standing.mayCallEntry(duty.entry)) return true;
   return (duty.decisions ?? []).some((decision) => standing.mayMakeDecision(decision));
 }
 

@@ -196,6 +196,7 @@ func TestReviewOutcomesFollowRecoveryActions(t *testing.T) {
 	}{
 		"幂等重放":  {ports.ReferenceSeriesReviewAlreadyRecorded, application.SeriesReviewAlreadyOnRegister},
 		"同键异内容": {ports.ReferenceSeriesReviewConflict, application.SeriesReviewConflict},
+		"旧版被替代": {ports.ReferenceSeriesReviewSuperseded, application.SeriesReviewSuperseded},
 	} {
 		fixture.reviews.outcome = registered.outcome
 		if outcome, err := fixture.handler.Handle(context.Background(), reviewCommand("SYN-REVIEWER", "v1", domain.SeriesReviewApproved)); err != nil || outcome != registered.want {

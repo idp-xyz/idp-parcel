@@ -161,8 +161,8 @@ export function withdrawalReason(raw: string): string | null {
 }
 
 /** 草稿列表的状态筛选。null 是全部，不往读口发 status。 */
-export function draftListConditions(status: string | null): CatalogueConditions {
-  return { filters: { status: status === null ? [] : [status] } };
+export function draftListConditions(status: string | null, planId = ''): CatalogueConditions {
+  return { filters: { status: status === null ? [] : [status] }, ...(planId === '' ? {} : { q: planId }) };
 }
 
 /** 两口的载荷只有草稿引用；租户与批准者在操作者信封里，这里不放任何身份格。 */

@@ -8,6 +8,7 @@
 import { wallTimeToRfc3339 } from '../moment';
 import { priceDirectionLabels } from '../../vocabulary/price-card';
 import type { EstimatePayload, PriceCardRecord } from './api';
+import { priceCardStatus, priceCardStatusLabel } from './price-card-content';
 import { declaresServiceProducts, estimateWithoutProductNote, estimateWithProductNote } from './service-products';
 
 export interface EstimateDraft {
@@ -67,15 +68,44 @@ export function namedCardOf(card: string): { id: string; version: string } | nul
   return { id: card.slice(0, at), version: card.slice(at + 1) };
 }
 
-/** 可指名的价卡：已退役的不列（不再参与任何选卡），其余按标识与版本排。标签写方向与范围，同名不同版也分得清。 */
-export function estimateCardOptions(cards: readonly PriceCardRecord[]): { value: string; label: string }[] {
-  return cards
-    .filter((card) => card.retiredAt === undefined)
-    .map((card) => ({
-      value: `${card.planId}@${card.planVersion}`,
-      label: `${card.planId} · 版本 ${card.planVersion} · ${priceDirectionLabels[card.direction] ?? card.direction} · ${card.scope}`,
-    }))
-    .sort((left, right) => left.value.localeCompare(right.value));
+export interface EstimateCardOption {
+  value: string;
+  label: string;
+}
+
+/**
+ * 可指名的价卡，按标识与版本排，已退役的不列（不再参与任何选卡）。现在用不上的几版——已被新版接替、已过期、还没到日子——另放一组并写明
+ * 状态：核对以前或以后的价格时要选它们，但混在一起会让人拿停用的那一版报价。
+ */
+export function estimateCardOptions(cards: readonly PriceCardRecord[], now: Date): { inForce: EstimateCardOption[]; others: EstimateCardOption[] } {
+  const inForce: EstimateCardOption[] = [];
+  const others: EstimateCardOption[] = [];
+  for (const card of cards) {
+    const status = priceCardStatus(card, now);
+    if (status === 'RETIRED') continue;
+    const value = `${card.planId}@${card.planVersion}`;
+    const label = `${card.planId} · 版本 ${card.planVersion} · ${priceDirectionLabels[card.direction] ?? card.direction} · ${card.scope}`;
+    if (status === 'IN_FORCE') inForce.push({ value, label });
+    else others.push({ value, label: `${label} · ${priceCardStatusLabel(status).label}` });
+  }
+  const byValue = (left: EstimateCardOption, right: EstimateCardOption) => left.value.localeCompare(right.value);
+  return { inForce: inForce.sort(byValue), others: others.sort(byValue) };
+}
+
+/**
+ * 标 * 的几格里还空着哪些，照表单次序。空着时试算只会换回同一张缺项清单，所以在按钮旁直接说，不让人多按一次。哪张卡另外还要分区、
+ * 邮编或地址性质，仍由服务端逐卡答。
+ */
+export function estimateMissingFields(draft: EstimateDraft): string[] {
+  const missing: string[] = [];
+  if (namedCardOf(draft.card) === null) {
+    if (!filled(draft.scope)) missing.push('适用范围');
+    if (!filled(draft.direction)) missing.push('价格方向');
+  }
+  if (!filled(draft.basisAt)) missing.push('按哪个时间计价');
+  if (!filled(draft.weightValue)) missing.push('实重');
+  else if (!filled(draft.weightUnit)) missing.push('实重的单位');
+  return missing;
 }
 
 /** 草稿 → 载荷。时刻换不出来时该键缺席，由 estimateLocalProblems 在送之前拦；可缺的格留空即缺席。 */
@@ -114,10 +144,10 @@ export function estimateLocalProblems(draft: EstimateDraft, timeZone: string): P
   }
   const sides = [draft.length, draft.width, draft.height, draft.lengthUnit];
   if (sides.some(filled) && !sides.every(filled)) {
-    problems.dimensions = '尺寸要三边与单位一起填，或都不填';
+    problems.dimensions = '长、宽、高和单位要一起填，或都不填';
   }
   if (filled(draft.origin) !== filled(draft.destination)) {
-    problems.postalRoute = '邮编路线要始发与目的一起填，或都不填';
+    problems.postalRoute = '始发和目的邮编要一起填，或都不填';
   }
   return problems;
 }

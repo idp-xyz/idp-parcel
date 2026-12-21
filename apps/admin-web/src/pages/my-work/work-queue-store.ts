@@ -3,7 +3,7 @@ import { queryClient } from '../../query/client';
 import { currentTenantKey, useTenantKey } from '../use-operator-binding';
 import { useEffect, useMemo, useState } from 'react';
 import { currentOperatorId } from '../../auth/oidc';
-import { mayMakeDecision, mayWriteRegistry, type HeldGrants } from '../operator-grants';
+import { mayCallEntry, mayMakeDecision, mayWriteRegistry, type HeldGrants } from '../operator-grants';
 import { useHeldGrants } from '../use-operator-grants';
 import { forgetSharedAnswers, loadOutgoing, workQueues, type OutgoingItem, type WorkQueueSpec } from './work-queue-registry';
 import { queueIsMine, type DutyStanding, type QueueDuty, type QueueReading } from './work-queues';
@@ -77,7 +77,11 @@ export function useWorkQueueSnapshot(): WorkQueueSnapshot {
 }
 
 export function dutyStandingOf(held: HeldGrants | undefined): DutyStanding {
-  return { mayMakeDecision: (decision) => mayMakeDecision(held, decision), mayWriteRegistry: mayWriteRegistry(held) };
+  return {
+    mayMakeDecision: (decision) => mayMakeDecision(held, decision),
+    mayWriteRegistry: mayWriteRegistry(held),
+    mayCallEntry: (endpoint) => mayCallEntry(held, endpoint),
+  };
 }
 
 export function useDutyStanding(): { held: HeldGrants | undefined; standing: DutyStanding; isMine: (duty: QueueDuty) => boolean } {

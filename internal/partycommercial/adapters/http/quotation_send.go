@@ -5,18 +5,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
-	"strconv"
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/partycommercial/application"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 )
 
 // 报价发出的在线口。写面与参与方登记写面同一张面。载荷不收租户、发出人、时刻或报价号：
 // 租户与发出人取认证信封，时刻取服务端时钟，报价号由服务端签发。
-// 读面只报发出事实，并写明送达不在这里记。再下载是读，不新增记录。
+// 列表的状态与详情一样在读的时候派生。送达不在这里记。再下载是读，不新增记录。
 
 type QuotationSendIntake interface {
 	IntakeQuotationSend(ctx context.Context, request *http.Request, now time.Time) (application.SendQuotationCommand, error)
@@ -170,17 +169,21 @@ func writeQuotationSendAnswer(response http.ResponseWriter, result application.S
 }
 
 type QuotationSendReader interface {
-	List(ctx context.Context, tenant domain.TenantID, limit int, cursor ports.QuotationSendCursor) (application.QuotationSendList, error)
-	Get(ctx context.Context, tenant domain.TenantID, id domain.QuotationID) (application.QuotationSendDetail, error)
+	List(ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query, now time.Time) (application.QuotationSendList, error)
 }
 
 var _ QuotationSendReader = (*application.QueryQuotationSendsHandler)(nil)
 
-func NewQueryQuotationSendsEndpoint(intake CommercialCatalogueIntake, reader QuotationSendReader) http.Handler {
+// NewQueryQuotationSendsEndpoint 列出发出记录，每条带此刻的读法。查询参数按 ports.QuotationSendPages 解码。
+func NewQueryQuotationSendsEndpoint(intake CommercialCatalogueIntake, reader QuotationSendReader, now func() time.Time) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodGet {
 			response.Header().Set("Allow", http.MethodGet)
 			writeProblem(response, http.StatusMethodNotAllowed, codeMethodNotAllowed)
+			return
+		}
+		if now == nil {
+			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
 		}
 		query, err := intake.IntakeCatalogueQuery(request.Context(), request)
@@ -188,25 +191,40 @@ func NewQueryQuotationSendsEndpoint(intake CommercialCatalogueIntake, reader Quo
 			writeCatalogueIntakeProblem(response, err)
 			return
 		}
-		limit, cursor, err := decodeQuotationListQuery(request)
+		pageQuery, err := ports.QuotationSendPages.DecodeRaw(request.URL.RawQuery)
 		if err != nil {
-			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
+			writePageQueryProblem(response, err)
 			return
 		}
-		list, err := reader.List(request.Context(), query.Scope.Tenant(), limit, cursor)
+		if pageQuery.PageSize > 0 {
+			query.Limit = pageQuery.PageSize
+		}
+		asOf := now().UTC()
+		list, err := reader.List(request.Context(), query.Scope.Tenant(), query.Limit, pageQuery, asOf)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
 		}
-		items := make([]quotationSendBody, 0, len(list.Sends))
-		for _, send := range list.Sends {
-			items = append(items, quotationSendBodyOf(send))
+		items := make([]quotationListItem, 0, len(list.Rows))
+		for _, row := range list.Rows {
+			if row.Reading.Status.String() == "" {
+				writeProblem(response, http.StatusInternalServerError, codeUnnamedOutcome)
+				return
+			}
+			item := quotationListItem{
+				quotationSendBody: quotationSendBodyOf(row.Send), Reading: row.Reading.Status.String(),
+				ReferencedDraftWithdrawn: row.Reading.ReferencedDraftWithdrawn,
+			}
+			if row.HasReply {
+				reply := quotationReplyBodyOf(row.Reply)
+				item.Reply = &reply
+			}
+			items = append(items, item)
 		}
-		answer := quotationSendListAnswer{Outcome: "QUOTATION_SENDS", DeliveryNote: list.DeliveryNote, Items: items}
-		if list.HasNext {
-			answer.Next = &quotationSendCursorBody{SentAt: rfc3339(list.Next.SentAt), QuotationID: list.Next.ID.String()}
-		}
-		writeJSON(response, http.StatusOK, answer)
+		writeJSON(response, http.StatusOK, quotationSendListAnswer{
+			Outcome: "QUOTATION_SENDS", DeliveryNote: list.DeliveryNote, AsOf: rfc3339(asOf),
+			Items: items, Page: list.Page(query.Limit), Facets: list.Facets,
+		})
 	})
 }
 
@@ -253,6 +271,7 @@ func NewQueryQuotationSendEndpoint(intake CommercialCatalogueIntake, reader Quot
 			ReferencedDraftWithdrawn: detail.ReferencedDraftWithdrawn,
 			PriceOnRegister:          detail.Effectiveness.PriceOnRegister,
 			SelectsNow:               detail.Effectiveness.SelectsNow,
+			PricingScope:             detail.Effectiveness.Scope,
 			ScopeNamed:               detail.Effectiveness.ScopeNamed,
 			PublicationRequirement:   detail.Effectiveness.Requirement.String(),
 			ValidAcceptance:          detail.Effectiveness.ValidAcceptance,
@@ -317,51 +336,6 @@ func NewExportQuotationEndpoint(intake CommercialCatalogueIntake, exporter Quota
 	})
 }
 
-func decodeQuotationListQuery(request *http.Request) (int, ports.QuotationSendCursor, error) {
-	values, err := url.ParseQuery(request.URL.RawQuery)
-	if err != nil {
-		return 0, ports.QuotationSendCursor{}, err
-	}
-	for key := range values {
-		switch key {
-		case "limit", "sentAt", "quotationId":
-		default:
-			return 0, ports.QuotationSendCursor{}, fmt.Errorf("unknown query parameter %s", key)
-		}
-	}
-	limit := 50
-	if raw, present := values["limit"]; present {
-		if len(raw) != 1 {
-			return 0, ports.QuotationSendCursor{}, fmt.Errorf("limit")
-		}
-		parsed, convErr := strconv.Atoi(raw[0])
-		if convErr != nil || parsed < 1 || parsed > 100 {
-			return 0, ports.QuotationSendCursor{}, fmt.Errorf("limit")
-		}
-		limit = parsed
-	}
-	_, hasSent := values["sentAt"]
-	_, hasID := values["quotationId"]
-	if hasSent != hasID {
-		return 0, ports.QuotationSendCursor{}, fmt.Errorf("cursor")
-	}
-	if !hasSent {
-		return limit, ports.QuotationSendCursor{}, nil
-	}
-	if len(values["sentAt"]) != 1 || len(values["quotationId"]) != 1 {
-		return 0, ports.QuotationSendCursor{}, fmt.Errorf("cursor")
-	}
-	sentAt, err := time.Parse(time.RFC3339, values["sentAt"][0])
-	if err != nil {
-		return 0, ports.QuotationSendCursor{}, err
-	}
-	id, err := domain.NewQuotationID(values["quotationId"][0])
-	if err != nil {
-		return 0, ports.QuotationSendCursor{}, err
-	}
-	return limit, ports.QuotationSendCursor{SentAt: sentAt.UTC(), ID: id}, nil
-}
-
 type quotationSendAnswer struct {
 	Outcome          string `json:"outcome"`
 	Conclusion       string `json:"conclusion,omitempty"`
@@ -376,10 +350,20 @@ type quotationSendAnswer struct {
 }
 
 type quotationSendListAnswer struct {
-	Outcome      string                   `json:"outcome"`
-	DeliveryNote string                   `json:"deliveryNote"`
-	Items        []quotationSendBody      `json:"items"`
-	Next         *quotationSendCursorBody `json:"next,omitempty"`
+	Outcome      string `json:"outcome"`
+	DeliveryNote string `json:"deliveryNote"`
+	// AsOf 是派生这一页各行状态用的服务端时刻。
+	AsOf   string               `json:"asOf"`
+	Items  []quotationListItem  `json:"items"`
+	Page   cataloguepage.Page   `json:"page"`
+	Facets cataloguepage.Facets `json:"facets,omitempty"`
+}
+
+type quotationListItem struct {
+	quotationSendBody
+	Reading                  string              `json:"reading"`
+	ReferencedDraftWithdrawn bool                `json:"referencedDraftWithdrawn,omitempty"`
+	Reply                    *quotationReplyBody `json:"reply,omitempty"`
 }
 
 type quotationSendDetailAnswer struct {
@@ -393,16 +377,12 @@ type quotationSendDetailAnswer struct {
 	Reply                    *quotationReplyBody `json:"reply,omitempty"`
 	PriceOnRegister          bool                `json:"priceOnRegister,omitempty"`
 	SelectsNow               bool                `json:"selectsNow,omitempty"`
+	PricingScope             string              `json:"pricingScope,omitempty"`
 	ScopeNamed               bool                `json:"scopeNamed,omitempty"`
 	PublicationRequirement   string              `json:"publicationRequirement,omitempty"`
 	ValidAcceptance          bool                `json:"validAcceptance,omitempty"`
 	RecordedPublicationBasis bool                `json:"recordedPublicationBasis,omitempty"`
 	EffectivenessNextStep    string              `json:"effectivenessNextStep,omitempty"`
-}
-
-type quotationSendCursorBody struct {
-	SentAt      string `json:"sentAt"`
-	QuotationID string `json:"quotationId"`
 }
 
 type quotationSendBody struct {

@@ -142,9 +142,9 @@ func TestCoverageTellsAnOpenEndedVersionFromABoundedOne(t *testing.T) {
 	}
 }
 
-// TestCoverageSeparatesWaitingForAReviewerFromWaitingForTheRegistrant 证两笔欠账不折成
-// 一格：一条复核都没有的版本等的是复核人，复核过但至今未通过的等的是登记方去更正。
-// 折成一个「未通过数」会让两种续办动作在页面上长同一张脸。
+// TestCoverageSeparatesWaitingForAReviewerFromWaitingForTheRegistrant 证两笔欠账不折成一格：一条复核都没有的版本等的是
+// 复核人，被退回、之后没再登过的等的是登记方去更正。退回之后又登了新版本，更正已经在路上，只剩等复核这一笔；
+// 有版本在等复核时，也就不算「该有人来登」。
 func TestCoverageSeparatesWaitingForAReviewerFromWaitingForTheRegistrant(t *testing.T) {
 	versions, reviews, coverage, transactor := newSeriesCoverage(t)
 	ctx := t.Context()
@@ -155,22 +155,34 @@ func TestCoverageSeparatesWaitingForAReviewerFromWaitingForTheRegistrant(t *test
 	untouched := fuelRegistration(t, "tenant-a", "SYN-PRC-FUEL-DEBTS", "v3")
 	registerSeries(t, versions, transactor, ctx, approved)
 	registerSeries(t, versions, transactor, ctx, returned)
-	registerSeries(t, versions, transactor, ctx, untouched)
 	recordReview(t, reviews, transactor, ctx,
 		seriesReview(t, approved, "SYN-PRC-SERIES-REVIEWER", reviewAtOne, domain.SeriesReviewApproved))
 	recordReview(t, reviews, transactor, ctx,
 		seriesReview(t, returned, "SYN-PRC-SERIES-REVIEWER", reviewAtTwo, domain.SeriesReviewReturned))
+	debts := func() ports.ReferenceSeriesCoverageRow {
+		t.Helper()
+		rows, err := rowsOf(coverage.ListReferenceSeriesCoverage(ctx, tenant, reviewAtThree, 10, firstPage(t, ports.ReferenceSeriesCoveragePages)))
+		if err != nil {
+			t.Fatalf("取覆盖列面：%v", err)
+		}
+		return coverageOf(t, rows, "SYN-PRC-FUEL-DEBTS")
+	}
 
-	rows, err := rowsOf(coverage.ListReferenceSeriesCoverage(ctx, tenant, reviewAtThree, 10, firstPage(t, ports.ReferenceSeriesCoveragePages)))
-	if err != nil {
-		t.Fatalf("取覆盖列面：%v", err)
+	waiting := debts()
+	if waiting.ReturnedVersionCount != 1 || waiting.UnreviewedVersionCount != 0 {
+		t.Fatalf("退回之后没再登 = 待更正 %d、待复核 %d，想要 1、0", waiting.ReturnedVersionCount, waiting.UnreviewedVersionCount)
 	}
-	row := coverageOf(t, rows, "SYN-PRC-FUEL-DEBTS")
-	if row.UnreviewedVersionCount != 1 {
-		t.Fatalf("未复核版本数 = %d，想要 1（v3 一条复核都没有）", row.UnreviewedVersionCount)
+	if !waiting.NeedsRegistration || waiting.NeedsRegistrationSince == nil || !waiting.NeedsRegistrationSince.Equal(reviewAtTwo) {
+		t.Fatalf("该登 = %v 自 %v，想要自退回那一刻", waiting.NeedsRegistration, waiting.NeedsRegistrationSince)
 	}
-	if row.ReturnedVersionCount != 1 {
-		t.Fatalf("退回未通过版本数 = %d，想要 1（v2 复核过但没通过）", row.ReturnedVersionCount)
+
+	registerSeries(t, versions, transactor, ctx, untouched)
+	row := debts()
+	if row.UnreviewedVersionCount != 1 || row.WaitingReviewSince == nil {
+		t.Fatalf("未复核版本数 = %d 自 %v，想要 1（v3 一条复核都没有）", row.UnreviewedVersionCount, row.WaitingReviewSince)
+	}
+	if row.ReturnedVersionCount != 0 || row.NeedsRegistration {
+		t.Fatalf("登了 v3 还说待更正 %d、该登 %v", row.ReturnedVersionCount, row.NeedsRegistration)
 	}
 	if !row.HasInForceVersion || row.InForceVersion != "v1" {
 		t.Fatalf("在用 = %q，想要 v1——退回不进在用", row.InForceVersion)
@@ -286,5 +298,26 @@ func TestCoverageRefusesAMissingMomentOrPageSize(t *testing.T) {
 	}
 	if _, err := coverage.ListReferenceSeriesCoverage(ctx, tenant, reviewAtTwo, 0, everything); err == nil {
 		t.Fatal("零页大小被接受")
+	}
+}
+
+// TestCoverageDoesNotAskForAReviewOfASupersededVersion 证比在用那版登记得早、一直没人复核的版本不再算欠账：
+// 在用按复核先后挑，此时再通过它，旧数值会顶掉在用的。
+func TestCoverageDoesNotAskForAReviewOfASupersededVersion(t *testing.T) {
+	versions, reviews, coverage, transactor := newSeriesCoverage(t)
+	ctx := t.Context()
+	tenant := evaluationValue(t, domain.NewTenantID, "tenant-a")
+	skipped := fuelRegistration(t, "tenant-a", "SYN-PRC-FUEL-SKIPPED", "v1")
+	approved := fuelRegistration(t, "tenant-a", "SYN-PRC-FUEL-SKIPPED", "v2")
+	registerSeries(t, versions, transactor, ctx, skipped)
+	registerSeries(t, versions, transactor, ctx, approved)
+	recordReview(t, reviews, transactor, ctx,
+		seriesReview(t, approved, "SYN-PRC-SERIES-REVIEWER", reviewAtOne, domain.SeriesReviewApproved))
+	rows, err := rowsOf(coverage.ListReferenceSeriesCoverage(ctx, tenant, reviewAtTwo, 10, firstPage(t, ports.ReferenceSeriesCoveragePages)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row := coverageOf(t, rows, "SYN-PRC-FUEL-SKIPPED"); row.UnreviewedVersionCount != 0 || row.WaitingReviewSince != nil {
+		t.Fatalf("被替代的 v1 还算待复核：%d 自 %v", row.UnreviewedVersionCount, row.WaitingReviewSince)
 	}
 }

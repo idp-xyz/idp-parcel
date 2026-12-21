@@ -26,6 +26,8 @@ import {
   readingOf,
   recoveryTally,
   segmentAwaitingClosureTally,
+  seriesRegistrationTally,
+  seriesReviewTally,
   standingSentence,
   waitIsLowerBound,
   waitText,
@@ -229,12 +231,15 @@ test('最久的一件与「至少」', () => {
 
 // Covers: 归谁办看授予——持队列要的运营决定之一，或队列要登记册配置写而他有。
 test('队列归不归这个人办', () => {
-  const holds = (...decisions: string[]) => ({ mayMakeDecision: (decision: string) => decisions.includes(decision), mayWriteRegistry: false });
+  const holds = (...decisions: string[]) => ({ mayMakeDecision: (decision: string) => decisions.includes(decision), mayWriteRegistry: false, mayCallEntry: () => false });
   ok(queueIsMine({ decisions: ['A', 'B'] }, holds('B')));
   ok(!queueIsMine({ decisions: ['A', 'B'] }, holds('C')));
   ok(!queueIsMine({ registryWrite: true }, holds('A')));
-  ok(queueIsMine({ registryWrite: true }, { mayMakeDecision: () => false, mayWriteRegistry: true }));
-  ok(!queueIsMine({}, { mayMakeDecision: () => true, mayWriteRegistry: false }));
+  ok(queueIsMine({ registryWrite: true }, { mayMakeDecision: () => false, mayWriteRegistry: true, mayCallEntry: () => false }));
+  ok(!queueIsMine({}, { mayMakeDecision: () => true, mayWriteRegistry: false, mayCallEntry: () => true }));
+  const reviews = { mayMakeDecision: () => false, mayWriteRegistry: false, mayCallEntry: (endpoint: string) => endpoint === '/pricing-reference-series-reviews' };
+  ok(queueIsMine({ entry: '/pricing-reference-series-reviews' }, reviews));
+  ok(!queueIsMine({ entry: '/pricing-reference-series-registrations' }, reviews));
 });
 
 // Covers: 索赔从客户提出算起；补充期限已过的从过期那一刻算起，读口不按期限排，件数多过一页时最久的一件只能说「至少」。
@@ -283,4 +288,16 @@ test('分组与页头那一句', () => {
     '读到的队列里没有在等你处理的事，另有 1 支队列没读到',
   );
   equal(standingSentence(groupedQueues([{ spec: 'a', reading: counted(2, [1]) }, { spec: 'l', reading: { kind: 'loading' } }], now), now), '正在看有什么在等你处理…');
+});
+
+// Covers: 等复核按版本数、该登的按序列数；读口不给总数，一页没装下时只说「至少」。
+test('汇率与费率的两支队列', () => {
+  const series = [
+    { unreviewedVersionCount: 2, waitingReviewSince: ago(5), needsRegistration: false },
+    { unreviewedVersionCount: 0, needsRegistration: true, needsRegistrationSince: ago(48) },
+    { unreviewedVersionCount: 0 },
+  ];
+  deepEqual(seriesReviewTally({ series, page: { next: null } }), { total: 2, since: [ago(5)], oldestInHand: true });
+  deepEqual(seriesRegistrationTally({ series, page: { next: null } }), { total: 1, since: [ago(48)], oldestInHand: true });
+  deepEqual(seriesRegistrationTally({ series, page: { next: 'cursor' } }), { total: 1, since: [ago(48)], atLeast: true });
 });

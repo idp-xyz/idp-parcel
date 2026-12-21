@@ -6,7 +6,7 @@ import (
 
 	commercialapp "go.idp.xyz/idp-parcel/internal/partycommercial/application"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
-	"go.idp.xyz/idp-parcel/internal/partycommercial/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 )
 
 func init() {
@@ -28,12 +28,8 @@ func (unwiredQuotationSend) Handle(context.Context, commercialapp.SendQuotationC
 
 type unwiredQuotationSendQuery struct{}
 
-func (unwiredQuotationSendQuery) List(context.Context, domain.TenantID, int, ports.QuotationSendCursor) (commercialapp.QuotationSendList, error) {
+func (unwiredQuotationSendQuery) List(context.Context, domain.TenantID, int, cataloguepage.Query, time.Time) (commercialapp.QuotationSendList, error) {
 	return commercialapp.QuotationSendList{}, errOrchestrationNotWired
-}
-
-func (unwiredQuotationSendQuery) Get(context.Context, domain.TenantID, domain.QuotationID) (commercialapp.QuotationSendDetail, error) {
-	return commercialapp.QuotationSendDetail{}, errOrchestrationNotWired
 }
 
 type unwiredQuotationReply struct{}

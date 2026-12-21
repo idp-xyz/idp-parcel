@@ -521,13 +521,14 @@ func referenceCatalogueReviewExitCode(outcome application.ReviewReferenceCatalog
 	}
 }
 
-// referenceSeriesReviewExitCode：版本不在册、须换人、复核职责规则未配置与复核者不合格都是治理答案——什么都没被写、
+// referenceSeriesReviewExitCode：版本不在册、旧版已被替代、须换人、复核职责规则未配置与复核者不合格都是治理答案——什么都没被写、
 // 也不是本工具用错了，操作者拿答案去登记、换人、先登规则，或改走操作者面带着授予复核。
 func referenceSeriesReviewExitCode(outcome application.ReviewReferenceSeriesOutcome) int {
 	switch outcome {
 	case application.SeriesReviewRecorded, application.SeriesReviewAlreadyOnRegister:
 		return exitRegistered
-	case application.SeriesReviewConflict, application.SeriesReviewVersionUnknown, application.SeriesReviewNeedsAnotherReviewer,
+	case application.SeriesReviewConflict, application.SeriesReviewVersionUnknown, application.SeriesReviewSuperseded,
+		application.SeriesReviewNeedsAnotherReviewer,
 		application.SeriesReviewNotConfigured, application.SeriesReviewReviewerNotQualified:
 		return exitGovernance
 	case application.SeriesReviewNotAccepted:

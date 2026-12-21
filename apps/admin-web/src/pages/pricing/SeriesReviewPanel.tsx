@@ -9,9 +9,11 @@ import { useOperatorNames } from '../operator-access/use-operator-names';
 import {
   reviewReferenceSeries,
   seriesReviewOutcomeLabels,
+  type ReferenceSeriesRecord,
   type SeriesReviewRequest,
 } from './api';
-import { problemNote } from './presentation';
+import { evidenceGradeLabels, labelOf, problemNote, seriesKindLabels } from './presentation';
+import { againstText, periodMomentText, readPeriods, seriesValueText, valueCaution, valueChangeText } from './series-values';
 
 /**
  * 序列版本复核的行动作面板（ADR-0099 决定二；票 pricing-reference-series-operations/04
@@ -31,26 +33,30 @@ import { problemNote } from './presentation';
  * 不是一回事。
  *
  * 复核时刻同样不在表单上：复核就是复核责任方此刻作出的确认，时刻取服务端时钟。
+ *
+ * **要核对的数值就摆在面板里**，连同与上一期、与对照版本的差：复核的人对着来源公告逐期看，不必再去别处找这一版登了什么。
  */
-export interface SeriesReviewTarget {
-  seriesId: string;
-  seriesVersion: string;
-  /** 登记责任方，只用于在面板上提示复核职责规则——不随请求送出。 */
-  registrant: string;
-}
 
 type PanelState =
   | { kind: 'idle' }
   | { kind: 'submitting' }
   | { kind: 'answered'; answer: ApiResult<RegistrationResponseBody> };
 
+/** 这一版不用再复核了：记下了，或之后登记的版本已先通过。两种都要让列表重读一遍。 */
+function settlesReview(answer: ApiResult<RegistrationResponseBody>): boolean {
+  return answer.kind === 'outcome' && (answer.body.outcome === 'RECORDED' || answer.body.outcome === 'SUPERSEDED');
+}
+
 export function SeriesReviewPanel({
   target,
+  base,
   onReviewed,
   onClose,
 }: {
-  target: SeriesReviewTarget;
-  /** 复核落册后回调（目录页借它重取目录与摘要条：行上的复核状态与在用版本都跟着变）。 */
+  target: ReferenceSeriesRecord;
+  /** 对照版本：更正的是被更正的那一版，其余是它之前最近通过的那一版；第一版没有。 */
+  base?: ReferenceSeriesRecord;
+  /** 复核落册后回调（目录页借它重取各版本与现行数值：行上的复核状态与在用版本都跟着变）。 */
   onReviewed?: () => void;
   onClose: () => void;
 }) {
@@ -63,6 +69,8 @@ export function SeriesReviewPanel({
   // 本地拦住空依据不是替服务端判断，是不把一个必然被拒的请求送上去——那个 400/拒绝会与
   // 治理答案挤在同一格里，而两者的续办动作不同。
   const ready = decision !== null && basis.trim() !== '';
+  // 记下之后、或这一版已被新版替代之后收起提交键：再按一次只会得到同一句。
+  const recorded = state.kind === 'answered' && settlesReview(state.answer);
 
   const send = () => {
     if (decision === null) return;
@@ -74,7 +82,7 @@ export function SeriesReviewPanel({
       basis: basis.trim(),
     }).then((answer) => {
       setState({ kind: 'answered', answer });
-      if (answer.kind === 'outcome' && answer.body.outcome === 'RECORDED') onReviewed?.();
+      if (settlesReview(answer)) onReviewed?.();
     });
   };
 
@@ -83,18 +91,28 @@ export function SeriesReviewPanel({
       <CardHeader>
         <CardTitle>
           复核 <span className="font-mono type-value">{target.seriesId}</span>
-          <span className="type-value text-idpxyz-textMuted"> 版本 {target.seriesVersion}</span>
+          <span className="type-value text-idpxyz-textMuted">
+            {' '}
+            {labelOf(seriesKindLabels, target.kind)} · 版本 {target.seriesVersion}
+          </span>
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {/* 复核责任方与授予由接入渠道给，表单不收也不送——从浏览器收一个上去就是自报身份（ADR-0262 决定一）。 */}
-        <p className="type-body leading-4 text-idpxyz-textMuted">
-          核对这一版的每期数值与外部来源公布的是否一致。通过后，这一版从现在起参与计价；退回后，登记人要更正再登一版。
-          复核只是另记一条结论，原来登记的数值不会被改。
+        <p className="type-body leading-5 text-idpxyz-textMuted">
+          逐期核对下面的数值与来源 <span className="font-mono">{target.sourceIdentifier}</span> 公布的是否一致。通过后，这一版从现在起参与计价；
+          退回后，登记人要更正再登一版。
           <br />
-          这一版的登记人是 <span className="font-mono">{operatorLabel(target.registrant, names)}</span>。贵公司如果规定登记人不能自己复核，
-          请换一位同事来做。
+          登记人 {operatorLabel(target.registrant, names)}，{periodMomentText(target.registeredAt)} 登记，
+          {labelOf(evidenceGradeLabels, target.evidenceGrade)}。贵公司如果规定登记人不能自己复核，请换一位同事来做。
         </p>
+        {target.correctionBasis ? (
+          <p className="type-body leading-5 text-idpxyz-text">
+            更正 {target.priorVersion} 的理由：{target.correctionBasis}
+          </p>
+        ) : null}
+
+        <PeriodsToCheck target={target} base={base} />
 
         <div className="flex items-center gap-2">
           <span className="type-body leading-4 text-idpxyz-textMuted">结论</span>
@@ -125,17 +143,68 @@ export function SeriesReviewPanel({
             variant="default"
             className={primaryActionClass}
             onClick={send}
-            disabled={!ready || state.kind === 'submitting'}
+            disabled={!ready || state.kind === 'submitting' || recorded}
           >
             {state.kind === 'submitting' ? '提交中…' : '提交复核结论'}
           </Button>
           <Button variant="outline" onClick={onClose}>
-            收起
+            返回
           </Button>
           <ReviewAnswerNote state={state} />
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+/** 逐期列出要核对的数值。旧的几期多半没变，所以有对照版本时把新加的与改过的标出来，眼睛先落在那几行。 */
+function PeriodsToCheck({ target, base }: { target: ReferenceSeriesRecord; base?: ReferenceSeriesRecord }) {
+  const { rows, removed } = readPeriods(target.periods, base?.periods);
+  const cell = 'border-b border-idpxyz-border px-2 py-1.5 align-top';
+  const head = `${cell} text-left font-normal text-idpxyz-textMuted`;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full max-w-5xl type-body">
+        <thead>
+          <tr>
+            <th className={head}>从</th>
+            <th className={head}>到</th>
+            <th className={`${head} text-right`}>数值</th>
+            <th className={head}>比上一期</th>
+            {base ? <th className={head}>和 {base.seriesVersion} 比</th> : null}
+            <th className={head}>凭证编号</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const caution = valueCaution(target.kind, row.value, row.previousValue);
+            const touched = row.against !== undefined && row.against.kind !== 'SAME';
+            return (
+              <tr key={row.startsAt} className={touched ? 'bg-idpxyz-hover' : undefined}>
+                <td className={`${cell} whitespace-nowrap font-mono`}>{periodMomentText(row.startsAt)}</td>
+                <td className={`${cell} whitespace-nowrap font-mono`}>{row.endsAt ? periodMomentText(row.endsAt) : '没有止点'}</td>
+                <td className={`${cell} whitespace-nowrap text-right font-mono type-value text-idpxyz-textBright`}>
+                  {seriesValueText(target.kind, row.value, target.currency)}
+                </td>
+                <td className={cell}>
+                  {row.previousValue === undefined ? '第一期' : valueChangeText(target.kind, row.value, row.previousValue, target.currency)}
+                  {caution ? <span className="block text-idpxyz-danger">{caution}</span> : null}
+                </td>
+                {base ? <td className={cell}>{againstText(row, target.kind, target.currency)}</td> : null}
+                <td className={`${cell} break-all font-mono`}>{row.evidenceRef ?? '没填'}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {base && removed.length > 0 ? (
+        <p className="mt-2 type-body text-idpxyz-danger">
+          {base.seriesVersion} 里有、这一版没有的：
+          {removed.map((period) => `${periodMomentText(period.startsAt)} 起的 ${seriesValueText(target.kind, period.value, target.currency)}`).join('、')}
+          。这几期的计费会取不到数值。
+        </p>
+      ) : null}
+    </div>
   );
 }
 

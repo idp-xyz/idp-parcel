@@ -65,6 +65,15 @@ func (register *ReferenceSeriesReviews) Record(
 	if !exists {
 		return ports.ReferenceSeriesReviewVersionUnknown, nil
 	}
+	if review.Decision() == domain.SeriesReviewApproved {
+		superseded, err := supersededByLaterApproval(ctx, executor, review)
+		if err != nil {
+			return ports.ReferenceSeriesReviewOutcomeInvalid, fmt.Errorf("record series review: %w", err)
+		}
+		if superseded {
+			return ports.ReferenceSeriesReviewSuperseded, nil
+		}
+	}
 
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO parcel_pricing.reference_series_review
@@ -113,6 +122,37 @@ func (register *ReferenceSeriesReviews) Record(
 		return ports.ReferenceSeriesReviewConflict, nil
 	}
 	return ports.ReferenceSeriesReviewAlreadyRecorded, nil
+}
+
+// supersededByLaterApproval 说这条「通过」会不会让旧版顶掉已经通过的新版。同一条序列的通过先排队：两人同时各通过一版时，后写的
+// 那一位要看得到先写的。已在册的同一条复核不在此列，它照旧走重放比对。
+func supersededByLaterApproval(ctx context.Context, executor bentopg.Executor, review domain.SeriesReview) (bool, error) {
+	tenant, series := review.Tenant().String(), review.Reference().ID()
+	if _, err := executor.Exec(ctx,
+		`SELECT pg_advisory_xact_lock(hashtext('parcel_pricing.reference_series_review.approval'), hashtext($1 || chr(31) || $2))`,
+		tenant, series); err != nil {
+		return false, err
+	}
+	var superseded bool
+	err := executor.QueryRow(ctx,
+		`SELECT COALESCE((
+		          SELECT max(r.reviewed_at) < $4
+		            FROM parcel_pricing.reference_series_version target
+		            JOIN parcel_pricing.reference_series_version later
+		              ON later.tenant_id = target.tenant_id AND later.series_id = target.series_id
+		             AND later.registered_at > target.registered_at
+		            JOIN parcel_pricing.reference_series_review r
+		              ON r.tenant_id = later.tenant_id AND r.series_id = later.series_id
+		             AND r.series_version = later.series_version AND r.decision = $6
+		           WHERE target.tenant_id = $1 AND target.series_id = $2 AND target.series_version = $3), false)
+		    AND NOT EXISTS (
+		          SELECT 1 FROM parcel_pricing.reference_series_review
+		           WHERE tenant_id = $1 AND series_id = $2 AND series_version = $3
+		             AND reviewed_at = $4 AND reviewer = $5)`,
+		tenant, series, review.Reference().Version(), review.ReviewedAt().UTC(), review.Reviewer(),
+		domain.SeriesReviewApproved.String(),
+	).Scan(&superseded)
+	return superseded, err
 }
 
 // ResolveInForce 按（租户、种类、序列标识、评价形成时刻）解析在用版本。取这条序列的全部

@@ -273,6 +273,9 @@ func (catalogue *OperationsCatalogue) ListReferenceSeries(
 		}
 		row.ReferenceDigest = registration.Reference().Digest()
 		row.Periods = transcribeSeriesPeriods(registration)
+		if currency, declared := registration.Currency(); declared {
+			row.Currency = currency.String()
+		}
 		index[[2]string{row.SeriesID, row.SeriesVersion}] = len(series)
 		series = append(series, row)
 		seriesIDs = append(seriesIDs, row.SeriesID)
@@ -280,6 +283,9 @@ func (catalogue *OperationsCatalogue) ListReferenceSeries(
 	}
 	if len(series) > 0 {
 		if err := foldSeriesReviews(ctx, querier, tenant, seriesIDs, seriesVersions, series, index); err != nil {
+			return fail(err)
+		}
+		if err := foldLaterSeriesVersions(ctx, querier, tenant, seriesIDs, seriesVersions, series, index); err != nil {
 			return fail(err)
 		}
 	}
@@ -354,25 +360,74 @@ func foldSeriesReviews(
 	return rows.Err()
 }
 
+// foldLaterSeriesVersions 给本页每一版补上同一条序列之后登过的最新一版,与其中复核通过过的最新一版。先后按登记时刻。
+func foldLaterSeriesVersions(
+	ctx context.Context,
+	querier bentopg.Querier,
+	tenant domain.TenantID,
+	seriesIDs, seriesVersions []string,
+	series []ports.ReferenceSeriesCatalogueRow,
+	index map[[2]string]int,
+) error {
+	const later = `SELECT later.series_version
+		                 FROM parcel_pricing.reference_series_version later
+		                WHERE later.tenant_id = v.tenant_id AND later.series_id = v.series_id AND later.kind = v.kind
+		                  AND later.registered_at > v.registered_at`
+	rows, err := querier.Query(ctx,
+		`SELECT v.series_id, v.series_version,
+		        COALESCE((`+later+` ORDER BY later.registered_at DESC, later.series_version DESC LIMIT 1), ''),
+		        COALESCE((`+later+`
+		                  AND EXISTS (SELECT 1 FROM parcel_pricing.reference_series_review r
+		                               WHERE r.tenant_id = later.tenant_id AND r.series_id = later.series_id
+		                                 AND r.series_version = later.series_version AND r.decision = $4)
+		                ORDER BY later.registered_at DESC, later.series_version DESC LIMIT 1), '')
+		   FROM parcel_pricing.reference_series_version v
+		  WHERE v.tenant_id = $1
+		    AND (v.series_id, v.series_version) IN (SELECT * FROM unnest($2::text[], $3::text[]))`,
+		tenant.String(), seriesIDs, seriesVersions, domain.SeriesReviewApproved.String(),
+	)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var seriesID, seriesVersion, laterVersion, laterApproved string
+		if err := rows.Scan(&seriesID, &seriesVersion, &laterVersion, &laterApproved); err != nil {
+			return err
+		}
+		position, listed := index[[2]string{seriesID, seriesVersion}]
+		if !listed {
+			return fmt.Errorf("版本册答回了本页之外的版本 %s/%s", seriesID, seriesVersion)
+		}
+		series[position].LaterVersion = laterVersion
+		series[position].LaterApprovedVersion = laterApproved
+	}
+	return rows.Err()
+}
+
 // transcribeSeriesPeriods 把重建后的期次表逐期照实转写:无上界与缺凭证各以布尔说出「没有」,
 // 取值取规范十进制文本——它是读面,不折算不舍入。
 func transcribeSeriesPeriods(registration domain.ReferenceSeriesRegistration) []ports.ReferenceSeriesPeriodRow {
 	periods := registration.Periods()
 	transcribed := make([]ports.ReferenceSeriesPeriodRow, 0, len(periods))
 	for _, period := range periods {
-		row := ports.ReferenceSeriesPeriodRow{
-			StartsAt: period.StartsAt(),
-			Value:    period.Value().String(),
-		}
-		if endsAt, bounded := period.EndsAt(); bounded {
-			row.EndsAt = endsAt
-			row.HasEndsAt = true
-		}
-		if evidence, verifiable := period.Evidence(); verifiable {
-			row.EvidenceRef = evidence
-			row.HasEvidence = true
-		}
-		transcribed = append(transcribed, row)
+		transcribed = append(transcribed, transcribeSeriesPeriod(period))
 	}
 	return transcribed
+}
+
+func transcribeSeriesPeriod(period domain.SeriesPeriodValue) ports.ReferenceSeriesPeriodRow {
+	row := ports.ReferenceSeriesPeriodRow{
+		StartsAt: period.StartsAt(),
+		Value:    period.Value().String(),
+	}
+	if endsAt, bounded := period.EndsAt(); bounded {
+		row.EndsAt = endsAt
+		row.HasEndsAt = true
+	}
+	if evidence, verifiable := period.Evidence(); verifiable {
+		row.EvidenceRef = evidence
+		row.HasEvidence = true
+	}
+	return row
 }

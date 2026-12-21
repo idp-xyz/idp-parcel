@@ -34,6 +34,8 @@ import {
   recoveryTally,
   rerouteSuggestionTally,
   segmentAwaitingClosureTally,
+  seriesRegistrationTally,
+  seriesReviewTally,
   stalledAcceptanceTally,
   type QueueDuty,
   type QueueReading,
@@ -84,6 +86,8 @@ const proposals = () => once('stage-admission', async () => (await import('../go
 // 最久的一页，「最久的一件」才不是从最新的一页里挑出来的。缺省已是正序的册（待受理复核、卡关等）不必点名。
 const openDrafts = () =>
   once('pending-publications', async () => (await import('../party/publication-draft-api')).listOpenPublicationDrafts({ sort: 'submittedAt' }));
+
+const seriesValues = () => once('reference-series', async () => (await import('../pricing/api')).listReferenceSeriesCoverage({ pageSize: 200 }));
 
 const claimsAt = async (stage: ClaimStageCode) => {
   const api = await import('../visibility/case-api');
@@ -316,6 +320,22 @@ export const workQueues: readonly WorkQueueSpec[] = [
     waiting: '合同、价格等改动等批准或发布',
     registryWrite: true,
     load: async (me) => readingOf(await openDrafts(), (body) => publicationDraftTally(body, me)),
+  },
+  {
+    key: 'series-review',
+    page: 'reference-series',
+    part: '等复核',
+    waiting: '新登的汇率或费率等人复核；通过之前，计价还在用旧数值',
+    entry: '/pricing-reference-series-reviews',
+    load: async () => readingOf(await seriesValues(), seriesReviewTally),
+  },
+  {
+    key: 'series-registration',
+    page: 'reference-series',
+    part: '该登新一期',
+    waiting: '来源该公布新一期汇率或费率了还没登，或退回的那一版还没重登；计价还在用旧数值',
+    registryWrite: true,
+    load: async () => readingOf(await seriesValues(), seriesRegistrationTally),
   },
   {
     key: 'governance-proposals',

@@ -36,6 +36,7 @@ import {
   routeStrategyVerdict,
   settlementMomentVerdict,
   singleVersionVerdict,
+  seriesFreshnessVerdict,
   sourcingVerdict,
   statementVerdict,
   supplierPayableVerdict,
@@ -954,6 +955,13 @@ const steps: GoLiveStep[] = [
         page: 'reference-series',
         load: async () => (await import('../pricing/api')).listReferenceSeries({ ...firstPage, filters: { kind: ['EXCHANGE_RATE'] } }),
         judge: (body) => atLeastOne(body.series, body.page, '条'),
+      }),
+      check({
+        label: '汇率与费率都没过期',
+        page: 'reference-series',
+        optional: true,
+        load: async () => (await import('../pricing/api')).listReferenceSeriesCoverage(allRows),
+        judge: (body) => seriesFreshnessVerdict(body.series),
       }),
       check({
         label: '至少一张售价卡已发布',

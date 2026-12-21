@@ -3,7 +3,7 @@ import { deepEqual, equal, match, ok } from 'node:assert/strict';
 import { pendingEvaluationsCellOf, pendingEvaluationsNote } from './pending-evaluations';
 
 // 本文件钉的是**「没问到」与「真零」不得折成同一个 0**（票 05 MCP-4 那条 Comment 的理由）：
-// 摘要条上一个 0 会被读成「今天没有评价被挂起」，而 403 / 故障 / 未回来时它其实是「今天没问到」。
+// 那一句里一个 0 会被读成「今天没有评价被挂起」，而 403 / 故障 / 未回来时它其实是「今天没问到」。
 
 const asOf = '2026-09-04T00:00:00Z';
 

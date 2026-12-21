@@ -3,33 +3,34 @@ package application
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 )
 
-// 发出记录的读面只报发出事实。送达不在这里记，也不派生待答复、已过期或已接受。
+// 发出记录的列表与再导出。状态在读的时候派生，不另存；送达不在这里记。
 // 再导出按记录上的摘要重新投影，不插行。
 
 const quotationDeliveryNote = "送达不在这里记。"
 
-// QueryQuotationSendsHandler 列出或读取一条发出记录。
+// QueryQuotationSendsHandler 列出发出记录。单条的读法归 ReadQuotationHandler。
 type QueryQuotationSendsHandler struct {
-	store ports.QuotationSendStore
+	store     ports.QuotationSendStore
+	withdrawn ports.WithdrawnQuotedDrafts
 }
 
-func NewQueryQuotationSendsHandler(store ports.QuotationSendStore) (*QueryQuotationSendsHandler, error) {
-	if store == nil {
-		return nil, fmt.Errorf("party commercial: quotation read needs the send store")
+func NewQueryQuotationSendsHandler(store ports.QuotationSendStore, withdrawn ports.WithdrawnQuotedDrafts) (*QueryQuotationSendsHandler, error) {
+	if store == nil || withdrawn == nil {
+		return nil, fmt.Errorf("party commercial: quotation list needs the send store and the withdrawn draft reader")
 	}
-	return &QueryQuotationSendsHandler{store: store}, nil
+	return &QueryQuotationSendsHandler{store: store, withdrawn: withdrawn}, nil
 }
 
-// QuotationSendList 是一页发出事实。
+// QuotationSendList 是一页发出记录与各状态的条数。
 type QuotationSendList struct {
-	Sends        []domain.QuotationSend
-	Next         ports.QuotationSendCursor
-	HasNext      bool
+	cataloguepage.Result[ports.QuotationSendRow]
 	DeliveryNote string
 }
 
@@ -37,41 +38,23 @@ func (handler *QueryQuotationSendsHandler) List(
 	ctx context.Context,
 	tenant domain.TenantID,
 	limit int,
-	cursor ports.QuotationSendCursor,
+	query cataloguepage.Query,
+	now time.Time,
 ) (QuotationSendList, error) {
-	if tenant.String() == "" || limit <= 0 || limit > 100 {
-		return QuotationSendList{}, fmt.Errorf("party commercial: quotation list needs a tenant and a limit from 1 to 100")
+	if tenant.String() == "" || limit <= 0 || now.IsZero() {
+		return QuotationSendList{}, fmt.Errorf("party commercial: quotation list needs a tenant, a positive limit and the server time")
 	}
-	page, err := handler.store.ListQuotationSends(ctx, tenant, limit, cursor)
+	withdrawn, err := handler.withdrawn.ListWithdrawnQuotedDrafts(ctx, tenant)
 	if err != nil {
 		return QuotationSendList{}, err
 	}
-	return QuotationSendList{Sends: page.Sends, Next: page.Next, HasNext: page.HasNext, DeliveryNote: quotationDeliveryNote}, nil
-}
-
-// QuotationSendDetail 是一条发出事实。Found 为假时没有 Send。
-type QuotationSendDetail struct {
-	Found        bool
-	Send         domain.QuotationSend
-	DeliveryNote string
-}
-
-func (handler *QueryQuotationSendsHandler) Get(
-	ctx context.Context,
-	tenant domain.TenantID,
-	id domain.QuotationID,
-) (QuotationSendDetail, error) {
-	if tenant.String() == "" || id.String() == "" {
-		return QuotationSendDetail{}, fmt.Errorf("party commercial: quotation detail needs a tenant and an id")
-	}
-	send, found, err := handler.store.GetQuotationSend(ctx, tenant, id)
+	page, err := handler.store.ListQuotationSends(ctx, tenant, ports.QuotationSendListing{
+		Now: now, WithdrawnDrafts: withdrawn, Limit: limit, Page: query,
+	})
 	if err != nil {
-		return QuotationSendDetail{}, err
+		return QuotationSendList{}, err
 	}
-	if !found {
-		return QuotationSendDetail{DeliveryNote: quotationDeliveryNote}, nil
-	}
-	return QuotationSendDetail{Found: true, Send: send, DeliveryNote: quotationDeliveryNote}, nil
+	return QuotationSendList{Result: page, DeliveryNote: quotationDeliveryNote}, nil
 }
 
 // ExportQuotationOutcome 是再导出的结论。READY 才有文件。任何一格都不插行。

@@ -66,7 +66,11 @@ func buildQuotationSendServices(db *bentopg.DB) (quotationSendServices, error) {
 	if err != nil {
 		return none, err
 	}
-	query, err := commercialapp.NewQueryQuotationSendsHandler(sends)
+	withdrawn, err := quotedprice.NewWithdrawnDrafts(drafts)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: withdrawn drafts for quotation list: %w", err)
+	}
+	query, err := commercialapp.NewQueryQuotationSendsHandler(sends, withdrawn)
 	if err != nil {
 		return none, err
 	}

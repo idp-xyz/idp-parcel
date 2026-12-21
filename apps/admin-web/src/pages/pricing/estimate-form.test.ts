@@ -5,6 +5,7 @@ import {
   emptyEstimateDraft,
   estimateCardOptions,
   estimateLocalProblems,
+  estimateMissingFields,
   estimatePayloadOf,
   estimateServiceProductNote,
   namedCardOf,
@@ -66,12 +67,12 @@ test('可缺的格留空即缺席', () => {
   });
 });
 
-// Covers: 本地只拦编码层——时刻换不出来、尺寸只填了一部分、邮编路线只填了一端；空的必需格不在这里拦，那是服务端要点名的格。
+// Covers: 本地只拦编码层——时刻换不出来、尺寸只填了一部分、邮编路线只填了一端；空着的必填格由 estimateMissingFields 点名。
 test('本地只判编码层问题', () => {
   deepEqual(estimateLocalProblems(emptyEstimateDraft(), SHANGHAI), {});
   deepEqual(estimateLocalProblems(draft({ basisAt: 'yesterday' }), SHANGHAI), { basisAt: '时刻格式应为本地日期与时间' });
-  equal(estimateLocalProblems(draft({ length: '30' }), SHANGHAI).dimensions, '尺寸要三边与单位一起填，或都不填');
-  equal(estimateLocalProblems(draft({ origin: '200000' }), SHANGHAI).postalRoute, '邮编路线要始发与目的一起填，或都不填');
+  equal(estimateLocalProblems(draft({ length: '30' }), SHANGHAI).dimensions, '长、宽、高和单位要一起填，或都不填');
+  equal(estimateLocalProblems(draft({ origin: '200000' }), SHANGHAI).postalRoute, '始发和目的邮编要一起填，或都不填');
 });
 
 // Covers: 售价方向选了服务产品载荷带 serviceProduct（手填的去掉首尾空白）；不选即缺席，不发空串——缺席是「只看不声明产品的卡」
@@ -117,15 +118,38 @@ test('指名价卡：载荷带 plan，范围、方向与服务产品一律缺席
   equal(namedCardOf('SYN-PLAN-01@'), null);
 });
 
-// Covers: 可指名的价卡不列已退役的，按标识与版本排，标签写方向与范围。
-test('可指名的价卡清单', () => {
+// Covers: 可指名的价卡不列已退役的，按标识与版本排，标签写方向与范围；现在用不上的另放一组并写明状态。
+test('可指名的价卡清单分在用与用不上两组', () => {
+  const now = new Date('2026-12-21T00:00:00Z');
   const card = (planId: string, planVersion: string, extra: Partial<PriceCardRecord> = {}) =>
-    ({ planId, planVersion, direction: 'BUY', scope: 'SYN-SCOPE-PARCEL', ...extra }) as PriceCardRecord;
+    ({ planId, planVersion, direction: 'BUY', scope: 'SYN-SCOPE-PARCEL', effectiveFrom: '2026-01-01T00:00:00Z', ...extra }) as PriceCardRecord;
   deepEqual(
-    estimateCardOptions([card('SYN-B', 'v1'), card('SYN-A', 'v1', { direction: 'SELL', scope: 'SYN-SCOPE-01' }), card('SYN-C', 'v1', { retiredAt: '2026-06-01T00:00:00Z' })]),
-    [
-      { value: 'SYN-A@v1', label: 'SYN-A · 版本 v1 · 售价 · SYN-SCOPE-01' },
-      { value: 'SYN-B@v1', label: 'SYN-B · 版本 v1 · 成本 · SYN-SCOPE-PARCEL' },
-    ],
+    estimateCardOptions(
+      [
+        card('SYN-B', 'v2'),
+        card('SYN-B', 'v1', { selectionEndsAt: '2026-06-01T00:00:00Z' }),
+        card('SYN-A', 'v1', { direction: 'SELL', scope: 'SYN-SCOPE-01' }),
+        card('SYN-C', 'v1', { retiredAt: '2026-06-01T00:00:00Z' }),
+        card('SYN-D', 'v1', { effectiveFrom: '2027-01-01T00:00:00Z' }),
+      ],
+      now,
+    ),
+    {
+      inForce: [
+        { value: 'SYN-A@v1', label: 'SYN-A · 版本 v1 · 售价 · SYN-SCOPE-01' },
+        { value: 'SYN-B@v2', label: 'SYN-B · 版本 v2 · 成本 · SYN-SCOPE-PARCEL' },
+      ],
+      others: [
+        { value: 'SYN-B@v1', label: 'SYN-B · 版本 v1 · 成本 · SYN-SCOPE-PARCEL · 已截止' },
+        { value: 'SYN-D@v1', label: 'SYN-D · 版本 v1 · 成本 · SYN-SCOPE-PARCEL · 未生效' },
+      ],
+    },
   );
+});
+
+// Covers: 空着的必填格照表单次序点名；指名了价卡就不再要范围与方向，重量有数没单位时只说差单位。
+test('空着的必填格', () => {
+  deepEqual(estimateMissingFields(emptyEstimateDraft()), ['适用范围', '价格方向', '按哪个时间计价', '实重']);
+  deepEqual(estimateMissingFields(draft({ card: 'SYN-A@v1', basisAt: '2026-06-01T16:00', weightValue: '1' })), ['实重的单位']);
+  deepEqual(estimateMissingFields(draft({ card: 'SYN-A@v1', basisAt: '2026-06-01T16:00', weightValue: '1', weightUnit: 'KG' })), []);
 });

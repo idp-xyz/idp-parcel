@@ -112,6 +112,14 @@ func scanQuotationReply(tenant domain.TenantID, scanner quotationScanner) (domai
 	if err := scanner.Scan(&id, &decision, &repliedAt, &evidence, &reason, &recordedBy, &recordedAt); err != nil {
 		return domain.QuotationReply{}, err
 	}
+	return rebuildQuotationReply(tenant, id, decision, evidence, reason, recordedBy, repliedAt, recordedAt)
+}
+
+func rebuildQuotationReply(
+	tenant domain.TenantID,
+	id, decision, evidence, reason, recordedBy string,
+	repliedAt, recordedAt time.Time,
+) (domain.QuotationReply, error) {
 	quotationID, err := domain.NewQuotationID(id)
 	if err != nil {
 		return domain.QuotationReply{}, err

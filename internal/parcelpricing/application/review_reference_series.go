@@ -26,6 +26,8 @@ const (
 	SeriesReviewConflict
 	// SeriesReviewVersionUnknown：被复核的版本不在册——先登记。
 	SeriesReviewVersionUnknown
+	// SeriesReviewSuperseded：要通过的是旧版，之后登记的版本已经先通过。恢复动作是在最新那一版上做更正，不是再通过旧版。
+	SeriesReviewSuperseded
 	// SeriesReviewNeedsAnotherReviewer：复核责任方就是登记责任方，而这一次复核要求两者不同——人工复核时是租户的参考复核
 	// 职责规则要求不同主体，系统代写时一律要求。恢复动作是换一个人来，不是改字段，所以与 NotAccepted 分格。
 	SeriesReviewNeedsAnotherReviewer
@@ -52,6 +54,8 @@ func (outcome ReviewReferenceSeriesOutcome) String() string {
 		return "CONFLICT"
 	case SeriesReviewVersionUnknown:
 		return "VERSION_UNKNOWN"
+	case SeriesReviewSuperseded:
+		return "SUPERSEDED"
 	case SeriesReviewNeedsAnotherReviewer:
 		return "NEEDS_ANOTHER_REVIEWER"
 	case SeriesReviewNotConfigured:
@@ -200,6 +204,8 @@ func (handler *ReviewReferenceSeriesHandler) Handle(
 		// 读回时还在、写时说不在——版本行只增不改，这一格在正常运行里到不了；照实翻译，
 		// 不把它折成成功。
 		return SeriesReviewVersionUnknown, nil
+	case ports.ReferenceSeriesReviewSuperseded:
+		return SeriesReviewSuperseded, nil
 	default:
 		return ReviewReferenceSeriesOutcomeInvalid, fmt.Errorf("%w: %d", ErrUnexpectedSeriesReviewOutcome, saved)
 	}

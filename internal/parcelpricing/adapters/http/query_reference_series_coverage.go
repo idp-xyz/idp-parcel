@@ -123,6 +123,26 @@ type referenceSeriesCoverageBody struct {
 	LastReviewDecision     string                      `json:"lastReviewDecision,omitempty"`
 	UnreviewedVersionCount int                         `json:"unreviewedVersionCount"`
 	ReturnedVersionCount   int                         `json:"returnedVersionCount"`
+	WaitingReviewSince     string                      `json:"waitingReviewSince,omitempty"`
+
+	// 数值够不够用那一组:standing 与 needsRegistration 总在场;三期、两个时刻与公布周期没有就缺键。
+	Standing               string                     `json:"standing"`
+	Currency               string                     `json:"currency,omitempty"`
+	CurrentPeriod          *referenceSeriesPeriodBody `json:"currentPeriod,omitempty"`
+	PreviousPeriod         *referenceSeriesPeriodBody `json:"previousPeriod,omitempty"`
+	UpcomingPeriod         *referenceSeriesPeriodBody `json:"upcomingPeriod,omitempty"`
+	NextDueAt              string                     `json:"nextDueAt,omitempty"`
+	LapsedAt               string                     `json:"lapsedAt,omitempty"`
+	Schedule               *seriesScheduleBody        `json:"schedule,omitempty"`
+	NeedsRegistration      bool                       `json:"needsRegistration"`
+	NeedsRegistrationSince string                     `json:"needsRegistrationSince,omitempty"`
+}
+
+// seriesScheduleBody 是这条序列公布周期的最新一版,与登记载荷同键。
+type seriesScheduleBody struct {
+	Cadence   string `json:"cadence"`
+	GraceDays int    `json:"graceDays"`
+	TimeZone  string `json:"timeZone"`
 }
 
 // referenceSeriesInForceBody 是在用那一版的引用与它的适用期。OpenEnded 为真时 EffectiveTo
@@ -142,6 +162,21 @@ func referenceSeriesCoverageBodyOf(row ports.ReferenceSeriesCoverageRow) referen
 		InForceResolved:        row.HasInForceVersion,
 		UnreviewedVersionCount: row.UnreviewedVersionCount,
 		ReturnedVersionCount:   row.ReturnedVersionCount,
+		WaitingReviewSince:     optionalMoment(row.WaitingReviewSince),
+		Standing:               row.Standing,
+		Currency:               row.Currency,
+		CurrentPeriod:          optionalPeriodBody(row.CurrentPeriod),
+		PreviousPeriod:         optionalPeriodBody(row.PreviousPeriod),
+		UpcomingPeriod:         optionalPeriodBody(row.UpcomingPeriod),
+		NextDueAt:              optionalMoment(row.NextDueAt),
+		LapsedAt:               optionalMoment(row.LapsedAt),
+		NeedsRegistration:      row.NeedsRegistration,
+		NeedsRegistrationSince: optionalMoment(row.NeedsRegistrationSince),
+	}
+	if row.Schedule != nil {
+		body.Schedule = &seriesScheduleBody{
+			Cadence: row.Schedule.Cadence, GraceDays: row.Schedule.GraceDays, TimeZone: row.Schedule.TimeZone,
+		}
 	}
 	if row.HasReview {
 		body.LastReviewedAt = rfc3339(row.LastReviewedAt)
@@ -159,4 +194,20 @@ func referenceSeriesCoverageBodyOf(row ports.ReferenceSeriesCoverageRow) referen
 		body.InForce = &inForce
 	}
 	return body
+}
+
+// optionalMoment 把没有的时刻写成空串,由 omitempty 缺键。
+func optionalMoment(moment *time.Time) string {
+	if moment == nil {
+		return ""
+	}
+	return rfc3339(*moment)
+}
+
+func optionalPeriodBody(period *ports.ReferenceSeriesPeriodRow) *referenceSeriesPeriodBody {
+	if period == nil {
+		return nil
+	}
+	body := referenceSeriesPeriodBodyOf(*period)
+	return &body
 }

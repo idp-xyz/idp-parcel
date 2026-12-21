@@ -1,7 +1,11 @@
 import { exchangeMasterData, exchangeMasterDataFile, postMasterData } from '../catalogue-api';
 import type { ApiResult } from '../catalogue-api';
+import { catalogueRequestPath, type CatalogueConditions, type CatalogueFacets, type CataloguePage } from '../catalogue-query';
 import type { QuotationSendPayload } from './quotation-send';
 import type { QuotationReplyPayload } from './quotation-reply';
+
+// 报价的各个口归商业那一族，登记之后 query/resources.ts 作废的是 party 域，读口得挂在同一域才会跟着重取。
+export const quotationAnswersDomain = 'party';
 
 export const quotationSendRegistrationPath = '/commercial-quotation-send-registrations';
 export const quotationSendListPath = '/commercial-quotation-sends';
@@ -35,11 +39,21 @@ export interface QuotationSendBody {
   deliveryRecorded: boolean;
 }
 
+/** 列表的一行：发出事实、此刻读出来的状态，与已经记下的答复。 */
+export interface QuotationListItem extends QuotationSendBody {
+  reading: string;
+  referencedDraftWithdrawn?: boolean;
+  reply?: QuotationReplyBody;
+}
+
 export interface QuotationSendListBody {
   outcome: string;
   deliveryNote: string;
-  items: QuotationSendBody[];
-  next?: { sentAt: string; quotationId: string };
+  /** 派生这一页各行状态用的服务端时刻。 */
+  asOf: string;
+  items: QuotationListItem[];
+  page: CataloguePage;
+  facets?: CatalogueFacets;
 }
 
 export interface QuotationReplyBody {
@@ -69,6 +83,7 @@ export interface QuotationSendDetailBody {
   reply?: QuotationReplyBody;
   priceOnRegister?: boolean;
   selectsNow?: boolean;
+  pricingScope?: string;
   scopeNamed?: boolean;
   publicationRequirement?: string;
   validAcceptance?: boolean;
@@ -90,14 +105,8 @@ export function sendQuotation(payload: QuotationSendPayload): Promise<ApiResult<
   return postMasterData<QuotationSendResponseBody>(quotationSendRegistrationPath, payload);
 }
 
-export function listQuotationSends(cursor?: { sentAt: string; quotationId: string }): Promise<ApiResult<QuotationSendListBody>> {
-  const params = new URLSearchParams();
-  if (cursor) {
-    params.set('sentAt', cursor.sentAt);
-    params.set('quotationId', cursor.quotationId);
-  }
-  const query = params.toString();
-  return exchangeMasterData<QuotationSendListBody>(query === '' ? quotationSendListPath : `${quotationSendListPath}?${query}`);
+export function listQuotationSends(conditions: CatalogueConditions = {}, after: string | null = null): Promise<ApiResult<QuotationSendListBody>> {
+  return exchangeMasterData<QuotationSendListBody>(catalogueRequestPath(quotationSendListPath, conditions, after));
 }
 
 export function readQuotationSend(quotationId: string): Promise<ApiResult<QuotationSendDetailBody>> {

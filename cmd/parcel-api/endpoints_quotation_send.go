@@ -49,7 +49,7 @@ func init() {
 				{Pattern: "/commercial-quotation-send-registrations", Handler: commercialhttp.NewSendQuotationEndpoint(channels.operatorRegistries.commercial, wiring.send, time.Now)},
 				{Pattern: "/commercial-quotation-reply-registrations", Handler: commercialhttp.NewRecordQuotationReplyEndpoint(channels.operatorRegistries.commercial, wiring.reply, time.Now)},
 				{Pattern: "/commercial-quotation-publication-requirement-registrations", Handler: commercialhttp.NewQuotationPublicationRequirementEndpoint(channels.operatorRegistries.commercial, wiring.rule)},
-				{Pattern: "/commercial-quotation-sends", Handler: commercialhttp.NewQueryQuotationSendsEndpoint(channels.commercialCatalogue(), wiring.query)},
+				{Pattern: "/commercial-quotation-sends", Handler: commercialhttp.NewQueryQuotationSendsEndpoint(channels.commercialCatalogue(), wiring.query, time.Now)},
 				{Pattern: "/commercial-quotation-sends/{quotationId}", Handler: commercialhttp.NewQueryQuotationSendEndpoint(channels.commercialCatalogue(), wiring.reading, time.Now)},
 				{Pattern: "/commercial-quotation-sends/{quotationId}/workbook", Handler: commercialhttp.NewExportQuotationEndpoint(channels.commercialCatalogue(), wiring.export)},
 			}

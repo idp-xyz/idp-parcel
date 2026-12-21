@@ -11,6 +11,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/partycommercial/application"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 )
 
 // 客户时刻空着（字段不在或空串）交给应用层，答未受理，不落行。
@@ -102,8 +103,8 @@ func (book *quotationReplyHTTPBook) GetQuotationSend(context.Context, domain.Ten
 	return domain.QuotationSend{}, false, nil
 }
 
-func (book *quotationReplyHTTPBook) ListQuotationSends(context.Context, domain.TenantID, int, ports.QuotationSendCursor) (ports.QuotationSendPage, error) {
-	return ports.QuotationSendPage{}, nil
+func (book *quotationReplyHTTPBook) ListQuotationSends(context.Context, domain.TenantID, ports.QuotationSendListing) (cataloguepage.Result[ports.QuotationSendRow], error) {
+	return cataloguepage.Result[ports.QuotationSendRow]{}, nil
 }
 
 func (book *quotationReplyHTTPBook) ReadQuotedPrice(context.Context, ports.QuotedPriceQuery) (ports.QuotedPriceFact, error) {

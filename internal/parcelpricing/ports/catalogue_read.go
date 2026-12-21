@@ -123,6 +123,13 @@ type ReferenceSeriesCatalogueRow struct {
 	HasReview           bool
 
 	Periods []ReferenceSeriesPeriodRow
+
+	// Currency 只在按期公布的金额上有,取自快照。
+	Currency string
+	// LaterVersion 是同一条序列在这一版之后登的最新一版,LaterApprovedVersion 是其中复核通过过的最新一版;空即没有。
+	// 两格只说登记先后与复核记录,不说哪一版在用(理由同上)。页面据它不再请人复核或更正一版已经被后来的版本替掉的数值。
+	LaterVersion         string
+	LaterApprovedVersion string
 }
 
 // ReferenceSeriesPeriodRow 是一期取值的转写:区间 [起, 止),HasEndsAt 为假即无上界(只许在
@@ -162,12 +169,21 @@ type ReferenceSeriesCatalogueRead interface {
 // 会有两处定义而它们各自变旧。
 //
 // HasInForceVersion 为假有两种来路,续办动作相反,所以由两个计数分开说而不折成一格:
-// UnreviewedVersionCount 是一条复核都还没有的版本数(等人来复核),
-// ReturnedVersionCount 是复核过但至今没有通过的版本数(等登记方更正)。
+// UnreviewedVersionCount 是等人复核的版本数,ReturnedVersionCount 是等登记方更正的版本数。
+// 两个数都只算**还要有人动手**的版本:一条复核都没有、但比在用那一版登记得早的,不再等谁复核
+// (此时再通过它,旧数值会顶掉在用的);退回之后又登过新版本的,更正已经在路上,也不再算。
+// WaitingReviewSince 是等复核的几版里最早登记的那一刻。
 //
 // **刻意没有「距 now 还剩多少天」这一格。** 末期无上界时那个数既不是 0 也不是无穷,
 // 是「没有终点」,折成时长就把这个区别丢了;而算差值要挑时区与舍入口径,那属于呈现面。
 // HasInForceEffectiveTo 为假即在用那一版没有上界(库上 effective_to IS NULL)。
+//
+// 数值够不够用由 domain.AssessSeriesValue 判,本行只搬运:Standing 是判读,CurrentPeriod、PreviousPeriod 与
+// UpcomingPeriod 是在用版本里管着此刻的那一期与它前后各一期,NextDueAt 是下一期该从哪一刻起,LapsedAt 是从哪一刻起
+// 不够用。Currency 只在按期公布的金额上有。Schedule 为 nil 即没登过公布周期。
+//
+// NeedsRegistration 是「该有人来登」的唯一判法,首页待办、向导与本页都照它:没有数值可用、漏登、或退回后还没更正,
+// 而且没有哪一版正等着复核——有版本在等复核时,欠的是复核不是登记。NeedsRegistrationSince 说得出从哪一刻起欠着才有。
 type ReferenceSeriesCoverageRow struct {
 	SeriesID               string
 	Kind                   string
@@ -182,6 +198,27 @@ type ReferenceSeriesCoverageRow struct {
 	HasReview              bool
 	UnreviewedVersionCount int
 	ReturnedVersionCount   int
+	WaitingReviewSince     *time.Time
+
+	Schedule *SeriesPublicationScheduleRow
+	Standing string
+	Currency string
+
+	CurrentPeriod  *ReferenceSeriesPeriodRow
+	PreviousPeriod *ReferenceSeriesPeriodRow
+	UpcomingPeriod *ReferenceSeriesPeriodRow
+
+	NextDueAt              *time.Time
+	LapsedAt               *time.Time
+	NeedsRegistration      bool
+	NeedsRegistrationSince *time.Time
+}
+
+// SeriesPublicationScheduleRow 是一条序列公布周期的最新一版。
+type SeriesPublicationScheduleRow struct {
+	Cadence   string
+	GraceDays int
+	TimeZone  string
 }
 
 // ReferenceSeriesCoverageRead 是覆盖地平线的伴生读端口(票

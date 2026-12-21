@@ -399,6 +399,7 @@ export const seriesReviewOutcomeLabels: Record<string, string> = {
   ALREADY_RECORDED: '同样的复核早已记过，这次没有重复记',
   CONFLICT: '这一版已有一条结论或理由不同的复核；改主意请另记一条，原记录不改',
   VERSION_UNKNOWN: '找不到要复核的这一版；先去登记它',
+  SUPERSEDED: '没有记下：之后登记的版本已经通过复核，再通过这一版会让计价退回旧数值。数值不对的话，请在最新那一版上做更正',
   NEEDS_ANOTHER_REVIEWER: '贵公司规定登记人不能自己复核；请换一位同事来复核',
   NOT_CONFIGURED: '贵公司还没设置谁可以复核汇率与费率，暂时不能复核。请权限管理员在「设置 › 审批规则 › 计价基础数据」登记。',
   REVIEWER_NOT_QUALIFIED: '你没有复核这类数值的权限；请让有权限的同事来复核，或请管理员调整复核规则',
@@ -460,7 +461,7 @@ export interface SeriesPeriodRecord {
  *
  * - 复核事实：两计数总在场（无复核是 0 条不是缺键），`lastReviewedAt` 与 `lastReviewDecision`
  *   成对在场或成对缺席。**这里没有「在用」**——在用是相对评价形成时刻派生的结论，目录页没有
- *   那个时刻，它归覆盖摘要条（票 04 的 owner 裁决）。
+ *   那个时刻，它归现行数值那一签（票 04 的 owner 裁决）。
  * - `periods`：该版全部期次，供「更正此版本」预填——不给就得让人重敲一遍，那正好制造更正要
  *   防的那类错误。
  *
@@ -490,6 +491,12 @@ export interface ReferenceSeriesRecord {
   approvedReviewCount: number;
   lastReviewedAt?: string;
   lastReviewDecision?: string;
+  /** 只对按期公布的金额在场：每期取值都是这个币种的金额。 */
+  currency?: string;
+  /** 同一条序列在这一版之后登记过的最新一版；缺席即这一版就是最新的。 */
+  laterVersion?: string;
+  /** 之后登记、并且通过了复核的最新一版。有它时这一版不必再复核：此刻通过它，旧数值会顶掉在用的。 */
+  laterApprovedVersion?: string;
   periods: SeriesPeriodRecord[];
 }
 
@@ -758,6 +765,13 @@ export interface ReferenceSeriesInForce {
   openEnded: boolean;
 }
 
+/** 一条序列的公布周期：来源多久公布一次、晚几天才算漏登、按哪个时区的日历数。只用来提醒，不影响计价。 */
+export interface SeriesPublicationSchedule {
+  cadence: string;
+  graceDays: number;
+  timeZone: string;
+}
+
 /**
  * 一条序列的覆盖摘要。
  *
@@ -781,6 +795,22 @@ export interface ReferenceSeriesCoverageRecord {
   lastReviewDecision?: string;
   unreviewedVersionCount: number;
   returnedVersionCount: number;
+  /** 等复核的版本里最早一版的登记时刻。 */
+  waitingReviewSince?: string;
+  /** 在用版本此刻够不够用，取 domain.SeriesValueStanding 原词；没升级的服务端不给这一组。 */
+  standing?: string;
+  currency?: string;
+  /** 管着此刻的那一期、它前面一期、已登好还没开始的下一期。 */
+  currentPeriod?: SeriesPeriodRecord;
+  previousPeriod?: SeriesPeriodRecord;
+  upcomingPeriod?: SeriesPeriodRecord;
+  /** 按公布周期（或末期的止点）该有新一期的时刻；`lapsedAt` 在场即这一刻连同宽限已经过了。 */
+  nextDueAt?: string;
+  lapsedAt?: string;
+  schedule?: SeriesPublicationSchedule;
+  /** 该有人来登新一期、或把退回的那一版更正重登；已有版本在等复核时为假。 */
+  needsRegistration?: boolean;
+  needsRegistrationSince?: string;
 }
 
 /**
@@ -795,6 +825,21 @@ export interface ReferenceSeriesCoverageListResponseBody {
   series: ReferenceSeriesCoverageRecord[];
   /** page 与 total 数的是序列（标识 + 种类），不是版本。 */
   page: CataloguePage;
+}
+
+export interface SeriesPublicationScheduleRequest extends SeriesPublicationSchedule {
+  seriesId: string;
+  kind: string;
+}
+
+export interface SeriesPublicationScheduleBody {
+  outcome: string;
+  /** 只在未受理时在场：哪一格没填对。 */
+  field?: string;
+}
+
+export function registerSeriesPublicationSchedule(request: SeriesPublicationScheduleRequest) {
+  return postMasterData<SeriesPublicationScheduleBody>('/pricing-reference-series-schedule-registrations', request);
 }
 
 /** 参考序列覆盖,收哪些键见 ports.ReferenceSeriesCoveragePages。 */

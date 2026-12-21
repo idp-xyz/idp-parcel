@@ -237,11 +237,7 @@ func sendQuote(t *testing.T, db *bentopg.DB, sender *application.SendQuotationHa
 
 func quotationRows(t *testing.T, store *pcpostgres.QuotationSends, tenant domain.TenantID) int {
 	t.Helper()
-	page, err := store.ListQuotationSends(t.Context(), tenant, 100, ports.QuotationSendCursor{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return len(page.Sends)
+	return len(listQuotes(t, store, tenant, "", time.Now(), nil).Rows)
 }
 
 func saveQuotationIdentities(ctx context.Context, db *bentopg.DB, tenant domain.TenantID, party domain.PartyID, entity domain.LegalEntityReference, from time.Time) error {

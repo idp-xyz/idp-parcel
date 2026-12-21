@@ -226,6 +226,49 @@ func TestReviewRecordAlgebra(t *testing.T) {
 	}
 }
 
+// 新版通过之后再通过旧版会让旧数值顶掉在用的，所以不收；早就在册的同一条照旧是重放，补录当时的历史复核照收，退回也照收。
+func TestApprovingAnOlderVersionAfterANewerOneIsRefused(t *testing.T) {
+	versions, reviews, transactor := newReviewRegister(t)
+	ctx := t.Context()
+	tenant := evaluationValue(t, domain.NewTenantID, "tenant-a")
+	const seriesID = "SYN-PRC-FUEL-SUPERSEDED"
+
+	registrations := make([]domain.ReferenceSeriesRegistration, 0, 3)
+	for _, version := range []string{"v1", "v2", "v3"} {
+		registration := fuelRegistration(t, "tenant-a", seriesID, version)
+		registerSeries(t, versions, transactor, ctx, registration)
+		registrations = append(registrations, registration)
+	}
+	first, second, third := registrations[0], registrations[1], registrations[2]
+	record := func(registration domain.ReferenceSeriesRegistration, at time.Time, decision domain.SeriesReviewDecision) ports.ReferenceSeriesReviewOutcome {
+		t.Helper()
+		return recordReview(t, reviews, transactor, ctx, seriesReview(t, registration, "SYN-PRC-SERIES-REVIEWER", at, decision))
+	}
+
+	for step, want := range []struct {
+		registration domain.ReferenceSeriesRegistration
+		at           time.Time
+		decision     domain.SeriesReviewDecision
+		outcome      ports.ReferenceSeriesReviewOutcome
+	}{
+		{first, reviewAtOne, domain.SeriesReviewApproved, ports.ReferenceSeriesReviewRecorded},
+		{third, reviewAtTwo, domain.SeriesReviewApproved, ports.ReferenceSeriesReviewRecorded},
+		{second, reviewAtThree, domain.SeriesReviewApproved, ports.ReferenceSeriesReviewSuperseded},
+		{first, reviewAtThree, domain.SeriesReviewApproved, ports.ReferenceSeriesReviewSuperseded},
+		{first, reviewAtOne, domain.SeriesReviewApproved, ports.ReferenceSeriesReviewAlreadyRecorded},
+		{second, reviewAtOne.Add(time.Hour), domain.SeriesReviewApproved, ports.ReferenceSeriesReviewRecorded},
+		{second, reviewAtThree, domain.SeriesReviewReturned, ports.ReferenceSeriesReviewRecorded},
+	} {
+		if outcome := record(want.registration, want.at, want.decision); outcome != want.outcome {
+			t.Fatalf("第 %d 步 outcome = %d，想要 %d", step, outcome, want.outcome)
+		}
+	}
+	reference, outcome, err := reviews.ResolveInForce(ctx, tenant, domain.ReferenceSeriesFuelRate, seriesID, reviewAtThree)
+	if err != nil || outcome != ports.SeriesVersionInForce || reference.Version() != "v3" {
+		t.Fatalf("在用的应仍是 v3：outcome=%d ref=%s err=%v", outcome, reference.Version(), err)
+	}
+}
+
 // TestReviewCheckConstraintsRejectImpossibleRows 证库层再守一遍形状：结论封闭、空复核人、
 // 空依据、不在册版本都进不去。
 func TestReviewCheckConstraintsRejectImpossibleRows(t *testing.T) {

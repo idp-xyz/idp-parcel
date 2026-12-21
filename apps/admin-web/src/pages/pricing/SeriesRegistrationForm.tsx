@@ -27,16 +27,21 @@ import {
   seriesKindLabels,
 } from './presentation';
 import {
+  draftCautions,
   draftProblems,
-  emptyPeriodDraft,
   emptySeriesDraft,
   payloadKey,
   payloadOf,
+  withPeriodAdded,
+  withPeriodEnd,
+  withPeriodRemoved,
+  withPeriodStart,
   type PeriodDraft,
   type SeriesDraft,
   type SeriesKindDraft,
 } from './series-form';
-import { formatInstant } from '../moment';
+import { currentDisplayTimeZone, zoneLabel } from '../moment';
+import { periodMomentText, seriesValueText, valueChangeText } from './series-values';
 import { EnabledCurrencyPicker } from '../reference-data/EnabledCurrencyPicker';
 
 /**
@@ -59,15 +64,15 @@ import { EnabledCurrencyPicker } from '../reference-data/EnabledCurrencyPicker';
  * 指纹可选（ADR-0108）——自身引用与口径不带指纹，更正回指带目录透出的前版 `contentDigest`
  * 作指纹，服务端不铸任何令牌（见传输层 `reference_series_payload.go` 文件头）。
  *
- * **更正模式锁定序列标识与种类**：领域拒绝换序列身份的更正，对照也只在同种类间比得出来；
- * 其余各格可改，更正本来就是为了改。页面上没有「编辑」——更正是新版本，原版本一字不动。
+ * **更正与登下一期都锁定序列标识与种类**：领域拒绝换序列身份的更正，对照也只在同种类间比得出来；
+ * 其余各格可改。页面上没有「编辑」——两样都是另登一个新版本，原版本一字不动。
  */
 export interface SeriesRegistrationFormProps {
-  /** 初始草稿：新登记给 `emptySeriesDraft()`，更正给 `correctionDraftOf(row)`。 */
+  /** 初始草稿：新登记给 `emptySeriesDraft()`，更正给 `correctionDraftOf(row)`，登下一期给 `nextPeriodDraftOf(…)`。 */
   initialDraft: SeriesDraft;
   /** 登记册答 `RECORDED` 后回调（目录页借它刷新）。 */
   onRecorded?: () => void;
-  /** 有则显示「收起」。行动作面板用；登记签不用。 */
+  /** 有则显示「返回」。从行上打开时用；登记签不用。 */
   onClose?: () => void;
 }
 
@@ -92,7 +97,10 @@ export function SeriesRegistrationForm({ initialDraft, onRecorded, onClose }: Se
   const [registration, setRegistration] = useState<RegistrationState>({ kind: 'idle' });
 
   const correcting = draft.correction !== null;
+  const continuing = draft.continues !== undefined;
+  const locked = correcting || continuing;
   const problems = draftProblems(draft);
+  const cautions = draftCautions(draft);
   const payload = payloadOf(draft);
   const currentKey = payloadKey(payload);
   // 只有键相同的预览才算「预览过眼前这一份」；键不同的留着不显示，免得旧摘要冒充新的。
@@ -109,8 +117,11 @@ export function SeriesRegistrationForm({ initialDraft, onRecorded, onClose }: Se
     // 改动后上一次登记答复也不再对应眼前这一份：留着会让人以为改过的这份已入册。
     setRegistration({ kind: 'idle' });
   };
-  const patchPeriod = (index: number, change: Partial<PeriodDraft>) =>
-    patch({ periods: draft.periods.map((period, at) => (at === index ? { ...period, ...change } : period)) });
+  const patchPeriod = (index: number, change: Partial<PeriodDraft>) => {
+    if (change.startsAt !== undefined) patch({ periods: withPeriodStart(draft.periods, index, change.startsAt) });
+    else if (change.endsAt !== undefined) patch({ periods: withPeriodEnd(draft.periods, index, change.endsAt) });
+    else patch({ periods: draft.periods.map((period, at) => (at === index ? { ...period, ...change } : period)) });
+  };
 
   const runPreview = () => {
     setPreview({ kind: 'previewing' });
@@ -120,7 +131,7 @@ export function SeriesRegistrationForm({ initialDraft, onRecorded, onClose }: Se
   const runRegister = () => {
     setRegistration({ kind: 'submitting' });
     void registerReferenceSeriesPayload(payload).then((answer) => {
-      if (answer.kind === 'outcome' && answer.body.outcome === 'RECORDED' && !correcting) {
+      if (answer.kind === 'outcome' && answer.body.outcome === 'RECORDED' && !locked) {
         // 登记签上登完一条就清空：留着上一条的期次，下一条只改名称与数值时，多出来的那几期会跟着登进去。
         setDraft(emptySeriesDraft());
         setPreview({ kind: 'idle' });
@@ -142,6 +153,14 @@ export function SeriesRegistrationForm({ initialDraft, onRecorded, onClose }: Se
               <span className="type-value text-idpxyz-textMuted"> 版本 {draft.correction?.priorVersion}</span>
               <span className="type-value text-idpxyz-textMuted">（另登一个新版本，原版本保持不变）</span>
             </>
+          ) : continuing ? (
+            <>
+              登记下一期 <span className="font-mono type-value">{draft.seriesId}</span>
+              <span className="type-value text-idpxyz-textMuted">
+                {' '}
+                {labelOf(seriesKindLabels, draft.kind)} · 接着在用的 {draft.continues?.version} 登
+              </span>
+            </>
           ) : (
             '登记汇率或费率'
           )}
@@ -150,6 +169,12 @@ export function SeriesRegistrationForm({ initialDraft, onRecorded, onClose }: Se
       <CardContent className="flex flex-col gap-4">
         {/* 登记人由接入渠道给，表单不收也不送；凭证等级、内容摘要都由后端算，页面只呈现（ADR-0101 决定四）。 */}
         <p className="type-body leading-4 text-idpxyz-textMuted">
+          {continuing ? (
+            <>
+              在用版本的 {draft.continues?.carried} 期已经全部带过来，只要填新一期的数值；旧的最后一期会在新一期开始时结束。
+              <br />
+            </>
+          ) : null}
           填好后先点「预览」核对：系统会检查内容、列出与对照版本的逐期差异，这一步不会保存。预览通过后再点「登记」；
           预览之后改了任何一格，要重新预览。登记后要有人复核通过，这一版才参与计价。
         </p>
@@ -159,14 +184,14 @@ export function SeriesRegistrationForm({ initialDraft, onRecorded, onClose }: Se
             <span className={fieldLabel}>名称 *</span>
             <Input
               value={draft.seriesId}
-              readOnly={correcting}
+              readOnly={locked}
               className="font-mono type-value"
               placeholder="如 FX-CNY-SGD，以后每期都登在这个名称下"
               onChange={(event) => patch({ seriesId: event.target.value })}
             />
           </label>
           <label className="block">
-            <span className={fieldLabel}>{correcting ? '新版本号 *' : '版本号 *'}</span>
+            <span className={fieldLabel}>{locked ? '新版本号 *' : '版本号 *'}</span>
             <Input
               value={draft.seriesVersion}
               className="font-mono type-value"
@@ -178,7 +203,7 @@ export function SeriesRegistrationForm({ initialDraft, onRecorded, onClose }: Se
             <span className={fieldLabel}>种类 *</span>
             <KindPicker
               value={draft.kind}
-              locked={correcting}
+              locked={locked}
               onChange={(kind) =>
                 patch({
                   kind,
@@ -215,10 +240,13 @@ export function SeriesRegistrationForm({ initialDraft, onRecorded, onClose }: Se
         ) : null}
 
         <PeriodsEditor
+          kind={draft.kind}
+          currency={draft.currency}
           periods={draft.periods}
+          carried={draft.continues?.carried ?? 0}
           onChange={patchPeriod}
-          onAdd={() => patch({ periods: [...draft.periods, emptyPeriodDraft()] })}
-          onRemove={(index) => patch({ periods: draft.periods.filter((_, at) => at !== index) })}
+          onAdd={() => patch({ periods: withPeriodAdded(draft.periods) })}
+          onRemove={(index) => patch({ periods: withPeriodRemoved(draft.periods, index) })}
         />
 
         {correcting && draft.correction ? (
@@ -249,12 +277,17 @@ export function SeriesRegistrationForm({ initialDraft, onRecorded, onClose }: Se
           />
         </label>
 
-        {problems.length > 0 ? (
-          <ul className="type-body leading-4 text-idpxyz-danger list-disc ml-4">
-            {problems.map((line) => (
+        {cautions.length > 0 ? (
+          <ul className="type-body leading-5 text-idpxyz-danger list-disc ml-4">
+            {cautions.map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
+        ) : null}
+
+        {/* 缺的格用平常的字色：刚打开的空表单谁也没填错，一进来就满屏红字等于说人错了。 */}
+        {problems.length > 0 && !recorded ? (
+          <p className="type-body leading-5 text-idpxyz-textMuted">预览前还差：{problems.join('；')}。</p>
         ) : null}
 
         <div className="flex items-center gap-3 flex-wrap">
@@ -276,7 +309,7 @@ export function SeriesRegistrationForm({ initialDraft, onRecorded, onClose }: Se
           </Button>
           {onClose ? (
             <Button variant="outline" onClick={onClose}>
-              收起
+              返回
             </Button>
           ) : null}
         </div>
@@ -284,7 +317,7 @@ export function SeriesRegistrationForm({ initialDraft, onRecorded, onClose }: Se
         {preview.kind === 'previewed' && currentPreview === null ? (
           <p className="type-body leading-4 text-idpxyz-textMuted">内容改过了，请重新预览。</p>
         ) : null}
-        {currentPreview ? <PreviewNote answer={currentPreview} /> : null}
+        {currentPreview ? <PreviewNote answer={currentPreview} words={{ kind: draft.kind, currency: draft.currency }} /> : null}
         {registration.kind === 'answered' ? (
           <RegistrationNote answer={registration.answer} registered={registration.registered} />
         ) : null}
@@ -406,55 +439,93 @@ function QuoteBasisField({
   );
 }
 
+const valuePlaceholders: Record<string, string> = { FUEL_RATE: '如 20.25', EXCHANGE_RATE: '如 7.12', PUBLISHED_AMOUNT: '如 1.5' };
+
+/** 带过来的几期默认收起，只留它的最后一期：新一期接着它，止点要看得见；每周一登的费率一年就有五十多行。 */
 function PeriodsEditor({
+  kind,
+  currency,
   periods,
+  carried,
   onChange,
   onAdd,
   onRemove,
 }: {
+  kind: SeriesKindDraft;
+  currency: string;
   periods: PeriodDraft[];
+  carried: number;
   onChange: (index: number, change: Partial<PeriodDraft>) => void;
   onAdd: () => void;
   onRemove: (index: number) => void;
 }) {
+  const [showsAll, setShowsAll] = useState(false);
+  const hidden = showsAll ? 0 : Math.max(0, carried - 1);
+  const unit = kind === 'FUEL_RATE' ? '%' : kind === 'PUBLISHED_AMOUNT' ? currency : '';
   return (
     <div>
       <div className="flex items-center justify-between mb-1">
-        <span className={fieldLabel}>每期数值（起点 / 止点 / 数值 / 凭证编号）*</span>
+        <span className={fieldLabel}>每期数值 *</span>
         <Button variant="outline" onClick={onAdd}>
           加一期
         </Button>
       </div>
       <p className="type-caption text-idpxyz-textMuted mb-2">
-        日期填 2026-11-01（按当天零点 UTC 算）或带时刻的 2026-11-01T00:00:00Z；只有最后一期的止点可以留空，表示长期。
-        凭证编号填来源公告或文件的编号，可不填；每期都有凭证，这一版才算「有凭证可查」。期次有没有重叠，预览时会检查。
+        {kind === 'FUEL_RATE' ? '燃油费率填百分数：20.25 表示 20.25%。' : null}
+        日期填 2026-11-01，按 {zoneLabel(currentDisplayTimeZone(), new Date())} 当天零点算；不是零点开始的写成 2026-11-01 08:00。
+        只有最后一期的止点可以留空，表示一直用到登了新一期。凭证编号填来源公告或文件的编号，可不填；每期都有凭证，这一版才算「有凭证可查」。
       </p>
+      {hidden > 0 ? (
+        <button type="button" className="mb-2 type-body text-idpxyz-accent hover:underline" onClick={() => setShowsAll(true)}>
+          前面还有 {hidden} 期，原样带过来的，点开看
+        </button>
+      ) : null}
+      <div className="mb-1 grid grid-cols-[4rem_1fr_1fr_150px_1fr_auto] gap-2 type-caption text-idpxyz-textMuted">
+        <span />
+        <span>从</span>
+        <span>到</span>
+        <span>数值</span>
+        <span>凭证编号</span>
+        <span className="invisible">
+          <Button variant="outline" tabIndex={-1}>
+            删除
+          </Button>
+        </span>
+      </div>
       <div className="flex flex-col gap-2">
-        {periods.map((period, index) => (
-          <div key={index} className="grid grid-cols-[1fr_1fr_120px_1fr_auto] gap-2 items-center">
+        {periods.map((period, index) => index < hidden ? null : (
+          <div key={index} className="grid grid-cols-[4rem_1fr_1fr_150px_1fr_auto] gap-2 items-center">
+            <span className="whitespace-nowrap type-caption text-idpxyz-textMuted">第 {index + 1} 期</span>
             <Input
               value={period.startsAt}
               className="font-mono type-body"
-              placeholder="起点"
+              aria-label={`第 ${index + 1} 期从`}
+              placeholder="2026-11-01"
               onChange={(event) => onChange(index, { startsAt: event.target.value })}
             />
             <Input
               value={period.endsAt}
               className="font-mono type-body"
-              placeholder="止点（最后一期可空）"
+              aria-label={`第 ${index + 1} 期到`}
+              placeholder={index === periods.length - 1 ? '可留空' : '接着下一期'}
               onChange={(event) => onChange(index, { endsAt: event.target.value })}
             />
-            <Input
-              value={period.value}
-              inputMode="decimal"
-              className="font-mono type-body"
-              placeholder="数值"
-              onChange={(event) => onChange(index, { value: event.target.value })}
-            />
+            <div className="flex items-center gap-1">
+              <Input
+                value={period.value}
+                inputMode="decimal"
+                className="font-mono type-body"
+                aria-label={`第 ${index + 1} 期数值`}
+                placeholder={valuePlaceholders[kind] ?? ''}
+                onChange={(event) => onChange(index, { value: event.target.value })}
+              />
+              {unit ? <span className="shrink-0 type-body text-idpxyz-textMuted">{unit}</span> : null}
+            </div>
             <Input
               value={period.evidenceRef}
               className="font-mono type-body"
-              placeholder="凭证编号（可空）"
+              aria-label={`第 ${index + 1} 期凭证编号`}
+              placeholder="可不填"
               onChange={(event) => onChange(index, { evidenceRef: event.target.value })}
             />
             <Button variant="outline" disabled={periods.length <= 1} onClick={() => onRemove(index)}>
@@ -467,19 +538,24 @@ function PeriodsEditor({
   );
 }
 
-function PreviewNote({ answer }: { answer: ApiResult<SeriesPreviewResponseBody> }) {
+interface ValueWords {
+  kind: string;
+  currency?: string;
+}
+
+function PreviewNote({ answer, words }: { answer: ApiResult<SeriesPreviewResponseBody>; words: ValueWords }) {
   return (
     <AnswerNote
       answer={answer}
       what="预览"
       unconfiguredNote="这次没能预览，重试也不会变；请管理员先配置访问通道。"
     >
-      {(body) => <PreviewBody body={body} />}
+      {(body) => <PreviewBody body={body} words={words} />}
     </AnswerNote>
   );
 }
 
-function PreviewBody({ body }: { body: SeriesPreviewResponseBody }) {
+function PreviewBody({ body, words }: { body: SeriesPreviewResponseBody; words: ValueWords }) {
   const outcome = body.outcome;
   return (
     <div className="type-body leading-4 text-idpxyz-textMuted flex flex-col gap-1">
@@ -498,14 +574,14 @@ function PreviewBody({ body }: { body: SeriesPreviewResponseBody }) {
               { label: '规范化版本', value: body.canonicalization ?? '' },
             ]}
           />
-          {body.comparison ? <ComparisonBody comparison={body.comparison} /> : null}
+          {body.comparison ? <ComparisonBody comparison={body.comparison} words={words} /> : null}
         </>
       ) : null}
     </div>
   );
 }
 
-function ComparisonBody({ comparison }: { comparison: NonNullable<SeriesPreviewResponseBody['comparison']> }) {
+function ComparisonBody({ comparison, words }: { comparison: NonNullable<SeriesPreviewResponseBody['comparison']>; words: ValueWords }) {
   return (
     <div className="mt-1">
       <p>
@@ -523,7 +599,7 @@ function ComparisonBody({ comparison }: { comparison: NonNullable<SeriesPreviewR
           <table className="mt-1 w-full type-caption">
             <thead>
               <tr className="text-left text-idpxyz-textMuted">
-                <th className="pr-2 font-normal">起点</th>
+                <th className="pr-2 font-normal">从</th>
                 <th className="pr-2 font-normal">变化</th>
                 <th className="pr-2 font-normal">对照版本</th>
                 <th className="pr-2 font-normal">这次登记</th>
@@ -532,10 +608,15 @@ function ComparisonBody({ comparison }: { comparison: NonNullable<SeriesPreviewR
             <tbody>
               {comparison.changes.map((change) => (
                 <tr key={change.startsAt}>
-                  <td className="pr-2 font-mono">{change.startsAt.includes('T') ? formatInstant(change.startsAt) : change.startsAt}</td>
-                  <td className="pr-2">{changeLabel(change)}</td>
-                  <td className="pr-2 font-mono">{periodText(change.base)}</td>
-                  <td className="pr-2 font-mono">{periodText(change.proposed)}</td>
+                  <td className="pr-2 font-mono">{periodMomentText(change.startsAt)}</td>
+                  <td className="pr-2">
+                    {changeLabel(change)}
+                    {change.valueChanged && change.base && change.proposed
+                      ? ` ${valueChangeText(words.kind, change.proposed.value, change.base.value, words.currency)}`
+                      : ''}
+                  </td>
+                  <td className="pr-2 font-mono">{periodText(change.base, words)}</td>
+                  <td className="pr-2 font-mono">{periodText(change.proposed, words)}</td>
                 </tr>
               ))}
             </tbody>
@@ -558,11 +639,11 @@ function changeLabel(change: SeriesPeriodChangeRecord): string {
   return parts.length > 0 ? `${base}（${parts.join('、')}）` : base;
 }
 
-function periodText(period: SeriesPeriodChangeRecord['base']): string {
+function periodText(period: SeriesPeriodChangeRecord['base'], words: ValueWords): string {
   if (!period) return '—';
-  const end = period.endsAt ?? '长期';
+  const end = period.endsAt ? `到 ${periodMomentText(period.endsAt)}` : '没有止点';
   const evidence = period.evidenceRef ? ` · ${period.evidenceRef}` : '';
-  return `${period.value} → ${end}${evidence}`;
+  return `${seriesValueText(words.kind, period.value, words.currency)}，${end}${evidence}`;
 }
 
 function RegistrationNote({ answer, registered }: { answer: ApiResult<RegistrationResponseBody>; registered?: string }) {

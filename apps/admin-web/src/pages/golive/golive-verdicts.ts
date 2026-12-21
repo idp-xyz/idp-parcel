@@ -251,6 +251,27 @@ export function amountRoundingVerdict(cards: readonly CardDocument[]): CheckVerd
   return everyCovered(unique(cards.map(refOf)), (ref) => (declared.has(ref) ? null : ref), '张在用的价卡', '暂无在用的价卡');
 }
 
+/**
+ * 汇率与费率有没有过期没登的。先说该登的，再说没定公布周期的——没定周期的系统看不出旧不旧，不能算「都没过期」。按期公布的金额只在旺季
+ * 这类时段有期次，窗外本来就没有数值，读口不把它算作该登。新一期登了还没复核的，读口也不算该登，但计价用不上它，同样不能算没过期。
+ */
+export function seriesFreshnessVerdict(
+  series: readonly { kind?: string; standing?: string; needsRegistration?: boolean; unreviewedVersionCount?: number }[],
+): CheckVerdict {
+  if (series.length === 0) return { met: false, fact: '暂无' };
+  const lapsed = series.filter((row) => row.needsRegistration === true).length;
+  if (lapsed > 0) return { met: false, fact: `${lapsed} 项该登新一期` };
+  const unusable = series.filter(
+    (row) => row.standing === 'NOT_IN_FORCE' || row.standing === 'OVERDUE' || (row.standing === 'OUT_OF_PERIOD' && row.kind !== 'PUBLISHED_AMOUNT'),
+  );
+  const waiting = unusable.filter((row) => (row.unreviewedVersionCount ?? 0) > 0).length;
+  if (waiting > 0) return { met: false, fact: `${waiting} 项登了新数值，等复核通过才能用` };
+  if (unusable.length > 0) return { met: false, fact: `${unusable.length} 项现在没有可用的数值` };
+  const unknown = series.filter((row) => row.standing === undefined || row.standing === 'UNSCHEDULED').length;
+  if (unknown > 0) return { met: false, fact: `${unknown} 项没定公布周期，看不出旧不旧` };
+  return { met: true, fact: `${series.length} 项都没过期` };
+}
+
 /** 一张价卡会出的计价费用代码：基础运费、各条固定费与附加费规则的码，声明了总额上下限的再加补足与冲减那两个码。 */
 export function chargeCodesOf(document: unknown): string[] {
   if (!isRecord(document)) return [];

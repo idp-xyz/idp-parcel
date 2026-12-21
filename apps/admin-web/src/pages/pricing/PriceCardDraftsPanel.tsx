@@ -97,13 +97,22 @@ interface DraftOverlay {
  * 草稿查阅已迁到 ADR-0144，按游标翻页（表下翻页条），次序是读口的缺省序（最近录入在前）。状态胶囊把读口的 status 维下推，
  * 不在答回来的这一页上再筛。
  */
-export function PriceCardDraftsPanel({ refreshSignal = 0 }: { refreshSignal?: number }) {
+export function PriceCardDraftsPanel({
+  refreshSignal = 0,
+  planId = '',
+  onEveryPlan,
+}: {
+  refreshSignal?: number;
+  /** 从别处的链接进来时只看这一个方案的草稿；空即全部。 */
+  planId?: string;
+  onEveryPlan?: () => void;
+}) {
   // 批准按当前规则取端点授予，发布和撤下仍要业务配置管理。
   const mayWrite = useMayWriteRegistry();
   const mayApprove = useApprovalEntry('/pricing-price-card-draft-approvals');
   const names = useOperatorNames();
   const [status, setStatus] = useTabViewState<string | null>('PriceCardDraftsPanel.status', null);
-  const conditions = draftListConditions(status);
+  const conditions = draftListConditions(status, planId);
   const { answer, pagination, retry } = useCatalogueCursor('pricing', conditions, listPriceCardDrafts, 'listPriceCardDrafts');
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [pending, setPending] = useState<{ key: string; action: PriceCardDraftAction } | null>(null);
@@ -178,6 +187,14 @@ export function PriceCardDraftsPanel({ refreshSignal = 0 }: { refreshSignal?: nu
               刷新
             </Button>
             {body !== null ? <span className="type-body leading-4 text-idpxyz-textMuted">本页 {rows.length} 个版本</span> : null}
+            {planId !== '' ? (
+              <span className="type-body leading-4 text-idpxyz-textMuted">
+                只看 <span className="font-mono text-idpxyz-text">{planId}</span>
+                <button type="button" className="ml-2 text-idpxyz-accent hover:underline" onClick={onEveryPlan}>
+                  看全部
+                </button>
+              </span>
+            ) : null}
           </div>
           {viewState.kind === 'ready' ? (
             rows.length === 0 ? (

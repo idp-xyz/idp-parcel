@@ -254,3 +254,46 @@ func TestCoverageEndpointAnswersAReadFailureWithNoAnswerFormed(t *testing.T) {
 		t.Fatalf("code = %q", code)
 	}
 }
+
+// Covers: 数值够不够用那一组逐格转写；三期、两个时刻与公布周期没有就缺键，standing 与 needsRegistration 总在场。
+func TestCoverageEndpointTranscribesTheValueAndItsSchedule(t *testing.T) {
+	due := coverageAt.Add(-24 * time.Hour)
+	registeredAt := coverageAt.Add(-48 * time.Hour)
+	endpoint, _ := coverageEndpoint([]ports.ReferenceSeriesCoverageRow{
+		{
+			SeriesID: "SYN-OVERDUE", Kind: "PUBLISHED_AMOUNT", RegisteredVersionCount: 2, Standing: "OVERDUE", Currency: "USD",
+			CurrentPeriod:  &ports.ReferenceSeriesPeriodRow{StartsAt: coverageAt.Add(-240 * time.Hour), Value: "20.5", EvidenceRef: "SYN-EVID", HasEvidence: true},
+			PreviousPeriod: &ports.ReferenceSeriesPeriodRow{StartsAt: coverageAt.Add(-480 * time.Hour), EndsAt: coverageAt.Add(-240 * time.Hour), HasEndsAt: true, Value: "20.25"},
+			NextDueAt:      &due, LapsedAt: &due, NeedsRegistration: true, NeedsRegistrationSince: &due,
+			WaitingReviewSince: &registeredAt,
+			Schedule:           &ports.SeriesPublicationScheduleRow{Cadence: "WEEKLY", TimeZone: "Asia/Shanghai"},
+		},
+		{SeriesID: "SYN-BARE", Kind: "FUEL_RATE", RegisteredVersionCount: 1, Standing: "NOT_IN_FORCE"},
+	})
+	recorder := httptest.NewRecorder()
+	endpoint.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/pricing-reference-series-coverage", nil))
+	rows := coverageRows(t, recorder)
+	full := rows[0].(map[string]any)
+	current, _ := full["currentPeriod"].(map[string]any)
+	previous, _ := full["previousPeriod"].(map[string]any)
+	schedule, _ := full["schedule"].(map[string]any)
+	if full["standing"] != "OVERDUE" || full["currency"] != "USD" || full["needsRegistration"] != true ||
+		full["nextDueAt"] != "2026-08-24T09:00:00Z" || full["needsRegistrationSince"] != "2026-08-24T09:00:00Z" ||
+		full["waitingReviewSince"] != "2026-08-23T09:00:00Z" ||
+		current["value"] != "20.5" || current["evidenceRef"] != "SYN-EVID" || previous["endsAt"] != "2026-08-15T09:00:00Z" ||
+		schedule["cadence"] != "WEEKLY" || schedule["graceDays"] != float64(0) || schedule["timeZone"] != "Asia/Shanghai" {
+		t.Fatalf("逐格转写 = %v", full)
+	}
+	if _, present := current["endsAt"]; present {
+		t.Fatalf("没有止点却报了止点：%v", current)
+	}
+	bare := rows[1].(map[string]any)
+	if bare["standing"] != "NOT_IN_FORCE" || bare["needsRegistration"] != false {
+		t.Fatalf("两格必在场 = %v", bare)
+	}
+	for _, key := range []string{"currentPeriod", "previousPeriod", "upcomingPeriod", "nextDueAt", "lapsedAt", "schedule", "currency", "needsRegistrationSince", "waitingReviewSince"} {
+		if _, present := bare[key]; present {
+			t.Errorf("没有 %s 却报了：%v", key, bare[key])
+		}
+	}
+}

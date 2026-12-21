@@ -1,7 +1,7 @@
-// 摘要条「挂起评价数」那一格的判读（ADR-0105 Decision 五；票 pricing-reference-series-operations/05 第 2 项）。
+// 现行数值表上方「挂起评价数」那一句的判读（ADR-0105 Decision 五；票 pricing-reference-series-operations/05 第 2 项）。
 //
-// 与 coverage-rows 同一条理由放进纯函数：要钉的是**「没问到」与「真零」不得折成同一个 0**——
-// 摘要条上一个 0 会被读成「今天没有评价被挂起」，而 403 / 传输故障 / 还没回来时它其实是「今天没问到」。
+// 与现行数值的判读（series-values）同一条理由放进纯函数：要钉的是**「没问到」与「真零」不得折成同一个 0**——
+// 那一句里一个 0 会被读成「今天没有评价被挂起」，而 403 / 传输故障 / 还没回来时它其实是「今天没问到」。
 // 组件只负责摆。
 
 import { accessRefusalHeadline, isOperatorRefusal, type AccessRefusalKind } from '../../auth/access-refusal';

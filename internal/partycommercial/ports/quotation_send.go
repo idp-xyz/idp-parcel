@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 )
 
 // 报价发出的端口。价格内容由消费侧适配器读回来，本上下文不认识计价的类型。
@@ -106,26 +107,53 @@ func (outcome QuotationAppendOutcome) String() string {
 	}
 }
 
-// QuotationSendCursor 是列表的下一页起点：按发出时刻倒序，同一时刻再按标识倒序。
-type QuotationSendCursor struct {
-	SentAt time.Time
-	ID     domain.QuotationID
+// QuotationSendPages 是 /commercial-quotation-sends 的查询声明。status 是读的时候按答复、有效期与所引草稿派生的那一格，
+// 词表取领域枚举；它点名分面，列表要告诉人各状态各有几条。
+var QuotationSendPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
+	Name: "commercial-quotation-sends",
+	Sorts: []cataloguepage.SortDimension{
+		{Name: "sentAt", Kind: cataloguepage.Instant},
+		{Name: "validUntil", Kind: cataloguepage.Instant},
+	},
+	DefaultSort: cataloguepage.Sort{Field: "sentAt", Descending: true},
+	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
+	Filters: []cataloguepage.FilterDimension{
+		{Name: "status", Vocabulary: cataloguepage.Words[domain.QuotationReadingStatus](), Facet: true},
+		{Name: "counterpartyPartyId"},
+		{Name: "planId"},
+	},
+})
+
+// QuotedPlanReference 指名一版方案。
+type QuotedPlanReference struct {
+	PlanID      string
+	PlanVersion string
 }
 
-func (cursor QuotationSendCursor) IsZero() bool {
-	return cursor.SentAt.IsZero() && cursor.ID.String() == ""
+// WithdrawnQuotedDrafts 答本租户此刻已撤下的价卡草稿。逐条去读草稿会把每一份价格内容都投影一遍，列表只要这一个事实。
+type WithdrawnQuotedDrafts interface {
+	ListWithdrawnQuotedDrafts(ctx context.Context, tenant domain.TenantID) ([]QuotedPlanReference, error)
 }
 
-// QuotationSendPage 是一页发出记录。HasNext 为真时 Next 指向再下一页的起点。
-type QuotationSendPage struct {
-	Sends   []domain.QuotationSend
-	Next    QuotationSendCursor
-	HasNext bool
+// QuotationSendListing 是列一页要的事实。Now 与 WithdrawnDrafts 由应用层取定后交来：状态筛选落在库里，判据却有一半在计价。
+type QuotationSendListing struct {
+	Now             time.Time
+	WithdrawnDrafts []QuotedPlanReference
+	Limit           int
+	Page            cataloguepage.Query
+}
+
+// QuotationSendRow 是列表上的一条发出，连同此刻的读法与已经记下的答复。
+type QuotationSendRow struct {
+	Send     domain.QuotationSend
+	Reading  domain.QuotationReading
+	Reply    domain.QuotationReply
+	HasReply bool
 }
 
 // QuotationSendStore 是发出记录册。Append 无事务即拒。读口不要求事务。
 type QuotationSendStore interface {
 	AppendQuotationSend(ctx context.Context, send domain.QuotationSend) (QuotationAppendOutcome, error)
 	GetQuotationSend(ctx context.Context, tenant domain.TenantID, id domain.QuotationID) (domain.QuotationSend, bool, error)
-	ListQuotationSends(ctx context.Context, tenant domain.TenantID, limit int, cursor QuotationSendCursor) (QuotationSendPage, error)
+	ListQuotationSends(ctx context.Context, tenant domain.TenantID, listing QuotationSendListing) (cataloguepage.Result[QuotationSendRow], error)
 }

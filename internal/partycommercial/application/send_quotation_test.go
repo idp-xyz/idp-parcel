@@ -11,6 +11,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/partycommercial/application"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 	"go.idp.xyz/idp-parcel/internal/platform/spreadsheet"
 )
 
@@ -326,8 +327,8 @@ func (store *fakeQuotationStore) GetQuotationSend(_ context.Context, tenant doma
 	return send, found, nil
 }
 
-func (store *fakeQuotationStore) ListQuotationSends(context.Context, domain.TenantID, int, ports.QuotationSendCursor) (ports.QuotationSendPage, error) {
-	return ports.QuotationSendPage{}, nil
+func (store *fakeQuotationStore) ListQuotationSends(context.Context, domain.TenantID, ports.QuotationSendListing) (cataloguepage.Result[ports.QuotationSendRow], error) {
+	return cataloguepage.Result[ports.QuotationSendRow]{}, nil
 }
 
 func commercialAppValue[T interface{ String() string }](t *testing.T, constructor func(string) (T, error), value string) T {

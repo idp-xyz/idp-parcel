@@ -113,6 +113,10 @@ type referenceSeriesBody struct {
 	LastReviewDecision  string `json:"lastReviewDecision,omitempty"`
 
 	Periods []referenceSeriesPeriodBody `json:"periods"`
+
+	Currency             string `json:"currency,omitempty"`
+	LaterVersion         string `json:"laterVersion,omitempty"`
+	LaterApprovedVersion string `json:"laterApprovedVersion,omitempty"`
 }
 
 // referenceSeriesPeriodBody 是一期取值:止点与凭证按在场与否给键——无上界不是「止点为空串」,
@@ -140,6 +144,10 @@ func referenceSeriesBodyOf(row ports.ReferenceSeriesCatalogueRow) referenceSerie
 		ReviewCount:         row.ReviewCount,
 		ApprovedReviewCount: row.ApprovedReviewCount,
 		Periods:             make([]referenceSeriesPeriodBody, 0, len(row.Periods)),
+
+		Currency:             row.Currency,
+		LaterVersion:         row.LaterVersion,
+		LaterApprovedVersion: row.LaterApprovedVersion,
 	}
 	if row.HasQuoteBasis {
 		body.QuoteBasisID = row.QuoteBasisID

@@ -31,6 +31,9 @@ const (
 	// ReferenceSeriesReviewVersionUnknown：被复核的序列版本不在册。消费方的恢复动作是先
 	// 登记那一版，所以它是一格答案不是 error。
 	ReferenceSeriesReviewVersionUnknown
+	// ReferenceSeriesReviewSuperseded：要通过的是旧版，而比它登记得晚的版本已经先通过。在用版本取最近通过的那一版，此刻收下
+	// 它，旧数值会顶掉在用的，所以不写。补录当时的历史复核（时刻早于新版的通过）不在此列。
+	ReferenceSeriesReviewSuperseded
 )
 
 // ReferenceSeriesReviewRegister 是序列版本复核的追加写口。

@@ -25,8 +25,8 @@ import (
 // 同一条规则、同一处定义。在这里用 ORDER BY 排出「最新通过的那版」会让同一个问题有两套
 // 答案,而它们只在恰好同时被改时才一致。
 //
-// 不读快照:权威内容在快照、读回须经领域整图重验,那是评价装载的纪律;本口只转写列面,
-// 候选所需的版本引用由(标识、版本、内容摘要)三列构造,不必展开快照。
+// 挑在用不读快照:候选所需的版本引用由(标识、版本、内容摘要)三列构造。挑出来之后,只为在用的那几版读回快照判数值够不够用,
+// 与目录、评价装载走同一道重建门(rehydrateRegisteredSeries),不在 SQL 里展开 JSON。
 type ReferenceSeriesCoverage struct {
 	db *bentopg.DB
 }
@@ -53,6 +53,7 @@ type coverageWindow struct {
 type coverageGroup struct {
 	seriesID   string
 	kind       string
+	registered map[string]time.Time
 	windows    map[string]coverageWindow
 	reviewed   map[string]bool
 	approved   map[string]bool
@@ -192,11 +193,12 @@ func (coverage *ReferenceSeriesCoverage) ListReferenceSeriesCoverage(
 		group, seen := groups[key]
 		if !seen {
 			group = &coverageGroup{
-				seriesID: seriesID,
-				kind:     kind,
-				windows:  make(map[string]coverageWindow),
-				reviewed: make(map[string]bool),
-				approved: make(map[string]bool),
+				seriesID:   seriesID,
+				kind:       kind,
+				registered: make(map[string]time.Time),
+				windows:    make(map[string]coverageWindow),
+				reviewed:   make(map[string]bool),
+				approved:   make(map[string]bool),
 			}
 			groups[key] = group
 		}
@@ -207,6 +209,7 @@ func (coverage *ReferenceSeriesCoverage) ListReferenceSeriesCoverage(
 				window.hasTo = true
 			}
 			group.windows[version] = window
+			group.registered[version] = registeredAt
 			group.reviewed[version] = false
 			group.approved[version] = false
 		}
@@ -242,6 +245,8 @@ func (coverage *ReferenceSeriesCoverage) ListReferenceSeriesCoverage(
 		return fail(err)
 	}
 
+	rows.Close()
+
 	for _, key := range page.Rows {
 		group, found := groups[key]
 		if !found {
@@ -249,6 +254,19 @@ func (coverage *ReferenceSeriesCoverage) ListReferenceSeriesCoverage(
 			return fail(fmt.Errorf("本页的序列 %s/%s 取明细时不在了", key.seriesID, key.kind))
 		}
 		summaries = append(summaries, group.summarise(at))
+	}
+	schedules, err := currentSchedules(ctx, querier, tenant, seriesIDs, kinds)
+	if err != nil {
+		return fail(err)
+	}
+	inForce, err := inForceRegistrations(ctx, querier, tenant, summaries)
+	if err != nil {
+		return fail(err)
+	}
+	for index := range summaries {
+		if err := assessCoverage(&summaries[index], inForce, schedules, at); err != nil {
+			return fail(err)
+		}
 	}
 	return cataloguepage.Result[ports.ReferenceSeriesCoverageRow]{Rows: summaries, Next: page.Next, Total: page.Total}, nil
 }
@@ -265,11 +283,22 @@ func (group *coverageGroup) summarise(at time.Time) ports.ReferenceSeriesCoverag
 		Kind:                   group.kind,
 		RegisteredVersionCount: len(group.windows),
 	}
+	inForce, found := domain.SelectInForceSeriesVersion(group.candidates, at)
 	for version, reviewed := range group.reviewed {
+		registeredAt := group.registered[version]
 		switch {
 		case !reviewed:
+			if found && !registeredAt.After(group.registered[inForce.Version()]) {
+				continue
+			}
 			row.UnreviewedVersionCount++
+			if row.WaitingReviewSince == nil || registeredAt.Before(*row.WaitingReviewSince) {
+				row.WaitingReviewSince = &registeredAt
+			}
 		case !group.approved[version]:
+			if group.registeredAfter(registeredAt) {
+				continue
+			}
 			row.ReturnedVersionCount++
 		}
 	}
@@ -278,7 +307,6 @@ func (group *coverageGroup) summarise(at time.Time) ports.ReferenceSeriesCoverag
 		row.LastReviewDecision = group.lastCall
 		row.HasReview = true
 	}
-	inForce, found := domain.SelectInForceSeriesVersion(group.candidates, at)
 	if !found {
 		return row
 	}
@@ -290,4 +318,121 @@ func (group *coverageGroup) summarise(at time.Time) ports.ReferenceSeriesCoverag
 		row.HasInForceEffectiveTo = window.hasTo
 	}
 	return row
+}
+
+// registeredAfter 说这条序列在给定时刻之后还登没登过别的版本。
+func (group *coverageGroup) registeredAfter(moment time.Time) bool {
+	for _, registeredAt := range group.registered {
+		if registeredAt.After(moment) {
+			return true
+		}
+	}
+	return false
+}
+
+// inForceRegistrations 读回本页各条序列在用的那一版,键是序列标识与种类。没有在用版本的不在里面。
+func inForceRegistrations(
+	ctx context.Context,
+	querier bentopg.Querier,
+	tenant domain.TenantID,
+	summaries []ports.ReferenceSeriesCoverageRow,
+) (map[coverageKey]domain.ReferenceSeriesRegistration, error) {
+	seriesIDs := make([]string, 0, len(summaries))
+	versions := make([]string, 0, len(summaries))
+	for _, row := range summaries {
+		if row.HasInForceVersion {
+			seriesIDs = append(seriesIDs, row.SeriesID)
+			versions = append(versions, row.InForceVersion)
+		}
+	}
+	registrations := make(map[coverageKey]domain.ReferenceSeriesRegistration, len(seriesIDs))
+	if len(seriesIDs) == 0 {
+		return registrations, nil
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT series_id, series_version, kind, evidence_grade, canonicalization, content_digest, snapshot
+		   FROM parcel_pricing.reference_series_version
+		  WHERE tenant_id = $1
+		    AND (series_id, series_version) IN (SELECT * FROM unnest($2::text[], $3::text[]))`,
+		tenant.String(), seriesIDs, versions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		columns := registeredSeriesColumns{tenant: tenant}
+		var snapshot []byte
+		if err := rows.Scan(
+			&columns.seriesID, &columns.seriesVersion, &columns.kind, &columns.grade,
+			&columns.canonicalization, &columns.digest, &snapshot,
+		); err != nil {
+			return nil, err
+		}
+		registration, err := rehydrateRegisteredSeries(snapshot, columns)
+		if err != nil {
+			return nil, err
+		}
+		registrations[coverageKey{seriesID: columns.seriesID, kind: columns.kind}] = registration
+	}
+	return registrations, rows.Err()
+}
+
+// assessCoverage 把领域对在用版本的判读搬到这一行上,并说这条序列是不是该有人来登。
+func assessCoverage(
+	row *ports.ReferenceSeriesCoverageRow,
+	inForce map[coverageKey]domain.ReferenceSeriesRegistration,
+	schedules map[coverageKey]domain.SeriesPublicationSchedule,
+	at time.Time,
+) error {
+	key := coverageKey{seriesID: row.SeriesID, kind: row.Kind}
+	var schedule *domain.SeriesPublicationSchedule
+	if registered, found := schedules[key]; found {
+		schedule = &registered
+		row.Schedule = &ports.SeriesPublicationScheduleRow{
+			Cadence: registered.Cadence().String(), GraceDays: registered.GraceDays(), TimeZone: registered.TimeZone(),
+		}
+	}
+	awaitsReview := row.UnreviewedVersionCount > 0
+	if !row.HasInForceVersion {
+		row.Standing = domain.SeriesValueNotInForce.String()
+		row.NeedsRegistration = !awaitsReview
+		if row.NeedsRegistration && row.HasReview {
+			returnedAt := row.LastReviewedAt
+			row.NeedsRegistrationSince = &returnedAt
+		}
+		return nil
+	}
+	registration, found := inForce[key]
+	if !found {
+		return fmt.Errorf("在用版本 %s/%s 读不回来", row.SeriesID, row.InForceVersion)
+	}
+	if currency, declared := registration.Currency(); declared {
+		row.Currency = currency.String()
+	}
+	assessment := domain.AssessSeriesValue(registration, schedule, at)
+	row.Standing = assessment.Standing.String()
+	row.CurrentPeriod = periodRowOf(assessment.Current)
+	row.PreviousPeriod = periodRowOf(assessment.Previous)
+	row.UpcomingPeriod = periodRowOf(assessment.Upcoming)
+	row.NextDueAt = assessment.NextDue
+	row.LapsedAt = assessment.LapsedAt
+	switch {
+	case awaitsReview:
+	case row.ReturnedVersionCount > 0:
+		row.NeedsRegistration = true
+		returnedAt := row.LastReviewedAt
+		row.NeedsRegistrationSince = &returnedAt
+	case assessment.NeedsNextPeriod(registration.Kind()):
+		row.NeedsRegistration = true
+		row.NeedsRegistrationSince = assessment.LapsedAt
+	}
+	return nil
+}
+
+func periodRowOf(period *domain.SeriesPeriodValue) *ports.ReferenceSeriesPeriodRow {
+	if period == nil {
+		return nil
+	}
+	row := transcribeSeriesPeriod(*period)
+	return &row
 }

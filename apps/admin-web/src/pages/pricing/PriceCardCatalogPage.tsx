@@ -8,6 +8,7 @@ import { RegistrationRefreshScope, RegistrationPanel } from '../../components/re
 import { StatusPill } from '../../components/StatusPill';
 import { priceDirectionLabels, priceCardPurposeLabels } from '../../vocabulary/price-card';
 import { useAddressKeyword } from '../../templates/use-address-keyword';
+import { useOwnAddressChange } from '../../templates/use-own-address-change';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { catalogueViewState } from '../catalogue-view';
 import { InstantRange } from '../party/detail-primitives';
@@ -19,6 +20,7 @@ import { PriceCardImportPanel } from './PriceCardImportPanel';
 import { ReferenceCataloguesPanel } from './ReferenceCataloguesPanel';
 import { PriceCardDetailPanel, PriceCardUnits } from './PriceCardDetailPanel';
 import { problemNote } from './presentation';
+import { draftPlanOf, linkedPriceCardTabOf, withoutPriceCardLink } from './price-card-address';
 import { priceCardStatus, priceCardStatusLabel } from './price-card-content';
 import {
   priceCardListConditions,
@@ -241,7 +243,26 @@ function PriceCardCatalogTable({
 export function PriceCardCatalogPage() {
   // 没有登记册配置写授予的操作者不摆「新建价卡」与导入入口：写口照旧自己判授予，这里只是呈现（ADR-0315）。
   const mayWrite = useMayWriteRegistry();
-  const [tab, setTab] = useTabViewState('PriceCardCatalogPage.tab', 'catalog');
+  const [tab, setTabState] = useTabViewState('PriceCardCatalogPage.tab', 'catalog');
+  const [draftPlan, setDraftPlan] = useState('');
+  // 别处的链接指名了签就落在那一签；没指名的沿用这张标签上次停的签。
+  const followLink = () => {
+    const linked = linkedPriceCardTabOf(window.location.hash);
+    if (linked === null) return;
+    setTabState(linked);
+    setDraftPlan(draftPlanOf(window.location.hash));
+  };
+  useEffect(followLink, []);
+  useOwnAddressChange(followLink);
+  const dropLink = () => {
+    setDraftPlan('');
+    const hash = window.location.hash;
+    if (hash.startsWith('#/')) window.history.replaceState(window.history.state, '', withoutPriceCardLink(hash));
+  };
+  const setTab = (next: string) => {
+    setTabState(next);
+    dropLink();
+  };
   // 授予答出来之后才知道没有写授予：停在「新建价卡」的话回到目录，不留一个空签。
   // 导入签与高级签同属写入口，一并收起；草稿签是查阅面，留着（批准 / 发布按钮在签内另按授予收起）。
   useEffect(() => {
@@ -303,7 +324,7 @@ export function PriceCardCatalogPage() {
             value="drafts"
             className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
           >
-            <PriceCardDraftsPanel refreshSignal={draftsSignal} />
+            <PriceCardDraftsPanel refreshSignal={draftsSignal} planId={draftPlan} onEveryPlan={dropLink} />
           </TabsContent>
           <TabsContent
             value="catalogues"

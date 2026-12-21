@@ -136,6 +136,7 @@ test('撤下原因去首尾空白后必须非空，且不含控制字符', () =>
 test('状态筛选把选中的一格交给读口，全部则不发 status', () => {
   deepEqual(draftListConditions(null), { filters: { status: [] } });
   deepEqual(draftListConditions('WITHDRAWN'), { filters: { status: ['WITHDRAWN'] } });
+  deepEqual(draftListConditions(null, 'SYN-PLAN-1'), { filters: { status: [] }, q: 'SYN-PLAN-1' });
 });
 
 // Covers: 两口载荷只收草稿引用（票 04 第 5 条）；身份在信封里，夹带身份格服务端即拒。

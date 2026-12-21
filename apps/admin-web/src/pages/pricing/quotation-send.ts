@@ -29,26 +29,27 @@ export interface QuotationSendPayload {
 }
 
 export const quotationSendOutcomeLabels: Record<string, string> = {
-  SENT: '已发出。送达不在这里记。',
-  ALREADY_RECORDED: '这一条发出记录已经在册，没有再插一行。送达不在这里记。',
-  CONTENT_CONFLICT: '这个报价号已经发出过不同的内容',
-  NOT_REGISTERED: '所引的价格内容不在册',
-  NOT_SELL: '所引的价格内容不是销售方向',
-  CONTENT_NOT_FIXED: '价格内容还没固定',
-  WITHDRAWN: '所引的价卡草稿已撤下',
-  ALREADY_REGISTERED: '这一版已经在册，改走价卡路',
-  CONTENT_CHANGED: '内容已变，与你看到的摘要不同',
-  COUNTERPARTY_NOT_REGISTERED: '相对方不在册',
-  COUNTERPARTY_NOT_YET_EFFECTIVE: '相对方还没到生效时点',
-  COUNTERPARTY_DEACTIVATED: '相对方已停用',
-  LEGAL_ENTITY_NOT_REGISTERED: '公司主体不在册',
-  LEGAL_ENTITY_NOT_YET_EFFECTIVE: '公司主体还没到生效时点',
-  LEGAL_ENTITY_DEACTIVATED: '公司主体已停用',
-  NOT_ACCEPTED: '有效期或条款未受理',
-  NOT_REPRESENTABLE: '这份价格内容表达不成对客价格表',
+  SENT: '报价已发出。',
+  ALREADY_RECORDED: '这条报价已经发出过，没有重复记。',
+  CONTENT_CONFLICT: '这个报价编号已经用在另一份内容上，没有发出。',
+  NOT_REGISTERED: '没找到这版价格，没有发出。',
+  NOT_SELL: '这张不是售价卡，不能报给客户。',
+  CONTENT_NOT_FIXED: '这版价格还没批准，不能报给客户。',
+  WITHDRAWN: '这版价格已经撤下，不能报给客户。',
+  ALREADY_REGISTERED: '这版价格刚刚发布了，请到「全部价卡」里从这张价格表发出。',
+  CONTENT_CHANGED: '价格内容和你看到的不一样了，刷新后再发。',
+  COUNTERPARTY_NOT_REGISTERED: '没找到这位客户，没有发出。',
+  COUNTERPARTY_NOT_YET_EFFECTIVE: '这位客户的资料还没生效，没有发出。',
+  COUNTERPARTY_DEACTIVATED: '这位客户已停用，没有发出。',
+  LEGAL_ENTITY_NOT_REGISTERED: '没找到报价公司，没有发出。',
+  LEGAL_ENTITY_NOT_YET_EFFECTIVE: '报价公司的资料还没生效，没有发出。',
+  LEGAL_ENTITY_DEACTIVATED: '报价公司已停用，没有发出。',
+  NOT_ACCEPTED: '有效期或条款没填对，没有发出。',
+  NOT_REPRESENTABLE: '这份价格有内容放不进给客户的报价单，没有发出。',
 };
 
-export const quotationDeliveryNote = '送达不在这里记。';
+/** 「发出」只是记下报过价：系统不替人把文件发给客户，不说这一句，按下按钮的人会以为客户已经收到了。 */
+export const quotationHandOverNote = '系统不会自动发给客户，请下载报价单后自行发送。';
 
 /**
  * 有效期两格按操作者所在时区的钟点读：上海的运营写下 12 月 5 日 0 点，说的是上海的 0 点，不是协调世界时的 0 点——当作后者，

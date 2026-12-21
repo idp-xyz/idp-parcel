@@ -217,6 +217,39 @@ func priceCardDraftPosition(row priceCardDraftRow, _ string) cataloguepage.Posit
 	}
 }
 
+// ListWithdrawnPlans 只答哪几版草稿已撤下，不重建内容：消费方拿它判一批引用还作不作数，不看价格。
+func (drafts *PriceCardDrafts) ListWithdrawnPlans(ctx context.Context, tenant domain.TenantID) ([]domain.VersionReference, error) {
+	querier, err := drafts.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list withdrawn price card drafts: %w", err)
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT plan_id, plan_version
+		   FROM parcel_pricing.price_card_draft
+		  WHERE tenant_id = $1 AND status = $2`,
+		tenant.String(), domain.PriceCardDraftStatusWithdrawn.String())
+	if err != nil {
+		return nil, fmt.Errorf("list withdrawn price card drafts: %w", err)
+	}
+	defer rows.Close()
+	var plans []domain.VersionReference
+	for rows.Next() {
+		var planID, planVersion string
+		if err := rows.Scan(&planID, &planVersion); err != nil {
+			return nil, fmt.Errorf("list withdrawn price card drafts: %w", err)
+		}
+		plan, err := domain.NewVersionReferenceIdentity(domain.ArtifactPricingPlan, planID, planVersion)
+		if err != nil {
+			return nil, fmt.Errorf("list withdrawn price card drafts: %w", err)
+		}
+		plans = append(plans, plan)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list withdrawn price card drafts: %w", err)
+	}
+	return plans, nil
+}
+
 // LoadPriceCardDraft 按键读一版，经重建门读回再与比对列交叉核（票 price-card-import/04）。册上没有即 found=false。
 func (drafts *PriceCardDrafts) LoadPriceCardDraft(
 	ctx context.Context,

@@ -10,12 +10,12 @@ import type { ApiResult } from '../catalogue-api';
 import { currentDisplayTimeZone } from '../moment';
 import {
   formEstimate,
-  listPriceCards,
   type EstimateCandidateRecord,
   type EstimateEvaluationRecord,
   type EstimateResponseBody,
 } from './api';
 import { listServiceProducts } from '../party/api';
+import { everyPriceCard } from '../party/whole-register';
 import { declaresServiceProducts } from './service-products';
 import { serviceProductObjectOptions } from '../party/picker-options';
 import { SearchableSelect, useLoaded } from '../party/PublicationFormFields';
@@ -24,8 +24,10 @@ import {
   emptyEstimateDraft,
   estimateCardOptions,
   estimateLocalProblems,
+  estimateMissingFields,
   estimatePayloadOf,
   estimateServiceProductNote,
+  type EstimateCardOption,
   type EstimateDraft,
 } from './estimate-form';
 import {
@@ -66,6 +68,19 @@ function Field({ label, hint, problem, children }: { label: string; hint?: strin
   );
 }
 
+function CardOptionGroup({ label, options }: { label: string; options: readonly EstimateCardOption[] }) {
+  if (options.length === 0) return null;
+  return (
+    <optgroup label={label}>
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </optgroup>
+  );
+}
+
 export function PricingEstimatePage() {
   // 费用行按「费用代码」目录上的名称显示：目录读回时重绘。
   useChargeCodeCatalogue();
@@ -73,12 +88,15 @@ export function PricingEstimatePage() {
   const [answer, setAnswer] = useState<ApiResult<EstimateResponseBody> | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [scopes, setScopes] = useState<string[]>([]);
-  const [cardOptions, setCardOptions] = useState<{ value: string; label: string }[]>([]);
+  const [cardOptions, setCardOptions] = useState<{ inForce: EstimateCardOption[]; others: EstimateCardOption[] }>({ inForce: [], others: [] });
   // 服务产品从产品册选，只在售价方向出现（采购与内部价卡不分产品）；册读不到时退回手填，标识对不对由服务端在试算时答。
   const products = useLoaded(listServiceProducts);
   const productOptions = products?.kind === 'outcome' ? serviceProductObjectOptions(products.body) : null;
   const timeZone = currentDisplayTimeZone();
   const problems = estimateLocalProblems(draft, timeZone);
+  const missing = estimateMissingFields(draft);
+  // 按不下去的时候把原因说在按钮旁：格子底下那句红字可能在屏幕外。
+  const blockedBy = missing.length > 0 ? `还差：${missing.join('、')}` : (Object.values(problems)[0] ?? null);
   const patch = (next: Partial<EstimateDraft>) => {
     setDraft((current) => ({ ...current, ...next }));
     // 改了任何一格，上一次的结果就不再是眼前这份声明的答案。
@@ -88,10 +106,10 @@ export function PricingEstimatePage() {
   // 主要范围的候选只作输入提示（datalist），不预选、不当默认；价卡目录读不到时照样能手填。
   useEffect(() => {
     let cancelled = false;
-    void listPriceCards().then((result) => {
+    void everyPriceCard().then((result) => {
       if (cancelled || result.kind !== 'outcome') return;
-      setScopes([...new Set(result.body.cards.map((card) => card.scope))].sort());
-      setCardOptions(estimateCardOptions(result.body.cards));
+      setScopes([...new Set(result.body.map((card) => card.scope))].sort());
+      setCardOptions(estimateCardOptions(result.body, new Date()));
     });
     return () => {
       cancelled = true;
@@ -131,11 +149,8 @@ export function PricingEstimatePage() {
             >
               <select className={selectClass} value={draft.card} onChange={(event) => patch({ card: event.target.value })}>
                 <option value="">按适用范围找</option>
-                {cardOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
+                <CardOptionGroup label="现在在用" options={cardOptions.inForce} />
+                <CardOptionGroup label="现在用不上（核对以前或以后的价格时选）" options={cardOptions.others} />
               </select>
             </Field>
             {draft.card === '' ? (
@@ -263,11 +278,11 @@ export function PricingEstimatePage() {
               variant="default"
               className={primaryActionClass}
               onClick={submit}
-              disabled={submitting || Object.keys(problems).length > 0}
+              disabled={submitting || blockedBy !== null}
             >
               {submitting ? '试算中…' : '试算'}
             </Button>
-            <span className="type-body text-idpxyz-textMuted">必填项空着也能试算：结果里会逐项说明缺什么。</span>
+            <span className="type-body text-idpxyz-textMuted">{blockedBy ?? '选填的几格空着也能算：哪张价卡用得到而没填，结果里会说。'}</span>
           </div>
         </CardContent>
       </Card>

@@ -124,6 +124,9 @@
 - 方案只绑序列标识，不绑序列版本。评价形成时取在用序列版本，再按计价基准时点取期次，一并写进版本清单。
 - 一版序列经复核通过才在用；来源连接器转录的同样要复核，除非租户显式声明免复核（租户取值，产品不设默认）。
 - 取值有错就出更正版本；已有评价保留原值。
+- 在用版本取最近复核通过的那一版，所以比它登记得早、一直没复核的版本不再算待复核；新版通过之后再通过旧版，写口不收：旧数值会顶掉在用的。补录早于新版通过时刻的历史复核照收。被退回之后又登了新版的，同样不再算待更正。
+- 一条序列可以登记来源的公布周期（`WORKDAY` `DAILY` `WEEKLY` `MONTHLY` `QUARTERLY` `IRREGULAR`、晚几天不算漏、按哪个时区的日历）。按版次追加，最新一版说了算。它只用来提醒：在用版本的末期起点往后推一个周期、加上宽限，过了还没有新一期就是漏登；计价照旧用在用的数值，不因此停算。没登周期的不猜，照实答没定。
+- 费率与汇率的末期有止点的，止点就是下一期最晚要接上的时刻。按期公布的金额只在旺季这类时段有期次，窗外没有期次不算漏登，除非登了周期。
 - 燃油费是公布费率乘卡上系数，两个数都留在解释里。币种换算保留原币金额与所用汇率序列版本。
 
 **回放**
@@ -151,7 +154,7 @@
 | 评价、试算、回放 | `/pricing-evaluations` `/pricing-estimates` `/pricing-evaluation-replays` `/pricing-pending-series-evaluations` |
 | 价卡草稿到发布 | `/pricing-price-card-previews` `/pricing-price-card-drafts` `/pricing-price-card-draft-views` `/pricing-price-card-draft-approvals` `/pricing-price-card-draft-publications` `/pricing-price-card-draft-withdrawals` |
 | 价卡登记、读、收尾 | `/pricing-price-card-registrations` `/pricing-price-cards` `/pricing-price-cards/content` `/pricing-price-cards/workbook` `/pricing-price-cards/version-numbering` `/pricing-price-card-successor-cuts` `/pricing-price-card-retirements` `/pricing-price-card-template/spec` |
-| 参考序列 | `/pricing-reference-series` `/pricing-reference-series-previews` `/pricing-reference-series-registrations` `/pricing-reference-series-reviews` `/pricing-reference-series-coverage` |
+| 参考序列 | `/pricing-reference-series` `/pricing-reference-series-previews` `/pricing-reference-series-registrations` `/pricing-reference-series-reviews` `/pricing-reference-series-coverage` `/pricing-reference-series-schedule-registrations` |
 | 分区与偏远目录 | `/pricing-reference-catalogues` `/pricing-reference-catalogue-registrations` `/pricing-reference-catalogue-reviews` |
 | 职责规则 | `/pricing-duty-rules-administration` `/pricing-price-card-approval-duty-rule-registrations` `/pricing-reference-review-duty-rule-registrations` |
 | 计价费用代码目录 | `/pricing-charge-codes`（读，含内置两码，每个码带此刻用到它的在用价卡数与在用仓储计费方案数：价卡按方案算、取此刻选得中的版本，码取含总额上下限内置码的那一份；方案取每个范围此刻生效的那一版） `/pricing-charge-code-registrations`（登记与改名，持登记册配置写授予） |

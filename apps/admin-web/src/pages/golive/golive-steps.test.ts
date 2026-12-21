@@ -27,6 +27,7 @@ import {
   prepaidFreezeRequired,
   productChannelVerdict,
   routeStrategyVerdict,
+  seriesFreshnessVerdict,
   settlementMomentVerdict,
   singleVersionVerdict,
   sourcingVerdict,
@@ -146,7 +147,11 @@ test('第 2 步要求三条审批与复核规则都登了，均直达对应的�
 const labelsOf = (number: number) => stepNumbered(number).checks.map((check) => [check.label, check.page, check.optional ?? false]);
 
 test('第 6、7、8、9 步各补的判据：方案单版、金额取整与择优取数排在成本价卡之后，网点日历与成本依据排在线路之后', () => {
-  deepEqual(labelsOf(6).slice(3, 6), [
+  deepEqual(labelsOf(6).slice(0, 2), [
+    ['汇率已登记', 'reference-series', false],
+    ['汇率与费率都没过期', 'reference-series', true],
+  ]);
+  deepEqual(labelsOf(6).slice(4, 7), [
     ['同一价格方案没有两个版本同时在用', 'price-card-catalog', false],
     ['每张在用的价卡都已声明金额取整', 'price-card-catalog', false],
     ['产品渠道设置中的每个渠道都已列为择优取数的候选', 'channel-selection-decisions', false],
@@ -678,4 +683,15 @@ test('账套：每家在用的公司主体都要登过，缺的说名字，已�
   deepEqual(ledgerBookVerdict(entities, [{ legalEntity: 'SYN-LE-01' }]), { met: false, fact: '缺：合成主体二' });
   deepEqual(ledgerBookVerdict(entities, [{ legalEntity: 'SYN-LE-01' }, { legalEntity: 'SYN-LE-02' }]), { met: true, fact: '2 家公司主体的账套均已齐备' });
   deepEqual(ledgerBookVerdict([], []), { met: false, fact: '暂无在用的公司主体' });
+});
+
+test('汇率与费率有没有过期：先说该登的，没定公布周期的看不出旧不旧，不算没过期；旺季外的公布金额不算该登', () => {
+  deepEqual(seriesFreshnessVerdict([]), { met: false, fact: '暂无' });
+  deepEqual(seriesFreshnessVerdict([{ standing: 'OVERDUE', needsRegistration: true }, { standing: 'UNSCHEDULED' }]), { met: false, fact: '1 项该登新一期' });
+  deepEqual(seriesFreshnessVerdict([{ standing: 'CURRENT' }, { standing: 'UNSCHEDULED' }]), { met: false, fact: '1 项没定公布周期，看不出旧不旧' });
+  deepEqual(seriesFreshnessVerdict([{ standing: 'CURRENT' }, { kind: 'PUBLISHED_AMOUNT', standing: 'OUT_OF_PERIOD', needsRegistration: false }]), { met: true, fact: '2 项都没过期' });
+  const waiting = { met: false, fact: '1 项登了新数值，等复核通过才能用' };
+  deepEqual(seriesFreshnessVerdict([{ standing: 'NOT_IN_FORCE', needsRegistration: false, unreviewedVersionCount: 1 }]), waiting);
+  deepEqual(seriesFreshnessVerdict([{ standing: 'OVERDUE', needsRegistration: false, unreviewedVersionCount: 1 }]), waiting);
+  deepEqual(seriesFreshnessVerdict([{ kind: 'FUEL_RATE', standing: 'OUT_OF_PERIOD', needsRegistration: false }]), { met: false, fact: '1 项现在没有可用的数值' });
 });
