@@ -7,6 +7,7 @@ import { readWholeRegister } from '../party/whole-register';
 import { quotationHash } from './quotation-address';
 import { downloadQuotationWorkbook, sendQuotation, type QuotationSendResponseBody } from './quotation-api';
 import type { ApiResult } from '../catalogue-api';
+import { OutstandingQuotationsNote } from './OutstandingQuotationsNote';
 import { QuotationWriteNote } from './QuotationWriteNote';
 import {
   quotationHandOverNote,
@@ -144,6 +145,7 @@ export function QuotationSendForm({
           ))}
         </select>
       </label>
+      {counterparty ? <OutstandingQuotationsNote counterpartyPartyId={counterparty} planId={planId} /> : null}
       <label className="type-caption text-idpxyz-textMuted">
         由哪家公司报价
         <select className={fieldClass} value={legalEntity} required onChange={(event) => setLegalEntity(event.target.value)}>

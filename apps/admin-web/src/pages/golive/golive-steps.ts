@@ -985,7 +985,10 @@ const steps: GoLiveStep[] = [
         page: 'quotation-sends',
         optional: true,
         load: async () => (await import('../pricing/quotation-api')).listQuotationSends(),
-        judge: (body) => ({ met: body.items.length > 0, fact: body.items.length > 0 ? '已发出' : '尚未发出' }),
+        judge: (body) => {
+          const sent = body.items.some((item) => item.reading !== 'VOIDED');
+          return { met: sent, fact: sent ? '已发出' : '尚未发出' };
+        },
       }),
     ],
     manual: ['每条业务线各试算一票，确认算出的价格与报价一致'],

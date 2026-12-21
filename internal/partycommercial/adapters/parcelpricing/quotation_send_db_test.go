@@ -72,7 +72,11 @@ func TestQuotationSendOnTheRealDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exporter, err := application.NewExportQuotationHandler(store, prices)
+	voids, err := pcpostgres.NewQuotationVoids(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exporter, err := application.NewExportQuotationHandler(store, voids, prices)
 	if err != nil {
 		t.Fatal(err)
 	}

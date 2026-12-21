@@ -36,6 +36,14 @@ func (repository *QuotationReplies) AppendQuotationReply(ctx context.Context, re
 	if err != nil {
 		return ports.QuotationReplyAppendOutcomeInvalid, fmt.Errorf("append quotation reply: %w", err)
 	}
+	if err := lockQuotationSend(ctx, executor, reply.Tenant(), reply.QuotationID()); err != nil {
+		return ports.QuotationReplyAppendOutcomeInvalid, fmt.Errorf("append quotation reply: %w", err)
+	}
+	if _, voided, err := loadQuotationVoid(ctx, executor, reply.Tenant(), reply.QuotationID()); err != nil {
+		return ports.QuotationReplyAppendOutcomeInvalid, fmt.Errorf("append quotation reply: %w", err)
+	} else if voided {
+		return ports.QuotationReplyAppendVoided, nil
+	}
 	// 主键冲突会把当前事务标成失败。先落保存点，撞键后滚回这一点，同一笔事务才读得回既有行。
 	// 别的库错误原样交回，不译成重放或冲突。
 	if _, err := executor.Exec(ctx, "SAVEPOINT quotation_reply_insert"); err != nil {

@@ -83,9 +83,12 @@ func (view *QuotationPublication) ListQuotationSendsForPlan(ctx context.Context,
 		return nil, err
 	}
 	rows, err := querier.Query(ctx,
-		`SELECT quotation_id, content_digest
-		   FROM party_commercial.quotation_send
-		  WHERE tenant_id = $1 AND plan_id = $2 AND plan_version = $3`,
+		`SELECT send.quotation_id, send.content_digest
+		   FROM party_commercial.quotation_send AS send
+		  WHERE send.tenant_id = $1 AND send.plan_id = $2 AND send.plan_version = $3
+		    AND NOT EXISTS (
+		        SELECT 1 FROM party_commercial.quotation_void AS void
+		         WHERE void.tenant_id = send.tenant_id AND void.quotation_id = send.quotation_id)`,
 		tenant.String(), planID, planVersion,
 	)
 	if err != nil {

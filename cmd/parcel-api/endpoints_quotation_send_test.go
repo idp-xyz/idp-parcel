@@ -15,6 +15,7 @@ func init() {
 		query:   unwiredQuotationSendQuery{},
 		reading: unwiredQuotationReading{},
 		reply:   unwiredQuotationReply{},
+		void:    unwiredQuotationVoid{},
 		rule:    unwiredQuotationRequirement{},
 		export:  unwiredQuotationExport{},
 	})
@@ -36,6 +37,12 @@ type unwiredQuotationReply struct{}
 
 func (unwiredQuotationReply) Handle(context.Context, commercialapp.RecordQuotationReplyCommand) (commercialapp.RecordQuotationReplyResult, error) {
 	return commercialapp.RecordQuotationReplyResult{}, errOrchestrationNotWired
+}
+
+type unwiredQuotationVoid struct{}
+
+func (unwiredQuotationVoid) Handle(context.Context, commercialapp.VoidQuotationCommand) (commercialapp.VoidQuotationResult, error) {
+	return commercialapp.VoidQuotationResult{}, errOrchestrationNotWired
 }
 
 type unwiredQuotationRequirement struct{}

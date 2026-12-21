@@ -24,6 +24,7 @@ export const quotationReplyOutcomeLabels: Record<string, string> = {
   ALREADY_REPLIED: '这条报价已经有别的答复，没有替换。',
   EXPIRED: '客户答复的时间不在有效期内，没有记下。',
   WITHDRAWN: '这版价格已经撤下，没有记下。',
+  VOIDED: '这条报价刚被作废，没有记下。',
   CONTENT_CHANGED: '价格内容和发出时不一样了，没有记下。',
   NOT_ACCEPTED: '没有记下：答复时间和凭据编号都要填，不能含换行等特殊字符。',
   NOT_FOUND: '没有这条报价。',

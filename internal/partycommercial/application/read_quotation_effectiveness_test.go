@@ -24,7 +24,7 @@ func TestQuotationEffectivenessSeparatesTheRuleFromThisAcceptance(t *testing.T) 
 	}
 	view := &effectivenessView{digest: sent.Send.ContentDigest()}
 	cards := &effectivenessCards{}
-	reader, err := application.NewReadQuotationHandler(book.store, &fakeReplyStore{}, book.prices, view, cards)
+	reader, err := application.NewReadQuotationHandler(book.store, &fakeReplyStore{}, &fakeVoidStore{}, book.prices, view, cards)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestQuotationEffectivenessNamesTheStepThatIsStillOpen(t *testing.T) {
 				withdrawn.Standing = ports.QuotedPriceWithdrawn
 				book.prices.facts["PLAN"] = withdrawn
 			}
-			reader, err := application.NewReadQuotationHandler(book.store, &fakeReplyStore{}, book.prices, &effectivenessView{named: item.named}, &effectivenessCards{
+			reader, err := application.NewReadQuotationHandler(book.store, &fakeReplyStore{}, &fakeVoidStore{}, book.prices, &effectivenessView{named: item.named}, &effectivenessCards{
 				onRegister: item.onRegister, selects: item.selects,
 			})
 			if err != nil {

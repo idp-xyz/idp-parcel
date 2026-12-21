@@ -96,16 +96,20 @@ const quotationSendListed = `WITH withdrawn AS (
                send.counterparty_party_id, send.counterparty_name, send.legal_entity_id, send.legal_entity_name,
                send.valid_from, send.valid_until, send.terms, send.sent_by, send.sent_at, send.method,
                reply.decision, reply.replied_at, reply.evidence_index, reply.rejection_reason, reply.recorded_by, reply.recorded_at,
+               void.reason AS void_reason, void.voided_by, void.voided_at,
                send.price_lane = 'APPROVED_DRAFT'
                    AND (send.plan_id, send.plan_version) IN (SELECT plan_id, plan_version FROM withdrawn) AS draft_withdrawn
           FROM party_commercial.quotation_send AS send
           LEFT JOIN party_commercial.quotation_reply AS reply
             ON reply.tenant_id = send.tenant_id AND reply.quotation_id = send.quotation_id
+          LEFT JOIN party_commercial.quotation_void AS void
+            ON void.tenant_id = send.tenant_id AND void.quotation_id = send.quotation_id
          WHERE send.tenant_id = $1
      ), listed AS (
         SELECT quoted.*,
                CASE
                    WHEN decision IS NOT NULL THEN decision
+                   WHEN voided_at IS NOT NULL THEN 'VOIDED'
                    WHEN draft_withdrawn THEN 'REFERENCED_PRICE_WITHDRAWN'
                    WHEN $2::timestamptz < valid_from THEN 'NOT_YET_VALID'
                    WHEN $2::timestamptz >= valid_until THEN 'EXPIRED'
@@ -139,7 +143,8 @@ func (repository *QuotationSends) ListQuotationSends(
 		binding: quotationSendPages,
 		listed:  quotationSendListed,
 		selection: quotationSendColumns + `, draft_withdrawn,
-			decision, replied_at, evidence_index, rejection_reason, recorded_by, recorded_at`,
+			decision, replied_at, evidence_index, rejection_reason, recorded_by, recorded_at,
+			void_reason, voided_by, voided_at`,
 		scan: func(rows pgx.Rows) (ports.QuotationSendRow, error) {
 			return scanQuotationSendRow(tenant, listing.Now, rows)
 		},
@@ -164,8 +169,11 @@ func scanQuotationSendRow(tenant domain.TenantID, now time.Time, rows pgx.Rows) 
 		withdrawn                              bool
 		decision, evidence, reason, recordedBy *string
 		repliedAt, recordedAt                  *time.Time
+		voidReason, voidedBy                   *string
+		voidedAt                               *time.Time
 	)
-	send, err := scanQuotationSend(tenant, rows, &withdrawn, &decision, &repliedAt, &evidence, &reason, &recordedBy, &recordedAt)
+	send, err := scanQuotationSend(tenant, rows, &withdrawn, &decision, &repliedAt, &evidence, &reason, &recordedBy, &recordedAt,
+		&voidReason, &voidedBy, &voidedAt)
 	if err != nil {
 		return row, err
 	}
@@ -177,7 +185,16 @@ func scanQuotationSendRow(tenant domain.TenantID, now time.Time, rows pgx.Rows) 
 		}
 		row.Reply, row.HasReply = reply, true
 	}
-	row.Reading, err = domain.ReadQuotation(send, row.Reply, row.HasReply, withdrawn, now)
+	if voidedAt != nil {
+		void, voidErr := rebuildQuotationVoid(tenant, send.ID(), *voidReason, *voidedBy, *voidedAt)
+		if voidErr != nil {
+			return row, voidErr
+		}
+		row.Void, row.HasVoid = void, true
+	}
+	row.Reading, err = domain.ReadQuotation(send, domain.QuotationReadingFacts{
+		Reply: row.Reply, HasReply: row.HasReply, Void: row.Void, HasVoid: row.HasVoid, DraftWithdrawnNow: withdrawn,
+	}, now)
 	return row, err
 }
 

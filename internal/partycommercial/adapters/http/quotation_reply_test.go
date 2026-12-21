@@ -20,7 +20,7 @@ import (
 func TestMissingCustomerReplyTimeIsNotAccepted(t *testing.T) {
 	intake := publicationOperatorIntake(t, envelopeOperators{})
 	book := &quotationReplyHTTPBook{}
-	recorder, err := application.NewRecordQuotationReplyHandler(book, book, book)
+	recorder, err := application.NewRecordQuotationReplyHandler(book, book, book, book)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +93,14 @@ func (book *quotationReplyHTTPBook) AppendQuotationReply(context.Context, domain
 
 func (book *quotationReplyHTTPBook) GetQuotationReply(context.Context, domain.TenantID, domain.QuotationID) (domain.QuotationReply, bool, error) {
 	return domain.QuotationReply{}, false, nil
+}
+
+func (book *quotationReplyHTTPBook) AppendQuotationVoid(context.Context, domain.QuotationVoid) (ports.QuotationVoidAppendOutcome, error) {
+	return ports.QuotationVoidAppended, nil
+}
+
+func (book *quotationReplyHTTPBook) GetQuotationVoid(context.Context, domain.TenantID, domain.QuotationID) (domain.QuotationVoid, bool, error) {
+	return domain.QuotationVoid{}, false, nil
 }
 
 func (book *quotationReplyHTTPBook) AppendQuotationSend(context.Context, domain.QuotationSend) (ports.QuotationAppendOutcome, error) {

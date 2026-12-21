@@ -10,7 +10,7 @@ const dayMs = 86_400_000;
 /** 离到期不足这么多天还没答复，列表上提示去催。 */
 const nearlyExpiredDays = 3;
 
-export const quotationReadings = ['PENDING', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'REFERENCED_PRICE_WITHDRAWN', 'NOT_YET_VALID'] as const;
+export const quotationReadings = ['PENDING', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'REFERENCED_PRICE_WITHDRAWN', 'NOT_YET_VALID', 'VOIDED'] as const;
 
 export const quotationReadingLabels: Record<string, string> = {
   PENDING: '待答复',
@@ -19,6 +19,7 @@ export const quotationReadingLabels: Record<string, string> = {
   EXPIRED: '已过期',
   REFERENCED_PRICE_WITHDRAWN: '价格已撤下',
   NOT_YET_VALID: '未到有效期',
+  VOIDED: '已作废',
 };
 
 export interface QuotationStanding {
@@ -27,7 +28,7 @@ export interface QuotationStanding {
   note?: string;
 }
 
-type Judged = Pick<QuotationListItem, 'validFrom' | 'validUntil' | 'reply' | 'referencedDraftWithdrawn'> & { reading?: string };
+type Judged = Pick<QuotationListItem, 'validFrom' | 'validUntil' | 'reply' | 'void' | 'referencedDraftWithdrawn'> & { reading?: string };
 
 export function quotationStandingOf(item: Judged, asOf: string): QuotationStanding {
   const label = quotationReadingLabels[item.reading ?? ''] ?? item.reading ?? '—';
@@ -52,6 +53,8 @@ export function quotationStandingOf(item: Judged, asOf: string): QuotationStandi
       return { label, tone: 'bad', note: '客户不能再接受这一条' };
     case 'NOT_YET_VALID':
       return { label, tone: 'muted', note: `${periodMomentText(item.validFrom)} 起生效` };
+    case 'VOIDED':
+      return { label, tone: 'muted', note: item.void?.reason };
     default:
       return { label, tone: 'muted' };
   }

@@ -38,6 +38,8 @@ type quotationDesk struct {
 	replies  *pcpostgres.QuotationReplies
 	sender   *application.SendQuotationHandler
 	recorder *application.RecordQuotationReplyHandler
+	voids    *pcpostgres.QuotationVoids
+	voider   *application.VoidQuotationHandler
 	sentAt   time.Time
 }
 
@@ -83,13 +85,21 @@ func newQuotationDesk(t *testing.T) quotationDesk {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recorder, err := application.NewRecordQuotationReplyHandler(sends, replies, prices)
+	voids, err := pcpostgres.NewQuotationVoids(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	voider, err := application.NewVoidQuotationHandler(sends, voids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder, err := application.NewRecordQuotationReplyHandler(sends, replies, voids, prices)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return quotationDesk{
 		pool: pool, db: db, tenant: tenant, party: party, entity: entity,
-		drafts: drafts, sends: sends, replies: replies, sender: sender, recorder: recorder, sentAt: sentAt,
+		drafts: drafts, sends: sends, replies: replies, sender: sender, recorder: recorder, voids: voids, voider: voider, sentAt: sentAt,
 	}
 }
 

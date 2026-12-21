@@ -122,7 +122,8 @@ func TestQuotationReplyStringNamesEveryNonZeroConstant(t *testing.T) {
 		domain.QuotationReadingRejected.String() != "REJECTED" ||
 		domain.QuotationReadingExpired.String() != "EXPIRED" ||
 		domain.QuotationReadingPriceWithdrawn.String() != "REFERENCED_PRICE_WITHDRAWN" ||
-		domain.QuotationReadingNotYetValid.String() != "NOT_YET_VALID" {
+		domain.QuotationReadingNotYetValid.String() != "NOT_YET_VALID" ||
+		domain.QuotationReadingVoided.String() != "VOIDED" {
 		t.Fatal("读法的名字没覆盖全部取值")
 	}
 }
@@ -132,34 +133,34 @@ func TestQuotationReadingFollowsReplyThenWithdrawalThenExpiry(t *testing.T) {
 	start := send.Validity().StartsAt()
 	end := send.Validity().EndsAt()
 	reply := quotationReply(t, send, domain.QuotationReplyAccepted, start, start.Add(time.Minute), "SYN-EVIDENCE-01", "")
-	accepted, err := domain.ReadQuotation(send, reply, true, true, end)
+	accepted, err := domain.ReadQuotation(send, domain.QuotationReadingFacts{Reply: reply, HasReply: true, DraftWithdrawnNow: true}, end)
 	if err != nil || accepted.Status != domain.QuotationReadingAccepted || !accepted.ReferencedDraftWithdrawn {
 		t.Fatalf("已接受之后撤下 = %+v, %v", accepted, err)
 	}
 	rejected := quotationReply(t, send, domain.QuotationReplyRejected, start, start, "SYN-EVIDENCE-01", "")
-	rejection, err := domain.ReadQuotation(send, rejected, true, true, end)
+	rejection, err := domain.ReadQuotation(send, domain.QuotationReadingFacts{Reply: rejected, HasReply: true, DraftWithdrawnNow: true}, end)
 	if err != nil || rejection.Status != domain.QuotationReadingRejected || rejection.ReferencedDraftWithdrawn {
 		t.Fatalf("已拒绝 = %+v, %v", rejection, err)
 	}
-	withdrawn, err := domain.ReadQuotation(send, domain.QuotationReply{}, false, true, start)
+	withdrawn, err := domain.ReadQuotation(send, domain.QuotationReadingFacts{DraftWithdrawnNow: true}, start)
 	if err != nil || withdrawn.Status != domain.QuotationReadingPriceWithdrawn {
 		t.Fatalf("没有答复且已撤下 = %+v, %v", withdrawn, err)
 	}
-	expired, err := domain.ReadQuotation(send, domain.QuotationReply{}, false, false, end)
+	expired, err := domain.ReadQuotation(send, domain.QuotationReadingFacts{}, end)
 	if err != nil || expired.Status != domain.QuotationReadingExpired {
 		t.Fatalf("终点不算在内 = %+v, %v", expired, err)
 	}
 	// 起点之前是还没到，不是已过期：发出时把起点定在明天的报价，今天读到的是未到有效期。
-	early, err := domain.ReadQuotation(send, domain.QuotationReply{}, false, false, start.Add(-time.Microsecond))
+	early, err := domain.ReadQuotation(send, domain.QuotationReadingFacts{}, start.Add(-time.Microsecond))
 	if err != nil || early.Status != domain.QuotationReadingNotYetValid {
 		t.Fatalf("起点之前 = %+v, %v", early, err)
 	}
-	pending, err := domain.ReadQuotation(send, domain.QuotationReply{}, false, false, start)
+	pending, err := domain.ReadQuotation(send, domain.QuotationReadingFacts{}, start)
 	if err != nil || pending.Status != domain.QuotationReadingPending || pending.ReferencedDraftWithdrawn {
 		t.Fatalf("待答复 = %+v, %v", pending, err)
 	}
 	card := quotationSendOnLane(t, domain.QuotationPriceFromRegisteredCard)
-	cardReading, err := domain.ReadQuotation(card, domain.QuotationReply{}, false, true, card.Validity().StartsAt())
+	cardReading, err := domain.ReadQuotation(card, domain.QuotationReadingFacts{DraftWithdrawnNow: true}, card.Validity().StartsAt())
 	if err != nil || cardReading.Status != domain.QuotationReadingPending {
 		t.Fatalf("价卡路没有撤下这一格 = %+v, %v", cardReading, err)
 	}

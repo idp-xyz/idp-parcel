@@ -16,12 +16,13 @@ import (
 )
 
 // 报价发出的生产装配。写口一笔事务；列表、详情与再导出只读，不另开事务。
-// 答复与发出各写一笔，不把两件事放进同一笔。
+// 答复、作废与发出各写一笔，不把两件事放进同一笔。
 type quotationSendServices struct {
 	send    transactionalQuotationSend
 	query   *commercialapp.QueryQuotationSendsHandler
 	reading *commercialapp.ReadQuotationHandler
 	reply   transactionalQuotationReply
+	void    transactionalQuotationVoid
 	rule    transactionalQuotationRequirement
 	export  *commercialapp.ExportQuotationHandler
 }
@@ -74,7 +75,15 @@ func buildQuotationSendServices(db *bentopg.DB) (quotationSendServices, error) {
 	if err != nil {
 		return none, err
 	}
-	export, err := commercialapp.NewExportQuotationHandler(sends, prices)
+	voids, err := pcpostgres.NewQuotationVoids(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: quotation void store: %w", err)
+	}
+	voider, err := commercialapp.NewVoidQuotationHandler(sends, voids)
+	if err != nil {
+		return none, err
+	}
+	export, err := commercialapp.NewExportQuotationHandler(sends, voids, prices)
 	if err != nil {
 		return none, err
 	}
@@ -82,7 +91,7 @@ func buildQuotationSendServices(db *bentopg.DB) (quotationSendServices, error) {
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: quotation reply store: %w", err)
 	}
-	recorder, err := commercialapp.NewRecordQuotationReplyHandler(sends, replies, prices)
+	recorder, err := commercialapp.NewRecordQuotationReplyHandler(sends, replies, voids, prices)
 	if err != nil {
 		return none, err
 	}
@@ -98,7 +107,7 @@ func buildQuotationSendServices(db *bentopg.DB) (quotationSendServices, error) {
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: registered price reading: %w", err)
 	}
-	reading, err := commercialapp.NewReadQuotationHandler(sends, replies, prices, publication, registered)
+	reading, err := commercialapp.NewReadQuotationHandler(sends, replies, voids, prices, publication, registered)
 	if err != nil {
 		return none, err
 	}
@@ -107,6 +116,7 @@ func buildQuotationSendServices(db *bentopg.DB) (quotationSendServices, error) {
 		query:   query,
 		reading: reading,
 		reply:   transactionalQuotationReply{transactor: db.Transactor(), inner: recorder},
+		void:    transactionalQuotationVoid{transactor: db.Transactor(), inner: voider},
 		rule:    transactionalQuotationRequirement{transactor: db.Transactor(), view: publication},
 		export:  export,
 	}, nil
@@ -122,6 +132,20 @@ func (wrapper transactionalQuotationReply) Handle(
 	command commercialapp.RecordQuotationReplyCommand,
 ) (commercialapp.RecordQuotationReplyResult, error) {
 	return commercialInTransaction(ctx, wrapper.transactor, func(txCtx context.Context) (commercialapp.RecordQuotationReplyResult, error) {
+		return wrapper.inner.Handle(txCtx, command)
+	})
+}
+
+type transactionalQuotationVoid struct {
+	transactor bentoapp.Transactor
+	inner      *commercialapp.VoidQuotationHandler
+}
+
+func (wrapper transactionalQuotationVoid) Handle(
+	ctx context.Context,
+	command commercialapp.VoidQuotationCommand,
+) (commercialapp.VoidQuotationResult, error) {
+	return commercialInTransaction(ctx, wrapper.transactor, func(txCtx context.Context) (commercialapp.VoidQuotationResult, error) {
 		return wrapper.inner.Handle(txCtx, command)
 	})
 }

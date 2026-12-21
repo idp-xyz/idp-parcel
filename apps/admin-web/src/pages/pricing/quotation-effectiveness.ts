@@ -15,7 +15,7 @@ export interface QuotationStep {
   optional?: boolean;
 }
 
-/** 这条报价还会不会走到生效：拒绝、过期、价格先撤下的都到此为止，再摆进度只会误导人去办。 */
+/** 这条报价还会不会走到生效：拒绝、过期、作废、价格先撤下的都到此为止，再摆进度只会误导人去办。 */
 export function quotationStillLeadsSomewhere(reading: string | undefined): boolean {
   return reading === 'PENDING' || reading === 'NOT_YET_VALID' || reading === 'ACCEPTED';
 }
@@ -41,6 +41,8 @@ export function quotationNextStep(detail: Progress): { text: string; action?: Qu
   switch (detail.reading) {
     case 'REJECTED':
       return { text: '客户拒绝了，这条到此为止。要再报：调好价格后，从价格表重新发出一条。', action: 'price-card' };
+    case 'VOIDED':
+      return { text: '这条已经作废，客户不能再接受。要再报，从价格表重新发出一条。', action: 'price-card' };
     case 'EXPIRED':
       return { text: '到期时没有答复。客户其实在有效期内答复过的，可以在下面补记；要继续报，从价格表重新发出一条。', action: 'price-card' };
     case 'REFERENCED_PRICE_WITHDRAWN':

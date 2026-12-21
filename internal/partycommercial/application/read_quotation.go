@@ -92,17 +92,18 @@ type ExportQuotationResult struct {
 	FileName   string
 }
 
-// ExportQuotationHandler 按发出记录上的摘要重新投影对客价格表。
+// ExportQuotationHandler 按发出记录上的摘要重新投影对客价格表。已作废的仍能下载留底，封面与文件名都写明作废，免得被当成有效的发给客户。
 type ExportQuotationHandler struct {
 	store  ports.QuotationSendStore
+	voids  ports.QuotationVoidStore
 	prices ports.QuotedPriceReader
 }
 
-func NewExportQuotationHandler(store ports.QuotationSendStore, prices ports.QuotedPriceReader) (*ExportQuotationHandler, error) {
-	if store == nil || prices == nil {
-		return nil, fmt.Errorf("party commercial: quotation export needs the send store and the price reader")
+func NewExportQuotationHandler(store ports.QuotationSendStore, voids ports.QuotationVoidStore, prices ports.QuotedPriceReader) (*ExportQuotationHandler, error) {
+	if store == nil || voids == nil || prices == nil {
+		return nil, fmt.Errorf("party commercial: quotation export needs the send store, the void store and the price reader")
 	}
-	return &ExportQuotationHandler{store: store, prices: prices}, nil
+	return &ExportQuotationHandler{store: store, voids: voids, prices: prices}, nil
 }
 
 func (handler *ExportQuotationHandler) Handle(
@@ -137,7 +138,11 @@ func (handler *ExportQuotationHandler) Handle(
 		}
 		return ExportQuotationResult{Outcome: QuotationExportNotRepresentable, Conclusion: conclusion}, nil
 	}
-	file, fileName, err := customerRateSheet(send, fact.Workbook)
+	void, _, err := handler.voids.GetQuotationVoid(ctx, tenant, id)
+	if err != nil {
+		return none, err
+	}
+	file, fileName, err := customerRateSheet(send, void.VoidedAt(), fact.Workbook)
 	if err != nil {
 		return none, err
 	}

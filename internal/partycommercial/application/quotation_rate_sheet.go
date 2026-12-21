@@ -9,9 +9,10 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/spreadsheet"
 )
 
-// customerRateSheet 在对客价格表前加封面。封面只有报价号、相对方、责任法人、有效期与条款。
+// customerRateSheet 在对客价格表前加封面。封面只有报价号、相对方、责任法人、有效期与条款；作废的头一行写明已作废，不写原因，原因是内部的话。
+// voidedAt 为零是没有作废。
 // 价格表本身由计价投影交来，这里不改其中的金额格。
-func customerRateSheet(send domain.QuotationSend, price []byte) ([]byte, string, error) {
+func customerRateSheet(send domain.QuotationSend, voidedAt time.Time, price []byte) ([]byte, string, error) {
 	book, err := spreadsheet.Read(price, spreadsheet.Limits{
 		MaxFileBytes: 10 << 20, MaxPartBytes: 64 << 20, MaxRowsPerSheet: 100000,
 	})
@@ -19,7 +20,7 @@ func customerRateSheet(send domain.QuotationSend, price []byte) ([]byte, string,
 		return nil, "", fmt.Errorf("party commercial: read disclosed rate sheet: %w", err)
 	}
 	sheets := make([]spreadsheet.WriteSheet, 0, 1+len(book.Sheets))
-	sheets = append(sheets, quotationCover(send))
+	sheets = append(sheets, quotationCover(send, voidedAt))
 	for _, sheet := range book.Sheets {
 		converted, convErr := disclosedSheet(sheet)
 		if convErr != nil {
@@ -31,10 +32,14 @@ func customerRateSheet(send domain.QuotationSend, price []byte) ([]byte, string,
 	if err := spreadsheet.Write(&buffer, sheets); err != nil {
 		return nil, "", fmt.Errorf("party commercial: write customer rate sheet: %w", err)
 	}
-	return buffer.Bytes(), rateSheetFileName(send.ID().String()), nil
+	name := send.ID().String()
+	if !voidedAt.IsZero() {
+		name += "-VOIDED"
+	}
+	return buffer.Bytes(), rateSheetFileName(name), nil
 }
 
-func quotationCover(send domain.QuotationSend) spreadsheet.WriteSheet {
+func quotationCover(send domain.QuotationSend, voidedAt time.Time) spreadsheet.WriteSheet {
 	terms := send.Terms().Text()
 	if terms == "" {
 		terms = "没有另加条款"
@@ -46,6 +51,9 @@ func quotationCover(send domain.QuotationSend) spreadsheet.WriteSheet {
 		{"有效期起点（含）", send.Validity().StartsAt().Format(time.RFC3339)},
 		{"有效期终点（不含）", send.Validity().EndsAt().Format(time.RFC3339)},
 		{"条款", terms},
+	}
+	if !voidedAt.IsZero() {
+		rows = append([][]string{{"状态", "已作废（作废时刻 " + voidedAt.Format(time.RFC3339) + "）"}}, rows...)
 	}
 	return spreadsheet.WriteSheet{
 		Name: "封面",

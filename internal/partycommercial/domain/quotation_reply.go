@@ -7,7 +7,7 @@ import (
 )
 
 // 答复指名一条已经发出的报价，只增不改。它记下接受或拒绝、客户答复的时刻、证据索引、
-// 代录人与登记时刻。没有状态列：待答复、已接受、已拒绝、已过期、所引价格已撤下都在读的时候派生。
+// 代录人与登记时刻。没有状态列：待答复、已接受、已拒绝、已作废、已过期、所引价格已撤下都在读的时候派生。
 // 证据只存索引，文件字节不进这条记录。不复用签署证据：那一套挂在合同或协议版本旁，还要文件名和哈希。
 
 // ErrInvalidQuotationReply 是一条答复的身份立不住：缺发出、缺租户、缺代录人或登记时刻。
@@ -188,6 +188,8 @@ const (
 	QuotationReadingPriceWithdrawn
 	// QuotationReadingNotYetValid 没有答复，服务端此刻还没到有效期起点。它与已过期分开：一个是还在等，一个是不会再来。
 	QuotationReadingNotYetValid
+	// QuotationReadingVoided 没有答复，我方已经作废这一条。
+	QuotationReadingVoided
 )
 
 func (status QuotationReadingStatus) String() string {
@@ -204,6 +206,8 @@ func (status QuotationReadingStatus) String() string {
 		return "REFERENCED_PRICE_WITHDRAWN"
 	case QuotationReadingNotYetValid:
 		return "NOT_YET_VALID"
+	case QuotationReadingVoided:
+		return "VOIDED"
 	default:
 		return ""
 	}
@@ -216,14 +220,26 @@ type QuotationReading struct {
 	ReferencedDraftWithdrawn bool
 }
 
+// QuotationReadingFacts 是派生读法要的、发出记录之外的事实。答复与作废至多有一个。
+// 已登记的价卡没有撤下这一格，DraftWithdrawnNow 对那一路无效。
+type QuotationReadingFacts struct {
+	Reply             QuotationReply
+	HasReply          bool
+	Void              QuotationVoid
+	HasVoid           bool
+	DraftWithdrawnNow bool
+}
+
 // ReadQuotation 按已经取到的事实派生读法。不读时钟、不读册，也不改发出记录。
-// 先后：已有接受、已有拒绝、没有答复且所引草稿已撤下、没有答复且此刻还没到起点、没有答复且此刻已到终点、其余待答复。
-// 已登记的价卡没有撤下这一格，draftWithdrawnNow 对那一路无效。now 是服务端此刻，不是客户时刻。
-func ReadQuotation(send QuotationSend, reply QuotationReply, hasReply, draftWithdrawnNow bool, now time.Time) (QuotationReading, error) {
-	if !send.valid() || now.IsZero() {
+// 先后：已有接受、已有拒绝、已作废、所引草稿已撤下、此刻还没到起点、此刻已到终点、其余待答复。
+// now 是服务端此刻，不是客户时刻。
+func ReadQuotation(send QuotationSend, facts QuotationReadingFacts, now time.Time) (QuotationReading, error) {
+	if !send.valid() || now.IsZero() || (facts.HasReply && facts.HasVoid) {
 		return QuotationReading{}, ErrInvalidQuotationReply
 	}
-	if hasReply {
+	draftWithdrawnNow := facts.DraftWithdrawnNow
+	if facts.HasReply {
+		reply := facts.Reply
 		if !reply.valid() || reply.quotationID != send.id || reply.tenant != send.tenant {
 			return QuotationReading{}, ErrInvalidQuotationReply
 		}
@@ -238,6 +254,12 @@ func ReadQuotation(send QuotationSend, reply QuotationReply, hasReply, draftWith
 		default:
 			return QuotationReading{}, ErrInvalidQuotationReply
 		}
+	}
+	if facts.HasVoid {
+		if !facts.Void.valid() || facts.Void.quotationID != send.id || facts.Void.tenant != send.tenant {
+			return QuotationReading{}, ErrInvalidQuotationVoid
+		}
+		return QuotationReading{Status: QuotationReadingVoided}, nil
 	}
 	if send.lane == QuotationPriceFromApprovedDraft && draftWithdrawnNow {
 		return QuotationReading{Status: QuotationReadingPriceWithdrawn}, nil

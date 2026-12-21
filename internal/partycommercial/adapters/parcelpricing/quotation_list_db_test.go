@@ -56,10 +56,12 @@ func TestQuotationListStatusAgreesWithTheDomain(t *testing.T) {
 	prices := must(quotedprice.NewQuotedPrices(drafts, cards, pricecardtemplate.Reader{}))(t)
 	sends := must(pcpostgres.NewQuotationSends(db))(t)
 	replies := must(pcpostgres.NewQuotationReplies(db))(t)
+	voids := must(pcpostgres.NewQuotationVoids(db))(t)
+	voider := must(application.NewVoidQuotationHandler(sends, voids))(t)
 	identities := must(pcpostgres.NewPartyIdentityRegistrations(db))(t)
 	sender := must(application.NewSendQuotationHandler(prices, identities, sends))(t)
-	recorder := must(application.NewRecordQuotationReplyHandler(sends, replies, prices))(t)
-	reader := must(application.NewReadQuotationHandler(sends, replies, prices, nil, nil))(t)
+	recorder := must(application.NewRecordQuotationReplyHandler(sends, replies, voids, prices))(t)
+	reader := must(application.NewReadQuotationHandler(sends, replies, voids, prices, nil, nil))(t)
 	withdrawnDrafts := must(quotedprice.NewWithdrawnDrafts(drafts))(t)
 	lister := must(application.NewQueryQuotationSendsHandler(sends, withdrawnDrafts))(t)
 	by := quoteValue(t, domain.NewOperatorSubjectReference, "https://id.syn.example/dex#SYN-OPERATOR-02")
@@ -91,10 +93,13 @@ func TestQuotationListStatusAgreesWithTheDomain(t *testing.T) {
 	withdrawAccepted()
 	rejected, _ := send("SYN-PLAN-LIST-REJECTED", 3*time.Second)
 	reply(rejected, domain.QuotationReplyRejected, "偏远附加费偏高")
+	voidedThenGone, withdrawVoided := send("SYN-PLAN-LIST-VOIDED", 3500*time.Millisecond)
+	voidQuotation(t, db, voider, voidedThenGone, by, "有效期填错")
+	withdrawVoided()
 	gone, withdrawGone := send("SYN-PLAN-LIST-GONE", 4*time.Second)
 	withdrawGone()
 
-	const everyRow = 5
+	const everyRow = 6
 	endsAt := quiet.Send.Validity().EndsAt()
 	for _, item := range []struct {
 		name  string
@@ -149,12 +154,15 @@ func TestQuotationListStatusAgreesWithTheDomain(t *testing.T) {
 	}
 
 	withdrawn, err := withdrawnDrafts.ListWithdrawnQuotedDrafts(t.Context(), tenant)
-	if err != nil || len(withdrawn) != 2 {
+	if err != nil || len(withdrawn) != 3 {
 		t.Fatalf("已撤下的草稿 %d 版 %v", len(withdrawn), err)
 	}
 	found := listQuotes(t, sends, tenant, "q=list-rejected", inside, withdrawn)
 	if len(found.Rows) != 1 || found.Rows[0].Reply.RejectionReason().Text() != "偏远附加费偏高" {
 		t.Fatalf("按价格表检索到 %d 行", len(found.Rows))
+	}
+	if rows := listQuotes(t, sends, tenant, "status=VOIDED", inside, withdrawn).Rows; len(rows) != 1 || !rows[0].HasVoid || rows[0].Void.Reason().Text() != "有效期填错" || rows[0].Void.VoidedBy() != by {
+		t.Fatalf("已作废的 %d 行", len(rows))
 	}
 	if rows := listQuotes(t, sends, tenant, "planId="+gone.Send.PlanID(), inside, withdrawn).Rows; len(rows) != 1 || rows[0].Reading.Status != domain.QuotationReadingPriceWithdrawn {
 		t.Fatalf("撤下的那一版 = %d 行", len(rows))

@@ -125,6 +125,7 @@ type quotationBook struct {
 	prices   *fakeQuotedPrices
 	parties  *fakeIdentityBook
 	store    *fakeQuotationStore
+	voids    *fakeVoidStore
 }
 
 func newQuotationBook(t *testing.T) *quotationBook {
@@ -133,11 +134,12 @@ func newQuotationBook(t *testing.T) *quotationBook {
 	prices := &fakeQuotedPrices{facts: map[string]ports.QuotedPriceFact{}}
 	parties := newIdentityBook(t, sentAt)
 	store := &fakeQuotationStore{}
+	voids := &fakeVoidStore{}
 	sender, err := application.NewSendQuotationHandler(prices, parties, store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	exporter, err := application.NewExportQuotationHandler(store, prices)
+	exporter, err := application.NewExportQuotationHandler(store, voids, prices)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +147,7 @@ func newQuotationBook(t *testing.T) *quotationBook {
 		tenant: commercialAppValue(t, domain.NewTenantID, "tenant-1"),
 		party:  commercialAppValue(t, domain.NewPartyID, "party-1"),
 		entity: commercialAppValue(t, domain.NewLegalEntityReference, "le-1"),
-		sender: sender, exporter: exporter, prices: prices, parties: parties, store: store,
+		sender: sender, exporter: exporter, prices: prices, parties: parties, store: store, voids: voids,
 	}
 	book.resetPrices()
 	return book

@@ -39,11 +39,19 @@ export interface QuotationSendBody {
   deliveryRecorded: boolean;
 }
 
-/** 列表的一行：发出事实、此刻读出来的状态，与已经记下的答复。 */
+/** 我方作废了这一条：为什么、谁、什么时候。有它就没有答复。 */
+export interface QuotationVoidBody {
+  reason: string;
+  voidedBy: string;
+  voidedAt: string;
+}
+
+/** 列表的一行：发出事实、此刻读出来的状态，与已经记下的答复或作废。 */
 export interface QuotationListItem extends QuotationSendBody {
   reading: string;
   referencedDraftWithdrawn?: boolean;
   reply?: QuotationReplyBody;
+  void?: QuotationVoidBody;
 }
 
 export interface QuotationSendListBody {
@@ -81,6 +89,7 @@ export interface QuotationSendDetailBody {
   conclusion?: string;
   referencedDraftWithdrawn?: boolean;
   reply?: QuotationReplyBody;
+  void?: QuotationVoidBody;
   priceOnRegister?: boolean;
   selectsNow?: boolean;
   pricingScope?: string;
@@ -91,7 +100,14 @@ export interface QuotationSendDetailBody {
   effectivenessNextStep?: string;
 }
 
+export interface QuotationVoidResponseBody {
+  outcome: string;
+  conclusion?: string;
+  void?: QuotationVoidBody;
+}
+
 export const quotationReplyRegistrationPath = '/commercial-quotation-reply-registrations';
+export const quotationVoidRegistrationPath = '/commercial-quotation-void-registrations';
 
 export function registerQuotationPublicationRequirement(requires: boolean): Promise<ApiResult<QuotationReplyResponseBody>> {
   return postMasterData<QuotationReplyResponseBody>(quotationPublicationRequirementPath, { requires });
@@ -99,6 +115,10 @@ export function registerQuotationPublicationRequirement(requires: boolean): Prom
 
 export function recordQuotationReply(payload: QuotationReplyPayload): Promise<ApiResult<QuotationReplyResponseBody>> {
   return postMasterData<QuotationReplyResponseBody>(quotationReplyRegistrationPath, payload);
+}
+
+export function voidQuotation(payload: { quotationId: string; reason: string }): Promise<ApiResult<QuotationVoidResponseBody>> {
+  return postMasterData<QuotationVoidResponseBody>(quotationVoidRegistrationPath, payload);
 }
 
 export function sendQuotation(payload: QuotationSendPayload): Promise<ApiResult<QuotationSendResponseBody>> {

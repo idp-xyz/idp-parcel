@@ -521,7 +521,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   'quotation-sends': {
     title: '报价发出',
-    summary: '哪几条报价在等客户答复、客户答复了什么。报价从价格表发出，在这里下载报价单、记客户的接受或拒绝。',
+    summary: '哪几条报价在等客户答复、客户答复了什么。报价从价格表发出，在这里下载报价单、记客户的接受或拒绝，发错的在这里作废。',
     owner: '参与方与商业（party-commercial）',
     source: 'dox/decisions.md「对客报价」',
   },

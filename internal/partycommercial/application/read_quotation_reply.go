@@ -9,7 +9,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/partycommercial/ports"
 )
 
-// 一条发出的读法。不另存状态，也不改发出册或答复册。
+// 一条发出的读法。不另存状态，也不改发出册、答复册或作废册。
 // 已接受之后草稿才撤下，仍读已接受，并告诉所引草稿此刻已撤下。
 // 读不动发出册或价格草稿册是错误，不是业务拒绝。已登记的价卡没有撤下这一格，不为此去读价格册。
 // 一条被接受不改其余发出的读法：每条各自取自己的答复和所引草稿。
@@ -24,6 +24,8 @@ type QuotationReadingDetail struct {
 	ReferencedDraftWithdrawn bool
 	Reply                    domain.QuotationReply
 	HasReply                 bool
+	Void                     domain.QuotationVoid
+	HasVoid                  bool
 	Effectiveness            QuotationEffectiveness
 }
 
@@ -69,6 +71,7 @@ type QuotationEffectiveness struct {
 type ReadQuotationHandler struct {
 	sends       ports.QuotationSendStore
 	replies     ports.QuotationReplyStore
+	voids       ports.QuotationVoidStore
 	prices      ports.QuotedPriceReader
 	publication ports.QuotationPublicationView
 	registered  ports.RegisteredPriceReader
@@ -77,15 +80,16 @@ type ReadQuotationHandler struct {
 func NewReadQuotationHandler(
 	sends ports.QuotationSendStore,
 	replies ports.QuotationReplyStore,
+	voids ports.QuotationVoidStore,
 	prices ports.QuotedPriceReader,
 	publication ports.QuotationPublicationView,
 	registered ports.RegisteredPriceReader,
 ) (*ReadQuotationHandler, error) {
-	if sends == nil || replies == nil || prices == nil {
-		return nil, fmt.Errorf("party commercial: quotation reading needs the send store, the reply store and the price reader")
+	if sends == nil || replies == nil || voids == nil || prices == nil {
+		return nil, fmt.Errorf("party commercial: quotation reading needs the send store, the reply store, the void store and the price reader")
 	}
 	return &ReadQuotationHandler{
-		sends: sends, replies: replies, prices: prices, publication: publication, registered: registered,
+		sends: sends, replies: replies, voids: voids, prices: prices, publication: publication, registered: registered,
 	}, nil
 }
 
@@ -109,15 +113,21 @@ func (handler *ReadQuotationHandler) Get(
 	if err != nil {
 		return QuotationReadingDetail{}, err
 	}
+	void, hasVoid, err := handler.voids.GetQuotationVoid(ctx, tenant, id)
+	if err != nil {
+		return QuotationReadingDetail{}, err
+	}
 	draftWithdrawn := false
-	if send.Lane() == domain.QuotationPriceFromApprovedDraft && (!hasReply || reply.Decision() == domain.QuotationReplyAccepted) {
+	if send.Lane() == domain.QuotationPriceFromApprovedDraft && !hasVoid && (!hasReply || reply.Decision() == domain.QuotationReplyAccepted) {
 		withdrawn, judgeErr := quotedDraftWithdrawn(ctx, handler.prices, send)
 		if judgeErr != nil {
 			return QuotationReadingDetail{}, judgeErr
 		}
 		draftWithdrawn = withdrawn
 	}
-	reading, err := domain.ReadQuotation(send, reply, hasReply, draftWithdrawn, now)
+	reading, err := domain.ReadQuotation(send, domain.QuotationReadingFacts{
+		Reply: reply, HasReply: hasReply, Void: void, HasVoid: hasVoid, DraftWithdrawnNow: draftWithdrawn,
+	}, now)
 	if err != nil {
 		return QuotationReadingDetail{}, err
 	}
@@ -130,6 +140,7 @@ func (handler *ReadQuotationHandler) Get(
 		Status: reading.Status, Conclusion: quotationReadingConclusion(reading),
 		ReferencedDraftWithdrawn: reading.ReferencedDraftWithdrawn,
 		Reply:                    reply, HasReply: hasReply,
+		Void: void, HasVoid: hasVoid,
 		Effectiveness: effectiveness,
 	}, nil
 }
@@ -228,6 +239,8 @@ func quotationReadingConclusion(reading domain.QuotationReading) string {
 		return "未到有效期"
 	case domain.QuotationReadingPriceWithdrawn:
 		return "所引价格已撤下"
+	case domain.QuotationReadingVoided:
+		return "已作废"
 	default:
 		return ""
 	}

@@ -16,6 +16,8 @@ const (
 	QuotationReplyAppended
 	QuotationReplyAppendReplay
 	QuotationReplyAppendConflict
+	// QuotationReplyAppendVoided：这条发出已经作废。
+	QuotationReplyAppendVoided
 )
 
 func (outcome QuotationReplyAppendOutcome) String() string {
@@ -26,12 +28,14 @@ func (outcome QuotationReplyAppendOutcome) String() string {
 		return "REPLAY"
 	case QuotationReplyAppendConflict:
 		return "CONFLICT"
+	case QuotationReplyAppendVoided:
+		return "VOIDED"
 	default:
 		return ""
 	}
 }
 
-// QuotationReplyStore 是答复册。Append 无事务即拒。
+// QuotationReplyStore 是答复册。Append 无事务即拒，并与作废册的 Append 互斥。
 type QuotationReplyStore interface {
 	AppendQuotationReply(ctx context.Context, reply domain.QuotationReply) (QuotationReplyAppendOutcome, error)
 	GetQuotationReply(ctx context.Context, tenant domain.TenantID, id domain.QuotationID) (domain.QuotationReply, bool, error)

@@ -214,6 +214,7 @@ func NewQueryQuotationSendsEndpoint(intake CommercialCatalogueIntake, reader Quo
 			item := quotationListItem{
 				quotationSendBody: quotationSendBodyOf(row.Send), Reading: row.Reading.Status.String(),
 				ReferencedDraftWithdrawn: row.Reading.ReferencedDraftWithdrawn,
+				Void:                     quotationVoidBodyOf(row.Void, row.HasVoid),
 			}
 			if row.HasReply {
 				reply := quotationReplyBodyOf(row.Reply)
@@ -277,6 +278,7 @@ func NewQueryQuotationSendEndpoint(intake CommercialCatalogueIntake, reader Quot
 			ValidAcceptance:          detail.Effectiveness.ValidAcceptance,
 			RecordedPublicationBasis: detail.Effectiveness.RecordedBasis,
 			EffectivenessNextStep:    detail.Effectiveness.NextStep,
+			Void:                     quotationVoidBodyOf(detail.Void, detail.HasVoid),
 		}
 		if detail.HasReply {
 			recorded := quotationReplyBodyOf(detail.Reply)
@@ -364,6 +366,7 @@ type quotationListItem struct {
 	Reading                  string              `json:"reading"`
 	ReferencedDraftWithdrawn bool                `json:"referencedDraftWithdrawn,omitempty"`
 	Reply                    *quotationReplyBody `json:"reply,omitempty"`
+	Void                     *quotationVoidBody  `json:"void,omitempty"`
 }
 
 type quotationSendDetailAnswer struct {
@@ -375,6 +378,7 @@ type quotationSendDetailAnswer struct {
 	Conclusion               string              `json:"conclusion,omitempty"`
 	ReferencedDraftWithdrawn bool                `json:"referencedDraftWithdrawn,omitempty"`
 	Reply                    *quotationReplyBody `json:"reply,omitempty"`
+	Void                     *quotationVoidBody  `json:"void,omitempty"`
 	PriceOnRegister          bool                `json:"priceOnRegister,omitempty"`
 	SelectsNow               bool                `json:"selectsNow,omitempty"`
 	PricingScope             string              `json:"pricingScope,omitempty"`

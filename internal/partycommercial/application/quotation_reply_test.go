@@ -236,11 +236,12 @@ func newReplyBook(t *testing.T) *replyBook {
 	t.Helper()
 	base := newQuotationBook(t)
 	replies := &fakeReplyStore{}
-	recorder, err := application.NewRecordQuotationReplyHandler(base.store, replies, base.prices)
+	base.voids.replies = replies
+	recorder, err := application.NewRecordQuotationReplyHandler(base.store, replies, base.voids, base.prices)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader, err := application.NewReadQuotationHandler(base.store, replies, base.prices, nil, nil)
+	reader, err := application.NewReadQuotationHandler(base.store, replies, base.voids, base.prices, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

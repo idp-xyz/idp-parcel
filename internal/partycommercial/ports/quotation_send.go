@@ -107,7 +107,7 @@ func (outcome QuotationAppendOutcome) String() string {
 	}
 }
 
-// QuotationSendPages 是 /commercial-quotation-sends 的查询声明。status 是读的时候按答复、有效期与所引草稿派生的那一格，
+// QuotationSendPages 是 /commercial-quotation-sends 的查询声明。status 是读的时候按答复、作废、有效期与所引草稿派生的那一格，
 // 词表取领域枚举；它点名分面，列表要告诉人各状态各有几条。
 var QuotationSendPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "commercial-quotation-sends",
@@ -143,12 +143,14 @@ type QuotationSendListing struct {
 	Page            cataloguepage.Query
 }
 
-// QuotationSendRow 是列表上的一条发出，连同此刻的读法与已经记下的答复。
+// QuotationSendRow 是列表上的一条发出，连同此刻的读法与已经记下的答复或作废。
 type QuotationSendRow struct {
 	Send     domain.QuotationSend
 	Reading  domain.QuotationReading
 	Reply    domain.QuotationReply
 	HasReply bool
+	Void     domain.QuotationVoid
+	HasVoid  bool
 }
 
 // QuotationSendStore 是发出记录册。Append 无事务即拒。读口不要求事务。

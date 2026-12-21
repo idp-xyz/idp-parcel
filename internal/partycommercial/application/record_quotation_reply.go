@@ -11,7 +11,7 @@ import (
 )
 
 // 运营代录一条报价答复。代录人与登记时刻由调用方交已经取定的信封和时钟，载荷里的自报值到不了这里。
-// 已有答复先于过期和撤下：同一条再交来要交回原条，即使所引草稿后来撤下。过期与撤下只挡还没有答复的那一次。
+// 已有答复先于作废、过期和撤下：同一条再交来要交回原条，即使所引草稿后来撤下。作废、过期与撤下只挡还没有答复的那一次。
 // 过期按客户答复时刻，用发出记录上的有效期，起点算在内、终点算在外。不引入业务时区。
 // 读不动发出册或价格草稿册是错误，不是业务拒绝。已登记的价卡不读撤下这一格。
 
@@ -28,6 +28,7 @@ const (
 	QuotationReplyContentChanged
 	QuotationReplyNotAccepted
 	QuotationReplyNotFound
+	QuotationReplyVoided
 )
 
 func (outcome RecordQuotationReplyOutcome) String() string {
@@ -48,6 +49,8 @@ func (outcome RecordQuotationReplyOutcome) String() string {
 		return "NOT_ACCEPTED"
 	case QuotationReplyNotFound:
 		return "NOT_FOUND"
+	case QuotationReplyVoided:
+		return "VOIDED"
 	default:
 		return ""
 	}
@@ -73,22 +76,24 @@ type RecordQuotationReplyResult struct {
 	Reply      domain.QuotationReply
 }
 
-// RecordQuotationReplyHandler 编排发出记录、所引草稿与答复册。
+// RecordQuotationReplyHandler 编排发出记录、所引草稿、答复册与作废册。
 type RecordQuotationReplyHandler struct {
 	sends   ports.QuotationSendStore
 	replies ports.QuotationReplyStore
+	voids   ports.QuotationVoidStore
 	prices  ports.QuotedPriceReader
 }
 
 func NewRecordQuotationReplyHandler(
 	sends ports.QuotationSendStore,
 	replies ports.QuotationReplyStore,
+	voids ports.QuotationVoidStore,
 	prices ports.QuotedPriceReader,
 ) (*RecordQuotationReplyHandler, error) {
-	if sends == nil || replies == nil || prices == nil {
-		return nil, fmt.Errorf("party commercial: quotation reply needs the send store, the reply store and the price reader")
+	if sends == nil || replies == nil || voids == nil || prices == nil {
+		return nil, fmt.Errorf("party commercial: quotation reply needs the send store, the reply store, the void store and the price reader")
 	}
-	return &RecordQuotationReplyHandler{sends: sends, replies: replies, prices: prices}, nil
+	return &RecordQuotationReplyHandler{sends: sends, replies: replies, voids: voids, prices: prices}, nil
 }
 
 func (handler *RecordQuotationReplyHandler) Handle(ctx context.Context, command RecordQuotationReplyCommand) (RecordQuotationReplyResult, error) {
@@ -142,6 +147,11 @@ func (handler *RecordQuotationReplyHandler) Handle(ctx context.Context, command 
 		}
 		return replyRefused(QuotationReplyAlreadyReplied, "已有答复"), nil
 	}
+	if _, voided, err := handler.voids.GetQuotationVoid(ctx, command.Tenant, command.QuotationID); err != nil {
+		return none, err
+	} else if voided {
+		return replyRefused(QuotationReplyVoided, "这条报价已经作废"), nil
+	}
 	if !send.Validity().Contains(command.RepliedAt) {
 		return replyRefused(QuotationReplyExpired, "已过期"), nil
 	}
@@ -173,6 +183,8 @@ func (handler *RecordQuotationReplyHandler) Handle(ctx context.Context, command 
 		return RecordQuotationReplyResult{Outcome: QuotationReplyReplay, Conclusion: "已经记下", Reply: stored}, nil
 	case ports.QuotationReplyAppendConflict:
 		return replyRefused(QuotationReplyAlreadyReplied, "已有答复"), nil
+	case ports.QuotationReplyAppendVoided:
+		return replyRefused(QuotationReplyVoided, "这条报价已经作废"), nil
 	default:
 		return none, fmt.Errorf("party commercial: quotation reply append outcome %s", outcome)
 	}

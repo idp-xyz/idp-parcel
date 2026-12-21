@@ -84,8 +84,9 @@ func TestTheWiredPublicationRecordsAnAcceptedQuotationAsBasis(t *testing.T) {
 	}
 
 	blocked := fixture.approve(t, approval, "v-block")
-	if sent := fixture.send(t, blocked); sent.Outcome != pcapplication.QuotationSent {
-		t.Fatalf("发出 = %s %s", sent.Outcome, sent.Conclusion)
+	sentBlocked := fixture.send(t, blocked)
+	if sentBlocked.Outcome != pcapplication.QuotationSent {
+		t.Fatalf("发出 = %s %s", sentBlocked.Outcome, sentBlocked.Conclusion)
 	}
 	refused, err := publication.Handle(t.Context(), pricingapp.PublishPriceCardDraftCommand{Tenant: blocked.Tenant(), Plan: blocked.Plan()})
 	if err != nil || refused.Outcome != pricingapp.PriceCardPublicationAcceptanceRequired {
@@ -93,6 +94,12 @@ func TestTheWiredPublicationRecordsAnAcceptedQuotationAsBasis(t *testing.T) {
 	}
 	fixture.stillApproved(t, blocked)
 	fixture.notOnRegister(t, blocked)
+	// 那一条作废之后，这一版等于没报过价：不再等一条不会来的接受。
+	fixture.void(t, sentBlocked.Send)
+	freed, err := publication.Handle(t.Context(), pricingapp.PublishPriceCardDraftCommand{Tenant: blocked.Tenant(), Plan: blocked.Plan()})
+	if err != nil || freed.Outcome != pricingapp.PriceCardDraftPublished {
+		t.Fatalf("唯一一条报价作废之后 = %s %v", freed.Outcome, err)
+	}
 
 	missing := fixture.approve(t, approval, "v-miss")
 	if sent := fixture.send(t, missing); sent.Outcome != pcapplication.QuotationSent {
@@ -188,6 +195,7 @@ type basisFixture struct {
 	entity        pcdomain.LegalEntityReference
 	sender        *pcapplication.SendQuotationHandler
 	replies       *pcapplication.RecordQuotationReplyHandler
+	voider        *pcapplication.VoidQuotationHandler
 	sends         *pcpostgres.QuotationSends
 	reader        *pcapplication.ReadQuotationHandler
 	view          *pcpostgres.QuotationPublication
@@ -227,7 +235,15 @@ func newBasisFixture(t *testing.T, db *bentopg.DB, drafts *pppostgres.PriceCardD
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture.replies, err = pcapplication.NewRecordQuotationReplyHandler(fixture.sends, replyStore, prices)
+	voids, err := pcpostgres.NewQuotationVoids(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.voider, err = pcapplication.NewVoidQuotationHandler(fixture.sends, voids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.replies, err = pcapplication.NewRecordQuotationReplyHandler(fixture.sends, replyStore, voids, prices)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,11 +259,27 @@ func newBasisFixture(t *testing.T, db *bentopg.DB, drafts *pppostgres.PriceCardD
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture.reader, err = pcapplication.NewReadQuotationHandler(fixture.sends, replyStore, prices, fixture.view, registered)
+	fixture.reader, err = pcapplication.NewReadQuotationHandler(fixture.sends, replyStore, voids, prices, fixture.view, registered)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return fixture
+}
+
+func (fixture basisFixture) void(t *testing.T, send pcdomain.QuotationSend) {
+	t.Helper()
+	if err := inBasisTx(fixture.db, func(ctx context.Context) error {
+		result, err := fixture.voider.Handle(ctx, pcapplication.VoidQuotationCommand{
+			Tenant: send.Tenant(), QuotationID: send.ID(), Reason: "报错了客户",
+			VoidedBy: mustValue(t, pcdomain.NewOperatorSubjectReference, "https://id.syn.example/dex#SYN-OPERATOR-02"), VoidedAt: time.Now().UTC(),
+		})
+		if err == nil && result.Outcome != pcapplication.QuotationVoidRecorded {
+			return fmt.Errorf("作废 = %s", result.Outcome)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (fixture basisFixture) approve(t *testing.T, approval transactionalPriceCardDraftApproval, version string) pricingdomain.PriceCardDraft {

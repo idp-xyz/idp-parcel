@@ -317,10 +317,11 @@ export function SeriesRegistrationForm({ initialDraft, onRecorded, onClose }: Se
         {preview.kind === 'previewed' && currentPreview === null ? (
           <p className="type-body leading-4 text-idpxyz-textMuted">内容改过了，请重新预览。</p>
         ) : null}
-        {currentPreview ? <PreviewNote answer={currentPreview} words={{ kind: draft.kind, currency: draft.currency }} /> : null}
+        {/* 登记的答复紧跟按钮：逐期比对很长，排在它后面就落到屏幕外了。登上之后预览那句「还没登记」不再成立，一并收起。 */}
         {registration.kind === 'answered' ? (
           <RegistrationNote answer={registration.answer} registered={registration.registered} />
         ) : null}
+        {currentPreview && !recorded ? <PreviewNote answer={currentPreview} words={{ kind: draft.kind, currency: draft.currency }} /> : null}
       </CardContent>
     </Card>
   );
@@ -656,7 +657,7 @@ function RegistrationNote({ answer, registered }: { answer: ApiResult<Registrati
       {(body) => (
         <p className="type-body leading-4 text-idpxyz-textMuted">
           {registered ? `${registered}：` : ''}
-          {registrationOutcomeLabels[body.outcome] ?? body.outcome}
+          {body.outcome === 'RECORDED' ? '已登记，复核通过后才参与计价' : (registrationOutcomeLabels[body.outcome] ?? body.outcome)}
           {registered ? '。表单已清空，可以接着登记下一条。' : ''}
         </p>
       )}

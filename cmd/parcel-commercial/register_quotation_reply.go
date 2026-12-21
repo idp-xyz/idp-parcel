@@ -147,5 +147,9 @@ func newQuotationReplyHandler(db *bentopg.DB) (*application.RecordQuotationReply
 	if err != nil {
 		return nil, err
 	}
-	return application.NewRecordQuotationReplyHandler(sends, replies, prices)
+	voids, err := pcpostgres.NewQuotationVoids(db)
+	if err != nil {
+		return nil, err
+	}
+	return application.NewRecordQuotationReplyHandler(sends, replies, voids, prices)
 }

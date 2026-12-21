@@ -35,6 +35,16 @@ test('已接受之后价格才撤下的，状态不变，另说一句', () => {
   equal(standing.note, '2026-12-05 02:00 答复，价格后来撤下了');
 });
 
+test('已作废的把原因摆出来', () => {
+  const standing = quotationStandingOf(
+    { ...base, reading: 'VOIDED', void: { reason: '有效期填错', voidedBy: 'op', voidedAt: '2026-12-21T08:00:00Z' } },
+    asOf,
+  );
+  equal(standing.label, '已作废');
+  equal(standing.tone, 'muted');
+  equal(standing.note, '有效期填错');
+});
+
 test('有效期止在零点的说前一天，止在别的钟点的说到那一刻', () => {
   equal(quotationValidityText(base.validFrom, base.validUntil), '2026-12-01 至 2026-12-31');
   equal(quotationValidityText(base.validFrom, '2026-12-31T10:30:00Z'), '2026-12-01 至 2026-12-31 10:30');

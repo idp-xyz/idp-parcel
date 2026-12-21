@@ -57,11 +57,15 @@ func TestQuotationReplyOnTheRealDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recorder, err := application.NewRecordQuotationReplyHandler(sends, replies, prices)
+	voids, err := pcpostgres.NewQuotationVoids(db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader, err := application.NewReadQuotationHandler(sends, replies, prices, nil, nil)
+	recorder, err := application.NewRecordQuotationReplyHandler(sends, replies, voids, prices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := application.NewReadQuotationHandler(sends, replies, voids, prices, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

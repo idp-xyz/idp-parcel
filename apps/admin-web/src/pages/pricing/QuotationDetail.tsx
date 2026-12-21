@@ -27,6 +27,7 @@ import {
   type QuotationReplyResponseBody,
   type QuotationSendBody,
   type QuotationSendDetailBody,
+  type QuotationVoidBody,
 } from './quotation-api';
 import {
   quotationCanPublish,
@@ -39,7 +40,9 @@ import {
 import { quotationReplyBlockedNote, quotationStandingOf, quotationValidityText } from './quotation-reading';
 import { quotedPriceCardHash } from './price-card-address';
 import { quotationHandOverNote } from './quotation-send';
+import { quotationCanVoid, quotationVoidedHandOverNote } from './quotation-void';
 import { QuotationReplyForm } from './QuotationReplyForm';
+import { QuotationVoidForm } from './QuotationVoidForm';
 import { QuotationWriteNote } from './QuotationWriteNote';
 import { periodMomentText } from './series-values';
 
@@ -106,7 +109,9 @@ export function QuotationDetail({ quotationId, onClose }: { quotationId: string;
           ? [
               ...(downloadNote ? [{ id: 'download', title: '下载报价单', content: <p className="type-body text-idpxyz-danger">{downloadNote}</p> }] : []),
               { id: 'next', title: '接下来', content: <NextStep detail={detail} send={send} onChanged={retry} /> },
-              { id: 'reply', title: '客户答复', content: <Reply detail={detail} send={send} onChanged={retry} /> },
+              detail.void
+                ? { id: 'void', title: '作废', content: <VoidFacts voided={detail.void} /> }
+                : { id: 'reply', title: '客户答复', content: <Reply detail={detail} send={send} onChanged={retry} /> },
               { id: 'technical', title: '系统记录', content: <TechnicalDetails rows={quotationTechnicalRows(send)} /> },
             ]
           : undefined
@@ -135,7 +140,7 @@ function quotationFields(detail: QuotationSendDetailBody, send: QuotationSendBod
     },
     { label: '有效期', value: quotationValidityText(send.validFrom, send.validUntil) },
     { label: '附加条款', value: send.terms === '' ? '没有' : <span className="whitespace-pre-wrap">{send.terms}</span> },
-    { label: '交给客户', value: quotationHandOverNote },
+    { label: '交给客户', value: detail.void ? quotationVoidedHandOverNote : quotationHandOverNote },
   ];
 }
 
@@ -273,6 +278,15 @@ function PublicationRule({ requirement, mayWrite, onChanged }: { requirement: st
 function Reply({ detail, send, onChanged }: { detail: QuotationSendDetailBody; send: QuotationSendBody; onChanged: () => void }) {
   const mayWrite = useMayWriteRegistry();
   if (detail.reply) return <ReplyFacts reply={detail.reply} />;
+  return (
+    <div className="flex flex-col gap-4">
+      <AwaitingReply detail={detail} send={send} mayWrite={mayWrite} onChanged={onChanged} />
+      {mayWrite && quotationCanVoid(detail) ? <QuotationVoidForm quotationId={send.quotationId} replyRecordable={quotationReplyBlockedNote({ ...send, ...detail }) === null} onVoided={onChanged} /> : null}
+    </div>
+  );
+}
+
+function AwaitingReply({ detail, send, mayWrite, onChanged }: { detail: QuotationSendDetailBody; send: QuotationSendBody; mayWrite: boolean; onChanged: () => void }) {
   const blocked = quotationReplyBlockedNote({ ...send, ...detail });
   if (blocked) return <p className="type-body text-idpxyz-textMuted">{blocked}</p>;
   if (!mayWrite) return <p className="type-body text-idpxyz-textMuted">还没有答复。</p>;
@@ -295,6 +309,22 @@ function ReplyFacts({ reply }: { reply: QuotationReplyBody }) {
     { label: '凭据编号', value: <span className="break-all font-mono">{reply.evidenceIndex}</span> },
     { label: '记录', value: `${operatorLabel(reply.recordedBy, names)}，${periodMomentText(reply.recordedAt)}` },
   ];
+  return <Facts rows={rows} />;
+}
+
+function VoidFacts({ voided }: { voided: QuotationVoidBody }) {
+  const names = useOperatorNames();
+  return (
+    <Facts
+      rows={[
+        { label: '原因', value: voided.reason },
+        { label: '记录', value: `${operatorLabel(voided.voidedBy, names)}，${periodMomentText(voided.voidedAt)}` },
+      ]}
+    />
+  );
+}
+
+function Facts({ rows }: { rows: DetailField[] }) {
   return (
     <dl className="grid grid-cols-1 gap-x-8 gap-y-2.5 sm:grid-cols-2">
       {rows.map((row) => (
