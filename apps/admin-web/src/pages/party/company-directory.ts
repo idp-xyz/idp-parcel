@@ -1,4 +1,4 @@
-import type { GroupLegalEntityRecord, LegalEntityProfileContent, LegalEntityProfileRevisionRecord } from './api';
+import type { GroupLegalEntityRecord, LegalEntityProfileContent, LegalEntityProfileRevisionRecord, LegalEntityRevisionRecord } from './api';
 import { legalEntityNeedsAttention } from './legal-entity-list';
 import { profileMaintenanceNotes } from './legal-entity-profile';
 import type { ProfileStatusCell } from './legal-entity-references';
@@ -32,11 +32,13 @@ export function matchesCompanyTask(task: CompanyTask, row: GroupLegalEntityRecor
   }
 }
 
-// 审计列按登记版本取最新一次操作，包含排期中的版本。业务列只展示当前生效版。
-export function lastProfileChange(revisions: readonly LegalEntityProfileRevisionRecord[], id: string) {
-  let latest: LegalEntityProfileRevisionRecord | undefined;
-  for (const revision of revisions) {
-    if (revision.legalEntityId === id && (!latest || revision.revision > latest.revision)) latest = revision;
+// 身份与资料各有独立的修订序号。跨册比较登记时刻，不能按修订号或生效日期排序。
+type Change = LegalEntityProfileRevisionRecord | LegalEntityRevisionRecord;
+export function lastCompanyChange(revisions: readonly Change[], id: string) {
+  let latest: Change | undefined;
+  for (const change of revisions) {
+    if (change.legalEntityId !== id) continue;
+    if (!latest || Date.parse(change.registeredAt) >= Date.parse(latest.registeredAt)) latest = change;
   }
   return latest;
 }

@@ -310,7 +310,7 @@ function ProfileRegistrationForm({
   companyName?: string;
   /** 当前生效的那一版；没有为 null。预填默认基于它，差异预览与它比。 */
   current: ProfileContent | null;
-  /** 没有当前生效版时说一句为什么（带资料状态的词）；有就 null。 */
+  /** 没有当前生效版时说一句为什么（带开票资料的词）；有就 null。 */
   noCurrentNote: string | null;
   known: LegalEntityProfileRevisionRecord[] | null;
   knownFailed: boolean;
@@ -845,7 +845,7 @@ function ResolutionAnswer({
   return (
     <div className="type-body">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <StatusPill label={`资料状态：${status.label}`} tone={status.tone} />
+        <StatusPill label={`开票资料：${status.label}`} tone={status.tone} />
         <span className="text-idpxyz-breadcrumb">
           查询日期 <Instant value={body.at} precision="day" />
         </span>

@@ -17,7 +17,7 @@ import { legalEntityReadVersion, useLegalEntityRead } from './legal-entity-reads
 import { canReviseCompanyProfile } from './identity-write-entries';
 import { partyAnswersDomain } from './party-writes';
 import { groupedAmount } from './legal-entity-profile';
-import { lastProfileChange, type CompanySummary } from './company-directory';
+import { lastCompanyChange, type CompanySummary } from './company-directory';
 import { LegalEntityProfileReminders } from './LegalEntityProfileReminders';
 import type { ProfileEditRequest } from './legal-entity-profile-sections';
 import { objectHash, profileEditHash } from './group-legal-entities-address';
@@ -47,10 +47,13 @@ function RegistrationCell({ row, typeNameOf }: { row: Company; typeNameOf: Regis
 }
 
 function LatestChange({ row, operator }: { row: Company; operator?: boolean }) {
-  const { answer } = useLegalEntityRead('profileRevisions', row.legalEntityId, legalEntityReadVersion(row));
-  if (!answer) return <>…</>;
-  if (answer.kind !== 'outcome' || answer.body.legalEntityId !== row.legalEntityId) return <>无法读取</>;
-  const last = lastProfileChange(answer.body.revisions, row.legalEntityId);
+  const version = legalEntityReadVersion(row);
+  const { answer: identity } = useLegalEntityRead('identityRevisions', row.legalEntityId, version);
+  const { answer: profile } = useLegalEntityRead('profileRevisions', row.legalEntityId, version);
+  if (!identity || !profile) return <>…</>;
+  if (identity.kind !== 'outcome' || profile.kind !== 'outcome' ||
+    identity.body.legalEntityId !== row.legalEntityId || profile.body.legalEntityId !== row.legalEntityId) return <>无法读取</>;
+  const last = lastCompanyChange([...identity.body.revisions, ...profile.body.revisions], row.legalEntityId);
   if (!last) return <>—</>;
   return operator ? <Operator id={last.registeredBy} /> : <Instant value={last.registeredAt} />;
 }
@@ -67,6 +70,10 @@ type DirectoryOptions = {
   showTasks: (id: string) => void;
   parentName: (id: string) => string;
 };
+
+function placeholder(cell: CompanySummary['cell']) {
+  return cell.kind === 'pending' ? '…' : cell.kind === 'unavailable' ? '无法判断' : '—';
+}
 
 function InvoiceCell({ row, summary, mayWrite }: { row: Company; summary: CompanySummary; mayWrite: boolean }) {
   const { cell } = summary;
@@ -91,7 +98,7 @@ export function companyDirectoryColumns({ lookup, typeNameOf, mayWrite, showTask
   const detail = (key: string, header: string, text: (profile: LegalEntityProfileContent) => string | undefined) =>
     optional(key, header, row => {
       const { profile, cell } = lookup(row);
-      return profile ? text(profile) || '—' : cell.kind === 'pending' ? '…' : cell.kind === 'unavailable' ? '无法判断' : '—';
+      return profile ? text(profile) || '—' : placeholder(cell);
     });
   return [
     {
@@ -132,7 +139,7 @@ export function companyDirectoryColumns({ lookup, typeNameOf, mayWrite, showTask
       key: 'banks', header: '收款账户', width: '108px', minListWidth: 900,
       render: row => {
         const { cell, bankCount, currencies } = lookup(row);
-        if (bankCount === null) return cell.kind === 'pending' ? '…' : cell.kind === 'unavailable' ? '无法判断' : '—';
+        if (bankCount === null) return placeholder(cell);
         if (!bankCount) return <span className="text-idpxyz-breadcrumb">未登记</span>;
         return <span title={currencies.join('、')}>已登记 {bankCount} 个</span>;
       },
@@ -141,7 +148,7 @@ export function companyDirectoryColumns({ lookup, typeNameOf, mayWrite, showTask
       key: 'maintenance', header: '资料维护', width: '128px', minListWidth: 500,
       render: row => {
         const { maintenance, count, expired, cell } = lookup(row);
-        if (cell.kind !== 'status') return cell.kind === 'pending' ? '…' : '无法判断';
+        if (cell.kind !== 'status') return placeholder(cell);
         if (!count) return <span className="text-idpxyz-breadcrumb">{maintenance}</span>;
         return (
           <button type="button" className={'hover:underline ' + (expired ? 'text-idpxyz-danger' : statusToneText.warning)}
@@ -176,7 +183,7 @@ export function companyDirectoryColumns({ lookup, typeNameOf, mayWrite, showTask
     }),
     optional('currencies', '收款账户币种', row => {
       const summary = lookup(row);
-      if (summary.cell.kind !== 'status') return summary.cell.kind === 'pending' ? '…' : '无法判断';
+      if (summary.cell.kind !== 'status') return placeholder(summary.cell);
       return summary.currencies.join('、') || '—';
     }),
     optional('updated', '最近更新时间', row => <LatestChange row={row} />),

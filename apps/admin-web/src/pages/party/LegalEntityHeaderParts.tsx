@@ -17,7 +17,7 @@ import { referencedCountNote, referencedCountText, type ProfileStatusCell } from
 // （票 group-legal-entities-uiux/09：同一法人两处结构一致），件只在这里写一遍，两处各自排版。不摆生命周期步进：状态药丸
 // 已经说了在哪一格，停用另有横幅带时点，步进是第二遍（用户 2026-11-03 裁定，往来单位两页同）。
 
-/** 首屏「资料状态」格：答到了用状态胶囊，还没读到显占位，读不到显「—」——判读在 profileStatusCellOf。 */
+/** 首屏「开票资料」格：答到了用状态胶囊，还没读到显占位，读不到显「—」——判读在 profileStatusCellOf。 */
 export function ProfileStatusValue({ cell }: { cell: ProfileStatusCell }) {
   if (cell.kind === 'pending') return <span className="text-idpxyz-breadcrumb">…</span>;
   if (cell.kind === 'unavailable') return <span className="text-idpxyz-breadcrumb">无法判断</span>;
@@ -39,7 +39,7 @@ export interface LegalEntityHeaderFact {
 }
 
 /**
- * 头区下那一行关键事实（票 company-subject-ux/08 第 2 条），详情栏与对象页同一份：生效（已停用时多一格停用）、资料状态、
+ * 头区下那一行关键事实（票 company-subject-ux/08 第 2 条），详情栏与对象页同一份：生效（已停用时多一格停用）、开票资料、
  * 资料版本、被引用。一个事实首屏只出现一处（票 group-legal-entities-uiux/06）：编码、注册地、注册号在 meta 行，名称是标题，
  * 身份版本只在「登记记录」签看。详情栏把它摆成 FactStrip inline，对象页接在模板 meta 行后面——模板在头区与签之间只留了
  * 指标卡那一格，一行小字只能走 meta。
@@ -52,7 +52,7 @@ export function legalEntityHeaderFacts(
   return [
     { label: '生效', value: <Instant value={row.effectiveFrom} precision="day" /> },
     ...(row.deactivatedAt ? [{ label: '停用', value: <Instant value={row.deactivatedAt} precision="day" /> }] : []),
-    { label: '资料状态', value: <ProfileStatusValue cell={profileCell} /> },
+    { label: '开票资料', value: <ProfileStatusValue cell={profileCell} /> },
     { label: '资料版本', value: <ProfileVersionValue cell={profileCell} /> },
     // 整页详情的关联标签和右侧摘要已显示关联数。
     ...(referenced === undefined ? [] : [{ label: '关联记录', value: referencedCountText(referenced), title: referencedCountNote }]),

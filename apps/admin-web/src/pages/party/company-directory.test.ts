@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import type { GroupLegalEntityRecord, LegalEntityProfileRevisionRecord } from './api';
-import { companySummary, lastProfileChange, matchesCompanyTask } from './company-directory';
+import { companySummary, lastCompanyChange, matchesCompanyTask } from './company-directory';
 import type { ProfileStatusCell } from './legal-entity-references';
 
 const today = '2026-11-01';
@@ -64,9 +64,11 @@ test('过期优先于临期，到期当天仍属临期，保留原证照编辑�
   equal(matchesCompanyTask('identity', { ...row, partyNameKnown: false }, summary), true);
 });
 
-test('最近操作按本公司资料的最新登记版本，与版本返回顺序无关', () => {
-  const newer = { ...profile, revision: 4, registeredBy: 'SYN-A' };
+test('最近操作比较身份与资料的登记时间，排除其他公司', () => {
+  const newer = { ...profile, revision: 4, registeredBy: 'SYN-A', registeredAt: '2026-11-02T10:00:00Z' };
   const unrelated = { ...profile, revision: 8, legalEntityId: 'SYN-OTHER' };
-  equal(lastProfileChange([newer, unrelated, profile], row.legalEntityId), newer);
-  equal(lastProfileChange([unrelated], row.legalEntityId), undefined);
+  equal(lastCompanyChange([newer, unrelated, profile], row.legalEntityId), newer);
+  const corrected = { ...row, registeredAt: '2026-11-03T06:00:00Z', registeredBy: 'SYN-B' };
+  equal(lastCompanyChange([corrected, newer], row.legalEntityId), corrected);
+  equal(lastCompanyChange([unrelated], row.legalEntityId), undefined);
 });

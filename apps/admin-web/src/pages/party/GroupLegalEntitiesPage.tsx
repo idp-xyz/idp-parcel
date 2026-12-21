@@ -342,6 +342,8 @@ function LegalEntityListView({
   const invoiceOnly = task === 'invoice';
   const checkingProfiles = !attentionOnly && task !== 'all';
   const [tasksId, showTasks] = useState<string | null>(null);
+  // 同一家公司的同一分区也可能跳往另一张证照。确认放弃后需用新请求重新初始化编辑器。
+  const [editSession, setEditSession] = useState(0);
   const [editTarget, setEditTarget] = useState<{ id: string; request: ProfileEditRequest } | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
@@ -351,15 +353,22 @@ function LegalEntityListView({
   const [selectedKey, setSelectedKey] = useTabViewState<string | null>('legal-entities.selected', null);
   // 详情栏里的公司资料就地编辑不是模态（票 company-subject-section-edit/02）：换行、关栏会把编辑中的卡连草稿一起卸掉，有没提交的
   // 输入时先问一句。登记簿按组查（unsaved-guard.ts）：资料表单挂着且没提交就在簿上。
-  const [pendingSelect, setPendingSelect] = useState<{ key: string | null; edit?: ProfileEditRequest } | null>(null);
+  const [pendingLeave, setPendingLeave] = useState<{ proceed: () => void } | null>(null);
+  const guardChange = (change: () => void) => {
+    if (selectedKey !== null && hasUnsavedDraft(registrationGroup('legal-entity-profile'))) {
+      setPendingLeave({ proceed: () => {
+        setSelectedKey(null);
+        change();
+      } });
+    } else change();
+  };
   const openRow = (key: string | null, edit?: ProfileEditRequest) => {
+    if (edit) setEditSession(previous => previous + 1);
     setEditTarget(edit && key ? { id: key, request: edit } : null);
     setSelectedKey(key);
   };
   const selectRow = (key: string | null, edit?: ProfileEditRequest) => {
-    if ((edit || key !== selectedKey) && hasUnsavedDraft(registrationGroup('legal-entity-profile'))) {
-      setPendingSelect({ key, edit });
-    } else openRow(key, edit);
+    if (edit || key !== selectedKey) guardChange(() => openRow(key, edit));
   };
   // 圈进「导出所选」的那几行。选中集只记键；翻页后被翻走的行靠这份记忆找回来（list-selection.ts 的 retainSelectedRows）。
   const [checked, setChecked] = useState<Set<string>>(() => new Set());
@@ -439,30 +448,31 @@ function LegalEntityListView({
     for (const entity of neighborsOf(ordered, (row) => row.legalEntityId, selectedKey)) prefetchLegalEntityReads(entity);
   }, [selectedKey, pageEntities, attentionOnly]);
 
-  const toggleStatus = (code: LegalEntityStatusFilter) => {
+  const toggleStatus = (code: LegalEntityStatusFilter) => guardChange(() => {
     setTask('all');
     setStatus(status === code ? 'ALL' : code);
-  };
+  });
+  const toggleTask = (next: CompanyTask) => guardChange(() => {
+    setStatus('ALL');
+    setTask(task === next ? 'all' : next);
+  });
   const allFilter: LegalEntityFilterItem = {
     label: '全部',
     count: counts?.total,
     active: status === 'ALL' && task === 'all',
     disabled: false,
-    onClick: () => {
-      setStatus('ALL');
-      setTask('all');
-    },
+    onClick: () => toggleTask('all'),
   };
   // 无筛选目录与工作台的页大小可能不同，筛选范围只能看实际展示的这一份。
   const pageComplete = completeRegisterRows(answer?.kind === 'outcome' ? answer.body : null, body => body.entities) !== null;
   const localSuffix = pageComplete ? '' : '（本页）';
   const attentionFilter: LegalEntityFilterItem = {
     label: '身份待补' + localSuffix, count: pageComplete ? counts?.attention : undefined, active: attentionOnly, title: attentionFilterTitle,
-    onClick: () => { setStatus('ALL'); setTask(attentionOnly ? 'all' : 'identity'); },
+    onClick: () => toggleTask('identity'),
   };
   const invoiceFilter: LegalEntityFilterItem = {
     label: '开票资料待补' + localSuffix, active: invoiceOnly, title: '已生效且未登记资料或缺开票抬头的公司',
-    onClick: () => { setStatus('ALL'); setTask(invoiceOnly ? 'all' : 'invoice'); },
+    onClick: () => toggleTask('invoice'),
   };
   const empty = counts?.total === 0 && !search && task === 'all' && registrationCountry === 'ALL' && status === 'ALL';
   const statusItems: LegalEntityFilterItem[] = [
@@ -471,12 +481,13 @@ function LegalEntityListView({
     { label: '已停用', count: counts?.byStatus.DEACTIVATED, active: status === 'DEACTIVATED', onClick: () => toggleStatus('DEACTIVATED') },
   ];
   const hasActiveFilters = search.length > 0 || status !== 'ALL' || registrationCountry !== 'ALL' || task !== 'all';
-  const clearFilters = () => {
+  const clearFilters = () => guardChange(() => {
     setSearch('');
     setStatus('ALL');
     setRegistrationCountry('ALL');
     setTask('all');
-  };
+  });
+  const pageSize = pagination?.pageSize;
 
   return (
     <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
@@ -485,11 +496,11 @@ function LegalEntityListView({
       viewStateKey="legal-entities"
       savedModuleId={empty ? undefined : 'group-legal-entities'}
       subtitle="管理我方签约、开票和结算主体"
-      onRefresh={() => {
+      onRefresh={() => guardChange(() => {
         retry();
         unfiltered.retry();
         invalidateAnswers([partyAnswersDomain, 'legal-entity']);
-      }}
+      })}
       refreshing={answer === null}
       primaryAction={
         <>
@@ -507,14 +518,14 @@ function LegalEntityListView({
             使用说明
           </Button>
           {mayWrite ? (
-            <Button variant="default" className={primaryActionClass} onClick={onOpenRegister}>
+            <Button variant="default" className={primaryActionClass} onClick={() => guardChange(onOpenRegister)}>
               <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
               新增公司主体
             </Button>
           ) : null}
         </>
       }
-      search={empty ? undefined : { value: search, onChange: setSearch, placeholder: '搜索名称、编码或注册号…' }}
+      search={empty ? undefined : { value: search, onChange: value => guardChange(() => setSearch(value)), placeholder: '搜索名称、编码或注册号…' }}
       // 胶囊与注册地常摆：筛空了也要能点回「全部」。
       extraFilters={empty ? undefined :
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -532,7 +543,10 @@ function LegalEntityListView({
             className={filterSelectClass + ' h-[34px] leading-normal'}
             aria-label="资料维护筛选"
             value={checkingProfiles && !invoiceOnly ? task : 'all'}
-            onChange={event => setTask(event.target.value as CompanyTask)}
+            onChange={event => {
+              const next = event.target.value as CompanyTask;
+              guardChange(() => setTask(next));
+            }}
           >
             <option value="all">资料维护{localSuffix}</option>
             <option value="maintenance">全部待完善{localSuffix}</option>
@@ -544,7 +558,10 @@ function LegalEntityListView({
             className={filterSelectClass + ' h-[34px] leading-normal'}
             value={registrationCountry}
             aria-label="注册国家或地区"
-            onChange={(event) => setRegistrationCountry(event.target.value)}
+            onChange={event => {
+              const next = event.target.value;
+              guardChange(() => setRegistrationCountry(next));
+            }}
           >
             <option value="ALL">全部注册地</option>
             {registrationCountries.map((country) => (
@@ -564,7 +581,13 @@ function LegalEntityListView({
           ) : null}
         </div>
       }
-      pagination={pagination}
+      toolbarRight={!pageComplete && task !== 'all' && !pending ? `本页符合 ${visible.length} / ${entities.length} 家` : undefined}
+      pagination={pagination && {
+        ...pagination,
+        onPrevious: () => guardChange(pagination.onPrevious),
+        onNext: cursor => guardChange(() => pagination.onNext(cursor)),
+        pageSize: pageSize && { ...pageSize, onChange: size => guardChange(() => pageSize.onChange(size)) },
+      }}
       columns={columns}
       rows={visible}
       rowKey={(row) => row.legalEntityId}
@@ -578,7 +601,7 @@ function LegalEntityListView({
       }
       rowAttention={legalEntityNeedsAttention}
       sort={sort}
-      onSort={(key) => setSort(toggleWorkbenchSort(sort, key))}
+      onSort={key => guardChange(() => setSort(toggleWorkbenchSort(sort, key)))}
       noMatchText={
         checkingProfiles ? pending ? '正在核对公司资料…' : unknown ? '部分公司的资料未能核对，请重试' :
           pageComplete ? '当前条件下没有符合该筛选的公司' : '本页没有符合该筛选的公司，可翻页查看' :
@@ -591,6 +614,7 @@ function LegalEntityListView({
         const row = visible.find((entity) => entity.legalEntityId === key);
         return row ? (
           <LegalEntityDetailPanel
+            key={editSession}
             row={row}
             requestedEdit={editTarget?.id === key ? editTarget.request : undefined}
             onEditReceived={() => setEditTarget(null)}
@@ -670,18 +694,17 @@ function LegalEntityListView({
       </DialogContent>
       <ConfirmDialog
         renderFooter={confirmDialogFooter}
-        open={pendingSelect !== null}
+        open={pendingLeave !== null}
         tone="warning"
         title="放弃修改？"
-        message="切换公司或关闭详情将放弃未保存的修改。"
+        message="继续操作将放弃尚未保存的公司资料修改。"
         confirmLabel="放弃"
         cancelLabel="继续编辑"
         onConfirm={() => {
-          const next = pendingSelect?.key ?? null;
-          setPendingSelect(null);
-          openRow(next, pendingSelect?.edit);
+          pendingLeave?.proceed();
+          setPendingLeave(null);
         }}
-        onCancel={() => setPendingSelect(null)}
+        onCancel={() => setPendingLeave(null)}
       />
     </Dialog>
   );
