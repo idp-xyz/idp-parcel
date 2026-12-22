@@ -35,9 +35,9 @@ func TestTheNotJudgedRegisterListsOnlyTriggersNothingHasCaughtUpWith(t *testing.
 		if _, err := pool.Exec(ctx, `
 			INSERT INTO network_routing.route_reassessment
 				(tenant_id, correlation_id, customer_account_id, shipment_request_id, acceptance_baseline, declared_parcel_id, service_purpose,
-				 conclusion, reviewed_plan, trigger_occurred_at, reassessed_at)
+				 conclusion, reviewed_plan, trigger_occurred_at, trigger_control, trigger_location, reassessed_at)
 			SELECT tenant_id, $2, customer_account_id, shipment_request_id, acceptance_baseline, declared_parcel_id, service_purpose,
-			       'STILL_APPLICABLE', 'SYN-PLAN-1', $3, now()
+			       'STILL_APPLICABLE', 'SYN-PLAN-1', $3, 'NODE_INTAKE_CONTROL', 'SYN-NODE-1', now()
 			  FROM network_routing.route_reassessment_not_judged WHERE declared_parcel_id = $1 LIMIT 1`, parcel, correlation, triggerAt); err != nil {
 			t.Fatal(err)
 		}
@@ -45,7 +45,7 @@ func TestTheNotJudgedRegisterListsOnlyTriggersNothingHasCaughtUpWith(t *testing.
 	earlier, later := notJudgedTriggerAt.Add(-time.Hour), notJudgedTriggerAt.Add(time.Hour)
 	judged("parcel-waiting", "j-earlier", &earlier)
 	judged("parcel-later", "j-later", &later)
-	judged("parcel-same", "nj-same", nil)
+	judged("parcel-same", "nj-same", &earlier)
 
 	list := func(raw string, customers customerscope.Visibility) []string {
 		t.Helper()
