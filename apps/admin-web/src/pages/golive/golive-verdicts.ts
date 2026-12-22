@@ -834,6 +834,62 @@ export function triageRuleVerdict(
   return { met: false, fact: rules.length > 0 ? `已登记 ${rules.length} 版，当前均未生效` : '尚未登记' };
 }
 
+/** 状态归类必须收的一类动态：哪个环节报的哪种事实，label 是给人看的说法。 */
+export interface RequiredMilestoneFact {
+  source: string;
+  factKind: string;
+  label: string;
+}
+
+/**
+ * 此刻生效的那一版状态归类把产品会报上来的主要动态都归了类：没归的那一类动态在客户与客服眼里一直是「未归类」，物流状态停在上
+ * 一步。生效版取区间覆盖此刻、起用最晚的一版——新版一起用旧版就让位，不拿几版拼起来算。
+ */
+export function milestoneCoverageVerdict(
+  mappings: readonly { version: string; effectiveFrom: string; effectiveTo?: string; entries: readonly { source: string; factKind: string }[] }[],
+  required: readonly RequiredMilestoneFact[],
+  now: Date,
+): CheckVerdict {
+  const live = mappings
+    .filter((mapping) => inForce(mapping.effectiveFrom, mapping.effectiveTo, now))
+    .sort((left, right) => Date.parse(right.effectiveFrom) - Date.parse(left.effectiveFrom))[0];
+  if (live === undefined) return { met: false, fact: mappings.length > 0 ? `已登记 ${mappings.length} 版，当前均未生效` : '尚未登记' };
+  const mapped = new Set(live.entries.map((entry) => `${entry.source}\u0000${entry.factKind}`));
+  const missing = required.filter((fact) => !mapped.has(`${fact.source}\u0000${fact.factKind}`)).map((fact) => fact.label);
+  return missing.length === 0
+    ? { met: true, fact: `生效版 ${live.version} 已归 ${required.length} 类主要动态` }
+    : { met: false, fact: `生效版 ${live.version} 缺：${listed(missing)}` };
+}
+
+/**
+ * 有生效合同的每个客户账户都在此刻生效的那一版对客披露规则里：不在里面的账户，客户查轨迹时物流状态、预计送达与最终结果一维都
+ * 不显示。生效版的取法同状态归类。
+ */
+export function disclosureCoverageVerdict(
+  policies: readonly { version: string; effectiveFrom: string; effectiveTo?: string; entries: readonly { customer: string }[] }[],
+  accounts: readonly string[],
+  now: Date,
+): CheckVerdict {
+  const live = policies
+    .filter((policy) => inForce(policy.effectiveFrom, policy.effectiveTo, now))
+    .sort((left, right) => Date.parse(right.effectiveFrom) - Date.parse(left.effectiveFrom))[0];
+  if (live === undefined) return { met: false, fact: policies.length > 0 ? `已登记 ${policies.length} 版，当前均未生效` : '尚未登记' };
+  const covered = new Set(live.entries.map((entry) => entry.customer));
+  return everyCovered(unique(accounts), (account) => (covered.has(account) ? null : account), '个有生效合同的客户账户', '暂无有生效合同的客户账户');
+}
+
+/**
+ * 每份生效的客户合同都设定了可索赔范围，且至少保一种索赔：资格审核里「合同保不保」只看这份登记、没有人工裁定，没设的合同下
+ * 每一项索赔都过不了。
+ */
+export function claimScopeVerdict(
+  eligibilities: readonly { contract: string; coveredKinds: readonly string[] }[],
+  contracts: readonly string[],
+): CheckVerdict {
+  const scoped = new Set(eligibilities.filter((row) => row.coveredKinds.length > 0).map((row) => row.contract));
+  return everyCovered(unique(contracts), (contract) => (scoped.has(contract) ? null : contract), '份生效的客户合同', '暂无生效的客户合同');
+}
+
 // —— 第 11 步：签收包裹走过的运输段。
 
 /**

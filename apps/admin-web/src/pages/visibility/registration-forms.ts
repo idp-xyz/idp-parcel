@@ -21,9 +21,19 @@ export interface VisibilityFormChoices {
   disclosurePolicies: readonly GuidedSelectOption[];
   /** 可以索赔的类型：随产品的几种加上租户在「索赔类型与材料」登记的。两处都读回才给，给了就是选单。 */
   claimKinds: readonly GuidedSelectOption[];
+  /**
+   * 生效的客户合同，带合同指名的客户账户。读回来了才给，给了就是选单：可索赔范围按合同号对，手抄的编号对不上一份合同，那份合同下的
+   * 索赔就一直找不到范围。
+   */
+  contracts: readonly ContractChoice[];
 }
 
-export const emptyVisibilityFormChoices: VisibilityFormChoices = { customers: [], disclosurePolicies: [], claimKinds: [] };
+export interface ContractChoice extends GuidedSelectOption {
+  /** 合同指名的客户账户；合同正文没登记时缺席。 */
+  customer?: string;
+}
+
+export const emptyVisibilityFormChoices: VisibilityFormChoices = { customers: [], disclosurePolicies: [], claimKinds: [], contracts: [] };
 
 function optionsOf(labels: Readonly<Record<string, string>>): GuidedSelectOption[] {
   return Object.entries(labels).map(([value, label]) => ({ value, label }));
@@ -67,28 +77,41 @@ const milestoneSuggestions = codes([
   'CUSTOMS_HOLD',
   'CUSTOMS_MOVEMENT',
   'CUSTOMS_CLEARED',
+  'EXCEPTION',
 ]);
 
-/** 各源事实类型的建议值：用语词典里收了参考译法的那几个（同样是开放词表）。 */
+/**
+ * 各源事实类型的建议值：产品各上下文真会报上来的那几种，照一件包裹走的先后排（定义在 visibility-exception 各消费侧适配器的
+ * 类型词里）。写成别的词也登得进，但永远对不上一条事实，那一类动态就一直未归类——所以只列真有的。
+ */
 const factKindSuggestions = codes([
+  'initial-route-formed',
+  'initial-route-no-current-route',
+  'offsite-pickup',
   'node-intake',
-  'node-handover',
-  'handover-handed-over',
+  'warehouse-outbound-confirmed',
   'movement-departure',
-  'transport-departed',
-  'transport-arrived',
-  'effective-delivery',
-  'external-carrier-tracking',
+  'movement-in-transit',
+  'movement-arrival',
+  'handover-handed-over',
+  'handover-pending-confirmation',
+  'handover-refused',
   'customs-case-established',
-  'declaration-submitted',
   'declaration-submission-formed',
+  'external-result-regulatory-receipt',
+  'external-result-business-acceptance',
+  'external-result-process-decision',
+  'external-result-assessed-duty',
   'external-result-release-full',
   'external-result-release-partial',
   'external-result-release-conditional',
-  'initial-route-formed',
-  'route-reassessed',
-  'final-outcome-adopted',
+  'external-result-disposition-decision',
+  'external-carrier-tracking',
+  'exception-journey-alternate',
   'exception-journey-return',
+  'effective-delivery',
+  'final-outcome-adopted',
+  'final-outcome-not-adopted',
 ]);
 
 const headerFields: readonly GuidedFieldSpec[] = [
@@ -248,10 +271,17 @@ export function visibilityRegistrationForm(kind: VisibilityFormKind, choices: Vi
       };
     case 'CLAIM_ELIGIBILITY':
       return {
+        // 客户要与合同指名的那一个对上：对不上时资格审核拿索赔所属客户去找范围，永远找不到这一条，而这里却显示已设。
+        validate: (_values, payload) => {
+          const named = choices.contracts.find((contract) => contract.value === payload.contract)?.customer;
+          return named !== undefined && payload.customer !== named ? `这份合同指名的客户是 ${named}，客户请填这一个` : null;
+        },
         fields: [
           text('version', '版本号'),
           text('approvedBy', '批准人'),
-          text('contract', '合同'),
+          choices.contracts.length > 0
+            ? { path: 'contract', label: '合同', kind: 'select', required: true, options: choices.contracts, hint: '只列生效的客户合同' }
+            : text('contract', '合同', { hint: '填客户合同的合同号' }),
           customerField(choices),
           {
             path: 'coveredKinds',

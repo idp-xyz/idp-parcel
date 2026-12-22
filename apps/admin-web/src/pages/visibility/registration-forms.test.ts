@@ -268,3 +268,20 @@ test('代提索赔授权：一个代提人都不填，报文写空数组', () =>
   ok(built.ok);
   if (built.ok) deepEqual(built.payload.applicants, []);
 });
+
+test('可索赔范围的合同从生效合同里选，客户与合同指名的对不上时拦下', () => {
+  const contracts = [
+    { value: 'C-QH-SH', label: 'C-QH-SH（ACCT-QH-SH）', customer: 'ACCT-QH-SH' },
+    { value: 'C-OLD', label: 'C-OLD' },
+  ];
+  const form = visibilityRegistrationForm('CLAIM_ELIGIBILITY', { ...emptyVisibilityFormChoices, contracts });
+  const contract = form.fields.find((field) => field.path === 'contract');
+  equal(contract?.kind, 'select');
+  deepEqual(contract?.options?.map((option) => option.value), ['C-QH-SH', 'C-OLD']);
+  equal(form.validate?.({}, { contract: 'C-QH-SH', customer: 'ACCT-QH-SZ' }), '这份合同指名的客户是 ACCT-QH-SH，客户请填这一个');
+  equal(form.validate?.({}, { contract: 'C-QH-SH', customer: 'ACCT-QH-SH' }), null);
+  // 合同正文没登客户的旧合同不替人判。
+  equal(form.validate?.({}, { contract: 'C-OLD', customer: 'ACCT-ANY' }), null);
+  // 合同读不回时退回手填。
+  equal(visibilityRegistrationForm('CLAIM_ELIGIBILITY', emptyVisibilityFormChoices).fields.find((field) => field.path === 'contract')?.kind, 'text');
+});

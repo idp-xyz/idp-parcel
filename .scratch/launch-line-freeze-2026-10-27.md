@@ -297,6 +297,8 @@ Status: Accepted——2026-10-27 用户同意（会话 tops-20 提议：「定�
 - 2026-12-11｜客户可见范围只切运单类的读口与事件投递；清关、异常案件、对账、运输段各册不按客户收窄，只见部分客户的操作者在这些页与工作台上看得到全部客户的件｜`CustomerVisibility` 的消费方（`internal/accessidentity/visibility.go`）；工作台第二期核对｜R3
 - 2026-12-18｜币种与国家的启停记录标签随值一起放大，批量选择与确认页各自用集合合并代码｜币种页评审，`ReferenceStatus.tsx`、`CurrencySelection.tsx`、`ReferenceDialogs.tsx`｜R3
 - 2026-12-22｜包裹在起运国一侧没有清关单（一张都没有，或只有进口国的单）时，过关务边界那一道一律答未决；起运国出口答「不要求建案」的租户也一样，放行检查没拿起运国的建案要求规则来分辨｜`ActionAdmissionInput.allBases`（`internal/customscompliance/domain/action_admission.go`）；清关配置评审｜R3
+- 2026-12-22｜同一网点用同样的关务区域重登一次，也会再追加一版（旧版在新版起用时截止），登记口对内容不变的重投不认作已有结果；行为不受影响，版本史里多一行｜`/customs-node-zone-registrations`；追踪与对客规则评审｜R3
+- 2026-12-22｜承运商回传的轨迹只以一种动态（external-carrier-tracking）报进来，承运商原始的状态词不带过来，所以状态归类分不出派送中、派送失败这类末端状态，只能整体归成运输中｜visibility-exception 承运商轨迹的消费侧适配器；追踪与对客规则评审｜R3
 
 ## 六、docs-consistency/code 队列的复核（2026-10-27，tops-26）
 

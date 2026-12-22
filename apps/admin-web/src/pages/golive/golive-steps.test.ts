@@ -27,6 +27,9 @@ import {
   caseRequirementSidesVerdict,
   declarationPathSidesVerdict,
   importJurisdictionVerdict,
+  milestoneCoverageVerdict,
+  disclosureCoverageVerdict,
+  claimScopeVerdict,
   releaseReadingVerdict,
   operatingConversionVerdict,
   policyInForceVerdict,
@@ -180,9 +183,11 @@ test('第 6、7、8、9 步各补的判据：方案单版、金额取整与择�
   ]);
   // 关务区域与两条规则有了读口，不再留给人核。
   equal(stepNumbered(8).manual, undefined);
-  deepEqual(labelsOf(9).slice(0, 2), [
-    ['状态归类规则已登记', 'tracking-judgment-rules', false],
+  deepEqual(labelsOf(9), [
+    ['生效的状态归类收了主要动态', 'tracking-judgment-rules', false],
     ['异常分流规则有一个版本正在生效', 'tracking-judgment-rules', false],
+    ['有生效合同的每个客户账户都在生效的对客披露规则里', 'disclosure-policies', false],
+    ['每份生效的客户合同都已设定可索赔范围', 'claim-prerequisites', false],
   ]);
 });
 
@@ -869,4 +874,48 @@ test('有要立的进口单时，在用网点区域要写国家目录里的码�
     fact: '缺：LHR（区域不是国家 / 地区码）',
   });
   deepEqual(importJurisdictionVerdict(rules.slice(0, 1), [], ['LAX'], zones, countries, now), { met: true, fact: '没有要立进口清关单的规则，不涉及' });
+});
+
+test('状态归类只看此刻生效、起用最晚的那一版，逐类点出没归的主要动态', () => {
+  const now = new Date('2026-12-22T00:00:00Z');
+  const required = [
+    { source: 'NODE_OPERATIONS', factKind: 'node-intake', label: '网点收寄' },
+    { source: 'TRANSPORT_FULFILLMENT', factKind: 'effective-delivery', label: '签收' },
+  ];
+  const v1 = {
+    version: 'V1',
+    effectiveFrom: '2026-01-01T00:00:00Z',
+    effectiveTo: '2026-12-01T00:00:00Z',
+    entries: [
+      { source: 'NODE_OPERATIONS', factKind: 'node-intake' },
+      { source: 'TRANSPORT_FULFILLMENT', factKind: 'effective-delivery' },
+    ],
+  };
+  const v2 = { version: 'V2', effectiveFrom: '2026-12-01T00:00:00Z', entries: [{ source: 'NODE_OPERATIONS', factKind: 'node-intake' }] };
+  deepEqual(milestoneCoverageVerdict([v1, v2], required, now), { met: false, fact: '生效版 V2 缺：签收' });
+  deepEqual(milestoneCoverageVerdict([v1], required, now), { met: false, fact: '已登记 1 版，当前均未生效' });
+  // 同一类动态登在别的环节下不算：映射按（环节，动态）对。
+  deepEqual(
+    milestoneCoverageVerdict([{ ...v2, entries: [...v2.entries, { source: 'CUSTOMS_COMPLIANCE', factKind: 'effective-delivery' }] }], required, now),
+    { met: false, fact: '生效版 V2 缺：签收' },
+  );
+  deepEqual(milestoneCoverageVerdict([v1, { ...v2, entries: v1.entries }], required, now), { met: true, fact: '生效版 V2 已归 2 类主要动态' });
+  deepEqual(milestoneCoverageVerdict([], required, now), { met: false, fact: '尚未登记' });
+});
+
+test('对客披露要把有生效合同的客户账户都收进生效版；可索赔范围要每份生效合同都保至少一种', () => {
+  const now = new Date('2026-12-22T00:00:00Z');
+  const old = { version: 'D1', effectiveFrom: '2026-01-01T00:00:00Z', effectiveTo: '2026-12-22T00:00:00Z', entries: [{ customer: 'ACCT-A' }, { customer: 'ACCT-B' }] };
+  const live = { version: 'D2', effectiveFrom: '2026-12-22T00:00:00Z', entries: [{ customer: 'ACCT-A' }] };
+  deepEqual(disclosureCoverageVerdict([old, live], ['ACCT-B', 'ACCT-A', 'ACCT-A', ''], now), { met: false, fact: '缺：ACCT-B' });
+  deepEqual(disclosureCoverageVerdict([old, live], ['ACCT-A'], now), { met: true, fact: '1 个有生效合同的客户账户均已齐备' });
+  deepEqual(disclosureCoverageVerdict([live], [], now), { met: false, fact: '暂无有生效合同的客户账户' });
+  deepEqual(disclosureCoverageVerdict([], ['ACCT-A'], now), { met: false, fact: '尚未登记' });
+
+  const scopes = [
+    { contract: 'C-1', coveredKinds: ['LOSS', 'DAMAGE'] },
+    { contract: 'C-2', coveredKinds: [] },
+  ];
+  deepEqual(claimScopeVerdict(scopes, ['C-1', 'C-2', 'C-3']), { met: false, fact: '缺：C-2、C-3' });
+  deepEqual(claimScopeVerdict(scopes, ['C-1']), { met: true, fact: '1 份生效的客户合同均已齐备' });
 });
