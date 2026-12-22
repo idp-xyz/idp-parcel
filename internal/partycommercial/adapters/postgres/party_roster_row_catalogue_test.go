@@ -99,6 +99,11 @@ func seedPartyRosterRows(t *testing.T) func(raw string) cataloguepage.Result[por
 	profile("SYN-ROW-C", 1, past, contact("SYN 王五", "wang@example.invalid", ""))
 	profile("SYN-ROW-C", 2, past.Add(24*time.Hour))
 
+	for _, id := range []string{"SYN-ROW-OUR-1", "SYN-ROW-OUR-2", "SYN-ROW-OUR-3"} {
+		mustSavePartyIdentity(t, transactor, func(ctx context.Context) (ports.PartyRegistrySaveOutcome, error) {
+			return registrations.SaveLegalEntity(ctx, legalEntityRegistrationFixture(t, identityPageTenant, "SYN-LE-"+id, id))
+		})
+	}
 	relate := func(id, holder, counterparty string, role domain.PartyRole, approved, revoked bool) {
 		relationship := categoryRelationship(t, id, holder, counterparty, role, approved)
 		saved := categoryRelationshipRegistration(t, id, 1, relationship)
@@ -121,6 +126,31 @@ func seedPartyRosterRows(t *testing.T) func(raw string) cataloguepage.Result[por
 	relate("SYN-ROW-REL-3", "SYN-ROW-A", "SYN-ROW-OUR-2", domain.SupplierRole, true, false)
 	relate("SYN-ROW-REL-4", "SYN-ROW-A", "SYN-ROW-OUR-3", domain.ResellerRole, true, true)
 	relate("SYN-ROW-REL-5", "SYN-ROW-D", "SYN-ROW-OUR-1", domain.CustomerRole, false, false)
+
+	// 历史外部关系仍可查，但不占普通合作角色、待办或合作公司的统计。
+	relate("SYN-ROW-OLD", "SYN-ROW-B", "SYN-ROW-C", domain.SupplierRole, true, false)
+	legacy, err := catalogue.ListPartyRelationships(ctx, tenant, 50, rawPageQuery(t, ports.PartyRelationshipPages, "category=LEGACY"))
+	if err != nil || len(legacy.Rows) != 1 || legacy.Rows[0].RelationshipID != "SYN-ROW-OLD" || legacy.Rows[0].Category != "LEGACY" {
+		t.Fatalf("历史外部关系 %v %v", legacy, err)
+	}
+
+	internal := categoryRelationship(t, "SYN-ROW-INTER", "SYN-ROW-OUR-1", "SYN-ROW-OUR-2", domain.SupplierRole, true)
+	// 另建内部合作并校验它可单独筛选，再结束以保留原名录中的在用关系计数。
+	savedInternal := categoryRelationshipRegistration(t, "SYN-ROW-INTER", 1, internal)
+	mustSavePartyIdentity(t, transactor, func(tx context.Context) (ports.PartyRegistrySaveOutcome, error) {
+		return registrations.SaveRelationship(tx, savedInternal)
+	})
+	onlyInternal, err := catalogue.ListPartyRelationships(ctx, tenant, 50, rawPageQuery(t, ports.PartyRelationshipPages, "category=INTERNAL"))
+	if err != nil || len(onlyInternal.Rows) != 1 || onlyInternal.Rows[0].Category != "INTERNAL" {
+		t.Fatalf("内部合作 %v %v", onlyInternal, err)
+	}
+	endedInternal, err := internal.Revoke(pcValue(t, domain.NewRelationshipBasisReference, "SYN-END"), relationshipStartsAt.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustSavePartyIdentity(t, transactor, func(tx context.Context) (ports.PartyRegistrySaveOutcome, error) {
+		return registrations.SaveRelationship(tx, categoryRelationshipRegistration(t, "SYN-ROW-INTER", 2, endedInternal))
+	})
 
 	return func(raw string) cataloguepage.Result[ports.BusinessPartyRow] {
 		t.Helper()

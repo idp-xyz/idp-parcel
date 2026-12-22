@@ -263,3 +263,16 @@ test('全景各段的去处带上参与方标识，客户账户那段只到页',
   equal(overviewSectionHash('commercial-policies', 'P1'), '#/commercial-policies?register=SETTLEMENT_POLICY&q=P1');
   equal(overviewSectionHash('party-contracts', 'P1'), '#/party-contracts');
 });
+
+test('单位合作关系与关系图只接收直接和内部合作，代送授权和历史外部关系不参与', () => {
+  const records = [
+    relationship({ category: 'DIRECT', relationshipId: 'D' }),
+    relationship({ category: 'INTERNAL', relationshipId: 'I' }),
+    relationship({ category: 'LEGACY', relationshipId: 'H' }),
+    relationship({ role: 'AUTHORIZED_DELIVERING_PARTY', relationshipId: 'A' }),
+  ];
+  deepEqual(
+    relationshipsOfParty(SELF, records).map((r) => r.relationshipId),
+    ['D', 'I'],
+  );
+});

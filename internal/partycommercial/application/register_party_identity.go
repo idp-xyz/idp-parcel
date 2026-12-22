@@ -643,6 +643,16 @@ func (handler *RegisterPartyIdentityHandler) RegisterRelationship(
 		return result, nil
 	}
 
+	// 旧记录的同版重放由登记册核对摘要。结束历史关系走单独的终止流程，不在这里阻止撤销。
+	if command.Revision > latestRevision && command.Spec.Role != domain.AuthorizedDeliveringPartyRole {
+		own, err := handler.registry.HasCompanyAt(ctx, command.Tenant, command.Spec.Holder, command.Spec.Counterparty, startsAt)
+		if err != nil {
+			return PartyRegistryResult{}, fmt.Errorf("register party relationship: %w", err)
+		}
+		if !own {
+			return notAccepted(errors.New("合作双方中至少一方须为生效的我方公司，请核对合作公司和开始时间")), nil
+		}
+	}
 	outcome, err := handler.registry.SaveRelationship(ctx, registration.RegisteredBy(command.Registrant))
 	if err != nil {
 		return PartyRegistryResult{}, fmt.Errorf("register party relationship: %w", err)

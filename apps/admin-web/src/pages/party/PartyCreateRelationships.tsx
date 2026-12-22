@@ -54,16 +54,17 @@ function Approval({
   );
 }
 
-interface Props extends FormProps, ProfileProps {
-  companies: readonly BusinessPartyRecord[] | null;
-  companyReadFailed: boolean;
-  retryCompanies: () => void;
-  relations: PartyRelationshipDraft[];
-  time: string;
-  now: number;
-  zone: string;
-  fixed: boolean;
-}
+type Props = FormProps &
+  ({ existing: true; internal?: boolean } | (ProfileProps & { existing?: false; internal?: false })) & {
+    companies: readonly BusinessPartyRecord[] | null;
+    companyReadFailed: boolean;
+    retryCompanies: () => void;
+    relations: PartyRelationshipDraft[];
+    time: string;
+    now: number;
+    zone: string;
+    fixed: boolean;
+  };
 
 export function PartyCreateRelationships(props: Props) {
   const { d, patch, issues, locked, fixed, companies, relations, time, zone, now } = props;
@@ -92,11 +93,22 @@ export function PartyCreateRelationships(props: Props) {
     <CreateSection
       icon={Handshake}
       title="合作关系"
-      action={<span className="type-caption text-idpxyz-breadcrumb">{roles.length ? relations.length + ' 条关系' : '选填'}</span>}
+      action={
+        <span className="type-caption text-idpxyz-breadcrumb">
+          {roles.length ? relations.length + ' 条关系' : props.existing ? '必填' : '选填'}
+        </span>
+      }
     >
       <fieldset disabled={fixed} className="min-w-0 space-y-2">
         <legend className="mb-2">
-          <FieldLabel label="业务角色" help="可多选。不选择时仅建档，之后可在单位详情中添加关系。授权代送方需先有客户账户。" />
+          <FieldLabel
+            label={props.internal ? '本公司担任的角色 *' : props.existing ? '业务角色 *' : '业务角色'}
+            help={
+              props.existing
+                ? '选择当前单位对合作公司担任的角色，可多选。'
+                : '可多选。不选择时仅建档，之后可在单位详情中添加关系。代送授权需先有客户账户。'
+            }
+          />
         </legend>
         <div className="flex flex-wrap gap-2">
           {onboardingRoleCodes.map((role) => (
@@ -105,7 +117,10 @@ export function PartyCreateRelationships(props: Props) {
                 <input type="checkbox" checked={roles.includes(role)} onChange={(e) => setRole(role, e.target.checked)} />
                 {label(role)}
               </label>
-              <FieldHelp label={label(role)} help={partyRoleHints[role as PartyRoleCode]} />
+              <FieldHelp
+                label={label(role)}
+                help={props.internal ? '当前公司对选中的合作公司担任' + label(role) + '。' : partyRoleHints[role as PartyRoleCode]}
+              />
             </span>
           ))}
         </div>
@@ -128,7 +143,7 @@ export function PartyCreateRelationships(props: Props) {
                 <p>正在读取我方公司…</p>
               )
             ) : !companies.length ? (
-              <p>暂无可用的我方公司，请先登记公司主体。</p>
+              <p>暂无其他可用的我方公司，请先核对公司主体。</p>
             ) : (
               <>
                 {companies.length > 4 && (
@@ -230,7 +245,12 @@ export function PartyCreateRelationships(props: Props) {
             </legend>
             <div className="flex flex-wrap gap-3">
               <label className="create-check">
-                <input name="creation-confirm" type="radio" checked={d.pendingApproval} onChange={() => patch({ pendingApproval: true })} />
+                <input
+                  name="creation-confirm"
+                  type="radio"
+                  checked={d.pendingApproval}
+                  onChange={() => patch({ pendingApproval: true })}
+                />
                 待确认
               </label>
               <label className="create-check">
@@ -256,7 +276,9 @@ export function PartyCreateRelationships(props: Props) {
             <div className="space-y-1">
               <div className="mb-1 flex flex-wrap justify-between gap-2">
                 <span>关系明细</span>
-                <span className="type-caption text-idpxyz-breadcrumb">默认覆盖全部业务，随单位生效 · {zone}</span>
+                <span className="type-caption text-idpxyz-breadcrumb">
+                  默认覆盖全部业务，{props.existing ? '按下方设置生效' : '随单位生效'} · {zone}
+                </span>
               </div>
               {relations.map((r, i) => {
                 const company = active.find((c) => c.partyId === r.counterparty);
@@ -299,7 +321,7 @@ export function PartyCreateRelationships(props: Props) {
                             </select>
                           </label>
                           <label>
-                            开始时间（默认随单位）
+                            {props.existing ? '开始时间（默认随本次登记）' : '开始时间（默认随单位）'}
                             <Input
                               type="datetime-local"
                               step="1"
@@ -338,7 +360,9 @@ export function PartyCreateRelationships(props: Props) {
           )}
         </>
       )}
-      {(roles.some((r) => !customerSideRoles.includes(r)) || props.profile.services.length > 0) && <ServiceFields {...props} />}
+      {!props.existing && (roles.some((r) => !customerSideRoles.includes(r)) || props.profile.services.length > 0) && (
+        <ServiceFields {...props} />
+      )}
     </CreateSection>
   );
 }

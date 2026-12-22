@@ -1,3 +1,4 @@
+import {ordinaryCooperation} from './cooperation';
 // 参与方全景的判读（票 operator-workspace-gaps/01）：打开一个参与方时回答「它对我们是什么」——它在哪些关系里、有没有货主
 // 客户账户、是不是本集团的责任法人、签了哪些供应商协议、适用哪些结算政策。各段只按参与方标识在已取回的行上关联，不下推
 // 查询参数、不改端点（README 列表页上列通则）；全景只是读取时的组合，不是第二套口径。纯函数，node:test 钉着；组件
@@ -63,6 +64,7 @@ export function relationshipsOfParty(
 ): PartyRelationshipView[] {
   const views: PartyRelationshipView[] = [];
   for (const row of relationships) {
+    if(!ordinaryCooperation(row))continue;
     if (row.holderId === partyId) views.push(viewOf(row, 'HOLDER'));
     else if (row.counterpartyId === partyId) views.push(viewOf(row, 'COUNTERPARTY'));
   }

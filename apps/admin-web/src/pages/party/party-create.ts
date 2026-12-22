@@ -136,6 +136,16 @@ export function creationIssues(args: {
     ...(!d.profileSaved && profileIssues(profile)),
   };
   if (!d.registeredPartyId && d.partyId !== d.partyId.trim()) problems[onboardingGapPaths.partyId] = ['单位编码首尾不能有空格'];
+  return { ...problems, ...relationshipIssues(d, companies, relations, zone, now) };
+}
+export function relationshipIssues(
+  d: PartyOnboardingDraft,
+  companies: readonly BusinessPartyRecord[],
+  relations: PartyRelationshipDraft[],
+  zone: string,
+  now: number,
+) {
+  const problems: Issues = {};
   if (!d.registeredPartyId && d.roles.length && d.ourCompanies?.length) {
     if (
       d.roles.some((role) => !relations.some((r) => r.role === role)) ||

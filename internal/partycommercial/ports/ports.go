@@ -1054,6 +1054,9 @@ func (outcome PartyRegistrySaveOutcome) String() string {
 //
 // 租户是显式入参，同本包其余端口（ADR-0003）。
 type PartyIdentityRegistry interface {
+	// HasCompanyAt 判断合作双方中是否至少有一方是该租户在指定时刻生效的公司主体。
+	HasCompanyAt(ctx context.Context, tenant domain.TenantID, holder, counterparty domain.PartyID, at time.Time) (bool, error)
+
 	SaveBusinessParty(
 		ctx context.Context,
 		registration domain.BusinessPartyRegistration,
@@ -1231,6 +1234,9 @@ type LifetimeRegistrationNumberRow struct {
 // Status 是登记进来的关系状态事实（CANDIDATE/EFFECTIVE/EXPIRED/REVOKED/SUPERSEDED），
 // 不随装载时钟走——关系是否还在有效区间内由消费方对区间判断，目录不代答。
 type PartyRelationshipRow struct {
+	ApprovalReference   string
+	ApprovedAt          *time.Time
+	Category            string
 	TenantID            string
 	RelationshipID      string
 	Revision            int

@@ -522,6 +522,10 @@ type stubPartyIdentityRegistry struct {
 	found       bool
 }
 
+func (stub stubPartyIdentityRegistry) HasCompanyAt(context.Context, domain.TenantID, domain.PartyID, domain.PartyID, time.Time) (bool, error) {
+	return true, nil
+}
+
 func (stub stubPartyIdentityRegistry) SaveBusinessParty(
 	context.Context, domain.BusinessPartyRegistration,
 ) (ports.PartyRegistrySaveOutcome, error) {

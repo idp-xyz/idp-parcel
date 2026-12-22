@@ -1,3 +1,5 @@
+import { cooperationCategory, cooperationCategories } from './cooperation';
+import { readAuthorizedDeliveryScope } from './authorized-delivery-scope';
 import { useOperatorNames } from '../operator-access/use-operator-names';
 import { registrantLabel } from './registrant';
 import { X } from 'lucide-react';
@@ -51,6 +53,8 @@ export function PartyRelationshipDetailPanel({
   const mayWrite = useMayWriteRegistry();
   // 最近这一笔是谁登的按姓名说；姓名表读不到照旧示账号标识。
   const operatorNames = useOperatorNames();
+  const category = cooperationCategory(row);
+  const delivery = category === 'DELIVERY' ? readAuthorizedDeliveryScope(row.scope) : null;
   return (
     <div className="flex h-full w-full flex-col bg-idpxyz-bg" aria-label={`参与方关系 ${row.relationshipId}`}>
       <div className="space-y-3 border-b border-idpxyz-border px-6 pb-3.5 pt-4">
@@ -108,14 +112,15 @@ export function PartyRelationshipDetailPanel({
         </dl>
 
         <PartyRelationshipBanners row={row} />
+        {category === 'LEGACY' && <p className="type-body text-idpxyz-breadcrumb">历史外部关系仅供查询和结束，不计入我方合作统计。</p>}
 
         {/* 待确认的关系还不生效，下一步只有批准这一件：给一枚主动作，把册上这一笔带进登记表单，只差批准单据与批准时间。 */}
-        {mayWrite && onApprove && row.status === candidateRelationshipStatus ? (
+        {mayWrite && category !== 'LEGACY' && onApprove && row.status === candidateRelationshipStatus ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <Button variant="default" size="sm" className={`${primaryActionClass} type-body`} onClick={() => onApprove(row)}>
-              批准这段关系
+              {delivery ? '确认代送授权' : '确认合作关系'}
             </Button>
-            <span className="type-body leading-5 text-idpxyz-breadcrumb">待确认的关系还不生效。批准时内容照这一笔带出，只填批准单据与批准时间。</span>
+            <span className="type-body leading-5 text-idpxyz-breadcrumb">请核对资料并填写批准依据和时间。</span>
           </div>
         ) : null}
 
@@ -129,13 +134,29 @@ export function PartyRelationshipDetailPanel({
           </div>
         ) : null}
 
-        {mayWrite ? <PartyRelationshipEndActions key={row.relationshipId} row={row} onEnded={onEnded} /> : null}
+        {mayWrite && row.status === 'EFFECTIVE' ? (
+          <PartyRelationshipEndActions key={row.relationshipId} row={row} onEnded={onEnded} />
+        ) : null}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         <dl>
           {/* 谁对谁担任什么已经在标题那一句里，正文不再重说一遍；这里摆登这段关系时人填的另外三格。 */}
-          <DetailRow label="覆盖范围">{row.scope}</DetailRow>
+          {row.approvalReference && <DetailRow label="批准依据">{row.approvalReference}</DetailRow>}
+          {row.approvedAt && (
+            <DetailRow label="批准时间">
+              <Instant value={row.approvedAt} precision="minute" />
+            </DetailRow>
+          )}
+          <DetailRow label="关系类别">{cooperationCategories[category]}</DetailRow>
+          {delivery ? (
+            <>
+              <DetailRow label="客户账户">{delivery.customerAccount}</DetailRow>
+              <DetailRow label="送达网点">{delivery.node || '全部网点'}</DetailRow>
+            </>
+          ) : (
+            <DetailRow label="合作范围">{row.scope}</DetailRow>
+          )}
           <DetailRow label="来源单据">{row.basis}</DetailRow>
           <DetailRow label="关系编号" mono>
             {row.relationshipId}

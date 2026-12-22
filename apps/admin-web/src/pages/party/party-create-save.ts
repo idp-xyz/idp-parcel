@@ -15,7 +15,7 @@ import type { CreationSession, Progress } from './party-creation-session';
 import type { RegistrationResponseBody } from '../../components/registration';
 
 type Result = ApiResult<RegistrationResponseBody>;
-function refusal(result: Result) {
+export function refusal(result: Result) {
   if (result.kind === 'outcome')
     return (
       result.body.cause ||

@@ -40,6 +40,7 @@ func newEndingFixture(t *testing.T) endingFixture {
 	for _, id := range []string{"party-1", "operator-1", "party-2"} {
 		registerParty(t, fixture.register, "tenant-1", id, "合成参与方 "+id)
 	}
+	registerOurCompany(t, registry, "operator-1")
 	return fixture
 }
 

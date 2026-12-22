@@ -682,6 +682,9 @@ export interface LegalEntityRevisionListResponseBody {
 // 表达，不另设标志位）。status 是登记进来的关系状态事实（CANDIDATE/EFFECTIVE/
 // EXPIRED/REVOKED/SUPERSEDED），不随装载时钟走。
 export interface PartyRelationshipRecord {
+ approvedAt?:string;
+ approvalReference?:string;
+  category?: 'DIRECT'|'INTERNAL'|'DELIVERY'|'LEGACY';
   tenantId: string;
   relationshipId: string;
   revision: number;

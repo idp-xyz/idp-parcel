@@ -167,7 +167,7 @@ export function partyTypeChipsOf(input: {
   };
   return [
     { type: 'ALL', label: '全部', count: allCount, registerCount: wholeTotal ?? 0, active: selected === 'ALL', disabled: false, group: 'all' },
-    ...(Object.keys(partyRoleLabels) as PartyRoleCode[]).flatMap((role) => chip(role, partyRoleLabels[role], 'role')),
+    ...(Object.keys(partyRoleLabels) as PartyRoleCode[]).filter(role=>role!=="AUTHORIZED_DELIVERING_PARTY").flatMap((role) => chip(role, partyRoleLabels[role], 'role')),
     ...chip('OURS', ourCompanyLabel, 'other'),
     ...chip('NONE', partyTypeFallbackLabel, 'other'),
   ];

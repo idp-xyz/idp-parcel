@@ -1,3 +1,4 @@
+import { directAndInternal, type CooperationCategory } from './cooperation';
 // 业务参与方页关系册的列表纯逻辑（票 admin-web-group-legal-entities/09 立，票 business-parties-uiux/01 改成工作台口径）。
 // 全部是纯函数，node:test 钉着；页面只负责摆。
 //
@@ -54,10 +55,15 @@ export function partyRelationshipListConditions(
   role: PartyRelationshipRoleFilter,
   status: PartyRelationshipStatusFilter,
   sort: WorkbenchSort,
+  category?: CooperationCategory | 'ALL',
 ): CatalogueConditions {
   return {
     q: keyword,
-    filters: { role: role === 'ALL' ? [] : [role], status: status === 'ALL' ? [] : [status] },
+    filters: {
+      category: category === 'ALL' ? directAndInternal : category ? [category] : [],
+      role: role === 'ALL' ? [] : [role],
+      status: status === 'ALL' ? [] : [status],
+    },
     sort: catalogueSortOf(sort, partyRelationshipSortColumns, '-registeredAt'),
   };
 }

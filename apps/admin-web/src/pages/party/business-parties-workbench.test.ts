@@ -217,7 +217,8 @@ test('partyTypeChipsOf 摆哪几枚看整册的分面，数看当前条件的分
   equal(pending.some((chip) => chip.disabled), false);
   // 不带条件那一问没给分面：各类都摆，不替它收。
   const noWhole = partyTypeChipsOf({ whole: null, wholeTotal: null, conditioned: null, allCount: null, selected: 'ALL' });
-  equal(noWhole.length, 9);
+  equal(noWhole.length, 8);
+  equal(noWhole.some(chip=>chip.type==='AUTHORIZED_DELIVERING_PARTY'),false);
   equal(noWhole[0].registerCount, 0);
 });
 

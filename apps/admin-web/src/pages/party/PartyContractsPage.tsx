@@ -1,3 +1,4 @@
+import { newDeliveryHash } from './business-parties-address';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import type { OperatorNames } from '../operator-access/operator-names';
 import { useOperatorNames } from '../operator-access/use-operator-names';
@@ -629,8 +630,24 @@ function CustomerAccountsTable({ onOpenView }: { onOpenView: (view: PartyContrac
   const operatorNames = useOperatorNames();
   const keys = useRegisterList(listResolutionKeys).answer;
   const directory = useNameDirectory();
-  const accountColumns = useMemo(() => accountColumnsOf(operatorNames, keys, directory), [operatorNames, keys, directory]);
   const mayWrite = useMayWriteRegistry();
+  const accountColumns = useMemo(() => {
+    const columns = accountColumnsOf(operatorNames, keys, directory);
+    if (mayWrite)
+      columns.push({
+        id: 'delivery',
+        header: '代送授权',
+        render: (row) =>
+          row.status === 'EFFECTIVE' ? (
+            <a className="text-idpxyz-accent hover:underline" href={newDeliveryHash(row.accountId)}>
+              登记代送授权
+            </a>
+          ) : (
+            '—'
+          ),
+      });
+    return columns;
+  }, [operatorNames, keys, directory, mayWrite]);
   const [search, setSearch] = useAddressKeyword();
   const conditions = { q: useSettledKeyword(search) };
   const { answer, pagination, retry } = useCatalogueCursor('party', conditions, listCustomerAccounts, 'listCustomerAccounts');

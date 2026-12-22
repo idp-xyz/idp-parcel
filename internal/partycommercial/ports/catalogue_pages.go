@@ -88,6 +88,7 @@ var PartyRelationshipPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Filters: []cataloguepage.FilterDimension{
 		{Name: "status", Vocabulary: cataloguepage.Words[domain.RelationshipStatus](), Facet: true},
 		{Name: "role", Vocabulary: cataloguepage.Words[domain.PartyRole]()},
+		{Name: "category", Vocabulary: []string{"DIRECT", "INTERNAL", "DELIVERY", "LEGACY"}, Facet: true},
 		{Name: "holderId"},
 		{Name: "counterpartyId"},
 	},

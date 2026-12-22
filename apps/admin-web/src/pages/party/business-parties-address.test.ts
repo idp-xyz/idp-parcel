@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import {
   businessPartiesViewOf,
+  newDeliveryHash,
+  newDeliveryAccount,
   businessPartyObjectHash,
   businessPartyRegisters,
   deactivationLinkHash,
@@ -169,4 +171,12 @@ test('修改合作关系的深链：落在合作关系登记、编号读得回�
   equal(relationshipAmendTargetOf('#/business-parties?register=party-relationship'), null);
   equal(relationshipAmendTargetOf('#/business-parties?register=party-relationship&amend=%20'), null);
   equal(relationshipAmendTargetOf('#/business-parties?amend=REL-1'), null);
+});
+
+test('代送授权可从客户账户进入，返回普通关系和名录不残留专项参数', () => {
+  const link = newDeliveryHash('SYN +/A');
+  equal(newDeliveryAccount(link), 'SYN +/A');
+  equal(newDeliveryAccount(newDeliveryHash()), '');
+  equal(newDeliveryAccount(registerViewHash(link, 'party-relationship')), null);
+  equal(registerViewHash(link, null), '#/business-parties');
 });

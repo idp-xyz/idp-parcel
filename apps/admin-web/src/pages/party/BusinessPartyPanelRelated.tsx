@@ -1,3 +1,6 @@
+import { deliveryRecordsHash } from './business-parties-address';
+import { readAuthorizedDeliveryScope } from './authorized-delivery-scope';
+import { newDeliveryHash } from './business-parties-address';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Building2, ChevronRight, FileText, Handshake, SlidersHorizontal, Users, type LucideIcon } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
@@ -355,6 +358,7 @@ export function BusinessPartyPanelRelated({
 
   const relationshipState = overview.relationships;
   const records = relationships?.kind === 'outcome' ? relationships.body.relationships : [];
+  const grants = records.filter((r) => r.role === 'AUTHORIZED_DELIVERING_PARTY');
   const tileOf = (view: PartyRelationshipView): PartyTileKind =>
     tileKindOf?.(view.otherPartyId) ?? (view.side === 'COUNTERPARTY' ? partyRoleTileKind(view.role) : 'NONE');
   const registration = relationshipRegistration;
@@ -469,6 +473,39 @@ export function BusinessPartyPanelRelated({
         )}
       </section>
 
+      {grants.length > 0 && (
+        <section className="border-t border-idpxyz-border px-6 py-4">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h3 className="type-section">代送授权</h3>
+            <a className={panelLinkClass} href={deliveryRecordsHash(row.partyId)}>
+              查看代送授权
+            </a>
+          </div>
+          {grants.map((r) => {
+            const scope = readAuthorizedDeliveryScope(r.scope);
+            const holder = r.holderId === row.partyId;
+            return (
+              <div
+                key={r.relationshipId}
+                className="flex flex-wrap items-start justify-between gap-2 border-b border-idpxyz-border py-2 type-body"
+              >
+                <div className="min-w-0">
+                  <div>
+                    {holder ? '授权客户' : '代送单位'} · {holder ? r.counterpartyName || r.counterpartyId : r.holderName || r.holderId}
+                  </div>
+                  {scope && (
+                    <div className="text-idpxyz-breadcrumb">
+                      客户账户 {scope.customerAccount} · {scope.node || '全部网点'}
+                    </div>
+                  )}
+                  <InstantRange from={r.effectiveStartsAt} to={r.effectiveEndsAt} />
+                </div>
+                <StatusPill code={r.status} />
+              </div>
+            );
+          })}
+        </section>
+      )}
       {shownSections.includes('accounts') ? (
         <ObjectSection
           section="accounts"
@@ -494,6 +531,11 @@ export function BusinessPartyPanelRelated({
               lead={account.accountId}
               status={
                 <>
+                  {accountFlow.canRegister && account.status === 'EFFECTIVE' && (
+                    <a className={panelLinkClass} href={newDeliveryHash(account.accountId)}>
+                      登记代送授权
+                    </a>
+                  )}
                   {accountFlow.canDeactivate(account) ? (
                     <Button variant="ghost" size="sm" className="h-6 px-1.5 type-body text-idpxyz-breadcrumb" onClick={() => accountFlow.startDeactivation(account)}>
                       停用…

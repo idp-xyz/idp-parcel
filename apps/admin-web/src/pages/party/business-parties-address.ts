@@ -76,7 +76,18 @@ export function businessPartiesViewOf(hash: string): BusinessPartiesView {
 
 /** 进出登记视图、或在视图里换册的地址：只改登记键，路径与检索词等别的键原样；传 null 即回列表。 */
 export function registerViewHash(hash: string, register: BusinessPartyRegister | null): string {
-  return hashWithQueryValue(hash, REGISTER_VIEW_PARAM, register ?? '');
+  return hashWithQueryValue(
+    hashWithQueryValue(hashWithQueryValue(hash, 'deliveryAccount', ''), 'deliveryMode', ''),
+    REGISTER_VIEW_PARAM,
+    register ?? '',
+  );
+}
+export function newDeliveryHash(account = '') {
+  const path = registerViewHash('#/business-parties', 'party-relationship');
+  return hashWithQueryValue(hashWithQueryValue(path, 'deliveryMode', '1'), 'deliveryAccount', account);
+}
+export function newDeliveryAccount(hash: string) {
+  return hashQueryValue(hash, 'deliveryMode') === '1' ? (hashQueryValue(hash, 'deliveryAccount') ?? '') : null;
 }
 
 /**
@@ -243,5 +254,12 @@ export function relationshipsOfPartyIn(hash: string): string | null {
 }
 
 export function withoutRelationshipsOfParty(hash: string): string {
-  return hashWithQueryValue(hash, RELATIONSHIPS_OF_PARAM, '');
+  return hashWithQueryValue(hashWithQueryValue(hash, 'deliveryRecords', ''), RELATIONSHIPS_OF_PARAM, '');
+}
+
+export function deliveryRecordsHash(partyId: string) {
+  return hashWithQueryValue(relationshipsOfPartyHash(partyId), 'deliveryRecords', '1');
+}
+export function deliveryRecordsIn(hash: string) {
+  return hashQueryValue(hash, 'deliveryRecords') === '1';
 }

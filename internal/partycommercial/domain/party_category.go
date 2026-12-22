@@ -50,14 +50,14 @@ func (status RelationshipStatus) Live() bool {
 // 答出的类别照 PartyCategoryWords 的次序，永不为空：一项都不成立时只有无角色一个。时点无效时生命周期判不出状态，
 // 账户与法人那两条都不成立。
 func PartyCategoriesAt(
-	held []PartyRelationship,
+	held []PartyRelationship, // 调用方只传与我方公司有关的合作关系。
 	customerAccounts []IdentityLifecycle,
 	pinningEntities []IdentityLifecycle,
 	at time.Time,
 ) []PartyCategory {
 	holds := make(map[PartyRole]bool)
 	for _, relationship := range held {
-		if relationship.role.valid() && relationship.status.Live() {
+		if relationship.role.valid() && relationship.role != AuthorizedDeliveringPartyRole && relationship.status.Live() {
 			holds[relationship.role] = true
 		}
 	}

@@ -102,6 +102,30 @@ func (registry *fakePartyRegistry) LoadLatestBusinessParty(
 	return latest, found, nil
 }
 
+func (registry *fakePartyRegistry) HasCompanyAt(_ context.Context, tenant domain.TenantID, holder, counterparty domain.PartyID, at time.Time) (bool, error) {
+	for _, versions := range registry.entities {
+		latest := versions[len(versions)-1]
+		ent := latest.Entity()
+		if ent.Tenant() == tenant && (ent.Party() == holder || ent.Party() == counterparty) && latest.Lifecycle().StatusAt(at) == domain.IdentityEffective {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func registerOurCompany(t *testing.T, registry *fakePartyRegistry, id string) {
+	t.Helper()
+	handler := application.NewRegisterPartyIdentityHandler(registry, newFakeNumberTypes(t))
+	result, err := handler.RegisterLegalEntity(context.Background(), withLegalEntityIdentity(t, application.RegisterLegalEntityCommand{
+		Tenant: identityValue(t, domain.NewTenantID, "tenant-1"), Entity: identityValue(t, domain.NewLegalEntityReference, "le-"+id),
+		Party: identityValue(t, domain.NewPartyID, id), Revision: 1, Basis: identityValue(t, domain.NewIdentityBasisReference, "basis-le"),
+		EffectiveFrom: entityEffectiveFrom,
+	}, "CN", "SYN-XA-LIFETIME", "SYN-XA-000001"))
+	if err != nil || result.Outcome() != application.PartyIdentityRegistered {
+		t.Fatalf("登记我方公司: %v %v", result.Cause(), err)
+	}
+}
+
 func (registry *fakePartyRegistry) LoadLatestLegalEntity(
 	_ context.Context, tenant domain.TenantID, entity domain.LegalEntityReference,
 ) (domain.LegalEntityRegistration, bool, error) {
@@ -368,7 +392,15 @@ func TestRelationshipRegistrationChecksBothPartiesAndApproval(t *testing.T) {
 	}
 
 	registerParty(t, handler, "tenant-1", "party-le", "运营法人参与方")
-
+	for _, role := range []domain.PartyRole{domain.CustomerRole, domain.SupplierRole, domain.CarrierAgentRole, domain.ResellerRole, domain.AccountHolderRole} {
+		external := command
+		external.Spec.Role = role
+		result, err := handler.RegisterRelationship(ctx, external)
+		if err != nil || result.Outcome() != application.PartyIdentityNotAccepted {
+			t.Fatalf("外部单位之间建 %s 关系: %v %v", role, result, err)
+		}
+	}
+	registerOurCompany(t, registry, "party-le")
 	landed, err := handler.RegisterRelationship(ctx, command)
 	if err != nil || landed.Outcome() != application.PartyIdentityRegistered {
 		t.Fatalf("approved relationship = (%v, %v)", landed.Outcome(), err)

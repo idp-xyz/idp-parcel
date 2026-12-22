@@ -27,6 +27,9 @@ const endingSetupBatchJSON = `{
     {"partyId": "party-agent", "name": "合成代理", "revision": 1, "basis": "REG/party-agent", "effectiveFrom": "2026-01-01T00:00:00Z"},
     {"partyId": "party-agent-next", "name": "合成接替代理", "revision": 1, "basis": "REG/party-agent-next", "effectiveFrom": "2026-01-01T00:00:00Z"}
   ],
+  "legalEntities": [
+    {"legalEntityId":"SYN-LE","partyId":"party-shipper","revision":1,"basis":"SYN-REG","effectiveFrom":"2026-01-02T00:00:00Z","registrationCountry":"CN","lifetimeRegistrationNumbers":[{"typeCode":"SYN-LIFETIME","number":"SYN-000001"}]}
+  ],
   "customerAccounts": [
     {"accountId": "account-shipper", "customerPartyId": "party-shipper", "revision": 1, "basis": "REG/account-shipper", "effectiveFrom": "2026-01-02T00:00:00Z"}
   ],
@@ -95,6 +98,10 @@ func TestRelationshipEndingBatchTranslatesTheThreeLines(t *testing.T) {
 // 重放整批退 0；同修订异依据的撤销答冲突、退 2。
 func TestEndPartyRelationshipsBatchLandsOnARealDatabase(t *testing.T) {
 	dsn := freshMigratedDSN(t)
+	enableReferencesForTest(t, dsn, "tenant-1", []string{"CN"}, nil)
+	if code := runCLI(t, dsn, "register-registration-number-types", "-input", batchFile(t, registrationNumberTypeBatchJSON)); code != exitLanded {
+		t.Fatalf("登记类型失败 %d", code)
+	}
 	if code := runCLI(t, dsn, "register-parties", "-input", batchFile(t, endingSetupBatchJSON)); code != exitLanded {
 		t.Fatalf("立起关系 exit = %d, want %d", code, exitLanded)
 	}

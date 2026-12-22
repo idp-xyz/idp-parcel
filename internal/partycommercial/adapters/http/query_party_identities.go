@@ -434,6 +434,9 @@ type partyRelationshipListResponse struct {
 // （CONTEXT 规则句「参与方关系必须保存双方、角色、方向、适用范围、依据和有效区间」；方向不另设标志位）。终止三件
 // （endedAt/endBasis/successor）只在相应终止格在场，页面按状态分读。
 type partyRelationshipBody struct {
+	ApprovalReference     string `json:"approvalReference,omitempty"`
+	ApprovedAt            string `json:"approvedAt,omitempty"`
+	Category              string `json:"category"`
 	TenantID              string `json:"tenantId"`
 	RelationshipID        string `json:"relationshipId"`
 	Revision              int    `json:"revision"`
@@ -459,6 +462,7 @@ type partyRelationshipBody struct {
 
 func partyRelationshipBodyOf(row ports.PartyRelationshipRow) partyRelationshipBody {
 	body := partyRelationshipBody{
+		Category:              row.Category,
 		TenantID:              row.TenantID,
 		RelationshipID:        row.RelationshipID,
 		Revision:              row.Revision,
@@ -473,6 +477,10 @@ func partyRelationshipBodyOf(row ports.PartyRelationshipRow) partyRelationshipBo
 		EffectiveStartsAt:     rfc3339(row.EffectiveStartsAt),
 		RegisteredAt:          rfc3339(row.RegisteredAt),
 		RegisteredBy:          row.RegisteredBy,
+	}
+	if row.ApprovedAt != nil {
+		body.ApprovedAt = rfc3339(*row.ApprovedAt)
+		body.ApprovalReference = row.ApprovalReference
 	}
 	if row.HasHolderName {
 		body.HolderName = row.HolderName

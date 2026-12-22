@@ -165,7 +165,7 @@ export function BusinessPartyDetailPanel({
             key={row.partyId}
             knownRelationships={knownRelationships}
             parties={parties}
-            self={{ partyId: row.partyId, name: row.partyName }}
+            self={{ partyId: row.partyId, name: row.partyName,company:!!row.directory?.companyIds.length,effectiveFrom:row.effectiveFrom }}
             onPartiesChange={setDraftParties}
             onRegistered={() => {
               addToast({ type: 'success', title: '合作关系已登记' });

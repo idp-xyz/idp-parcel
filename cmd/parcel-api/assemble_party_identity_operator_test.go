@@ -85,24 +85,8 @@ func TestTheOperatorChannelRegistersThePartyIdentityFamilyAgainstARealDatabase(t
 	assertNoOutcome(t, anonymous, partiesTarget)
 
 	// 法人登记按注册号类型目录判身份层（ADR-0145 决定一）：这一类型经同一编排直登，它的登记口不是本用例的对象。它的国家先启用。
-	enableCommercialReferences(t, registration, "SYN-TENANT-01", []string{"CN"}, nil)
+	enableRelationshipCompanyNumbers(t, registration)
 	tenant := pcSynthetic(t, commercialdomain.NewTenantID, "SYN-TENANT-01")
-	numberType, err := registration.registrationNumberType.Register(t.Context(), commercialapp.RegisterRegistrationNumberTypeCommand{
-		Tenant:   tenant,
-		Country:  pcSynthetic(t, commercialdomain.NewRegistrationCountryCode, "CN"),
-		Code:     pcSynthetic(t, commercialdomain.NewRegistrationNumberTypeCode, "SYN-XA-LIFETIME"),
-		Revision: 1,
-		Spec: commercialdomain.RegistrationNumberTypeSpec{
-			Name:   pcSynthetic(t, commercialdomain.NewRegistrationNumberTypeName, "SYN 合成终身注册号（票 operator-channel/04）"),
-			Layer:  commercialdomain.RegistrationNumberIdentityLayer,
-			Format: pcSynthetic(t, commercialdomain.NewRegistrationNumberFormat, `SYN-XA-[0-9]{6}`),
-			Basis:  pcSynthetic(t, commercialdomain.NewRegistrationNumberTypeBasisReference, "SYN-BASIS/regno-xa"),
-		},
-		EffectiveFrom: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-	})
-	if err != nil || numberType.Outcome() != commercialapp.RegistrationNumberTypeRegistered {
-		t.Fatalf("注册号类型首登：outcome = %s，err = %v", numberType.Outcome(), err)
-	}
 
 	for _, step := range []struct {
 		label    string
@@ -169,4 +153,26 @@ func registrationOutcome(t *testing.T, response *httptest.ResponseRecorder) stri
 		t.Fatalf("decode registration answer %s: %v", response.Body.Bytes(), err)
 	}
 	return body.Outcome
+}
+
+func enableRelationshipCompanyNumbers(t *testing.T, registration commercialRegistrationOrchestration) {
+	t.Helper()
+	enableCommercialReferences(t, registration, "SYN-TENANT-01", []string{"CN"}, nil)
+	tenant := pcSynthetic(t, commercialdomain.NewTenantID, "SYN-TENANT-01")
+	numberType, err := registration.registrationNumberType.Register(t.Context(), commercialapp.RegisterRegistrationNumberTypeCommand{
+		Tenant:   tenant,
+		Country:  pcSynthetic(t, commercialdomain.NewRegistrationCountryCode, "CN"),
+		Code:     pcSynthetic(t, commercialdomain.NewRegistrationNumberTypeCode, "SYN-XA-LIFETIME"),
+		Revision: 1,
+		Spec: commercialdomain.RegistrationNumberTypeSpec{
+			Name:   pcSynthetic(t, commercialdomain.NewRegistrationNumberTypeName, "SYN 合成终身注册号（票 operator-channel/04）"),
+			Layer:  commercialdomain.RegistrationNumberIdentityLayer,
+			Format: pcSynthetic(t, commercialdomain.NewRegistrationNumberFormat, `SYN-XA-[0-9]{6}`),
+			Basis:  pcSynthetic(t, commercialdomain.NewRegistrationNumberTypeBasisReference, "SYN-BASIS/regno-xa"),
+		},
+		EffectiveFrom: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil || numberType.Outcome() != commercialapp.RegistrationNumberTypeRegistered {
+		t.Fatalf("注册号类型首登：outcome = %s，err = %v", numberType.Outcome(), err)
+	}
 }

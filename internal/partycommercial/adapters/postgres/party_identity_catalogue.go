@@ -31,6 +31,28 @@ func identityNumbersText(alias string) string {
 		          FROM jsonb_array_elements(` + alias + `.lifetime_registration_numbers) AS entry(value))`
 }
 
+const companyVersionsSQL = `company_version AS (
+        SELECT DISTINCT ON (legal_entity_id) legal_entity_id, party_id, effective_from, deactivated_at,
+               registration_country, lifetime_registration_numbers, recorded_at, registered_by
+          FROM party_commercial.legal_entity_registration WHERE tenant_id = $1
+         ORDER BY legal_entity_id, revision DESC)`
+
+// 关系按起点时的公司身份归类。代送授权独立于普通合作，历史外部关系只在关系册保留。
+const classifiedRelationshipsSQL = companyVersionsSQL + `, latest_relationship AS (
+       SELECT DISTINCT ON (relationship_id) *
+         FROM party_commercial.party_relationship_registration
+        WHERE tenant_id = $1 ORDER BY relationship_id, revision DESC
+     ), classified AS (
+       SELECT r.*, CASE WHEN r.role = 'AUTHORIZED_DELIVERING_PARTY' THEN 'DELIVERY'
+                 WHEN sides.n=2 THEN 'INTERNAL' WHEN sides.n=1 THEN 'DIRECT' ELSE 'LEGACY' END AS category
+         FROM latest_relationship r CROSS JOIN LATERAL (
+             SELECT count(DISTINCT c.party_id) AS n FROM company_version c
+              WHERE c.party_id IN (r.holder_party_id, r.counterparty_party_id)
+                AND c.effective_from <= r.effective_starts_at
+                AND (c.deactivated_at IS NULL OR c.deactivated_at > r.effective_starts_at)
+         ) sides
+     )`
+
 // 身份与资料分开。单位与主体只按租户内的 party_id 关联，即使两本册的编码不同也不猜测对应关系。
 // 只有当前生效的资料参加展示和检索。多主体没有唯一生效来源时保留关联，避免混用不同主体的联系人。
 var businessPartyListed = `WITH party AS (
@@ -38,11 +60,8 @@ var businessPartyListed = `WITH party AS (
           FROM party_commercial.business_party_registration
          WHERE tenant_id = $1
          ORDER BY party_id, revision DESC
-     ), relation AS (
-        SELECT DISTINCT ON (relationship_id) holder_party_id, counterparty_party_id, role, status, effective_starts_at, effective_ends_at
-          FROM party_commercial.party_relationship_registration
-         WHERE tenant_id = $1
-         ORDER BY relationship_id, revision DESC
+     ), ` + classifiedRelationshipsSQL + `, relation AS (
+          SELECT * FROM classified WHERE category IN ('DIRECT','INTERNAL')
      ), held AS (
         SELECT holder_party_id AS party_id,
                array_agg(DISTINCT role) AS roles,
@@ -83,11 +102,6 @@ var businessPartyListed = `WITH party AS (
      ), agreements AS (
         SELECT supplier_party_id AS party_id, count(DISTINCT object_id) AS agreements
           FROM party_commercial.supplier_agreement WHERE tenant_id = $1 GROUP BY supplier_party_id
-     ), entity AS (
-        SELECT DISTINCT ON (legal_entity_id) legal_entity_id, party_id, effective_from, deactivated_at,
-               registration_country, lifetime_registration_numbers, recorded_at, registered_by
-          FROM party_commercial.legal_entity_registration WHERE tenant_id = $1
-         ORDER BY legal_entity_id, revision DESC
      ), attached AS (
         SELECT party_id,
                array_agg(legal_entity_id ORDER BY legal_entity_id) AS ids,
@@ -95,7 +109,7 @@ var businessPartyListed = `WITH party AS (
                   FILTER (WHERE deactivated_at IS NULL OR deactivated_at > now()) AS active,
                array_agg(legal_entity_id) FILTER (WHERE effective_from <= now()
                   AND (deactivated_at IS NULL OR deactivated_at > now())) AS effective
-          FROM entity GROUP BY party_id
+          FROM company_version GROUP BY party_id
      ), edges AS (
         SELECT side.party_id, side.other_id, side.holder, role,
                CASE WHEN status NOT IN ('EFFECTIVE','CANDIDATE') OR effective_ends_at <= now() THEN 'ENDED'
@@ -138,7 +152,7 @@ var businessPartyListed = `WITH party AS (
                owner.recorded_at AS owner_at, owner.registered_by AS owner_by
           FROM party p
           LEFT JOIN attached a ON a.party_id = p.party_id
-          LEFT JOIN entity owner ON owner.legal_entity_id = CASE
+          LEFT JOIN company_version owner ON owner.legal_entity_id = CASE
             WHEN cardinality(a.effective) = 1 THEN a.effective[1]
             WHEN cardinality(a.active) = 1 THEN a.active[1]
             WHEN cardinality(a.ids) = 1 THEN a.ids[1] END
@@ -497,30 +511,25 @@ func groupLegalEntityPosition(row ports.GroupLegalEntityRow, sortField string) c
 // 不随装载时钟走：关系是否仍在有效区间内由消费方对区间判断，目录不代答——与身份
 // 三册的时点导出状态刻意不同，两种状态的来源不同（关系状态经登记的真转换到达，
 // 身份状态是生效/停用时点的推导）。
-var partyRelationshipListed = `WITH relation AS (
-        SELECT DISTINCT ON (relationship_id) *
-          FROM party_commercial.party_relationship_registration
-         WHERE tenant_id = $1
-         ORDER BY relationship_id, revision DESC
-     ), party AS (
+var partyRelationshipListed = `WITH ` + classifiedRelationshipsSQL + `, party AS (
         SELECT DISTINCT ON (party_id) party_id, party_name
           FROM party_commercial.business_party_registration
          WHERE tenant_id = $1
          ORDER BY party_id, revision DESC
      ), listed AS (
-        SELECT relation.tenant_id, relation.relationship_id, relation.revision,
+        SELECT relation.category, relation.tenant_id, relation.relationship_id, relation.revision,
                relation.holder_party_id, holder.party_name AS holder_name,
                relation.counterparty_party_id, counterparty.party_name AS counterparty_name,
-               relation.role, relation.scope_ref, relation.basis_ref, relation.status,
+               relation.role, relation.scope_ref, relation.basis_ref, relation.status,relation.approval_ref,relation.approved_at,
                relation.effective_starts_at, relation.effective_ends_at,
                relation.ended_at, relation.end_basis, relation.successor_party_id,
                relation.recorded_at, COALESCE(relation.registered_by, '') AS registered_by
-          FROM relation
+          FROM classified AS relation
           LEFT JOIN party AS holder ON holder.party_id = relation.holder_party_id
           LEFT JOIN party AS counterparty ON counterparty.party_id = relation.counterparty_party_id
      )`
 
-// partyRelationshipRead：q 覆盖关系号与双方的标识、名称，即管理台检索的那几格（角色与状态是筛选维）。
+// partyRelationshipRead：q 覆盖关系号、适用范围与双方的标识、名称，即管理台检索的那几格（角色与状态是筛选维）。
 var partyRelationshipRead = catalogueRead[ports.PartyRelationshipRow]{
 	binding: ports.PartyRelationshipPages.MustBind(cataloguepage.Columns{
 		Sorts: map[string]string{
@@ -529,17 +538,17 @@ var partyRelationshipRead = catalogueRead[ports.PartyRelationshipRow]{
 		Identity: []string{"relationship_id"},
 		Filters: map[string]string{
 			"status": "status", "role": "role",
-			"holderId": "holder_party_id", "counterpartyId": "counterparty_party_id",
+			"category": "category", "holderId": "holder_party_id", "counterpartyId": "counterparty_party_id",
 		},
 		Keyword: []string{
-			"relationship_id", "holder_party_id", "holder_name", "counterparty_party_id", "counterparty_name",
+			"relationship_id", "holder_party_id", "holder_name", "counterparty_party_id", "counterparty_name", "scope_ref",
 		},
 	}),
 	listed: partyRelationshipListed,
-	selection: `tenant_id, relationship_id, revision,
+	selection: `category, tenant_id, relationship_id, revision,
 		        holder_party_id, holder_name,
 		        counterparty_party_id, counterparty_name,
-		        role, scope_ref, basis_ref, status,
+		        role, scope_ref, basis_ref, status,COALESCE(approval_ref,''),approved_at,
 		        effective_starts_at, effective_ends_at,
 		        ended_at, end_basis, successor_party_id,
 		        recorded_at, registered_by`,
@@ -563,10 +572,10 @@ func scanPartyRelationship(rows pgx.Rows) (ports.PartyRelationshipRow, error) {
 	var endsAt, endedAt *time.Time
 	var endBasis, successor *string
 	if err := rows.Scan(
-		&row.TenantID, &row.RelationshipID, &row.Revision,
+		&row.Category, &row.TenantID, &row.RelationshipID, &row.Revision,
 		&row.HolderID, &holderName,
 		&row.CounterpartyID, &counterpartyName,
-		&row.Role, &row.Scope, &row.Basis, &row.Status,
+		&row.Role, &row.Scope, &row.Basis, &row.Status, &row.ApprovalReference, &row.ApprovedAt,
 		&row.EffectiveStartsAt, &endsAt,
 		&endedAt, &endBasis, &successor,
 		&row.RegisteredAt, &row.RegisteredBy,

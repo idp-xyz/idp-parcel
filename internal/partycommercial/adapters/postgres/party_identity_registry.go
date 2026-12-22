@@ -417,6 +417,18 @@ func documentOfRelationship(registration domain.PartyRelationshipRegistration) r
 	return document
 }
 
+func (repository *PartyIdentityRegistrations) HasCompanyAt(ctx context.Context, tenant domain.TenantID, holder, counterparty domain.PartyID, at time.Time) (bool, error) {
+	q, err := repository.db.ReadExecutor(ctx)
+	if err != nil {
+		return false, err
+	}
+	var exists bool
+	err = q.QueryRow(ctx, `WITH `+companyVersionsSQL+`
+        SELECT EXISTS(SELECT 1 FROM company_version WHERE party_id IN ($2,$3) AND effective_from <= $4
+                AND (deactivated_at IS NULL OR deactivated_at > $4))`, tenant.String(), holder.String(), counterparty.String(), at).Scan(&exists)
+	return exists, err
+}
+
 func (repository *PartyIdentityRegistrations) SaveRelationship(
 	ctx context.Context,
 	registration domain.PartyRelationshipRegistration,

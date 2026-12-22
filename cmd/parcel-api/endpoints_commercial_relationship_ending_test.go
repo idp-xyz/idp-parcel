@@ -58,6 +58,7 @@ func TestTheOperatorChannelEndsPartyRelationshipsAgainstARealDatabase(t *testing
 	if err != nil {
 		t.Fatalf("装配关系结束编排：%v", err)
 	}
+	enableRelationshipCompanyNumbers(t, registration)
 	registries := operatorRegistriesForRegistryWriter(t)
 	parties := commercialhttp.NewRegisterBusinessPartyEndpoint(registries.commercial, registration.partyIdentity)
 	relationships := commercialhttp.NewRegisterPartyRelationshipEndpoint(registries.commercial, registration.partyIdentity)
@@ -102,6 +103,8 @@ func TestTheOperatorChannelEndsPartyRelationshipsAgainstARealDatabase(t *testing
 		{"持有方", parties, "/commercial-business-party-registrations", party("SYN-PARTY-PS17-01"), http.StatusCreated, "REGISTERED"},
 		{"相对方", parties, "/commercial-business-party-registrations", party("SYN-PARTY-PS17-02"), http.StatusCreated, "REGISTERED"},
 		{"接替方", parties, "/commercial-business-party-registrations", party("SYN-PARTY-PS17-03"), http.StatusCreated, "REGISTERED"},
+		{"外部关系拒绝", relationships, "/commercial-party-relationship-registrations", relationship("SYN-REL-EXTERNAL", ""), http.StatusOK, "NOT_ACCEPTED"},
+		{"我方公司", commercialhttp.NewRegisterLegalEntityEndpoint(registries.commercial, registration.partyIdentity), "/commercial-legal-entity-registrations", `{"legalEntities":[{"legalEntityId":"SYN-LE-PS17","partyId":"SYN-PARTY-PS17-02","revision":1,"basis":"SYN-REG","effectiveFrom":"2026-02-01T00:00:00Z","registrationCountry":"CN","lifetimeRegistrationNumbers":[{"typeCode":"SYN-XA-LIFETIME","number":"SYN-XA-000052"}]}]}`, http.StatusCreated, "REGISTERED"},
 		{"要撤销的关系", relationships, "/commercial-party-relationship-registrations", relationship("SYN-REL-PS17-REVOKE", ""), http.StatusCreated, "REGISTERED"},
 		{"要到期的关系", relationships, "/commercial-party-relationship-registrations", relationship("SYN-REL-PS17-EXPIRE", "2026-04-01T00:00:00Z"), http.StatusCreated, "REGISTERED"},
 		{"要替代的关系", relationships, "/commercial-party-relationship-registrations", relationship("SYN-REL-PS17-SUPERSEDE", ""), http.StatusCreated, "REGISTERED"},

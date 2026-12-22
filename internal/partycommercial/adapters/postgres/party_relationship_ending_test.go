@@ -141,6 +141,9 @@ func TestEndedRelationshipsLandAndReadBackFromTheRegister(t *testing.T) {
 	fixture := newEndingOnRegister(t)
 	const tenant = "SYN-TENANT-01"
 	fixture.registerParties(t, tenant, "SYN-PARTY-H1", "SYN-PARTY-C1", "SYN-PARTY-H2")
+	mustSavePartyIdentity(t, fixture.transactor, func(ctx context.Context) (ports.PartyRegistrySaveOutcome, error) {
+		return fixture.registry.SaveLegalEntity(ctx, legalEntityRegistrationFixture(t, tenant, "SYN-LE-1", "SYN-PARTY-C1"))
+	})
 	revokedAt := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
 	boundedEnd := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	fixture.registerRelationship(t, tenant, "SYN-REL-REVOKE", customerSpec(t, "SYN-PARTY-H1", "SYN-PARTY-C1", relationshipStartsAt, time.Time{}))
@@ -308,6 +311,14 @@ func TestRevokingAnAuthorizedDeliveryRelationshipAnswersNoAtOnce(t *testing.T) {
 	fixture.registerRelationship(t, tenant, "SYN-REL-DELIVERY-REVOKE", deliverySpec("SYN-PARTY-DELIVERER-01"))
 	fixture.registerRelationship(t, tenant, "SYN-REL-DELIVERY-HANDOVER", deliverySpec("SYN-PARTY-DELIVERER-02"))
 
+	grants, err := fixture.catalogue.ListPartyRelationships(t.Context(), pcTenant(t, tenant), 50, rawPageQuery(t, ports.PartyRelationshipPages, "category=DELIVERY&q="+account))
+	if err != nil || len(grants.Rows) != 2 || grants.Rows[0].ApprovalReference == "" || grants.Rows[0].ApprovedAt == nil || grants.Rows[0].Category != "DELIVERY" {
+		t.Fatalf("授权分类、账户检索和批准信息 %v %v", grants, err)
+	}
+	ordinary, err := fixture.catalogue.ListBusinessParties(t.Context(), pcTenant(t, tenant), 50, rawPageQuery(t, ports.BusinessPartyPages, "relationship=NONE"))
+	if err != nil || len(ordinary.Rows) != 4 {
+		t.Fatalf("代送不计入普通合作 %v %v", ordinary, err)
+	}
 	asked := endingRegisteredAt.Add(time.Hour)
 	judge := func(party string) domain.AuthorizedDeliveryAnswer {
 		t.Helper()

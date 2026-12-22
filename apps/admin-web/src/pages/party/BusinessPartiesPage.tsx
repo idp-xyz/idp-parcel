@@ -1,3 +1,7 @@
+import { directAndInternal, cooperationCategories, cooperationCategory, type CooperationCategory } from './cooperation';
+import { authorizedDeliveringPartyRole, readAuthorizedDeliveryScope } from './authorized-delivery-scope';
+import { newDeliveryHash, newDeliveryAccount, deliveryRecordsIn } from './business-parties-address';
+import { listOurCompanies } from './company-parties';
 import { useAnswer } from '../../query/answers';
 import { partyAnswersDomain } from './party-writes';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
@@ -113,7 +117,6 @@ import {
   businessPartyListConditions,
   businessPartyNoMatchNote,
   defaultBusinessPartySort,
-  ourCompanyCategory,
   partiesPinnedByLegalEntities,
   partyIsOurCompany,
   partyRolesOf,
@@ -151,24 +154,13 @@ const info = moduleInfoById['business-parties'];
  * 本页三个视图。身份册与关系册分册而不并表，理由见 BusinessPartiesPage 头注。「我方公司」不是第三本登记册，是以我方公司为
  * 主体把关系册重新组合一遍（our-company-network.ts，票 business-party-relationship-graph/02）。
  */
-type Book = 'identities' | 'relationships' | 'network';
+type Book = 'identities' | 'relationships' | 'network' | 'deliveries';
 
-// 「我方公司」的行从哪来：往来单位读口按类别「我方公司」筛出的那一问（our-company-network.ts 文件头）。写成模块级函数：取数层
-// 按读函数本身认缓存（register-list.ts）。
-async function listOurCompanies(): Promise<ApiResult<BusinessPartyListResponseBody>> {
-  const conditions = { filters: { categories: [ourCompanyCategory] }, pageSize: 200 };
-  const byParty = new Map<string, BusinessPartyRecord>();
-  const cursors = new Set<string>();
-  let next: string | null = null;
-  for (;;) {
-    const result: ApiResult<BusinessPartyListResponseBody> = await listBusinessParties(conditions, next);
-    if (result.kind !== 'outcome') return result;
-    for (const row of result.body.parties) byParty.set(row.partyId, row);
-    next = result.body.page.next;
-    if (!next) return { ...result, body: { ...result.body, parties: [...byParty.values()] } };
-    if (cursors.has(next)) return { kind: 'transport', message: '我方公司分页重复，请刷新后重试' };
-    cursors.add(next);
-  }
+function cooperationCounts() {
+  return listPartyRelationships({ filters: { category: directAndInternal }, pageSize: 20 });
+}
+function deliveryCounts() {
+  return listPartyRelationships({ filters: { category: ['DELIVERY'] }, pageSize: 20 });
 }
 
 // 关系状态的圆点：候选与已生效是在用的两格，三种终局一色——终局之间的分别由状态徽章说，圆点只说「还在不在用」。
@@ -199,7 +191,7 @@ function PartyCell({ id, name, nameKnown }: { id: string; name: string | undefin
 const relationshipColumns: PartyWorkbenchColumn<PartyRelationshipRecord>[] = [
   {
     key: 'holder',
-    header: '单位',
+    header: '往来单位',
     width: 280,
     render: (row) => (
       <div className="flex min-w-0 items-center gap-1.5">
@@ -224,13 +216,14 @@ const relationshipColumns: PartyWorkbenchColumn<PartyRelationshipRecord>[] = [
       return (
         <span className="block truncate text-idpxyz-text" title={label}>
           {label}
+          <span className="block type-caption text-idpxyz-breadcrumb">{cooperationCategories[cooperationCategory(row)]}</span>
         </span>
       );
     },
   },
   {
     key: 'counterparty',
-    header: '对方',
+    header: '合作公司',
     width: 280,
     narrowWidth: 170,
     skeleton: 150,
@@ -302,6 +295,7 @@ const registerHeadings: Record<RegisterPageBook, { title: string; subtitle: stri
 const registerReturnLabels: Record<Book, string> = {
   identities: '返回名录',
   relationships: '返回合作关系',
+  deliveries: '返回代送授权',
   network: '返回我方合作网络',
 };
 
@@ -542,6 +536,8 @@ function registerTotalOf<Body extends { page: CataloguePage }>(answer: ApiResult
 export function BusinessPartiesPage() {
   const parties = useRegisterList(listBusinessParties);
   const relationships = useRegisterList(listPartyRelationships);
+  const cooperationTotals = useRegisterList(cooperationCounts);
+  const deliveryTotals = useRegisterList(deliveryCounts);
   // 法人册还读着，但不为推类型：对象页与右栏据它收起资料入口（partiesPinnedByLegalEntities），名录的「注册地」取公司主体登的那
   // 一份，「我方公司」列出钉着每家公司的公司主体编号。读不到时这几处各自缺一格，列表照常。
   const entities = useRegisterList(listGroupLegalEntities);
@@ -609,17 +605,21 @@ export function BusinessPartiesPage() {
   // （票 business-party-redesign/11）。没有登记写授予时整页视图与表单都不摆，落回列表——地址可能是别人发来的链接。
   const registerPage = view.kind === 'register' && mayWrite && isRegisterPageBook(view.register) ? view.register : null;
   const relationshipRegisterAddress = view.kind === 'register' && view.register === 'party-relationship';
+  const manualAccount = relationshipRegisterAddress && !approving && !amending && !authorizing ? newDeliveryAccount(hash) : null;
+  const deliveryMode = manualAccount !== null || !!authorizing;
   const registeringRelationship = relationshipRegisterAddress && mayWrite;
   // 列表此刻摆没摆着：不是对象页，也不是整页的登记视图。
   const listShown = view.kind !== 'object' && registerPage === null;
   // 地址上带着合作关系的登记键时视图一律是合作关系：不看记着的是哪一个，也不看有没有授予。没有授予的人拿到这条链接，表单不摆，
   // 落在合作关系上也比落在名录上对题；而授予在答出之前先当有（use-operator-grants.ts 的 useMayWriteRegistry），落点要是跟着
   // 授予走，就会随答复来得早晚而不同。
-  const book: Book = relationshipRegisterAddress ? 'relationships' : chosenBook;
+  const inDelivery = deliveryMode || (approving ?? amending)?.role === authorizedDeliveringPartyRole;
+  const book: Book = relationshipRegisterAddress ? (inDelivery ? 'deliveries' : 'relationships') : chosenBook;
+  const deliveryBook = book === 'deliveries';
   // 记着的视图跟过去：取消或登完之后人留在合作关系视图，不跳回点入口之前的那一个。
   useEffect(() => {
-    if (relationshipRegisterAddress) setBook('relationships');
-  }, [relationshipRegisterAddress]);
+    if (relationshipRegisterAddress) setBook(inDelivery ? 'deliveries' : 'relationships');
+  }, [relationshipRegisterAddress, inDelivery]);
   const relationshipFormHeadingId = useId();
 
   // 身份册的列表状态。检索词放在地址 `?q=`：别处的引用链接带着它过来，这一册挂载时已经筛到那一行。
@@ -685,6 +685,14 @@ export function BusinessPartiesPage() {
       closeRelationshipForm();
       tabFocusPending.current = fromTab;
       closedParty.current = null;
+      if (next === 'deliveries' || next === 'relationships') {
+        setCategory('ALL');
+        setRole('ALL');
+        setRelationshipStatus('ALL');
+        setAttentionOnly(false);
+        setRelationshipSearch('');
+        setSelectedRelationship(null);
+      }
       setBook(next);
     });
   };
@@ -699,6 +707,7 @@ export function BusinessPartiesPage() {
   // 筛掉了，右栏就不开——不会拿一行没有重读过的旧样子接着显，所以不必像名录那样另记一行再标「可能已经变了」。
   // 翻到第几页不保留：重挂即重读，游标从第一页起。
   const [relationshipSearch, setRelationshipSearch] = useTabViewState('business-parties.relationships.search', '');
+  const [category, setCategory] = useTabViewState<CooperationCategory | 'ALL'>('business-parties.relationships.category', 'ALL');
   const [role, setRole] = useTabViewState<PartyRelationshipRoleFilter>('business-parties.relationships.role', 'ALL');
   const [relationshipStatus, setRelationshipStatus] = useTabViewState<PartyRelationshipStatusFilter>('business-parties.relationships.status', 'ALL');
   const [attentionOnly, setAttentionOnly] = useTabViewState('business-parties.relationships.attention-only', false);
@@ -717,9 +726,10 @@ export function BusinessPartiesPage() {
   // （概要与「关联」签的「在「合作关系」里看全部」、关系图的合成节点）与「我方公司」右栏（合成节点、「已结束」那句、段头的
   // 「看全部」）都从这里去。
   const showRelationshipsOf = (partyId: string, relationshipRole: PartyRelationshipRoleFilter = 'ALL') => {
-    setBook('relationships');
+    setBook(relationshipRole === authorizedDeliveringPartyRole ? 'deliveries' : 'relationships');
     setRelationshipSearch(partyId);
-    setRole(relationshipRole);
+    setCategory('ALL');
+    setRole(relationshipRole === authorizedDeliveringPartyRole ? 'ALL' : relationshipRole);
     setRelationshipStatus('ALL');
     setAttentionOnly(false);
     setSelectedRelationship(null);
@@ -742,7 +752,7 @@ export function BusinessPartiesPage() {
     // 对象页送来的「看这家单位名下的全部合作关系」（relationshipsOfPartyHash）：切过去、筛上，用过就从地址里去掉。
     const relationshipsOf = relationshipsOfPartyIn(current);
     if (relationshipsOf !== null) {
-      showRelationshipsOf(relationshipsOf);
+      showRelationshipsOf(relationshipsOf, deliveryRecordsIn(current) ? authorizedDeliveringPartyRole : 'ALL');
       current = withoutRelationshipsOfParty(current);
       window.history.replaceState(window.history.state, '', current);
     }
@@ -825,7 +835,16 @@ export function BusinessPartiesPage() {
   };
   const openRegister = (register: BusinessPartyRegister) => {
     // 这一本已经开着：什么都不换，填了一半的不动。
-    if (view.kind === 'register' && view.register === register) return;
+    if (view.kind === 'register' && view.register === register) {
+      if (register === 'party-relationship' && (deliveryMode || approving || amending))
+        afterDiscardingDrafts(() => {
+          setApproving(null);
+          setAmending(null);
+          setAuthorizing(null);
+          replaceHash(registerViewHash(window.location.hash, register));
+        });
+      return;
+    }
     afterDiscardingDrafts(() => {
       // 地址上已经带着登记键时换册只换键值、不压历史：后退一次就该回列表。
       if (view.kind === 'register') {
@@ -835,6 +854,14 @@ export function BusinessPartiesPage() {
       pushedRegister.push(registerViewHash(window.location.hash, register));
     });
   };
+  const startDelivery = () =>
+    afterDiscardingDrafts(() => {
+      setAuthorizing(null);
+      setApproving(null);
+      setAmending(null);
+      if (view.kind === 'register') replaceHash(newDeliveryHash());
+      else pushedRegister.push(newDeliveryHash());
+    });
   const leaveRegister = () => {
     setConfirmingLeave(false);
     setPreset(null);
@@ -960,12 +987,21 @@ export function BusinessPartiesPage() {
     cursorRetry.current();
     showRegistered(
       // 从送货交接单过来登的授权：那张单还停在「没有确认」，登完要回去再提交一次，toast 里说一句。
-      authorizing ? '授权已登记，回到送货交接单再提交一次确认' : amending ? '合作关系已修改' : '合作关系已登记',
+      sent?.role === authorizedDeliveringPartyRole
+        ? !sent.approved
+          ? '代送授权已登记，待确认'
+          : authorizing
+            ? '代送授权已确认，请返回送货交接单重新确认'
+            : '代送授权已保存'
+        : amending
+          ? '合作关系已修改'
+          : '合作关系已登记',
       false,
       sent &&
         (() => {
-          setBook('relationships');
+          setBook(sent.role === authorizedDeliveringPartyRole ? 'deliveries' : 'relationships');
           setRelationshipSearch('');
+          setCategory('ALL');
           setRole('ALL');
           setRelationshipStatus('ALL');
           setAttentionOnly(false);
@@ -1103,7 +1139,7 @@ export function BusinessPartiesPage() {
   }
 
   const partyTotal = registerTotalOf(parties.answer);
-  const relationshipTotal = registerTotalOf(relationships.answer);
+  const relationshipTotal = registerTotalOf(cooperationTotals.answer);
   // 名录选中了一家、又读得到它那一行，就摆主从分栏（PartyRoster.tsx）：页头与整行的视图签让出来，右栏从页面顶到底。这里只看
   // 不带条件的那一页与记着的那一行；当前这一页上的行挂在视图里面，由 SelectedPartyMemory 报上来。
   const partySplit = book === 'identities' && selectedPartyRowOf(selectedParty, [], knownParties, rememberedParty) !== null;
@@ -1128,6 +1164,9 @@ export function BusinessPartiesPage() {
       >
         <Handshake className="mr-1.5 h-4 w-4" aria-hidden="true" />
         {registerActionLabels['party-relationship']}
+      </Button>
+      <Button variant="outline" disabled={noParties} onClick={startDelivery}>
+        登记代送授权
       </Button>
       <Button variant="default" className={primaryActionClass} onClick={() => openRegister('business-party')}>
         <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
@@ -1161,6 +1200,7 @@ export function BusinessPartiesPage() {
           <Handshake className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
           {registerActionLabels['party-relationship']}
         </MenuItem>
+        <MenuItem onSelect={startDelivery}>登记代送授权</MenuItem>
       </DropdownMenu>
     </>
   ) : undefined;
@@ -1169,20 +1209,31 @@ export function BusinessPartiesPage() {
   const viewTabs: ViewTab<Book>[] = [
     { id: 'identities', label: '单位名录', count: partyTotal },
     { id: 'relationships', label: '合作关系', count: relationshipTotal },
+    { id: 'deliveries', label: '代送授权', count: registerTotalOf(deliveryTotals.answer) },
     { id: 'network', label: '我方合作网络', count: knownOurCompanies !== null ? networkRows.length : null },
   ];
 
   // 视图签右端的待办：为零或数不出就不出现；点了带着对应的状态筛选落到那个视图，别的筛选清掉——留着的话落过去可能一行都没有。
   // 数取不带条件那两问的状态分面：读口答的是整册里各状态的条数，册再大也是真数。
-  const candidateCount = wholeRelationshipStatus?.get('CANDIDATE') ?? null;
+  const candidateCount =
+    facetCountsOf(cooperationTotals.answer?.kind === 'outcome' ? cooperationTotals.answer.body.facets : null, 'status')?.get(
+      'CANDIDATE',
+    ) ?? 0;
+  const pendingDelivery =
+    facetCountsOf(deliveryTotals.answer?.kind === 'outcome' ? deliveryTotals.answer.body.facets : null, 'status')?.get('CANDIDATE') ??
+    0;
   const registeredCount = wholePartyStatus?.get('REGISTERED') ?? null;
-  const showCandidateRelationships = () => {
-    setBook('relationships');
-    setRelationshipSearch('');
-    setRole('ALL');
-    setRelationshipStatus('CANDIDATE');
-    setAttentionOnly(false);
-  };
+  const showCandidateRelationships = (next: Book) =>
+    afterDiscardingDrafts(() => {
+      closeRelationshipForm();
+      setCategory('ALL');
+      setSelectedRelationship(null);
+      setBook(next);
+      setRelationshipSearch('');
+      setRole('ALL');
+      setRelationshipStatus('CANDIDATE');
+      setAttentionOnly(false);
+    });
   const showRegisteredParties = () => {
     setBook('identities');
     setSearch('');
@@ -1191,10 +1242,17 @@ export function BusinessPartiesPage() {
     setService('ALL'); setExtra(emptyDirectoryFilters);
   };
   const attention =
-    candidateCount || registeredCount ? (
+    candidateCount || pendingDelivery || registeredCount ? (
       <>
         {candidateCount ? (
-          <AttentionItem onClick={showCandidateRelationships}>{formatCount(candidateCount)} 段合作关系待确认</AttentionItem>
+          <AttentionItem onClick={() => showCandidateRelationships('relationships')}>
+            {formatCount(candidateCount)} 段合作关系待确认
+          </AttentionItem>
+        ) : null}
+        {pendingDelivery ? (
+          <AttentionItem onClick={() => showCandidateRelationships('deliveries')}>
+            {formatCount(pendingDelivery)} 条代送授权待确认
+          </AttentionItem>
         ) : null}
         {registeredCount ? (
           // 这一项去的是名录：合作关系视图里表上方的登记表单开着时，先过确认、再连表单一起收掉。
@@ -1663,7 +1721,16 @@ export function BusinessPartiesPage() {
       </CatalogueCursorScope>
     );
   } else {
-    const relationshipConditions = partyRelationshipListConditions(settledRelationshipSearch, role, relationshipStatus, relationshipSort);
+    const activeCategory = deliveryBook ? 'DELIVERY' : category === 'DELIVERY' ? 'ALL' : category;
+    const selectedRole = deliveryBook || role === authorizedDeliveringPartyRole ? 'ALL' : role;
+    const relationshipConditions = partyRelationshipListConditions(
+      settledRelationshipSearch,
+      selectedRole,
+      relationshipStatus,
+      relationshipSort,
+      activeCategory,
+    );
+
     const toggleRelationshipStatus = (code: PartyRelationshipStatusFilter) =>
       setRelationshipStatus(relationshipStatus === code ? 'ALL' : code);
     // 「待查」是页面在到手的行上筛的（读口没有这一维）：合作关系册一页装得下时筛得准、带数；装不下就标「只筛本页」、不摆数。
@@ -1673,8 +1740,14 @@ export function BusinessPartiesPage() {
     const statusChips = partyRelationshipStatusFilterOptions.filter(
       (option) => option.value === 'ALL' || facetOptionShown(wholeRelationshipStatus, option.value, relationshipStatus),
     );
-    const narrowed = relationshipSearch.trim() !== '' || role !== 'ALL' || relationshipStatus !== 'ALL' || attentionOnly;
+    const narrowed =
+      (!deliveryBook && activeCategory !== 'ALL') ||
+      relationshipSearch.trim() !== '' ||
+      selectedRole !== 'ALL' ||
+      relationshipStatus !== 'ALL' ||
+      attentionOnly;
     const clearFilters = () => {
+      setCategory('ALL');
       setRelationshipSearch('');
       setRole('ALL');
       setRelationshipStatus('ALL');
@@ -1682,13 +1755,15 @@ export function BusinessPartiesPage() {
     };
     // 空册的话。一家往来单位都没有时关系无从建起——页头的「建立合作关系」这时点不动——下一步是先去「单位名录」登记：说明照此
     // 指路，下面另给一枚去那里的按钮。往来单位册的总数还没答出时不这么说，照常指向页头的入口。
-    const emptyTitle = '还没有登记任何合作关系';
-    const emptyDescription = noParties
-      ? '谁是我们的客户、谁是承运商，都由合作关系说。先在「单位名录」登记往来单位，才有双方可选。'
-      : `谁是我们的客户、谁是承运商，都由合作关系说。${entryHint(mayWrite, '用页头的「建立合作关系」登记第一段。')}`;
+    const emptyTitle = deliveryBook ? '还没有代送授权' : '还没有登记任何合作关系';
+    const emptyDescription = deliveryBook
+      ? '客户委托其他单位送货时，可按客户账户登记授权。'
+      : noParties
+        ? '请先登记公司主体和往来单位。'
+        : `为往来单位选择与其合作的我方公司和角色。${entryHint(mayWrite, '点击「建立合作关系」开始登记。')}`;
     refresh = cursorPageRefresh;
     body = (
-      <CatalogueCursorScope key="relationships" table="relationships" conditions={relationshipConditions} load={listPartyRelationships}>
+      <CatalogueCursorScope key={book} table={book} conditions={relationshipConditions} load={listPartyRelationships}>
         {({ answer, previous, pagination, retry }) => {
           // 这一问还在途而上一页有行可垫（票 06）：做法与名录同；「只看待查」筛完一行不剩的上一页不垫。
           const held = heldCataloguePage(
@@ -1706,7 +1781,7 @@ export function BusinessPartiesPage() {
                 endpoint: 'GET /commercial-party-relationships',
                 emptyTitle,
                 emptyDescription,
-                narrowed: catalogueConditionsNarrow(relationshipConditions) || pastFirstPage(pagination),
+                narrowed: narrowed || pastFirstPage(pagination),
               });
           const shownPagination = held ? held.pagination : pagination;
           // 当前条件下答回的行；这一问还没答出或没答成就是 null——筛选项上不拿 0 占位。
@@ -1729,22 +1804,51 @@ export function BusinessPartiesPage() {
                 onReport={setCursorRefresh}
               />
               <PartyWorkbench<PartyRelationshipRecord>
-                viewStateKey="business-parties.relationships"
-                search={{ value: relationshipSearch, onChange: setRelationshipSearch, placeholder: '搜索单位名称、编码或关系编号' }}
+                viewStateKey={deliveryBook ? 'business-parties.deliveries' : 'business-parties.relationships'}
+                search={{
+                  value: relationshipSearch,
+                  onChange: setRelationshipSearch,
+                  placeholder: deliveryBook ? '搜索单位、账号、网点或关系编号' : '搜索单位名称、编码或关系编号',
+                }}
                 filters={() => (
                   <>
-                    <select
-                      className={`${filterSelectClass} shrink-0`}
-                      value={role}
-                      aria-label="角色"
-                      onChange={(event) => setRole(event.target.value as PartyRelationshipRoleFilter)}
-                    >
-                      {partyRelationshipRoleFilterOptions.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
+                    {!deliveryBook && (
+                      <>
+                        <select
+                          className={filterSelectClass}
+                          aria-label="关系类别"
+                          value={activeCategory}
+                          onChange={(event) => {
+                            setCategory(event.target.value as CooperationCategory | 'ALL');
+                            setRole('ALL');
+                            setSelectedRelationship(null);
+                          }}
+                        >
+                          <option value="ALL">全部合作</option>
+                          {Object.entries(cooperationCategories)
+                            .filter(([k]) => k !== 'DELIVERY')
+                            .map(([key, text]) => (
+                              <option key={key} value={key}>
+                                {text}
+                              </option>
+                            ))}
+                        </select>
+                        <select
+                          className={`${filterSelectClass} shrink-0`}
+                          value={selectedRole}
+                          aria-label="角色"
+                          onChange={(event) => setRole(event.target.value as PartyRelationshipRoleFilter)}
+                        >
+                          {partyRelationshipRoleFilterOptions
+                            .filter((o) => o.value !== authorizedDeliveringPartyRole)
+                            .map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                        </select>
+                      </>
+                    )}
                     <div role="group" aria-label="状态" className="flex shrink-0 items-center gap-1.5">
                       {statusChips.map((option) => {
                         const count = statusCountOf(option.value);
@@ -1779,7 +1883,29 @@ export function BusinessPartiesPage() {
                     {narrowed ? <ClearFiltersLink onClick={clearFilters} /> : null}
                   </>
                 )}
-                columns={relationshipColumns}
+                columns={relationshipColumns.map((col) =>
+                  deliveryBook && col.key === 'role'
+                    ? {
+                        ...col,
+                        header: '客户账户 / 网点',
+                        render: (row) => {
+                          const scope = readAuthorizedDeliveryScope(row.scope);
+                          return scope ? (
+                            <div className="truncate" title={scope.customerAccount + ' · ' + (scope.node || '全部网点')}>
+                              {scope.customerAccount}
+                              <span className="block truncate type-caption text-idpxyz-breadcrumb">{scope.node || '全部网点'}</span>
+                            </div>
+                          ) : (
+                            '—'
+                          );
+                        },
+                      }
+                    : col.key === 'holder'
+                      ? { ...col, header: deliveryBook ? '代送单位' : '往来单位' }
+                      : col.key === 'counterparty'
+                        ? { ...col, header: deliveryBook ? '授权客户' : activeCategory === 'LEGACY' ? '关联单位' : '合作公司' }
+                        : col,
+                )}
                 rows={visible}
                 rowKey={(row) => row.relationshipId}
                 selectedKey={selectedRelationship}
@@ -1849,16 +1975,22 @@ export function BusinessPartiesPage() {
                       <header className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1 border-b border-idpxyz-border bg-idpxyz-editor px-6 py-2.5">
                         <Handshake className="h-4 w-4 shrink-0 text-idpxyz-breadcrumb" aria-hidden="true" />
                         <h2 id={relationshipFormHeadingId} className="shrink-0 type-section leading-5 text-idpxyz-textBright">
-                          {approving ? '批准合作关系' : amending ? '修改合作关系' : registerActionLabels['party-relationship']}
+                          {deliveryMode
+                            ? '登记代送授权'
+                            : approving
+                              ? '确认关系'
+                              : amending
+                                ? '修改关系'
+                                : registerActionLabels['party-relationship']}
                         </h2>
                         <p className="min-w-0 pl-1 type-body leading-5 text-idpxyz-breadcrumb">
-                          {approving
-                            ? `关系 ${approving.relationshipId} 现在是待确认。下面各格照册上这一笔带出，核对后保存（另有审批单号的在「高级」里填），它就按开始时间生效。`
-                            : amending
-                              ? `关系 ${amending.relationshipId} 生效中，下面照册上最新的一版带出。`
+                          {approving || amending
+                            ? '请核对双方、有效期并填写批准依据和时间。'
                             : authorizing
-                              ? '从送货交接单带过来：送货的单位、客户账户、网点和开始时间已照那张单填好，核对后保存。开始时间要不晚于那张单的开单时间，否则它仍然确认不了；不想限定网点就清空「网点」。'
-                              : partyRelationshipFormIntro}
+                              ? '交接单已预填代送信息。请核对账户、网点和开单时的授权。'
+                              : deliveryMode
+                                ? '指定客户账户和代送单位，可限定送达网点。'
+                                : partyRelationshipFormIntro}
                         </p>
                       </header>
                       <div className="px-6 py-4">
@@ -1868,18 +2000,22 @@ export function BusinessPartiesPage() {
                               ? `approve:${approving.relationshipId}:${approving.revision}`
                               : amending
                                 ? `amend:${amending.relationshipId}:${amending.revision}`
-                              : authorizing
-                                ? `authorize:${JSON.stringify(authorizing)}`
-                                : 'new'
+                                : authorizing
+                                  ? `authorize:${JSON.stringify(authorizing)}`
+                                  : manualAccount !== null
+                                    ? 'delivery-' + manualAccount
+                                    : 'new'
                           }
                           prefill={
                             approving
                               ? partyRelationshipApprovalPrefill(approving, currentDisplayTimeZone())
                               : amending
                                 ? partyRelationshipAmendPrefill(amending, currentDisplayTimeZone())
-                              : authorizing
-                                ? deliveryAuthorizationPrefill(authorizing, currentDisplayTimeZone())
-                                : undefined
+                                : authorizing
+                                  ? deliveryAuthorizationPrefill(authorizing, currentDisplayTimeZone())
+                                  : manualAccount !== null
+                                    ? { role: authorizedDeliveringPartyRole, scopeCustomerAccount: manualAccount }
+                                    : undefined
                           }
                           amending={amending !== null}
                           knownRelationships={formRelationships}

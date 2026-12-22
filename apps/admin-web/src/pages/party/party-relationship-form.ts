@@ -146,7 +146,7 @@ export type PartyRelationshipFieldPath = (typeof partyRelationshipFieldPaths)[nu
  * 摆在段头，表单那一处就不再摆）——两处用的是同一句。
  */
 export const partyRelationshipFormIntro =
-  '记录谁对谁担任什么角色、从什么时候开始。双方都要先登记为往来单位；保存后立即生效，要等内部批准的去掉「立即生效」的勾。';
+  '选择往来单位、合作公司和业务角色。合作关系默认待确认。';
 
 /** 角色下拉的选项：只从 partyRoleLabels 派生，码是它的键、顺序同它——不在这里再抄一份封闭集。选项上只写中文，码是送上去的值。 */
 export function partyRoleOptions(): PickerOption[] {
@@ -285,8 +285,8 @@ export const effectiveRelationshipStatus = 'EFFECTIVE';
  * 这段关系能不能「修改」：只有生效中的。待确认的走「批准」，那时各格都还能更正；已结束的登记册不再收新修订，要恢复就登
  * 一段新关系。结束时间已过、还没登记到期的仍是生效中，可以改——续期正是这种时候要办的。
  */
-export function partyRelationshipAmendable(row: Pick<PartyRelationshipRecord, 'status'>): boolean {
-  return row.status === effectiveRelationshipStatus;
+export function partyRelationshipAmendable(row: Pick<PartyRelationshipRecord, 'status'|'category'>): boolean {
+  return row.category!=='LEGACY'&&row.status === effectiveRelationshipStatus;
 }
 
 /**
