@@ -43,6 +43,9 @@ test('自然日换算覆盖闰年、换年、夏令时与无效日期', () => {
 test('续签按上一版截止衔接，提前终止、待审、长期或历史版本不能批量续签', () => {
   const at = new Date('2026-12-21T07:00:00Z');
   assert.deepEqual(renewalDates(r, at, 'Asia/Shanghai'), { effectiveStartsAt: '2027-01-16T00:00:00', effectiveEndsAt: '2028-01-16T00:00:00' });
+  assert.equal(renewalDates(r, at, 'Asia/Shanghai', '2027-09-30').effectiveEndsAt, '2027-10-01T00:00:00');
+  // 早于起点、写坏了的截止日不采用，照旧按一年。
+  for (const until of ['2027-01-10', '2027-02-30', '']) assert.equal(renewalDates(r, at, 'Asia/Shanghai', until).effectiveEndsAt, '2028-01-16T00:00:00');
   assert.equal(renewalIssue(r, [r], new Set(), +at), '');
   assert.ok(renewalIssue(r, [r], new Set([r.objectId]), +at));
   assert.ok(renewalIssue({ ...r, events: [{ action: 'TERMINATED', at: r.publishedAt, actor: 'SYN' }] }, [r], new Set(), +at));

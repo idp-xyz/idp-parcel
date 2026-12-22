@@ -42,6 +42,7 @@ import { segmentOf, segmentPlace, segmentStanding, type SegmentCandidate } from 
 import {
   companyById,
   cooperationBetween,
+  daysLeft,
   draftIssue,
   mayCooperate,
   purchasingRoles,
@@ -202,7 +203,6 @@ function AgreementSide({ data, network, a, mayWrite, onSelect, onClose, onAction
   const pricing = step('pricing')!;
   const channel = step('channel');
   const liability = supplierLiabilityLines(r.liability, data.references);
-  const daysLeft = a.endsAt ? Math.ceil((Date.parse(a.endsAt) - data.now) / 86400000) : null;
   const ready = readinessOf(a.steps);
   return (
     <>
@@ -283,7 +283,7 @@ function AgreementSide({ data, network, a, mayWrite, onSelect, onClose, onAction
             >
               <span className="block">
                 {periodText(a.startsAt, a.endsAt)}
-                {a.due && daysLeft !== null ? `，还剩 ${daysLeft} 天` : ''}
+                {a.due ? `，还剩 ${daysLeft(a, data.now)} 天` : ''}
               </span>
               <span className="block">{evidence.text}</span>
             </Step>

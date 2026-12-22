@@ -288,6 +288,8 @@ export function readinessOf(steps: readonly ReadyStep[]): { state: 'ready' | 'mi
 }
 
 export const agreementStateWord = (a: Pick<SupplyAgreement, 'state' | 'due'>) => (a.due ? '即将到期' : a.state);
+/** 离截止还有几天，今天算一天；长期有效的没有。 */
+export const daysLeft = (a: Pick<SupplyAgreement, 'endsAt'>, now: number) => (a.endsAt ? Math.ceil((Date.parse(a.endsAt) - now) / 86400000) : null);
 export const companyById = (network: SupplyNetwork, companyId: string) => network.companies.find((c) => c.entityId === companyId);
 export const serviceName = (code: string) => (code ? labelOf(partyServiceCategoryLabels, code) : '未写明服务');
 export const unitName = (network: SupplyNetwork, partyId: string) => network.units.get(partyId)?.short ?? partyId;

@@ -46,7 +46,7 @@ const noPlanUsers: PlanUsers = new Map();
 import { assignMasterCode } from '../document-numbering/master-api';
 import { useMasterRules } from '../document-numbering/use-master-rules';
 import { masterIssue } from '../document-numbering/master-codes';
-import { useAgreementDraft } from './use-agreement-draft';
+import { useAgreementDraft, type AskedTerms } from './use-agreement-draft';
 import { useAgreementData } from './use-agreement-data';
 import { AgreementDocuments } from './AgreementDocuments';
 import { FieldLabel } from '../../components/FieldHelp';
@@ -77,6 +77,8 @@ export interface SupplierAgreementPublicationFormProps {
   initialService?: string;
   /** 双方的合作从什么时候开始；协议默认不早于它。 */
   notBefore?: string;
+  /** 进来之前定下的几格，比本机草稿新的盖在草稿上。 */
+  asked?: AskedTerms;
   source?: SupplierAgreementRecord;
   mode?: 'copy' | 'renew' | 'revise' | 'amend';
 }
@@ -102,6 +104,7 @@ function AgreementForm({
   initialEntity = '',
   initialService = '',
   notBefore = '',
+  asked,
   mode,
   source,
   scope,
@@ -124,6 +127,7 @@ function AgreementForm({
     [mode ?? 'new', source?.objectId, source?.version, initialSupplier, start?.draft.version, ...draftEntity(initial.legalEntity, source, initialEntity), ...(service ? ['service', service] : [])]
       .map((v) => encodeURIComponent(v ?? ''))
       .join('/'),
+    asked,
   );
   const { session, patch } = local;
   const [automatic, setAuto] = useState(!initial.objectId && !session.draft.objectId);

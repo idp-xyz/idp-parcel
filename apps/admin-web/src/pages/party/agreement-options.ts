@@ -1,7 +1,7 @@
 import { naturalDaysCalendar } from './claim-deadline-terms';
 import type { BusinessPartyRecord, SupplierAgreementRecord, ScopeNameRecord } from './api';
 import type { PriceCardRecord } from '../pricing/api';
-import { annualEnd, localClock, startOfDay, startLabel } from './agreement-period';
+import { afterLastDay, annualEnd, localClock, startOfDay, startLabel } from './agreement-period';
 import { agreementEnd, agreementReadyToRenew, termination } from './agreement-management';
 import { currentDisplayTimeZone } from '../moment';
 import { planRefs } from './agreement-terms';
@@ -43,10 +43,12 @@ export function suggestedServices(registered: readonly string[], chosen: readonl
   const all = new Set(registered);
   return [...new Set([...chosen.filter((v) => all.has(v)), ...registered])];
 }
-export function renewalDates(source: SupplierAgreementRecord, now: Date, zone = currentDisplayTimeZone()) {
+/** 续签的起止：接着上一版的截止，已经过期的从今天起。until 是已经定下的截止日（含），没给、写坏了或早于起点的先按续一年填。 */
+export function renewalDates(source: SupplierAgreementRecord, now: Date, zone = currentDisplayTimeZone(), until = '') {
   const end = agreementEnd(source);
   const starts = end && Date.parse(end) > now.getTime() ? localClock(end, zone) : startOfDay(localClock(now.toISOString(), zone).slice(0, 10));
-  return { effectiveStartsAt: starts, effectiveEndsAt: annualEnd(starts) };
+  const given = afterLastDay(until);
+  return { effectiveStartsAt: starts, effectiveEndsAt: given > starts ? given : annualEnd(starts) };
 }
 export function templateTerms(days: number, notice: number) {
   return {

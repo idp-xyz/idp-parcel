@@ -12,6 +12,7 @@ import { currentDisplayTimeZone, wallTimeOf } from '../moment';
 import { useCommercialNameDirectory } from './RefLink';
 import type { SupplierAgreementRecord } from './api';
 import type { AgreementMode } from './agreement-detail-view';
+import type { RenewalUntil } from './supplier-agreements-address';
 
 export function AgreementEditor({
   mode,
@@ -19,6 +20,7 @@ export function AgreementEditor({
   version,
   entity = '',
   notBefore = '',
+  until = null,
   onPublished,
   completionLabel,
 }: {
@@ -29,6 +31,8 @@ export function AgreementEditor({
   entity?: string;
   /** 与那一家的合作从什么时候开始。 */
   notBefore?: string;
+  /** 续签时已经定下的截止日。 */
+  until?: RenewalUntil | null;
   completionLabel?: string;
   onPublished: () => void;
 }) {
@@ -63,7 +67,8 @@ export function AgreementEditor({
   }
   const end = agreementEnd(source);
 
-  if (mode === 'renew') Object.assign(dto, renewalDates(source, new Date()));
+  const dates = mode === 'renew' ? renewalDates(source, new Date(), currentDisplayTimeZone(), until?.day) : undefined;
+  Object.assign(dto, dates);
   if (mode === 'amend' || copy) {
     const today = wallTimeOf(new Date(), currentDisplayTimeZone());
     dto.effectiveStartsAt = copy ? draftStart(new Date(), notBefore, currentDisplayTimeZone()) : today;
@@ -75,6 +80,7 @@ export function AgreementEditor({
       source={source}
       onPublished={onPublished}
       completionLabel={completionLabel}
+      asked={dates && until ? { at: until.asked, change: dates } : undefined}
       start={{
         draft: dto,
         from:

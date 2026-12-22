@@ -57,6 +57,7 @@ import {
   supplierAgreementsReturnOf,
   supplierAgreementsServiceOf,
   supplierAgreementsSupplierOf,
+  supplierAgreementsUntilOf,
   supplierAgreementsViewHash,
   supplierAgreementsViewOf,
   withSupplierAgreementRenewals,
@@ -644,6 +645,7 @@ export function SupplierAgreementsPage() {
             version={version}
             entity={supplierAgreementsEntityOf(hash)}
             notBefore={supplierAgreementsNotBeforeOf(hash)}
+            until={supplierAgreementsUntilOf(hash)}
             onPublished={pos >= 0 ? proceed : leaveView}
             completionLabel={pos >= 0 && next ? '继续下一份' : backLabel}
           />

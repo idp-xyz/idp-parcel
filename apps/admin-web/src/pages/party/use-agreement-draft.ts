@@ -6,7 +6,17 @@ import type { SupplierAgreementDraft } from './supplier-agreement-form';
 
 type Session = { draft: SupplierAgreementDraft; requestId: string; assigned?: string; savedAt: number; origin: string };
 
-export function useAgreementDraft(scope: string | null, initial: SupplierAgreementDraft, origin: string) {
+/** 进来之前在别处定下的几格，和定下的时刻。 */
+export interface AskedTerms {
+  at: number;
+  change: Partial<SupplierAgreementDraft>;
+}
+
+/**
+ * asked 与草稿谁后说的算谁的：草稿存下之后才定的盖在草稿上，不然人刚拖到哪天、表单里却还是上回的日子；定下之后又改过草稿的不盖，
+ * 刷新一次不该把人改过的又改回去。
+ */
+export function useAgreementDraft(scope: string | null, initial: SupplierAgreementDraft, origin: string, asked?: AskedTerms) {
   const sessionKey = 'supplier-agreement:edit:1:' + origin;
   const storage = useMemo(() => viewStorage('sessionStorage', scope ?? null), [scope]);
   const create = (): Session => ({
@@ -20,9 +30,8 @@ export function useAgreementDraft(scope: string | null, initial: SupplierAgreeme
       const saved = JSON.parse(storage.getItem(sessionKey) ?? 'null') as Session | null;
       if (!saved || saved.origin !== origin || !saved.requestId || Date.now() - saved.savedAt > 7 * 86400000) return null;
       const d = saved.draft;
-      return d.profile && Array.isArray(d.profile.services) && Array.isArray(d.additionalPurchasePlans) && d.liability && d.chargeConditions
-        ? saved
-        : null;
+      if (!d.profile || !Array.isArray(d.profile.services) || !Array.isArray(d.additionalPurchasePlans) || !d.liability || !d.chargeConditions) return null;
+      return asked && asked.at > saved.savedAt ? { ...saved, draft: { ...d, ...asked.change } } : saved;
     } catch {
       return null;
     }

@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import {
   Ban,
   CalendarCheck,
+  CalendarRange,
   ChevronsDownUp,
   ChevronsUpDown,
   CircleHelp,
@@ -51,6 +52,7 @@ import { PartyRelationshipRegistrationForm } from './PartyRelationshipRegistrati
 import { SupplyMenu, Key, type SupplyMenuEntry, type SupplyMenuState } from './SupplyMenu';
 import { sideExists, SupplierWorkspaceSide } from './SupplierWorkspaceSide';
 import { SupplierCoverage } from './SupplierCoverage';
+import { SupplierTimeline, TimelineKey } from './SupplierTimeline';
 import { SupplierTree, TreeLevels } from './SupplierTree';
 import { SupplierWorkspaceHelp, type SupplyView } from './SupplierWorkspaceHelp';
 import {
@@ -59,6 +61,7 @@ import {
   supplierAgreementDraftHash,
   withSupplierAgreementRenewals,
   withSupplierAgreementsReturn,
+  withSupplierAgreementUntil,
 } from './supplier-agreements-address';
 import {
   companyById,
@@ -77,6 +80,7 @@ import {
   type SupplyNetwork,
   type SupplyTask,
 } from './supplier-network';
+import { endedLineCount, timeRowAt, timeRowSpot, timeRowsOf, timeScaleOf, timeStep } from './supplier-timeline';
 import { cellsOf, coverageMisses, coverageOf, coverageStep, firstFound, poolStep, segmentId, segmentPlace, supplierPool } from './supplier-coverage';
 import {
   anyRowOpen,
@@ -119,6 +123,7 @@ interface Parties {
 const views: { id: SupplyView; label: string; icon: typeof ListTree; title: string }[] = [
   { id: 'tree', label: '层级', icon: ListTree, title: '谁和谁签了什么，一层层看（1）' },
   { id: 'coverage', label: '服务覆盖', icon: Table2, title: '揽收、仓储、干线、派送各由谁承接，哪些还没签约（2）' },
+  { id: 'time', label: '有效期', icon: CalendarRange, title: '每份协议到哪天为止，哪些快到期了（3）' },
 ];
 
 /** 焦点此刻在哪：打字、弹层里各收各的键；其余才归本页。 */
@@ -142,7 +147,7 @@ export function SupplierWorkspacePage() {
   // ── 视图 ──
   const [phrase, setPhraseText] = useAddressKeyword('private');
   const [viewText, setViewText] = useTabViewState('supplier-workspace.view', 'tree');
-  const view: SupplyView = viewText === 'coverage' ? 'coverage' : 'tree';
+  const view: SupplyView = views.find((v) => v.id === viewText)?.id ?? 'tree';
   const [companyId, setCompany] = useTabViewState('supplier-workspace.company', '');
   const [taskText, setTaskText] = useTabViewState('supplier-workspace.task', '');
   const [ended, setEnded] = useTabViewState('supplier-workspace.ended', false);
@@ -153,6 +158,7 @@ export function SupplierWorkspacePage() {
   const [current, setCurrent] = useTabViewState<string | null>('supplier-workspace.current', null, false);
   const [cell, setCell] = useTabViewState<string | null>('supplier-workspace.cell', null, false);
   const [unit, setUnit] = useTabViewState<string | null>('supplier-workspace.unit', null, false);
+  const [spot, setSpot] = useTabViewState<string | null>('supplier-workspace.spot', null, false);
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const task: SupplyTask | '' = isSupplyTask(taskText) ? taskText : '';
   const dimensions = useMemo(() => treeDimensionsOf(levels), [levels]);
@@ -163,10 +169,13 @@ export function SupplierWorkspacePage() {
   const scale = useMemo(() => lifeScaleOf(visible, now), [visible, now]);
   const coverage = useMemo(() => (network && view === 'coverage' ? coverageOf(network, filter) : null), [network, view, filter]);
   const pool = useMemo(() => (network && view === 'coverage' ? supplierPool(network, filter) : []), [network, view, filter]);
+  const timeScale = useMemo(() => (network && view === 'time' ? timeScaleOf(network, now) : null), [network, view, now]);
+  const lines = useMemo(() => (network && timeScale ? timeRowsOf(network, filter, timeScale) : []), [network, filter, timeScale]);
   const cells = coverage ? cellsOf(coverage) : [];
-  const nothing = coverage ? coverageMisses(coverage, pool) : !rows.length;
+  const nothing = coverage ? coverageMisses(coverage, pool) : timeScale ? !lines.length : !rows.length;
   const tasks = useMemo(() => (network ? supplyTaskList(network, company) : []), [network, company]);
-  const endedCount = network?.agreements.filter((a) => a.ended && (!company || a.companyId === company)).length ?? 0;
+  // 层级一行是一版，有效期一行是一份协议，各按勾上之后会多出来的行数说。
+  const endedCount = !network ? 0 : view === 'time' ? endedLineCount(network, company) : network.agreements.filter((a) => a.ended && (!company || a.companyId === company)).length;
   const pendingIds = useMemo(() => new Set(data.drafts.map((d) => d.objectId)), [data.drafts]);
   const issueOf = useCallback((a: SupplyAgreement) => (a.draft ? '还在审批' : !a.record.contentRegistered ? '这份协议没有登记条款，续不了' : renewalIssue(a.record, data.agreements, pendingIds, now)), [data.agreements, pendingIds, now]);
 
@@ -276,16 +285,15 @@ export function SupplierWorkspacePage() {
       if (a) openForm(withNotBefore(hashWithQueryValue(agreementStartHash('copy', a.record), SUPPLIER_AGREEMENTS_ENTITY_PARAM, action.companyId), a.supplierId, action.companyId));
     }
   };
-  const renew = (list: readonly SupplyAgreement[]) => {
+  /** until 是在有效期里拖定的那天，只管一份。 */
+  const renew = (list: readonly SupplyAgreement[], until?: string) => {
     const due = list.filter((a) => !issueOf(a)).sort((a, b) => Date.parse(a.endsAt ?? '') - Date.parse(b.endsAt ?? ''));
     if (!due.length) {
       addToast({ type: 'info', title: '不能续签', message: list.length ? issueOf(list[0]) : '先选中一份协议' });
       return;
     }
-    openForm(
-      withSupplierAgreementRenewals(agreementStartHash('renew', due[0].record), due.map((a) => a.record)),
-      () => setChecked(new Set()),
-    );
+    const hash = withSupplierAgreementRenewals(agreementStartHash('renew', due[0].record), due.map((a) => a.record));
+    openForm(until ? withSupplierAgreementUntil(hash, { day: until, asked: Date.now() }) : hash, () => setChecked(new Set()));
   };
   const onCooperationSaved = (sent: PartyRelationshipDraft | null) => {
     addToast({ type: 'success', title: '合作关系已登记' });
@@ -306,8 +314,9 @@ export function SupplierWorkspacePage() {
   // ── 左栏 ──
   const treeScroll = useTabScroll('supplier-workspace.tree', network !== null && view === 'tree');
   const coverageScroll = useTabScroll('supplier-workspace.coverage', network !== null && view === 'coverage');
-  const listScroll = view === 'tree' ? treeScroll : coverageScroll;
-  /** 接方向键的那一块：树，或格子。 */
+  const timeScroll = useTabScroll('supplier-workspace.time', network !== null && view === 'time');
+  const listScroll = { tree: treeScroll, coverage: coverageScroll, time: timeScroll }[view];
+  /** 接方向键的那一块：树、格子，或时间轴。 */
   const stageRef = useRef<HTMLDivElement>(null);
   const poolRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -342,6 +351,10 @@ export function SupplierWorkspacePage() {
     setCurrent(row.key);
     const next = rowSelection(row);
     if (next) select(next);
+  };
+  const pickInTime = (next: SupplySelection) => {
+    setSpot(selectionText(next));
+    select(next);
   };
   /** 点的是主体或名单里的供应商时，格子上的光标撤掉：接着按 N、C 说的是右栏里打开的那一样，不是先前那一格。 */
   const pickInCoverage = (next: SupplySelection, at?: string) => {
@@ -458,6 +471,7 @@ export function SupplierWorkspacePage() {
       if (held && poolRef.current?.contains(document.activeElement)) return { selection: { kind: 'supplier', id: held }, companyId: company };
       return cells.some((c) => c.id === cell) ? { selection: { kind: 'segment', id: cell! }, companyId: '' } : { selection, companyId: '' };
     }
+    if (view === 'time') return timeRowAt(lines, spot) < 0 ? { selection, companyId: '' } : { selection: selectionOf(spot), companyId: '' };
     const row = rows.find((r) => r.key === current);
     return row ? { selection: rowSelection(row), companyId: row.companyId } : { selection, companyId: '' };
   };
@@ -486,7 +500,8 @@ export function SupplierWorkspacePage() {
     };
     if (event.key === '/') return done(() => searchRef.current?.focus());
     if (event.key === '?') return done(() => setHelping(true));
-    if (event.key === '1' || event.key === '2') return done(() => changeView(event.key === '1' ? 'tree' : 'coverage'));
+    const wanted = views[Number(event.key) - 1];
+    if (wanted) return done(() => changeView(wanted.id));
     if (event.key === 'Escape') {
       if (compose) return done(() => leaveCompose(() => stageRef.current?.focus({ preventScroll: true })));
       if (selection)
@@ -539,6 +554,21 @@ export function SupplierWorkspacePage() {
           setCell(next);
           stageRef.current?.focus({ preventScroll: true });
           if (!cells.some((c) => c.id === next && c.idle)) follow({ kind: 'segment', id: next });
+        });
+      return;
+    }
+    if (view === 'time') {
+      if (event.key === 'Enter' || event.key === ' ') {
+        const at = timeRowAt(lines, spot) < 0 ? null : selectionOf(spot);
+        return done(() => at?.id && select(at));
+      }
+      const next = timeStep(lines, spot, event.key, page);
+      if (next)
+        done(() => {
+          setSpot(next);
+          stageRef.current?.focus({ preventScroll: true });
+          const at = selectionOf(next);
+          if (at?.id) follow(at);
         });
       return;
     }
@@ -612,6 +642,12 @@ export function SupplierWorkspacePage() {
     emptyTitle: '',
     emptyDescription: '',
   });
+  const endedToggle = endedCount ? (
+    <label className="inline-flex items-center gap-1.5 whitespace-nowrap text-idpxyz-breadcrumb">
+      <input type="checkbox" className="h-3.5 w-3.5" checked={ended} onChange={(e) => setEnded(e.target.checked)} />
+      显示已结束的 {endedCount} 份
+    </label>
+  ) : null;
   const tabs = network && network.companies.length > 1 && network.companies.length <= maxCompanyTabs ? network.companies : [];
   const ghost = drag.view;
   const verdict = drag.verdictAt(ghost?.over ?? null);
@@ -685,6 +721,7 @@ export function SupplierWorkspacePage() {
                 const hit = coverage && firstFound(coverage);
                 if (hit) setCell(hit);
                 else if (coverage) setUnit(pool[0].supplierId);
+                else if (timeScale) setSpot(timeRowSpot(lines[0]));
                 else setCurrent(rows[0].key);
                 (coverage && !hit ? poolRef : stageRef).current?.focus();
               }
@@ -754,15 +791,14 @@ export function SupplierWorkspacePage() {
         <div className="relative flex min-w-0 flex-col" style={{ width: sideOpen && !overlay ? ratio + '%' : '100%' }}>
           {network ? (
             <>
-              {coverage ? null : (
+              {timeScale ? (
+                <TimelineKey rows={lines} scale={timeScale} mayWrite={mayWrite} renewalIssueOf={issueOf}>
+                  {endedToggle}
+                </TimelineKey>
+              ) : coverage ? null : (
                 <TreeLevels dimensions={dimensions} onChange={changeLevels}>
-                  <span className="ml-auto flex items-center gap-1">
-                    {endedCount ? (
-                      <label className="mr-2 inline-flex items-center gap-1.5 text-idpxyz-breadcrumb">
-                        <input type="checkbox" className="h-3.5 w-3.5" checked={ended} onChange={(e) => setEnded(e.target.checked)} />
-                        显示已结束的 {endedCount} 份
-                      </label>
-                    ) : null}
+                  <span className="ml-auto flex items-center gap-3">
+                    {endedToggle}
                     <Button
                       size="sm"
                       variant="ghost"
@@ -779,7 +815,19 @@ export function SupplierWorkspacePage() {
               )}
               {nothing ? (
                 <NoResults
-                  message={phrase || task || company ? '没有符合条件的供应商或协议' : network.companies.some((c) => !c.closed) ? '还没有供应商。先建立合作关系，再起草协议' : '还没有在用的公司主体。先登记自己的公司，再为它找供应商'}
+                  message={
+                    phrase || task || company
+                      ? timeScale
+                        ? '没有符合条件的协议'
+                        : '没有符合条件的供应商或协议'
+                      : timeScale
+                        ? network.agreements.length
+                          ? '没有在用的协议'
+                          : '还没有供应商协议。先建立合作关系，再起草协议'
+                        : network.companies.some((c) => !c.closed)
+                          ? '还没有供应商。先建立合作关系，再起草协议'
+                          : '还没有在用的公司主体。先登记自己的公司，再为它找供应商'
+                  }
                   search={phrase ? { value: phrase, onChange: setPhrase } : undefined}
                   onClear={phrase || task || company ? clearFilters : undefined}
                 />
@@ -796,6 +844,23 @@ export function SupplierWorkspacePage() {
                     openMenu(target, target.kind === 'supplier' ? company : '', x, y);
                   }}
                   onNewSupplier={newSupplier}
+                />
+              ) : timeScale ? (
+                <SupplierTimeline
+                  {...{ network, now, mayWrite }}
+                  rows={lines}
+                  scale={timeScale}
+                  current={spot}
+                  selected={compose ? null : selectionText(selection)}
+                  gridRef={stageRef}
+                  scroll={timeScroll}
+                  renewalIssueOf={issueOf}
+                  onSelect={pickInTime}
+                  onMenu={(target, companyId, x, y) => {
+                    setSpot(selectionText(target));
+                    openMenu(target, companyId, x, y);
+                  }}
+                  onRenew={(a, until) => renew([a], until)}
                 />
               ) : (
                 <SupplierTree

@@ -29,6 +29,10 @@ export const SUPPLIER_AGREEMENTS_BACK_PARAM = 'back';
 export const SUPPLIER_AGREEMENTS_TEMPORARY_PARAM = 'temporary';
 /** 要逐份续签的几份，编号@版本，逗号隔开。 */
 export const SUPPLIER_AGREEMENTS_RENEWALS_PARAM = 'renewals';
+/** 续签到哪一天（含）：从有效期视图把条的右端拖到那里。 */
+export const SUPPLIER_AGREEMENTS_UNTIL_PARAM = 'until';
+/** 那一天是什么时候定的，毫秒数；本机草稿比它旧的，截止日以这一次为准。 */
+export const SUPPLIER_AGREEMENTS_ASKED_PARAM = 'asked';
 
 const viewOnlyParams = [
   'mode',
@@ -41,6 +45,8 @@ const viewOnlyParams = [
   SUPPLIER_AGREEMENTS_BACK_PARAM,
   SUPPLIER_AGREEMENTS_TEMPORARY_PARAM,
   SUPPLIER_AGREEMENTS_RENEWALS_PARAM,
+  SUPPLIER_AGREEMENTS_UNTIL_PARAM,
+  SUPPLIER_AGREEMENTS_ASKED_PARAM,
 ];
 
 /** 进出登记视图的地址：只改视图键，路径与检索词等别的键原样；回目录时键不写，带进来的供应商一并去掉，下次进来是空表单。 */
@@ -120,4 +126,20 @@ export function supplierAgreementRenewalsOf(hash: string): RenewalItem[] {
       const at = text.lastIndexOf('@');
       return at > 0 && at < text.length - 1 ? [{ objectId: text.slice(0, at), version: text.slice(at + 1) }] : [];
     });
+}
+
+/** 定下来的续签截止日。 */
+export interface RenewalUntil {
+  day: string;
+  asked: number;
+}
+
+export function withSupplierAgreementUntil(hash: string, until: RenewalUntil): string {
+  return hashWithQueryValue(hashWithQueryValue(hash, SUPPLIER_AGREEMENTS_UNTIL_PARAM, until.day), SUPPLIER_AGREEMENTS_ASKED_PARAM, String(until.asked));
+}
+
+/** 地址上带着的续签截止日；没带或不像日期的答 null，日子合不合理由续签表单认。 */
+export function supplierAgreementsUntilOf(hash: string): RenewalUntil | null {
+  const day = hashQueryValue(hash, SUPPLIER_AGREEMENTS_UNTIL_PARAM);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? { day, asked: Number(hashQueryValue(hash, SUPPLIER_AGREEMENTS_ASKED_PARAM)) || 0 } : null;
 }

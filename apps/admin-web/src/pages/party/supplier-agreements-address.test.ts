@@ -9,8 +9,10 @@ import {
   supplierAgreementsServiceOf,
   withSupplierAgreementRenewals,
   withSupplierAgreementsReturn,
+  withSupplierAgreementUntil,
   supplierAgreementForSupplierHash,
   supplierAgreementsSupplierOf,
+  supplierAgreementsUntilOf,
   supplierAgreementsViewHash,
   supplierAgreementsViewOf,
 } from './supplier-agreements-address';
@@ -69,4 +71,13 @@ test('一起续签的几份从地址上读得回', () => {
   deepEqual(supplierAgreementRenewalsOf(withSupplierAgreementRenewals(hash, [])), []);
   deepEqual(supplierAgreementRenewalsOf(withSupplierAgreementRenewals('#/supplier-agreements?tab=publish', items.slice(0, 1))), items.slice(0, 1));
   deepEqual(supplierAgreementRenewalsOf('#/supplier-agreements?renewals=SYN-A1,@v1,SYN-A2@v2'), [items[1]].map((i) => ({ ...i, version: 'v2' })));
+});
+
+// Covers: 有效期视图里拖定的截止日与定下的时刻读得回；不像日期的当没带；回目录时一并去掉，下次续签照旧按一年填。
+test('拖定的续签截止日从地址上读得回', () => {
+  const hash = withSupplierAgreementUntil(agreementStartHash('renew', { objectId: 'SYN-A1', version: 'v1' }), { day: '2027-09-30', asked: 1766400000000 });
+  deepEqual(supplierAgreementsUntilOf(hash), { day: '2027-09-30', asked: 1766400000000 });
+  equal(supplierAgreementsUntilOf(agreementStartHash('renew', { objectId: 'SYN-A1', version: 'v1' })), null);
+  equal(supplierAgreementsUntilOf('#/supplier-agreements?tab=publish&until=soon'), null);
+  equal(supplierAgreementsViewHash(hash, 'catalogue'), '#/supplier-agreements');
 });
