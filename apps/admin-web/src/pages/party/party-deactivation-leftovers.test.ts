@@ -1,7 +1,12 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import type { ApiResult } from '../catalogue-api';
-import type { CustomerAccountListResponseBody, CustomerAccountRecord, PartyRelationshipListResponseBody, PartyRelationshipRecord } from './api';
+import type {
+  CustomerAccountListResponseBody,
+  CustomerAccountRecord,
+  PartyRelationshipListResponseBody,
+  PartyRelationshipRecord,
+} from './api';
 import {
   deactivationLeftoverShown,
   deactivationLeftoversOf,
@@ -83,12 +88,19 @@ test('live relationships are named with the side the party stands on', () => {
     accountsAnswer(['SYN-ACC-01', 'SYN-ACC-02']),
     relationshipsAnswer([
       relationship({}),
-      relationship({ relationshipId: 'SYN-REL-02', holderId: 'SYN-SUP-01', holderName: '合成供应商乙', counterpartyId: PARTY, role: 'SUPPLIER' }),
+      relationship({
+        relationshipId: 'SYN-REL-02',
+        holderId: 'SYN-SUP-01',
+        holderName: '合成供应商乙',
+        counterpartyId: PARTY,
+        role: 'SUPPLIER',
+      }),
       relationship({ relationshipId: 'SYN-REL-03', status: 'ENDED' }),
     ]),
   );
   deepEqual(leftovers, {
     accounts: { shown: ['SYN-ACC-01', 'SYN-ACC-02'], count: 2, more: false },
+    deliveries: { shown: [], count: 0, more: false },
     relationships: { shown: ['对 合成我方公司 担任客户', '合成供应商乙 对它担任供应商'], count: 2, more: false },
   });
 });
@@ -116,4 +128,14 @@ test('the count stays honest when rows are capped or the page is not the last', 
   equal(accounts.shown.length, deactivationLeftoverShown);
   equal(leftoverCountText(accounts, '个'), `不止 ${ids.length} 个`);
   equal(leftoverCountText({ shown: [], count: 2, more: false }, '段'), '2 段');
+});
+
+test('仅有代送授权时停用仍提示单独处理，后续页未知时不能宣称没有授权', () => {
+  const item = relationship({ role: 'AUTHORIZED_DELIVERING_PARTY', category: 'DELIVERY', status: 'EFFECTIVE' });
+  const pending = deactivationLeftoversOf(PARTY, accountsAnswer([]), relationshipsAnswer([item]))!;
+  equal(nothingLeftBehind(pending), false);
+  deepEqual(pending.deliveries, { shown: ['替 合成我方公司 送货'], count: 1, more: false });
+  const incomplete = relationshipsAnswer([]);
+  if (incomplete.kind === 'outcome') incomplete.body.page.next = 'more';
+  equal(nothingLeftBehind(deactivationLeftoversOf(PARTY, accountsAnswer([]), incomplete)!), false);
 });

@@ -1,3 +1,4 @@
+import { deliveryRecordsHash } from './business-parties-address';
 import { AlertTriangle, X } from 'lucide-react';
 import { Button, Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@idpxyz/ui-primitives';
 import { statusToneBanner, statusToneText } from '../../components/status-tone';
@@ -104,9 +105,7 @@ function DeactivationLeftoversNote({
   const leftovers = deactivationLeftoversOf(partyId, accounts.answer, relationships.answer);
   if (leftovers === null) return null;
   if (nothingLeftBehind(leftovers)) {
-    return (
-      <p className="mb-4 type-body leading-5 text-idpxyz-breadcrumb">它名下没有未停用的客户账户，也没有在用的合作关系，不需要另外处理。</p>
-    );
+    return <p className="mb-4 type-body leading-5 text-idpxyz-breadcrumb">未发现需单独处理的客户账户、合作关系或代送授权。</p>;
   }
   // 落到「客户账户」那一签并按这家单位检索（账户册的检索认所属单位的编码），不落缺省的合同签。
   const accountsHash = hashWithQueryValue(partyContractsViewHash('#/party-contracts', 'accounts'), ADDRESS_KEYWORD_PARAM, partyId);
@@ -133,6 +132,16 @@ function DeactivationLeftoversNote({
               客户与合同
             </a>{' '}
             把账户也停用。
+          </li>
+        ) : null}
+        {leftovers.deliveries === 'unknown' || leftovers.deliveries.more || leftovers.deliveries.count > 0 ? (
+          <li>
+            {leftovers.deliveries === 'unknown' || leftovers.deliveries.more
+              ? '代送授权未查全，请核对。'
+              : '现有代送授权不会随单位停用自动撤销。' + shownText(leftovers.deliveries) + '。'}{' '}
+            <a href={deliveryRecordsHash(partyId)} onClick={onLeave} className={panelLinkClass}>
+              查看代送授权
+            </a>
           </li>
         ) : null}
         {leftovers.relationships === 'unknown' ? (

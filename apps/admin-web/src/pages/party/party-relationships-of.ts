@@ -56,3 +56,22 @@ export function listRelationshipsOfParty(partyId: string): Promise<ApiResult<Par
     listPartyRelationships({ filters: { counterpartyId: [partyId] } }),
   ]).then(([asHolder, asCounterparty]) => mergePartyRelationshipAnswers(asHolder, asCounterparty));
 }
+
+// 取齐当前单位担任角色的关系，翻页后也要识别已有合作和用过的编号。
+export async function heldRelationships(holder: string): Promise<ApiResult<PartyRelationshipListResponseBody>> {
+  const rows: PartyRelationshipListResponseBody['relationships'] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+  for (;;) {
+    const answer: ApiResult<PartyRelationshipListResponseBody> = await listPartyRelationships(
+      { filters: { holderId: [holder] }, pageSize: 200 },
+      cursor,
+    );
+    if (answer.kind !== 'outcome') return answer;
+    rows.push(...answer.body.relationships);
+    cursor = answer.body.page.next;
+    if (!cursor) return { ...answer, body: { ...answer.body, relationships: rows } };
+    if (seen.has(cursor)) return { kind: 'transport', message: '合作关系分页重复，请重试' };
+    seen.add(cursor);
+  }
+}

@@ -1,16 +1,11 @@
+import { registrationGroup, useUnsavedGuard } from './unsaved-guard';
+import { heldRelationships } from './party-relationships-of';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { useAnswer } from '../../query/answers';
 import { currentDisplayTimeZone } from '../moment';
 import { useSettledKeyword } from '../use-catalogue-cursor';
-import {
-  listBusinessParties,
-  listPartyRelationships,
-  registerCommercial,
-  type BusinessPartyRecord,
-  type PartyRelationshipListResponseBody,
-} from './api';
-import type { ApiResult } from '../catalogue-api';
+import { listBusinessParties, registerCommercial, type BusinessPartyRecord } from './api';
 import { listOurCompanies } from './company-parties';
 import { useRegisterList } from './register-list';
 import { companyCaption, PartyCreateRelationships } from './PartyCreateRelationships';
@@ -29,26 +24,7 @@ import { labelOf, partyRoleLabels, customerSideRoles } from './presentation';
 import type { PartyRelationshipRegistrationFormProps } from './PartyRelationshipRegistrationForm';
 import './business-party-create.css';
 
-// 取齐当前单位担任角色的关系，翻页后也要识别已有合作和用过的编号。
-async function heldRelationships(holder: string): Promise<ApiResult<PartyRelationshipListResponseBody>> {
-  const rows: PartyRelationshipListResponseBody['relationships'] = [];
-  const seen = new Set<string>();
-  let cursor: string | null = null;
-  for (;;) {
-    const answer: ApiResult<PartyRelationshipListResponseBody> = await listPartyRelationships(
-      { filters: { holderId: [holder] }, pageSize: 200 },
-      cursor,
-    );
-    if (answer.kind !== 'outcome') return answer;
-    rows.push(...answer.body.relationships);
-    cursor = answer.body.page.next;
-    if (!cursor) return { ...answer, body: { ...answer.body, relationships: rows } };
-    if (seen.has(cursor)) return { kind: 'transport', message: '合作关系分页重复，请重试' };
-    seen.add(cursor);
-  }
-}
-
-function UnitPicker({
+export function UnitPicker({
   row,
   onChange,
   exclude,
@@ -173,6 +149,7 @@ export function CooperationRegistrationForm({
   if (ownSelf && self && !all?.some((c) => c.partyId === self.partyId) && all) issues.self = ['当前公司已不可用，请核对公司主体'];
   const first = relations[0];
   const dirty = draft !== initial || !!selected || busy;
+  useUnsavedGuard(registrationGroup('party-relationship'), dirty);
   useEffect(() => {
     onUnsavedChange?.(dirty);
   }, [onUnsavedChange, dirty]);

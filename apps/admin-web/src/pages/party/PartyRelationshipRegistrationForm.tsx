@@ -1,8 +1,10 @@
+import { listOurCompanies } from './company-parties';
+import { heldRelationships } from './party-relationships-of';
 import { useRegisterList } from './register-list';
 import { useAnswer } from '../../query/answers';
 import { partyAnswersDomain } from './party-writes';
 import { useEffect, useId, useRef, useState } from 'react';
-import { CooperationRegistrationForm } from './CooperationRegistrationForm';
+import { CooperationRegistrationForm, UnitPicker } from './CooperationRegistrationForm';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
 import { moduleInfoById } from '../../navigation';
@@ -150,7 +152,12 @@ function RelationshipRevisionOrDelivery({
   });
   const { draft, patch, locked, timeZone, unsaved } = form;
   // 修改时锁着的那几格：送出中全锁（locked），修改时这几格本来就不让动。
-  const fixed = locked || revision;
+  const fixed = locked || amending;
+  const candidates = useRegisterList(listOurCompanies, { enabled: !delivery && !amending });
+  const held = useAnswer([partyAnswersDomain, 'held-cooperations', draft.holder], () => heldRelationships(draft.holder), {
+    enabled: !revision && !!draft.holder,
+  });
+  const [picked, setPicked] = useState<BusinessPartyListResponseBody['parties'][number] | null>(null);
   // 必填空格在点过保存之后才进问题表。按钮保持可点：点下去才是「还缺什么」的答复，不能在人还没问时把按钮变灰。
   const [attempted, setAttempted] = useState(false);
   const formRoot = useRef<HTMLDivElement>(null);
@@ -186,12 +193,18 @@ function RelationshipRevisionOrDelivery({
     : (listedOwner ??
       (needLookup && lookup.answer?.kind === 'outcome' ? accountOwnerIn(lookup.answer.body.accounts, settledAccount) : null));
   const accountMissing = needLookup && lookup.answer?.kind === 'outcome' && !accountOwner;
+  const companyChoices =
+    candidates.answer?.kind === 'outcome' ? candidates.answer.body.parties.filter((c) => c.partyId !== draft.holder) : [];
   const blocked =
-    delivery &&
-    !revision &&
-    (!accountOwner || accountOwner.partyId !== draft.counterparty || !draft.holder || draft.holder === accountOwner.partyId);
+    (!revision && held.answer?.kind !== 'outcome') ||
+    !draft.holder ||
+    draft.holder === draft.counterparty ||
+    (!amending &&
+      (delivery
+        ? !accountOwner || accountOwner.partyId !== draft.counterparty
+        : !companyChoices.some((c) => c.partyId === draft.counterparty)));
   const counterpartyAdvice = deliveryCounterpartyAdvice(draft, accountOwner);
-  // 对方那一格由本单位占着时（从对方的页上进来、换过方向）不替人改，只提醒。
+
   const counterpartyOpen = !fixed;
   const ownerPartyId = accountOwner?.partyId ?? null;
   useEffect(() => {
@@ -206,7 +219,9 @@ function RelationshipRevisionOrDelivery({
     'relationships[0].holder': delivery ? '代送单位' : '往来单位',
     'relationships[0].counterparty': delivery ? '客户单位' : '合作公司',
   };
-  const takenIds = (knownRelationships ?? []).map((row) => row.relationshipId);
+  const takenIds = (!revision && held.answer?.kind === 'outcome' ? held.answer.body.relationships : (knownRelationships ?? [])).map(
+    (row) => row.relationshipId,
+  );
   const filled = withGeneratedRelationshipId(form.effectiveDraft, takenIds);
   const gaps = attempted ? partyRelationshipSubmitGaps(filled) : {};
   const serverDetail =
@@ -240,24 +255,55 @@ function RelationshipRevisionOrDelivery({
     '；',
   );
 
-  // 双方与角色夹在控件之间，控件高矮不一，字就对不齐——原生下拉
-  // 自己的上下留白比输入框高一截，所以在这里压到同高。
-  const partyPicker = (side: 'holder' | 'counterparty') => (
-    <ReferencePickerFor<BusinessPartyListResponseBody>
-      label={side === 'holder' ? (delivery ? '代送单位 *' : '往来单位 *') : delivery ? '客户单位（由账户确定）' : '合作公司'}
-      path={`relationships[0].${side}`}
-      problems={problems}
-      value={draft[side]}
-      locked={fixed || side === 'counterparty'}
-      onChange={(value) => patch(side === 'holder' ? { holder: value } : { counterparty: value })}
-      answer={parties}
-      optionsOf={(body) =>
-        businessPartyPickerOptions(body).filter((pick) => side !== 'holder' || revision || pick.value !== accountOwner?.partyId)
-      }
-      emptyNote="请先登记往来单位。"
-      readFace="往来单位"
-    />
-  );
+  const partyPicker = (side: 'holder' | 'counterparty') => {
+    const holder = side === 'holder';
+    const label = holder ? (delivery ? '代送单位 *' : '往来单位 *') : delivery ? '客户单位（由账户确定）' : '合作公司 *';
+    const path = `relationships[0].${side}`;
+    if (holder && !amending && parties?.kind === 'outcome' && parties.body.page.next) {
+      const row = picked ?? parties.body.parties.find((p) => p.partyId === draft.holder);
+      return (
+        <Field label={label} path={path} problems={problems} as="div">
+          {draft.holder && !row ? (
+            <div>
+              {draft.holder}{' '}
+              <button disabled={locked} className="text-idpxyz-accent" type="button" onClick={() => patch({ holder: '' })}>
+                重新选择
+              </button>
+            </div>
+          ) : (
+            <UnitPicker
+              disabled={locked}
+              row={row ?? null}
+              exclude={delivery ? accountOwner?.partyId : undefined}
+              onChange={(item) => {
+                setPicked(item);
+                patch({ holder: item?.partyId ?? '' });
+              }}
+            />
+          )}
+        </Field>
+      );
+    }
+    const chooseCompany = !holder && !delivery && !amending;
+    return (
+      <ReferencePickerFor<BusinessPartyListResponseBody>
+        label={label}
+        path={path}
+        problems={problems}
+        value={draft[side]}
+        locked={fixed || (!holder && delivery) || (chooseCompany && !companyChoices.length)}
+        onChange={(value) => patch(holder ? { holder: value } : { counterparty: value })}
+        answer={chooseCompany ? candidates.answer : parties}
+        optionsOf={(body) =>
+          businessPartyPickerOptions(body).filter((pick) =>
+            chooseCompany ? pick.value !== draft.holder : !holder || amending || pick.value !== accountOwner?.partyId,
+          )
+        }
+        emptyNote={chooseCompany ? '暂无可用的合作公司。' : '请先登记往来单位。'}
+        readFace={chooseCompany ? '我方公司' : '往来单位'}
+      />
+    );
+  };
   const focusField = (path: string | null) => {
     if (path === null || formRoot.current === null) return;
     const host = formRoot.current.querySelector(`[data-field-path="${CSS.escape(path)}"]`);
@@ -301,12 +347,41 @@ function RelationshipRevisionOrDelivery({
           客户账户读取失败，重新读取
         </button>
       )}
+      {!revision && draft.holder && held.answer && held.answer.kind !== 'outcome' && (
+        <button type="button" onClick={held.retry}>
+          已有授权读取失败，重新读取
+        </button>
+      )}
+      {!delivery && !amending && candidates.answer && candidates.answer.kind !== 'outcome' && (
+        <button type="button" onClick={candidates.retry}>
+          我方公司读取失败，重新读取
+        </button>
+      )}
+      {draft.holder && draft.holder === draft.counterparty && (
+        <p role="alert" className="text-idpxyz-danger">
+          请选择不同的两家单位。
+        </p>
+      )}
       <FormGroup title={delivery ? '代送授权范围' : '合作双方'}>
         {partyPicker('holder')}
         {partyPicker('counterparty')}
         {!delivery && (
           <Field label="业务角色" path="relationships[0].role" problems={problems}>
-            <span className="type-section">{roleOptions.find((o) => o.value === draft.role)?.label}</span>
+            <select
+              className="h-8 w-full rounded border border-idpxyz-border bg-idpxyz-bg px-2"
+              aria-label="业务角色"
+              disabled={fixed}
+              value={draft.role}
+              onChange={(e) => patch({ role: e.target.value })}
+            >
+              {roleOptions
+                .filter((o) => o.value !== authorizedDeliveringPartyRole)
+                .map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+            </select>
           </Field>
         )}
         {deliveryScope ? (
@@ -482,11 +557,10 @@ function RelationshipRevisionOrDelivery({
       setAttempted(true);
       return;
     }
-    // 生成的编号先落进草稿再送：落册之后草稿与送出的那一份是同一份，不被算成还有没提交的输入；回调交回的也带着编号，
-    // 列表页据它选中刚登的那一段。
+    // 新授权只在提交时分配编号，不把失败请求的编号绑定到下一次修改的双方。
     form.sendVia((sending, submitDraft) => {
       const sent = withGeneratedRelationshipId(sending, takenIds);
-      if (sent.relationshipId !== sending.relationshipId) patch({ relationshipId: sent.relationshipId });
+
       return submitDraft(partyRelationshipPayloadOf(sent, timeZone), sent);
     });
   };

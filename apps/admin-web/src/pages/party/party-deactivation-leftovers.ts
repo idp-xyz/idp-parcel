@@ -33,6 +33,7 @@ export interface DeactivationLeftoverGroup {
 export interface DeactivationLeftovers {
   accounts: DeactivationLeftoverGroup | 'unknown';
   relationships: DeactivationLeftoverGroup | 'unknown';
+  deliveries: DeactivationLeftoverGroup | 'unknown';
 }
 
 function groupOf(lines: readonly string[], more: boolean): DeactivationLeftoverGroup {
@@ -62,6 +63,24 @@ export function deactivationLeftoversOf(
             accounts.body.accounts.map((row) => row.accountId),
             accounts.body.page.next !== null,
           ),
+    deliveries:
+      relationships.kind !== 'outcome'
+        ? 'unknown'
+        : groupOf(
+            relationships.body.relationships
+              .filter(
+                (r) =>
+                  r.role === 'AUTHORIZED_DELIVERING_PARTY' &&
+                  liveRelationshipStatuses.has(r.status) &&
+                  (r.holderId === partyId || r.counterpartyId === partyId),
+              )
+              .map((r) =>
+                r.holderId === partyId
+                  ? '替 ' + (r.counterpartyName || r.counterpartyId) + ' 送货'
+                  : '委托 ' + (r.holderName || r.holderId) + ' 送货',
+              ),
+            relationships.body.page.next !== null,
+          ),
     relationships:
       relationships.kind !== 'outcome'
         ? 'unknown'
@@ -89,6 +108,11 @@ export function nothingLeftBehind(leftovers: DeactivationLeftovers): boolean {
   return (
     leftovers.accounts !== 'unknown' &&
     leftovers.relationships !== 'unknown' &&
+    leftovers.deliveries !== 'unknown' &&
+    leftovers.deliveries.count === 0 &&
+    !leftovers.deliveries.more &&
+    !leftovers.relationships.more &&
+    !leftovers.accounts.more &&
     leftovers.accounts.count === 0 &&
     leftovers.relationships.count === 0
   );
