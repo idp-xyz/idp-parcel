@@ -1,3 +1,4 @@
+import { AgreementReview, agreementStartHash } from './AgreementReview';
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { partyAnswersDomain } from './party-writes';
@@ -76,6 +77,8 @@ export function PendingDraftPanel({
   /** 批准或发布有结果之后叫一声，让页面重取列表。 */
   onChanged: () => void;
 }) {
+  const [reason, setReason] = useState('');
+  const [returning, setReturning] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [approval, setApproval] = useState<ApiResult<PublicationDraftResponseBody> | null>(null);
   const [publication, setPublication] = useState<ApiResult<PublicationDraftPublicationResponseBody> | null>(null);
@@ -83,9 +86,8 @@ export function PendingDraftPanel({
   const [confirmingPublish, setConfirmingPublish] = useState(false);
 
   // 键带载体的三格，换一份载体就是另一份；批准、发布答到后写口整域作废（party-writes.ts），读回随之重问。
-  const readbackQuery = useAnswer(
-    [partyAnswersDomain, 'publication-draft', target.kind, target.objectId, target.version],
-    () => readPublicationDraft(target.kind, target.objectId, target.version),
+  const readbackQuery = useAnswer([partyAnswersDomain, 'publication-draft', target.kind, target.objectId, target.version], () =>
+    readPublicationDraft(target.kind, target.objectId, target.version),
   );
   const readback = readbackQuery.answer;
   useRetryWhenChanged(reloadKey, readbackQuery.retry);
@@ -98,7 +100,7 @@ export function PendingDraftPanel({
   const timeZone = currentDisplayTimeZone();
   const names = useOperatorNames();
 
-  const decide = (which: 'approve' | 'publish') => {
+  const decide = (which: 'approve' | 'publish', returnReason?: string) => {
     if (draft === undefined) return;
     setBusy(which);
     // 带的是栏里读回的那一对摘要：内容摘要盖正文，壳摘要盖适用范围、有效区间与指名引用。
@@ -110,7 +112,11 @@ export function PendingDraftPanel({
       onChanged();
     };
     if (which === 'approve') {
-      void approvePublicationDraft(reference).then((answer) => {
+      void approvePublicationDraft({ ...reference, returnReason }).then((answer) => {
+        if (answer.kind === 'outcome' && answer.body.outcome === 'DRAFT_RETURNED') {
+          setReturning(false);
+          setReason('');
+        }
         setApproval(answer);
         setPublication(null);
         finish();
@@ -132,9 +138,20 @@ export function PendingDraftPanel({
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h2 className="truncate font-mono type-title font-semibold text-idpxyz-textBright">{target.objectId}</h2>
             <span className="font-mono type-body leading-4 text-idpxyz-textMuted">{target.version}</span>
-            {draft ? <StatusPill code={draft.status} /> : null}
+            {draft?.returnReason ? (
+              <span className="text-idpxyz-breadcrumb type-body">已退回</span>
+            ) : draft ? (
+              <StatusPill code={draft.status} />
+            ) : null}
           </div>
-          <Button className="shrink-0 text-idpxyz-breadcrumb" variant="ghost" size="icon" onClick={onClose} aria-label="关闭详情" title="关闭（Esc）">
+          <Button
+            className="shrink-0 text-idpxyz-breadcrumb"
+            variant="ghost"
+            size="icon"
+            onClick={onClose}
+            aria-label="关闭详情"
+            title="关闭（Esc）"
+          >
             <X className="h-4 w-4" aria-hidden="true" />
           </Button>
         </div>
@@ -147,27 +164,44 @@ export function PendingDraftPanel({
           <FlowAnswerNote answer={readback} what="读取这份改动">
             {(body) =>
               body.draft === undefined ? (
-                <p className="py-3 type-body text-idpxyz-textMuted">
-                  找不到这份改动：它可能已被替换或从未存过。请回到列表刷新后再看。
-                </p>
+                <p className="py-3 type-body text-idpxyz-textMuted">找不到这份改动：它可能已被替换或从未存过。请回到列表刷新后再看。</p>
               ) : (
                 <div className="flex flex-col gap-4 py-2">
                   <FactList facts={draftFacts(body.draft, timeZone, names)} />
+                  {body.draft.returnReason ? (
+                    <p className="rounded border border-idpxyz-border p-2 text-idpxyz-breadcrumb type-body">
+                      退回意见 · {body.draft.returnReason}
+                    </p>
+                  ) : null}
+                  {body.draft.kind === 'SUPPLIER_AGREEMENT' && body.draft.readable ? <AgreementReview draft={body.draft} /> : null}
+                  {body.draft.kind === 'SUPPLIER_AGREEMENT' && body.draft.readable && mayWrite && body.draft.status === 'PENDING_APPROVAL' ? (
+                    <a className="text-idpxyz-breadcrumb type-body" href={agreementStartHash('revise', body.draft)}>
+                      修改并重新提交 →
+                    </a>
+                  ) : null}
                   {body.draft.readable ? null : <UnreadableNote draft={body.draft} />}
-                  {approval ? <DraftNote answer={approval} what="批准" labels={approveOutcomeLabels} /> : null}
+                  {approval ? (
+                    <DraftNote
+                      answer={approval}
+                      what={approval.kind === 'outcome' && approval.body.outcome === 'DRAFT_RETURNED' ? '退回' : '审批'}
+                      labels={approveOutcomeLabels}
+                    />
+                  ) : null}
                   {publication ? <PublicationNote answer={publication} /> : null}
-                  {body.draft.readable && body.draft.status === 'PENDING_APPROVAL' ? (
+                  {body.draft.readable && body.draft.kind !== 'SUPPLIER_AGREEMENT' && body.draft.status === 'PENDING_APPROVAL' ? (
                     <p className="type-body leading-4 text-idpxyz-textMuted">
                       批准的是下面这份内容。如果在你批准之前有人改过它，这次不会批准，页面会换成改过的内容让你重新核对。
                     </p>
                   ) : null}
                   {body.draft.readable ? (
-                    <section className="flex flex-col gap-1">
-                      <h3 className="type-body font-medium text-idpxyz-text">提交的内容</h3>
+                    <details open={body.draft.kind !== 'SUPPLIER_AGREEMENT'} className="flex flex-col gap-1">
+                      <summary className="cursor-pointer type-body font-medium text-idpxyz-text">
+                        {body.draft.kind === 'SUPPLIER_AGREEMENT' ? '技术详情 · 提交原文' : '提交的内容'}
+                      </summary>
                       <pre className="max-h-[50vh] overflow-auto rounded border border-idpxyz-border bg-idpxyz-inputBg p-3 font-mono type-body text-idpxyz-text whitespace-pre-wrap break-all">
                         {canonicalDocumentText(body.draft.content)}
                       </pre>
-                    </section>
+                    </details>
                   ) : null}
                   <TechnicalDetails rows={draftTechnicalRows(body.draft)} />
                 </div>
@@ -181,7 +215,33 @@ export function PendingDraftPanel({
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-idpxyz-border px-5 py-3">
           {(decisions.approve ? mayApprove : mayWrite) ? (
             <>
-              {decisions.approve ? (
+              {decisions.approve && draft?.kind === 'SUPPLIER_AGREEMENT' ? (
+                <>
+                  {returning ? (
+                    <>
+                      <textarea
+                        className="w-full rounded border border-idpxyz-border bg-idpxyz-inputBg p-2 type-body"
+                        placeholder="请填写退回原因"
+                        maxLength={300}
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        aria-label="退回原因"
+                      />
+                      <Button variant="ghost" disabled={!!busy} onClick={() => setReturning(false)}>
+                        取消
+                      </Button>
+                      <Button variant="outline" disabled={!!busy || !reason.trim()} onClick={() => decide('approve', reason.trim())}>
+                        确认退回
+                      </Button>
+                    </>
+                  ) : (
+                    <Button variant="outline" disabled={!!busy} onClick={() => setReturning(true)}>
+                      退回修改
+                    </Button>
+                  )}
+                </>
+              ) : null}
+              {decisions.approve && !returning ? (
                 <Button variant="default" size="sm" className={primaryActionClass} disabled={busy !== null} onClick={() => decide('approve')}>
                   {busy === 'approve' ? '批准中…' : '批准'}
                 </Button>

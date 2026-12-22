@@ -102,6 +102,12 @@ func TestTheControlledPublishAnswersTheDemoSeedAlike(t *testing.T) {
 		filepath.Join(moduleRoot(t), "scripts", "demo-seeds", "data", "commercial", "register-reference-enablements.json")); code != exitLanded {
 		t.Fatalf("启用范围种子 exit = %d, want %d", code, exitLanded)
 	}
+	if code := runCLI(t, dsn, "register-registration-number-types", "-input", filepath.Join(moduleRoot(t), "scripts", "demo-seeds", "data", "commercial", "register-registration-number-types.json")); code != exitLanded {
+		t.Fatalf("注册号类型登记失败：%d", code)
+	}
+	if code := runCLI(t, dsn, "register-parties", "-input", filepath.Join(moduleRoot(t), "scripts", "demo-seeds", "data", "commercial", "register-parties.json")); code != exitLanded {
+		t.Fatalf("签约主体和供应关系登记失败：%d", code)
+	}
 	if got := publishAnswer(t, dsn, seed); got != demoSeedFirstPublication {
 		t.Errorf("首发:\n got:\n%s\nwant:\n%s", got, demoSeedFirstPublication)
 	}

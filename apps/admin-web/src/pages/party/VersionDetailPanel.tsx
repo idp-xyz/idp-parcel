@@ -34,7 +34,7 @@ export function VersionDetailPanel<Row>({
   history,
   currentVersion,
   onSelectVersion,
-  actions,
+  actions, extra,
   readOnly = false,
   emptyHistoryNote,
   technical,
@@ -51,6 +51,7 @@ export function VersionDetailPanel<Row>({
   onSelectVersion: (version: string) => void;
   /** 头部的动作按钮，由页面摆；没有写授予（readOnly）时不摆（ADR-0315）。 */
   actions?: (row: Row) => ReactNode;
+  extra?:ReactNode;
   readOnly?: boolean;
   emptyHistoryNote?: string;
   technical?: (row: Row) => TechnicalRow[];
@@ -102,6 +103,7 @@ export function VersionDetailPanel<Row>({
                   </DetailRow>
                 ))}
             </dl>
+            {extra}
             {technical ? <TechnicalDetails className="mt-3" rows={technical(row)} /> : null}
           </TabsContent>
           <TabsContent value="history" className="mt-0">

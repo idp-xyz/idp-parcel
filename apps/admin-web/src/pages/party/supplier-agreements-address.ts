@@ -20,7 +20,7 @@ export const SUPPLIER_AGREEMENTS_SUPPLIER_PARAM = 'supplier';
 /** 进出登记视图的地址：只改视图键，路径与检索词等别的键原样；回目录时键不写，带进来的供应商一并去掉，下次进来是空表单。 */
 export function supplierAgreementsViewHash(hash: string, view: SupplierAgreementsView): string {
   const next = hashWithQueryValue(hash, SUPPLIER_AGREEMENTS_VIEW_PARAM, view === 'catalogue' ? '' : view);
-  return view === 'catalogue' ? hashWithQueryValue(next, SUPPLIER_AGREEMENTS_SUPPLIER_PARAM, '') : next;
+  return view === 'catalogue' ? ['mode','from','version',SUPPLIER_AGREEMENTS_SUPPLIER_PARAM].reduce((h,k)=>hashWithQueryValue(h,k,''),next) : next;
 }
 
 /** 给这家供应商签协议的地址。 */

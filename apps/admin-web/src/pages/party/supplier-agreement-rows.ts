@@ -39,14 +39,20 @@ function col(id: string, header: string, mono = false): ListColumn<SupplierAgree
 export const supplierAgreementColumns: ListColumn<SupplierAgreementRow>[] = [
   col('identity', '协议', true),
   col('supplier', '供应商', true),
-  col('legalEntity', '公司主体', true),
-  col('status', '状态'),
-  col('signingEvidence', '签署证据'),
+  col('legalEntity', '签约主体', true),
+  col('service','采购服务'),
+  col('status', '协议状态'),
+  col('pricing','计价状态'),
+  col('agreementEffective', '截止时间', true),
+  col('starts','生效时间'),
+  col('scope','适用范围'),
+  col('external','外部合同号'),
+  col('signingEvidence', '签署凭证'),
   col('purchasePlan', '采购价格表', true),
   // 收费发生条件决定货运完、海关放行时形成不形成供应商成本；没写的协议在这一格上就看得出来，不用等账务那边对不上再回头找。
-  col('chargeConditions', '怎么收费'),
-  col('agreementEffective', '有效期', true),
-  col('liability', '出了事怎么赔'),
+  col('chargeConditions', '计费条件'),
+
+  col('liability', '责任与索赔条款'),
 ];
 
 /** 详情抽屉「技术详情」里的行：版本壳的范围与区间、两处时间与协议适用范围。 */

@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres/pcfixture"
 	"testing"
 	"time"
 
@@ -501,6 +502,7 @@ func TestSupplierAgreementPointReadsFoldTheVersionClosure(t *testing.T) {
 	v2 := cutVersion(t, domain.SupplierAgreementObject, "agreement-1", "v2", cutRowSuccessorStart)
 	v3 := cutVersion(t, domain.SupplierAgreementObject, "agreement-1", "v3", cutRowSuccessorStart)
 	for _, version := range []domain.CommercialVersion{v1, v2, v3} {
+
 		fixture.saveAgreement(t, version)
 	}
 
@@ -577,6 +579,7 @@ func TestTheSupplierAgreementInForceFollowsTheVersionClosure(t *testing.T) {
 	v1 := cutVersion(t, domain.SupplierAgreementObject, "agreement-1", "v1", cutRowPredecessorStart)
 	v2 := cutVersion(t, domain.SupplierAgreementObject, "agreement-1", "v2", cutRowSuccessorStart)
 	for _, version := range []domain.CommercialVersion{v1, v2} {
+
 		fixture.saveAgreement(t, version)
 	}
 	inForce := func(at time.Time) ports.SupplierAgreementInForceRead {
@@ -643,6 +646,7 @@ func (fixture cutFixture) retire(t *testing.T, command application.RetireCommerc
 }
 
 func (fixture cutFixture) saveAgreement(t *testing.T, version domain.CommercialVersion) {
+	pcfixture.Supply(t, fixture.db, version.Tenant().String(), "legal-1", "supplier-1")
 	t.Helper()
 	fixture.save(t, version)
 	agreement, err := domain.NewSupplierAgreement(version,

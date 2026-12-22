@@ -2,8 +2,7 @@
 // 价卡目录选）。草稿形状、草稿 → 载荷、表单认领的 JSON 路径。全部是纯函数，node:test 钉着；组件只负责摆，
 // 五步由公共半边 PublicationDraftFlow 走。写法照 pricing/series-form.ts。
 //
-// **本文件不算摘要、不裁任何门、不判领域规则**（伞票 07 硬句）。空字段、区间先后、引用是否在册一律送上去
-// 让服务端答——预览口逐格 problems 回来挂到对应格旁；这里连「必填」都不拦，免得两处口径。
+// 在此组装载荷并检查数据格式，签约资格和计价条件最终由服务端校验。
 
 import { currentDisplayTimeZone } from '../moment';
 import type { SupplierAgreementRecord } from './api';
@@ -32,6 +31,7 @@ export { planReferenceOf };
  * 算成本按哪个范围找价卡，看的是正文里的。两处填得不一样，协议会显示在用却用不上，所以不给人填两遍的机会。受控批文仍可分开写。
  */
 export interface SupplierAgreementDraft {
+  profile?: import('./agreement-management').AgreementProfile;
   objectId: string;
   version: string;
   scope: string;
@@ -74,6 +74,7 @@ export function supplierAgreementDraftFromRecord(record: SupplierAgreementRecord
   if (!record.contentRegistered) return shell;
   return {
     ...shell,
+    ...(record.profile ? {profile: {...record.profile, documents: []}} : {}),
     supplier: record.supplier ?? '',
     legalEntity: record.legalEntity ?? '',
     scope: record.agreementScope ?? record.scope,
@@ -185,6 +186,7 @@ export function supplierAgreementPayloadOf(
   const scope = draft.scope.trim();
   const effectiveStartsAt = wallMomentOf(draft.effectiveStartsAt, timeZone);
   const body: SupplierAgreementBodyPayload = {
+    ...(draft.profile ? {profile: {...draft.profile,name:draft.profile.name.trim(),contractNumber:draft.profile.contractNumber?.trim()}} : {}),
     supplier: draft.supplier.trim(),
     legalEntity: draft.legalEntity.trim(),
     scope,

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres/pcfixture"
 	"strings"
 	"testing"
 	"time"
@@ -94,6 +95,7 @@ func publishTrunkVersionWith(t *testing.T, db *bentopg.DB, label string, startsA
 	if err != nil {
 		t.Fatal(err)
 	}
+	pcfixture.Supply(t, db, version.Tenant().String(), agreement.LegalEntity().String(), agreement.Supplier().String())
 	mustWithinTX(t, db.Transactor(), t.Context(), func(txCtx context.Context) error {
 		if outcome, err := publications.SaveVersion(txCtx, version); err != nil || outcome != pcports.PublicationSaved {
 			return errors.Join(err, errors.New("save agreement version: "+outcome.String()))

@@ -60,6 +60,7 @@ export interface CreditPolicyBodyPayload {
  * 适用范围与区间。**没有方向键**——领域把供应商协议钉死为采购（BUY），载荷里出现 direction 按未知键拒。
  */
 export interface SupplierAgreementBodyPayload {
+  profile?: import('./agreement-management').AgreementProfile;
   supplier: string;
   legalEntity: string;
   scope: string;
@@ -431,6 +432,7 @@ export interface PreAcceptanceControlPayload {
  * 只盖正文，适用范围、有效区间与指名引用由壳摘要盖住。摘要只能取自服务端答复（录入答复或读回），表单不算摘要。
  */
 export interface PublicationDraftReferencePayload {
+  returnReason?: string;
   kind: CommercialObjectKindName;
   objectId: string;
   version: string;
@@ -447,6 +449,8 @@ export interface PublicationDraftReferencePayload {
  * `DRAFT_NOT_READABLE`，不摆这两个动作。
  */
 export interface PublicationDraftRecord {
+  supplierSummary?: Pick<SupplierAgreementBodyPayload,'supplier'|'legalEntity'|'purchasePlan'|'additionalPurchasePlans'|'profile'>;
+  returnReason?: string;
   kind: CommercialObjectKindName;
   objectId: string;
   version: string;
@@ -655,6 +659,8 @@ export const submitOutcomeLabels: Record<string, string> = {
  * 重读再来。
  */
 export const approveOutcomeLabels: Record<string, string> = {
+  DRAFT_RETURNED:'已退回，请修改后重新提交。',
+  NOT_ACCEPTED:'未通过审批校验，请核对协议及供应关系。',
   DRAFT_APPROVED: '已批准，可以发布了。',
   DRAFT_NOT_FOUND: '找不到这份发布稿，请先存为待批准。',
   NOT_CONFIGURED: `不能批准：${approvalRuleMissingWords}登记之前不会套用任何默认规则。`,

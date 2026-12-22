@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	sacatalogue "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/postgres"
+	sapricing "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/parcelpricing"
 
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
@@ -453,19 +455,24 @@ func buildCommercialRegistrationOrchestration(db *bentopg.DB) (commercialRegistr
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: signing evidence registry: %w", err)
 	}
+	cards, err := sacatalogue.NewOperationsCatalogue(db)
+	if err != nil {
+		return commercialRegistrationOrchestration{}, err
+	}
+	purchase := &commercialapp.PurchasePolicy{Qualifications: pcpostgres.SupplyQualifications{DB: db}, Cards: sapricing.PurchasePlans{Catalogue: cards}, Clock: systemClock{}}
 	publisher := commercialapp.NewPublishCommercialAuthorityHandler(publications, systemClock{}, registrationHandoff).
-		WithSigningEvidence(evidences).
+		WithSigningEvidence(evidences).WithPurchasePolicy(purchase).
 		WithEnabledReferences(enabledReferences)
 	return commercialRegistrationOrchestration{
 		publication: transactionalCommercialPublication{
 			transactor: transactor,
 			inner:      publisher,
 		},
-		publicationPreview: commercialapp.NewPreviewCommercialPublicationHandler(),
+		publicationPreview: commercialapp.NewPreviewCommercialPublicationHandler().WithPurchasePolicy(purchase),
 		publicationDrafts: transactionalPublicationDrafts{
 			transactor: transactor,
-			submit:     commercialapp.NewSubmitPublicationDraftHandler(drafts, systemClock{}).WithEnabledReferences(enabledReferences),
-			approve:    commercialapp.NewApprovePublicationDraftHandler(drafts, approvalDutyRules, systemClock{}),
+			submit:     commercialapp.NewSubmitPublicationDraftHandler(drafts, systemClock{}).WithPurchasePolicy(purchase).WithEnabledReferences(enabledReferences),
+			approve:    commercialapp.NewApprovePublicationDraftHandler(drafts, approvalDutyRules, systemClock{}).WithPurchasePolicy(purchase),
 			publish:    commercialapp.NewPublishPublicationDraftHandler(drafts, publisher, systemClock{}),
 		},
 		partyIdentity: transactionalPartyIdentityRegistration{

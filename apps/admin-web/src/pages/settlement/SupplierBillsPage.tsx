@@ -1,3 +1,5 @@
+import { useAddressKeyword } from '../../templates/use-address-keyword';
+import {hashQueryValue,ADDRESS_KEYWORD_PARAM} from '../../templates/address-query';
 import { useEffect, useState } from 'react';
 import { FilePlus2 } from 'lucide-react';
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
@@ -202,7 +204,7 @@ function SupplierBillsWorkbench({
   onShowPayable: (number: string) => void;
 }) {
   const mayReceive = useMayMakeDecision(supplierBillReceptionDecision);
-  const [search, setSearch] = useTabViewState('supplier-bills.bills.search', '');
+  const [search, setSearch] = useAddressKeyword();
   const [refine, setRefine] = useTabViewState('supplier-bills.bills.refine', '');
   const [status, setStatus] = useTabViewState<string>('supplier-bills.bills.status', 'ALL');
   const [sort, setSort] = useTabViewState<WorkbenchSort>('supplier-bills.bills.sort', defaultBillSort);
@@ -518,6 +520,7 @@ export function SupplierBillsPage() {
   const [payablesReload, setPayablesReload] = useState(0);
   const [requested, setRequested] = useState('');
   const followAddress = () => {
+    if (hashQueryValue(window.location.hash,ADDRESS_KEYWORD_PARAM)) {setTab('bills');return;}
     if (!namesManualCosts(window.location.hash)) return;
     setTab(MANUAL_COSTS_TAB);
     setRequested(requestedDeclarationOf(window.location.hash));

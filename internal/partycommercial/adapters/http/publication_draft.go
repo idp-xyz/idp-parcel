@@ -116,6 +116,9 @@ func writeDraftApprovalAnswer(response http.ResponseWriter, result application.A
 		return
 	}
 	answer := draftAnswer{Outcome: name}
+	if cause := result.RefusalCause(); cause != nil {
+		answer.Cause = cause.Error()
+	}
 	if draft, ok := result.Draft(); ok {
 		answer.Canonicalization = draft.Canonical().Canonicalization()
 		answer.ContentDigest = draft.Canonical().Digest().String()
@@ -212,5 +215,7 @@ func (intake *OperatorRegistryIntake) IntakePublicationDraftPublication(ctx cont
 	if err != nil {
 		return application.PublishPublicationDraftCommand{}, err
 	}
-	return payload.PublishCommand(operator.Tenant)
+	command, err := payload.PublishCommand(operator.Tenant)
+	command.Publisher = operator.Operator.Reference().String()
+	return command, err
 }

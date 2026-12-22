@@ -62,7 +62,9 @@ func (preview CommercialPublicationPreview) Canonical() (domain.CanonicalPublica
 func (preview CommercialPublicationPreview) RefusalCause() error { return preview.refusalCause }
 
 // PreviewCommercialPublicationHandler 没有依赖：预览只过构造门，不读也不写任何登记册（ADR-0126 Decision 四）。
-type PreviewCommercialPublicationHandler struct{}
+type PreviewCommercialPublicationHandler struct {
+	purchase *PurchasePolicy
+}
 
 func NewPreviewCommercialPublicationHandler() *PreviewCommercialPublicationHandler {
 	return &PreviewCommercialPublicationHandler{}
@@ -70,12 +72,17 @@ func NewPreviewCommercialPublicationHandler() *PreviewCommercialPublicationHandl
 
 // Handle 把壳与正文过一遍与录入相同的门。构造门拒是`未受理`不是 error：这一格是答案（哪里不对），改载荷才会好。
 func (handler *PreviewCommercialPublicationHandler) Handle(
-	_ context.Context,
+	ctx context.Context,
 	command PreviewCommercialPublicationCommand,
 ) (CommercialPublicationPreview, error) {
 	canonical, err := domain.PreviewPublication(command.Shell, command.Content)
 	if err != nil {
 		return CommercialPublicationPreview{outcome: CommercialPublicationPreviewNotAccepted, refusalCause: err}, nil
+	}
+	if issue, err := handler.purchase.check(ctx, command.Shell.TenantID, command.Shell.Scope, command.Shell.Effective, command.Content.SupplierAgreement); err != nil {
+		return CommercialPublicationPreview{}, err
+	} else if issue != nil {
+		return CommercialPublicationPreview{outcome: CommercialPublicationPreviewNotAccepted, refusalCause: issue}, nil
 	}
 	return CommercialPublicationPreview{outcome: CommercialPublicationPreviewed, canonical: canonical, hasCanonical: true}, nil
 }
@@ -136,6 +143,8 @@ func (result SubmitPublicationDraftResult) Draft() (domain.PublicationDraft, boo
 func (result SubmitPublicationDraftResult) RefusalCause() error { return result.refusalCause }
 
 type SubmitPublicationDraftHandler struct {
+	purchase *PurchasePolicy
+
 	drafts ports.PublicationDraftRegistry
 	clock  ports.Clock
 	// enabled 接上之后，录入的结算政策的币种才过启用范围这道门（见 EnabledReferences）。
@@ -164,6 +173,11 @@ func (handler *SubmitPublicationDraftHandler) Handle(
 		return SubmitPublicationDraftResult{outcome: PublicationDraftNotAccepted, refusalCause: err}, nil
 	}
 	// 排在构造门之后：正文立不住的先答各自的成因。
+	if issue, err := handler.purchase.check(ctx, command.Shell.TenantID, command.Shell.Scope, command.Shell.Effective, command.Content.SupplierAgreement); err != nil {
+		return SubmitPublicationDraftResult{}, err
+	} else if issue != nil {
+		return SubmitPublicationDraftResult{outcome: PublicationDraftNotAccepted, refusalCause: issue}, nil
+	}
 	if body := command.Content.SettlementPolicy; body != nil {
 		refusal, gateErr := settlementPolicyCurrencyRefusal(ctx, handler.enabled, command.Shell.TenantID, body.Applicability)
 		if gateErr != nil {
@@ -181,6 +195,8 @@ func (handler *SubmitPublicationDraftHandler) Handle(
 	switch outcome {
 	case ports.PublicationDraftSaved:
 		result.outcome = PublicationDraftSubmitted
+	case ports.PublicationDraftUnchangedAfterReturn:
+		return SubmitPublicationDraftResult{outcome: PublicationDraftNotAccepted, refusalCause: fmt.Errorf("协议已退回，请根据退回意见修改后重新提交")}, nil
 	case ports.PublicationDraftReplayed:
 		result.outcome = PublicationDraftReplayed
 	case ports.PublicationDraftRevised:
@@ -210,6 +226,8 @@ const (
 	ApprovalDraftAlreadyPublished
 	ApprovalDraftChanged
 	ApprovalDraftNotReadable
+	ApprovalTermsRejected
+	SupplierDraftReturned
 )
 
 func (outcome ApprovePublicationDraftOutcome) String() string {
@@ -230,6 +248,10 @@ func (outcome ApprovePublicationDraftOutcome) String() string {
 		return "DRAFT_ALREADY_PUBLISHED"
 	case ApprovalDraftChanged:
 		return "DRAFT_CHANGED"
+	case SupplierDraftReturned:
+		return "DRAFT_RETURNED"
+	case ApprovalTermsRejected:
+		return "NOT_ACCEPTED"
 	case ApprovalDraftNotReadable:
 		return "DRAFT_NOT_READABLE"
 	default:
@@ -239,6 +261,7 @@ func (outcome ApprovePublicationDraftOutcome) String() string {
 
 // ApprovePublicationDraftCommand 按版本身份四元指名载体，批准者是操作者主体（引用 + 授予集），由 Intake 从信封交进来。
 type ApprovePublicationDraftCommand struct {
+	ReturnReason *string
 	// 仅从操作者信封取得，受控命令不带该时间。
 	AuthorizedAt time.Time
 	Tenant       domain.TenantID
@@ -255,6 +278,8 @@ type ApprovePublicationDraftCommand struct {
 }
 
 type ApprovePublicationDraftResult struct {
+	refusalCause error
+
 	outcome    ApprovePublicationDraftOutcome
 	draft      domain.PublicationDraft
 	hasDraft   bool
@@ -276,6 +301,8 @@ func (result ApprovePublicationDraftResult) Unreadable() (*domain.UnreadablePubl
 }
 
 type ApprovePublicationDraftHandler struct {
+	purchase *PurchasePolicy
+
 	drafts ports.PublicationDraftRegistry
 	rules  ports.ApprovalDutyRuleView
 	clock  ports.Clock
@@ -339,6 +366,28 @@ func (handler *ApprovePublicationDraftHandler) Handle(
 		return ApprovePublicationDraftResult{}, fmt.Errorf("approve publication draft: %w", err)
 	}
 
+	if draft.ReturnReason() != "" {
+		return ApprovePublicationDraftResult{outcome: ApprovalTermsRejected, refusalCause: fmt.Errorf("此稿已退回，请先更正并重新提交：%s", draft.ReturnReason())}, nil
+	}
+	if command.ReturnReason != nil {
+		store, ok := handler.drafts.(ports.SupplierDraftReturns)
+		if !ok || draft.Kind() != domain.SupplierAgreementObject || *command.ReturnReason == "" {
+			return ApprovePublicationDraftResult{outcome: ApprovalTermsRejected, refusalCause: errors.New("无法退回此稿")}, nil
+		}
+		returned, err := store.ReturnSupplierDraft(ctx, draft, command.Approver.Reference().String(), *command.ReturnReason, approvedAt)
+		if err != nil {
+			return ApprovePublicationDraftResult{}, err
+		}
+		if !returned {
+			return ApprovePublicationDraftResult{outcome: ApprovalDraftChanged}, nil
+		}
+		return ApprovePublicationDraftResult{outcome: SupplierDraftReturned}, nil
+	}
+	if issue, err := handler.purchase.check(ctx, draft.Tenant(), draft.Scope(), draft.Effective(), draft.Content().SupplierAgreement); err != nil {
+		return ApprovePublicationDraftResult{}, err
+	} else if issue != nil {
+		return ApprovePublicationDraftResult{outcome: ApprovalTermsRejected, refusalCause: issue}, nil
+	}
 	outcome, err := handler.drafts.AdvanceDraft(ctx, approved)
 	if err != nil {
 		return ApprovePublicationDraftResult{}, fmt.Errorf("approve publication draft: %w", err)
@@ -425,10 +474,11 @@ func (outcome PublishPublicationDraftOutcome) String() string {
 // PublishPublicationDraftCommand 按版本身份四元指名载体。没有身份格：发布不再记谁按的键——批准者已在载体上，
 // 发布只是把批准过的东西交出去（ADR-0126 Decision 三）。
 type PublishPublicationDraftCommand struct {
-	Tenant   domain.TenantID
-	Kind     domain.CommercialObjectKind
-	ObjectID domain.CommercialObjectID
-	Version  domain.CommercialVersionLabel
+	Publisher string
+	Tenant    domain.TenantID
+	Kind      domain.CommercialObjectKind
+	ObjectID  domain.CommercialObjectID
+	Version   domain.CommercialVersionLabel
 	// ExpectedDigest 同 ApprovePublicationDraftCommand.ExpectedDigest：发布的是调用方看到的那份已批准内容，载体此刻的摘要
 	// 与它不同就答`已变更`、不发布（ADR-0314 决定二）。
 	ExpectedDigest string
@@ -535,7 +585,7 @@ func (handler *PublishPublicationDraftHandler) Handle(
 	if err != nil {
 		return PublishPublicationDraftResult{}, fmt.Errorf("publish publication draft: %w", err)
 	}
-	outcome, err := handler.drafts.AdvanceDraft(ctx, published)
+	outcome, err := handler.drafts.AdvanceDraft(ctx, published.WithPublisher(command.Publisher))
 	if err != nil {
 		return PublishPublicationDraftResult{}, fmt.Errorf("publish publication draft: %w", err)
 	}
@@ -584,6 +634,7 @@ func declarationsOfContent(content domain.PublicationContent) CommercialDeclarat
 	if content.SupplierAgreement != nil {
 		body := content.SupplierAgreement
 		declarations.SupplierAgreementBody = &SupplierAgreementBodyDeclaration{
+			Profile:                 body.Profile,
 			Supplier:                body.Supplier,
 			LegalEntity:             body.LegalEntity,
 			Scope:                   body.Scope,

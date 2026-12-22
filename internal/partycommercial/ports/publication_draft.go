@@ -26,6 +26,7 @@ const (
 	PublicationDraftRevised
 	// PublicationDraftContentFixed：载体已`已批准`或`已发布`，内容固定；换内容要另起版本号。
 	PublicationDraftContentFixed
+	PublicationDraftUnchangedAfterReturn
 )
 
 func (outcome PublicationDraftSubmitOutcome) String() string {
@@ -36,6 +37,8 @@ func (outcome PublicationDraftSubmitOutcome) String() string {
 		return "REPLAYED"
 	case PublicationDraftRevised:
 		return "REVISED"
+	case PublicationDraftUnchangedAfterReturn:
+		return "UNCHANGED_AFTER_RETURN"
 	case PublicationDraftContentFixed:
 		return "CONTENT_FIXED"
 	default:
@@ -180,4 +183,8 @@ func (open OpenPublicationDraft) Draft() (domain.PublicationDraft, bool) {
 // Unreadable 交回读不回的行的事实；这一行折得回时第二个返回值为假。
 func (open OpenPublicationDraft) Unreadable() (*domain.UnreadablePublicationDraft, bool) {
 	return open.unreadable, open.unreadable != nil
+}
+
+type SupplierDraftReturns interface {
+	ReturnSupplierDraft(ctx context.Context, draft domain.PublicationDraft, actor, reason string, at time.Time) (bool, error)
 }

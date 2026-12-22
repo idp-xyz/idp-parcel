@@ -142,6 +142,13 @@ func TestPublicationDraftWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	drafts, rules, _, _ := newDraftRegistry(t)
 	ctx := t.Context()
 
+	repo, _, _, _ := newSupplierAgreementContents(t)
+	if _, err := repo.TerminateSupplierAgreement(ctx, ports.SupplierTermination{}, time.Now()); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务不能终止协议：%v", err)
+	}
+	if _, err := drafts.ReturnSupplierDraft(ctx, domain.PublicationDraft{}, "", "", time.Now()); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务不能退回协议：%v", err)
+	}
 	if _, err := drafts.SubmitDraft(ctx, domain.PublicationDraft{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务录入载体应返回 ErrTransactionRequired，实得：%v", err)
 	}

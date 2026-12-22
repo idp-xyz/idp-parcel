@@ -215,3 +215,20 @@ func TestSupplierAgreementWithAdditionalPurchasePlansIsWrittenAsPCC4(t *testing.
 		}
 	}
 }
+
+// 新增资料与附件必须参与审批摘要，历史无资料的版本保持原字节。
+func TestSupplierAgreementProfileIsPartOfTheApprovedDocument(t *testing.T) {
+	body := supplierAgreementBody(t, "plan", time.Time{})
+	old := canonicalSupplierAgreement(t, body)
+	body.Profile = &domain.AgreementProfile{Name: "合成协议", Services: []string{"WAREHOUSING"}, ReminderDays: 30, Documents: []domain.AgreementDocument{{Kind: "QUOTE", FileName: "SYN.pdf", SHA256: strings.Repeat("a", 64), LibraryIndex: "SYN-QUOTE"}}}
+	first := canonicalSupplierAgreement(t, body)
+	body.Profile.Documents[0].LibraryIndex = "SYN-OTHER"
+	second := canonicalSupplierAgreement(t, body)
+	if first.Canonicalization() != "PCC-6" || first.Digest() == second.Digest() || old.Canonicalization() != "PCC-1" {
+		t.Fatal("协议资料未正确版本化")
+	}
+	body.Profile.Services = []string{"UNKNOWN"}
+	if body.Profile.Validate() == nil {
+		t.Fatal("无效采购服务不应通过")
+	}
+}

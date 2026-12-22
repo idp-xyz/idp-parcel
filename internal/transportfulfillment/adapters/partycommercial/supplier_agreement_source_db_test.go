@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres/pcfixture"
 	"os"
 	"path/filepath"
 	"testing"
@@ -146,6 +147,7 @@ func TestTheSyntheticSupplierAgreementsAreCheckedThroughTheRealPointRead(t *test
 		if item.Declarations == nil || item.Declarations.SupplierAgreementBody == nil {
 			t.Fatalf("%s 在种子里没带正文", object)
 		}
+		pcfixture.Supply(t, db, string(bytes.Trim(item.TenantID, `"`)), item.Declarations.SupplierAgreementBody.LegalEntity, item.Declarations.SupplierAgreementBody.Supplier)
 		publishSeededAgreement(t, db, handler, item)
 	}
 

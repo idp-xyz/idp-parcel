@@ -61,7 +61,7 @@ const columnsWith = (names: ReadonlyMap<string, string>): WorkbenchColumn<ShownR
         <StatusPill label="已离开列表" tone="info" />
       ) : (
         <span className="inline-flex items-center gap-1.5">
-          <StatusPill code={row.source.status} />
+          {row.source.returnReason?<span className="type-body text-idpxyz-breadcrumb">已退回</span>:<StatusPill code={row.source.status} />}
           {row.source.readable ? null : <StatusPill label={unreadableWord} tone="bad" />}
         </span>
       ),

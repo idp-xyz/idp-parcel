@@ -142,6 +142,8 @@ func TestMasterRulesAndExistingCodes(t *testing.T) {
 	if err := party("SUP-00016", 2); err != nil {
 		t.Fatalf("correction blocked: %v", err)
 	}
+	assign("SUPPLIER_AGREEMENT", 0, "SA-000001")
+	assign("COMMERCIAL_SCOPE", 0, "SC-000001")
 	assign("CUSTOMER", 0, "CUS-000043")
 	assign("SUPPLIER", 0, "SUP-000017")
 	assign("BUSINESS_PARTY", 1, "BP-000071")
@@ -151,7 +153,7 @@ func TestMasterRulesAndExistingCodes(t *testing.T) {
 		}
 	}
 	rules, err := b.Read(ctx, tenant)
-	if err != nil || len(rules) != 15 {
+	if err != nil || len(rules) != 17 {
 		t.Fatalf("%+v %v", rules, err)
 	}
 	for _, r := range rules {

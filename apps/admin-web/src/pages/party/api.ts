@@ -364,6 +364,13 @@ export interface CustomerContractListResponseBody {
 // 为真时在场（与 Go 侧 omitempty 同形）；agreementEffectiveEndsAt 在正文在场时也可缺，协议区间无上界是合法声明。
 // 方向不在这里：领域恒为 BUY、库上不成列，后端刻意不透，前端转写一个常量等于为同一件事立第二个口径。
 export interface SupplierAgreementRecord {
+  profile?: import('./agreement-management').AgreementProfile;
+  events?: import('./agreement-management').AgreementEvent[];
+  submitter?: string;
+  approver?: string;
+  publisher?: string;
+  submittedAt?: string;
+  approvedAt?: string;
   objectId: string;
   version: string;
   scope: string;

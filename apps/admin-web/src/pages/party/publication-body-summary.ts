@@ -1,3 +1,4 @@
+import {serviceNames,attachmentLabels} from './agreement-management';
 // 发布前给人读的「正文要点」（票 party-commercial-uiux/19）。
 //
 // 「将要发布」卡（publication-summary.ts）只复述版本信息；正文各册形状不同，格子又多，发布不能撤回，人在按下去之前最该
@@ -130,14 +131,21 @@ function agreementFacts(payload: CommercialPublicationPayload, timeZone: string,
   const ownScope = body.scope !== payload.scope;
   const ownPeriod = body.effectiveStartsAt !== payload.effectiveStartsAt || body.effectiveEndsAt !== payload.effectiveEndsAt;
   return [
+    ...(body.profile?[
+      {label:'协议名称',value:body.profile.name},
+      {label:'外部合同号',value:body.profile.contractNumber||'未填写'},
+      {label:'采购服务',value:serviceNames(body.profile.services)},
+      {label:'到期提醒',value:body.effectiveEndsAt?'提前 '+body.profile.reminderDays+' 天':'长期有效'},
+      ...(body.profile.documents??[]).map(d=>({label:attachmentLabels[d.kind],value:[d.fileName,d.libraryIndex,d.sha256].join(' · ')})),
+    ]:[]),
     { label: '供应商', value: partyWithId(names, body.supplier) },
     { label: '公司主体', value: partyWithId(names, body.legalEntity) },
     // 批准与发布前要看清是随价卡调价还是锁定某一版：锁定的那一版收尾后，这份协议之下的采购评价就选不到卡。
     { label: '采购价格表', value: [body.purchasePlan, ...(body.additionalPurchasePlans ?? [])].map((plan) => purchasePlanPinText(plan)).join('、') },
     ...(ownScope ? [{ label: '算成本用的适用范围', value: nameWithId(names.scopes, body.scope) }] : []),
     ...(ownPeriod ? [{ label: '委托运输时认的有效期', value: range(body.effectiveStartsAt, body.effectiveEndsAt, timeZone) }] : []),
-    { label: '怎么收费', value: chargeConditionsText(body.chargeConditions) },
-    { label: '出了事怎么赔', value: supplierLiabilityLines(body.liability, names.references).join('。') || '没有约定' },
+    { label: body.profile?'计费条件':'怎么收费', value: chargeConditionsText(body.chargeConditions) },
+    { label: body.profile?'责任与索赔条款':'出了事怎么赔', value: supplierLiabilityLines(body.liability, names.references).join('。') || '未约定' },
   ];
 }
 

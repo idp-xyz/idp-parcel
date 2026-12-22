@@ -1,4 +1,13 @@
 echo "== 商业权威发布（party-commercial：发布批正文）与消费方解析键登记 =="
+# 注册号类型目录（票 legal-entity-profile/01、product-strategy-boundary/03）：身份层显式采用 CN、SG 两份
+# 参考配置（ADR-0147），资料层各一类合成类型，另一类登记后停用。
+# 排在参与方身份之前：责任法人身份登记按注册国家 / 地区在这份目录里判号（ADR-0145 决定一）。
+"$BIN/parcel-commercial" register-registration-number-types \
+  -input "$SEEDS/commercial/register-registration-number-types.json"
+# 参与方身份四册（票 admin-remainder-mechanism-batch/01）：SYN-LE-01 与 SYN-ACCOUNT-01
+# 在此获得身份册登记，与下面发布批里的同名引用同指一物。停用批单独一笔，让法人页
+# 与参与方页的身份状态三格（已登记/已生效/已停用）都有真实例可显。
+"$BIN/parcel-commercial" register-parties -input "$SEEDS/commercial/register-parties.json"
 "$BIN/parcel-commercial" publish -input "$SEEDS/commercial/publish-batch.json"
 # 解析键属消费方（parcel-shipment）的实例半边，与上一行的商业权威发布不是同一件事，
 # 只因同一个 CLI 承两个入口才挨在一起。键上要结算依据、因而也要客户合同——结算政策按
@@ -19,15 +28,6 @@ echo "== 商业权威发布（party-commercial：发布批正文）与消费方�
 # 期限答 7 天、材料行继承产品版的 POD（决定二）；账户 01 的合同层零候选，回落产品版，答复与没有合同版时相同。
 "$BIN/parcel-commercial" register-resolution-key \
   -input "$SEEDS/commercial/resolution-key-syn-account-02.json"
-# 注册号类型目录（票 legal-entity-profile/01、product-strategy-boundary/03）：身份层显式采用 CN、SG 两份
-# 参考配置（ADR-0147），资料层各一类合成类型，另一类登记后停用。
-# 排在参与方身份之前：责任法人身份登记按注册国家 / 地区在这份目录里判号（ADR-0145 决定一）。
-"$BIN/parcel-commercial" register-registration-number-types \
-  -input "$SEEDS/commercial/register-registration-number-types.json"
-# 参与方身份四册（票 admin-remainder-mechanism-batch/01）：SYN-LE-01 与 SYN-ACCOUNT-01
-# 在此获得身份册登记，与上面发布批里的同名引用同指一物。停用批单独一笔，让法人页
-# 与参与方页的身份状态三格（已登记/已生效/已停用）都有真实例可显。
-"$BIN/parcel-commercial" register-parties -input "$SEEDS/commercial/register-parties.json"
 # 授权交付关系（PAR-NET-17，ADR-0212 决定一）：一个合成交付方替 SYN-ACCOUNT-01 向节点送站，范围只收到客户账户、不收到节点。
 # 排在参与方身份之后：关系的相对方要是 SYN-ACCOUNT-01 所属的参与方，登记用例对着上一行登的账户判。演示租户的合成取值，
 # 证据记 S；不登时本租户的送站交接确认答未配置。

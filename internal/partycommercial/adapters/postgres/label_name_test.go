@@ -17,7 +17,7 @@ func TestLabelNameWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	catalogue, _, _ := newCatalogue(t)
 	ctx := t.Context()
 	tenant := pcTenant(t, "tenant-1")
-	if _, err := catalogue.SaveScopeName(ctx, tenant, "scope-1", "华南"); !errors.Is(err, bentopg.ErrTransactionRequired) {
+	if _, err := catalogue.SaveScopeName(ctx, tenant, "scope-1", "华南", "SYN"); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务登范围叫法：%v", err)
 	}
 	if _, err := catalogue.SaveDisplayName(ctx, tenant, "product-1", "v1", "标快"); !errors.Is(err, bentopg.ErrTransactionRequired) {
@@ -46,7 +46,7 @@ func TestLabelNamesSaveOnceAndKeepTheFirstWording(t *testing.T) {
 
 	scope := func(name string) ports.LabelSaveOutcome {
 		return save(func(txCtx context.Context) (ports.LabelSaveOutcome, error) {
-			return catalogue.SaveScopeName(txCtx, tenant, "scope-1", name)
+			return catalogue.SaveScopeName(txCtx, tenant, "scope-1", name, "SYN")
 		})
 	}
 	if got := scope("华南"); got != ports.LabelSaved {

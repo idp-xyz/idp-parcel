@@ -14,6 +14,8 @@ var ErrInvalidSupplierAgreement = errors.New("party commercial: invalid supplier
 // 的协议与履约条件快照，settlement-accounting 形成供应商预期成本、账单匹配和审核
 // 应付。把这些挡在外面，才不会让一个商业版本看起来拥有在它之下实际发生的事。
 type SupplierAgreement struct {
+	profile       *AgreementProfile
+	eligibility   *SupplierEligibility
 	version       CommercialVersion
 	supplier      PartyID
 	legalEntity   LegalEntityReference
@@ -217,6 +219,12 @@ func sameVersionKey(version CommercialVersion, tenant TenantID, kind CommercialO
 	return version.tenant == tenant && version.kind == kind && version.objectID == objectID && version.version == label
 }
 
+// WithEligibility 供读取业务依据时装入本次查询取得的关系有效期，不改变已签协议。
+func (a SupplierAgreement) WithEligibility(e SupplierEligibility) SupplierAgreement {
+	a.eligibility = &e
+	return a
+}
+
 // SupportsProcurementAt 回答一个新的采购决定能否依据本协议形成。批准生效与落在
 // 有效区间内两者都必需；终止自其自身时点起关闭后续使用；壳上的区间更正收窄区间，同起点退役关闭全部新的使用。
 func (agreement SupplierAgreement) SupportsProcurementAt(at time.Time) bool {
@@ -226,5 +234,5 @@ func (agreement SupplierAgreement) SupportsProcurementAt(at time.Time) bool {
 	if !agreement.terminatedAt.IsZero() && !at.Before(agreement.terminatedAt) {
 		return false
 	}
-	return agreement.effective.Contains(at)
+	return agreement.effective.Contains(at) && (agreement.eligibility == nil || agreement.eligibility.Check(at) == nil)
 }

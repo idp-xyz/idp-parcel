@@ -119,11 +119,12 @@ type CreditPolicyBodyPayload struct {
 // 两件事不冲突：那里是「谁来定摘要」，这里是「你批的是不是你看过的那份」。内容摘要只盖正文，适用范围、有效区间与指名引用另由
 // 壳摘要盖住，两个都带才算绑住了调用方看到的东西。必填：批准与发布是不可逆的推进，不留不带前置条件的路。
 type PublicationDraftReferencePayload struct {
-	Kind                string `json:"kind"`
-	ObjectID            string `json:"objectId"`
-	Version             string `json:"version"`
-	ExpectedDigest      string `json:"expectedDigest"`
-	ExpectedShellDigest string `json:"expectedShellDigest"`
+	ReturnReason        *string `json:"returnReason,omitempty"`
+	Kind                string  `json:"kind"`
+	ObjectID            string  `json:"objectId"`
+	Version             string  `json:"version"`
+	ExpectedDigest      string  `json:"expectedDigest"`
+	ExpectedShellDigest string  `json:"expectedShellDigest"`
 }
 
 // DecodeCommercialPublicationPayload 只做结构解码：JSON 合法、键都认识。字段值对不对留给 Publication 那一步的
@@ -273,14 +274,21 @@ func (payload PublicationDraftReferencePayload) ApproveCommand(
 	if err != nil {
 		return application.ApprovePublicationDraftCommand{}, err
 	}
+	if payload.ReturnReason != nil && (kind != domain.SupplierAgreementObject || strings.TrimSpace(*payload.ReturnReason) == "" || len(*payload.ReturnReason) > 1200) {
+		return application.ApprovePublicationDraftCommand{}, fmt.Errorf("%w: 退回供应商协议必须填写原因", ErrMalformedRequest)
+	}
 	return application.ApprovePublicationDraftCommand{
-		Tenant: tenant, Kind: kind, ObjectID: objectID, Version: version, Approver: approver,
+		ReturnReason: payload.ReturnReason,
+		Tenant:       tenant, Kind: kind, ObjectID: objectID, Version: version, Approver: approver,
 		ExpectedDigest: payload.ExpectedDigest, ExpectedShellDigest: payload.ExpectedShellDigest,
 	}, nil
 }
 
 // PublishCommand 把载体引用连同信封给的租户翻成发布命令。发布不记谁按的键（批准者已在载体上），所以只要租户。
 func (payload PublicationDraftReferencePayload) PublishCommand(tenant domain.TenantID) (application.PublishPublicationDraftCommand, error) {
+	if payload.ReturnReason != nil {
+		return application.PublishPublicationDraftCommand{}, fmt.Errorf("%w: 发布不能带退回原因", ErrMalformedRequest)
+	}
 	if tenant.String() == "" {
 		return application.PublishPublicationDraftCommand{}, ErrOperatorIdentityMissing
 	}
