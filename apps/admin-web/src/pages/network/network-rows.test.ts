@@ -64,6 +64,6 @@ test('服务日历的内容格', () => {
     { label: '派送时长', value: '540 分钟（9 小时）' },
     { label: '派送出车', value: '每天 09:00（备好不晚于它当天派，晚了排次日）' },
   ]);
-  deepEqual(calendarContentLines({ bufferMinutes: 0 }), [{ label: '衔接缓冲', value: '0 分钟' }]);
+  deepEqual(calendarContentLines({ bufferMinutes: 0 }), [{ label: '运输时长', value: '0 分钟' }]);
   deepEqual(calendarContentLines({}), []);
 });

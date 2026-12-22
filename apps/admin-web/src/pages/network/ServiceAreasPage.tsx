@@ -1,5 +1,5 @@
 import { useTabViewState } from '../../templates/workspace-view-state';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { moduleInfoById } from '../../navigation';
 import { useAddressKeyword, type WorkbenchColumn } from '../../templates';
@@ -24,6 +24,8 @@ import {
 } from './api';
 import { keywordPlaceholders, problemNote, registrationFormHints, registrationSnapshotHints, registrationTitles } from './presentation';
 import { networkRegistrationForm, nextVersionValues } from './registration-forms';
+import { networkVersionNumbering } from './version-numbering';
+import { VersionHistorySection } from './VersionHistorySection';
 import { useNetworkFormChoices } from './use-network-choices';
 import { validityOf, versionWord } from './network-rows';
 import { placeLabel, type PlaceNameIndex } from './place-names';
@@ -116,7 +118,8 @@ function AreaDetail({
       }
       onClose={onClose}
     >
-      <p>下单时按收件地址落到哪个服务区域，决定这票货能不能走、由哪个网点派送。区域改过几次就有几版，逐版列出。</p>
+      <VersionHistorySection family="service-area" row={row} />
+      <p>下单时按收件地址落到哪个服务区域，决定这票货能不能走、由哪个网点派送。区域改过几次就有几版，登过的不覆盖；版本号由系统接着往下排。</p>
     </RecordDetailPanel>
   );
 }
@@ -124,7 +127,9 @@ function AreaDetail({
 // 与网络与网点页同一读口(family=service-area),同一种接法:检索词沿地址上的 ?q= 停稳后下推,翻页走游标(ADR-0144)。
 function ServiceAreasTable({ onNewVersion, onRegister }: { onRegister: () => void; onNewVersion?: (values: GuidedFormValues) => void }) {
   const [keyword, setKeyword] = useAddressKeyword();
-  const conditions = networkCatalogConditions('service-area', { q: useSettledKeyword(keyword) });
+  // 默认只列没截止的版本，旧版勾「含已截止的旧版」才列（同网络与网点页）。
+  const [includeEnded, setIncludeEnded] = useTabViewState<boolean>('ServiceAreasTable.includeEnded', false);
+  const conditions = networkCatalogConditions('service-area', { q: useSettledKeyword(keyword), filters: includeEnded ? {} : { ended: ['false'] } });
   const { answer, pagination, retry } = useCatalogueCursor('network', conditions, listNetworkCatalog, 'listNetworkCatalog');
   const areas = answer?.kind === 'outcome' ? answer.body.versions : [];
   const mayWrite = useMayWriteRegistry();
@@ -134,6 +139,12 @@ function ServiceAreasTable({ onNewVersion, onRegister }: { onRegister: () => voi
     <RouteWorkbench<NetworkVersionRecord>
       title={info.title}
       subtitle="每个服务区域覆盖哪个国家、哪些邮编段，由哪些网点揽收和派送。"
+      extraFilters={
+        <label className="flex items-center gap-1 type-body text-idpxyz-text">
+          <input type="checkbox" checked={includeEnded} onChange={(event) => setIncludeEnded(event.target.checked)} />
+          含已截止的旧版
+        </label>
+      }
       answered={answer?.kind === 'outcome'}
       rows={areas}
       rowKey={(row) => `${row.code}@${row.version}`}
@@ -149,7 +160,7 @@ function ServiceAreasTable({ onNewVersion, onRegister }: { onRegister: () => voi
           row={row}
           names={names}
           onClose={close}
-          onNewVersion={onNewVersion ? () => onNewVersion(nextVersionValues('service-area', row, areas)) : undefined}
+          onNewVersion={onNewVersion ? () => onNewVersion(nextVersionValues('service-area', row)) : undefined}
         />
       )}
       onRefresh={retry}
@@ -168,13 +179,14 @@ function ServiceAreasTable({ onNewVersion, onRegister }: { onRegister: () => voi
 
 function ServiceAreaRegistration({ prefill }: { prefill?: GuidedFormValues }) {
   const choices = useNetworkFormChoices();
+  const form = useMemo(() => networkRegistrationForm('service-area', choices, networkVersionNumbering), [choices]);
   return (
     <RegistrationPanel
       moduleId="service-areas"
       title={registrationTitles['service-area']}
       endpoint={`POST ${networkRegistrationEndpoints['service-area']}`}
       snapshotHint={registrationFormHints['service-area']}
-      form={networkRegistrationForm('service-area', choices)}
+      form={form}
       snapshotFallback={registrationSnapshotHints['service-area']}
       prefill={prefill}
       submit={(snapshot) => registerNetworkCatalogVersion('service-area', snapshot)}

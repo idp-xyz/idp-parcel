@@ -7,6 +7,7 @@ import type { NetworkCatalogFamily, NetworkVersionRecord } from './api';
 import {
   codeChoicesOf,
   emptyNetworkFormChoices,
+  lineLegChoices,
   networkFormValuesOf,
   networkRegistrationForm,
   networkSnapshotOf,
@@ -119,7 +120,8 @@ test('租户验收走查登过的几份同样经表单装回原样', () => {
 test('种子与走查都没有的写法另造几份：唯一网点的线路、零分钟、邮编段、没解除的停运、自动改道门槛', () => {
   withNames(() => {
     roundTrip('line', { code: 'SYN-LINE-LM-ONLY', version: 1, effective_from: '2026-02-01T00:00:00Z', sole_node: 'SYN-NODE-SIN-LM', business_timezone: 'Asia/Singapore', applicable_scopes: ['NETWORK_SERVICE'], cost_bases: [{ segment_index: 0, kind: 'INTERNAL_POLICY', reference: 'SYN-PLAN-INT-01/v1' }] }, '唯一网点');
-    roundTrip('service-calendar', { target_kind: 'LINE', target_code: 'SYN-LINE-CN-SG-01', version: 3, cutoff_local_minute: 0, buffer_minutes: 0, effective_from: '2026-03-01T00:00:00+08:00', effective_to: '2026-09-01T00:00:00+08:00' }, '零点截单、零分钟缓冲');
+    roundTrip('service-calendar', { target_kind: 'NODE', target_code: 'SYN-NODE-SHA-HUB', version: 3, cutoff_local_minute: 0, processing_minutes: 0, effective_from: '2026-03-01T00:00:00+08:00', effective_to: '2026-09-01T00:00:00+08:00' }, '零点截单、零分钟处理');
+    roundTrip('service-calendar', { target_kind: 'CONNECTION', target_code: 'SYN-CONN-SHA-SZX', version: 2, buffer_minutes: 0, effective_from: '2026-03-01T00:00:00Z' }, '零分钟运输');
     roundTrip('service-area', { code: 'SYN-AREA-SH', version: 2, effective_from: '2026-04-01T00:00:00Z', coverage: { country: 'CN', postal_prefixes: ['200', '201'], origin_nodes: ['SYN-NODE-SHA-HUB'], destination_nodes: ['SYN-NODE-SHA-HUB', 'SYN-NODE-SHA-LM'] } }, '邮编段与两份名单');
     roundTrip('availability-adjustment', { code: 'SYN-ADJ-CLOSE-01', version: 1, target_kind: 'NODE', target_code: 'SYN-NODE-SHA-HUB', kind: 'CLOSURE', source: 'SYN-OPS-DESK', effective_at: '2026-08-01T00:00:00Z' }, '没解除的关闭');
     roundTrip('route-strategy', { code: 'SYN-RS-AUTO', version: 3, applicable_scopes: ['NETWORK_SERVICE'], freeze_form: 'REMAINING_SEGMENT_COUNT', freeze_remaining_segments: 0, auto_reroute_form: 'COST_IMPROVEMENT', auto_reroute_improvement_threshold_minor: 5000, comparison_currency: 'CNY', effective_from: '2026-06-01T00:00:00Z' }, '自动改道门槛');
@@ -170,21 +172,21 @@ test('选了采用参考配置，内容格与依据收起、不进报文；直�
   equal(direct.ok ? null : direct.errors.business_timezone, '请填写业务时区');
 });
 
-test('照这一版改出新版：内容照抄，版本号取读回里同一对象最大那版加一，生效起止与依据留空', () => {
+test('照这一版改出新版：内容照抄，版本号不预填（由系统排），生效起止与依据留空', () => {
   const lines: NetworkVersionRecord[] = [
     { code: 'SYN-LINE-1', version: 1, segments: ['SYN-CONN-A', 'SYN-CONN-B'], businessTimezone: 'Asia/Shanghai', applicableScopes: ['NETWORK_SERVICE'], effectiveFrom: '2026-01-01T00:00:00Z', effectiveTo: '2026-06-01T00:00:00Z', costBases: [{ segmentIndex: 1, kind: 'SUPPLIER_BUY_PLAN', reference: 'SYN-PLAN-1/v1' }], legPricingZones: [] },
     { code: 'SYN-LINE-1', version: 3, segments: ['SYN-CONN-A'], businessTimezone: 'Asia/Shanghai', applicableScopes: ['NETWORK_SERVICE'], effectiveFrom: '2026-06-01T00:00:00Z', costBases: [], legPricingZones: [] },
     { code: 'SYN-LINE-2', version: 9, effectiveFrom: '2026-01-01T00:00:00Z' },
   ];
-  const values = nextVersionValues('line', lines[0], lines);
-  equal(values.version, '4');
+  const values = nextVersionValues('line', lines[0]);
+  equal(values.version, undefined);
   equal(values.effective_from, undefined);
   equal(values.effective_to, undefined);
   equal(values.writing, undefined);
   deepEqual(values.segments, [{ connection: 'SYN-CONN-A' }, { connection: 'SYN-CONN-B' }]);
   deepEqual(values.cost_bases, [{ segment_index: '1', kind: 'SUPPLIER_BUY_PLAN', reference: 'SYN-PLAN-1/v1' }]);
   const form = networkRegistrationForm('line', emptyNetworkFormChoices);
-  const built = buildGuidedPayload(form, { ...initialGuidedValues(form.fields, values), effective_from: '2026-12-01T00:00:00Z' });
+  const built = buildGuidedPayload(form, { ...initialGuidedValues(form.fields, values), version: '4', effective_from: '2026-12-01T00:00:00Z' });
   deepEqual(built, {
     ok: true,
     payload: {
@@ -198,15 +200,62 @@ test('照这一版改出新版：内容照抄，版本号取读回里同一对�
     },
   });
 
-  const calendar = nextVersionValues('service-calendar', { targetKind: 'NODE', targetCode: 'SYN-NODE-1', version: 2, cutoffLocalMinute: 1080, deliveryMinutes: 0 }, []);
-  deepEqual(calendar, { target_kind: 'NODE', target_code: 'SYN-NODE-1', version: '3', cutoff_local_minute: '18:00', delivery_minutes: '0' });
+  const calendar = nextVersionValues('service-calendar', { targetKind: 'NODE', targetCode: 'SYN-NODE-1', version: 2, cutoffLocalMinute: 1080, deliveryMinutes: 0 });
+  deepEqual(calendar, { target_kind: 'NODE', target_code: 'SYN-NODE-1', cutoff_local_minute: '18:00', delivery_minutes: '0' });
 
-  const adjustment = nextVersionValues('availability-adjustment', { code: 'SYN-ADJ-1', version: 1, targetKind: 'CONNECTION', targetCode: 'SYN-CONN-A', kind: 'SUSPENSION', source: 'SYN-DESK', effectiveAt: '2026-07-15T00:00:00Z' }, []);
+  const adjustment = nextVersionValues('availability-adjustment', { code: 'SYN-ADJ-1', version: 1, targetKind: 'CONNECTION', targetCode: 'SYN-CONN-A', kind: 'SUSPENSION', source: 'SYN-DESK', effectiveAt: '2026-07-15T00:00:00Z' });
   equal(adjustment.effective_at, '2026-07-15T00:00:00Z');
-  equal(adjustment.version, '2');
+  equal(adjustment.version, undefined);
 
-  const area = nextVersionValues('service-area', { code: 'SYN-AREA-1', version: 1, coverage: { country: 'CN', originNodes: ['SYN-NODE-1'] } }, []);
-  deepEqual(area, { code: 'SYN-AREA-1', version: '2', 'coverage.country': 'CN', 'coverage.origin_nodes': [{ node: 'SYN-NODE-1' }] });
+  const area = nextVersionValues('service-area', { code: 'SYN-AREA-1', version: 1, coverage: { country: 'CN', originNodes: ['SYN-NODE-1'] } });
+  deepEqual(area, { code: 'SYN-AREA-1', 'coverage.country': 'CN', 'coverage.origin_nodes': [{ node: 'SYN-NODE-1' }] });
+});
+
+test('服务日历的格按适用对象分：运输连接只交运输时长且必填，网点必填处理时长、不交运输时长；不给线路登', () => {
+  const form = networkRegistrationForm('service-calendar', emptyNetworkFormChoices);
+  const kinds = form.fields.find((field) => field.path === 'target_kind')?.options?.map((option) => option.value);
+  deepEqual(kinds, ['NODE', 'CONNECTION']);
+  const base = { ...initialGuidedValues(form.fields), version: '1', effective_from: '2026-12-01T00:00:00Z' };
+  // 运输时长登进了派送时长那一格：那一格在运输连接上不摆，不进报文；运输时长没填就交不出去。
+  const misfiled = buildGuidedPayload(form, { ...base, target_kind: 'CONNECTION', target_code: 'SYN-CONN-A', delivery_minutes: '1440' });
+  equal(misfiled.ok ? null : misfiled.errors.buffer_minutes, '请填写运输时长（分钟）');
+  const connection = buildGuidedPayload(form, { ...base, target_kind: 'CONNECTION', target_code: 'SYN-CONN-A', delivery_minutes: '1440', buffer_minutes: '1440' });
+  deepEqual(connection, { ok: true, payload: { target_kind: 'CONNECTION', target_code: 'SYN-CONN-A', version: 1, effective_from: '2026-12-01T00:00:00Z', buffer_minutes: 1440 } });
+  const node = buildGuidedPayload(form, { ...base, target_kind: 'NODE', target_code: 'SYN-NODE-1', buffer_minutes: '60', delivery_minutes: '540' });
+  equal(node.ok ? null : node.errors.processing_minutes, '请填写处理时长（分钟）');
+  const nodeFilled = buildGuidedPayload(form, { ...base, target_kind: 'NODE', target_code: 'SYN-NODE-1', buffer_minutes: '60', processing_minutes: '240' });
+  deepEqual(nodeFilled, { ok: true, payload: { target_kind: 'NODE', target_code: 'SYN-NODE-1', version: 1, effective_from: '2026-12-01T00:00:00Z', processing_minutes: 240 } });
+});
+
+test('线路各段的候选：每条运输连接一段、按名称说从哪到哪，之后是交付段；只派送的线路只有交付段', () => {
+  const choices = { connections: [{ value: 'SYN-CONN-A', label: '深圳口岸站 → 洛杉矶枢纽' }] };
+  deepEqual(lineLegChoices({ segments: [{ connection: 'SYN-CONN-A' }, { connection: 'SYN-CONN-B' }, { connection: ' ' }] }, choices), [
+    { value: '0', label: '第 1 段：深圳口岸站 → 洛杉矶枢纽' },
+    { value: '1', label: '第 2 段：SYN-CONN-B' },
+    { value: '2', label: '第 3 段：末端派送（交付段）' },
+  ]);
+  deepEqual(lineLegChoices({ sole_node: 'SYN-NODE-LM' }, choices), [{ value: '0', label: '第 1 段：末端派送（交付段）' }]);
+  deepEqual(lineLegChoices({}, choices), []);
+});
+
+test('给了排号读口，版本号一格由系统排：按编码（日历按适用对象）问，对象没填齐不问', async () => {
+  const asked: unknown[] = [];
+  const numbering = async (family: NetworkCatalogFamily, subject: { code: string; targetKind?: string }) => {
+    asked.push([family, subject]);
+    return { next: '3', taken: 2 };
+  };
+  const calendar = networkRegistrationForm('service-calendar', emptyNetworkFormChoices, numbering).fields.find((field) => field.path === 'version');
+  equal(calendar?.numbering?.keyOf({ target_code: 'SYN-CONN-A' }), null);
+  const key = calendar?.numbering?.keyOf({ target_kind: 'CONNECTION', target_code: ' SYN-CONN-A ' }) ?? '';
+  deepEqual(await calendar?.numbering?.read(key), { next: '3', taken: 2 });
+  const node = networkRegistrationForm('node', emptyNetworkFormChoices, numbering).fields.find((field) => field.path === 'version');
+  equal(node?.numbering?.keyOf({ code: '' }), null);
+  await node?.numbering?.read(node.numbering.keyOf({ code: 'SYN-NODE-1' }) ?? '');
+  deepEqual(asked, [
+    ['service-calendar', { code: 'SYN-CONN-A', targetKind: 'CONNECTION' }],
+    ['node', { code: 'SYN-NODE-1' }],
+  ]);
+  equal(networkRegistrationForm('node', emptyNetworkFormChoices).fields.find((field) => field.path === 'version')?.numbering, undefined);
 });
 
 test('挑选候选：同一编码只留最新那版的叫法；价卡方案按方向分、同一方案版本只留一项', () => {

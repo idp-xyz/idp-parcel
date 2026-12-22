@@ -345,8 +345,8 @@ function RegistrationForm({
                 values={values}
                 errors={fieldErrors}
                 companion={fieldCompanion}
-                onChange={(path, next) => {
-                  setTouched(true);
+                onChange={(path, next, system) => {
+                  if (!system) setTouched(true);
                   setValues((current) => guidedValuesAfterChange(form.fields, current, path, next));
                 }}
               />

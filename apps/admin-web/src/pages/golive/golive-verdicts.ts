@@ -72,7 +72,10 @@ export function nodesInUse(lines: readonly NetworkVersionRecord[], connections: 
   return unique(nodes);
 }
 
-/** 在用线路经过的每个网点都有此刻在用的服务日历：路线规划按网点日历排截单、处理与派送，缺一个网点那条线就排不出时刻。 */
+/**
+ * 在用线路经过的每个网点都有此刻在用、登了处理时长的服务日历：路线规划按网点日历排截单、处理与派送，缺一个网点（或那一版没登
+ * 处理时长）那条线就排不出时刻。
+ */
 export function nodeCalendarVerdict(
   lines: readonly NetworkVersionRecord[],
   connections: readonly NetworkVersionRecord[],
@@ -84,7 +87,35 @@ export function nodeCalendarVerdict(
     (row) => row.targetCode,
     now,
   );
-  return everyCovered(nodesInUse(lines, connections, now), (node) => (covered.has(node) ? null : node), '个在用线路经过的网点', '暂无在用的线路');
+  return everyCovered(
+    nodesInUse(lines, connections, now),
+    (node) => (covered.get(node)?.processingMinutes !== undefined ? null : node),
+    '个在用线路经过的网点',
+    '暂无在用的线路',
+  );
+}
+
+/**
+ * 在用线路经过的每条运输连接都有此刻在用、登了运输时长的服务日历：路线规划按它排这一段的到达时刻，缺一条，经它的线路就排不出
+ * 路线（不按零分钟补）。在用线路都不经运输连接时没有可缺的。
+ */
+export function connectionTravelVerdict(lines: readonly NetworkVersionRecord[], calendars: readonly NetworkVersionRecord[], now: Date): CheckVerdict {
+  const liveLines = [...inForceByKey(lines, (row) => row.code, now).values()];
+  if (liveLines.length === 0) return { met: false, fact: '暂无在用的线路' };
+  const timed = inForceByKey(
+    calendars.filter((row) => row.targetKind === 'CONNECTION'),
+    (row) => row.targetCode,
+    now,
+  );
+  const used = unique(liveLines.flatMap((line) => line.segments ?? []));
+  if (used.length === 0) return { met: true, fact: '在用线路都不经运输连接' };
+  return everyCovered(used, (code) => (timed.get(code)?.bufferMinutes !== undefined ? null : code), '条在用线路经过的运输连接', '暂无在用的线路');
+}
+
+/** 这本册此刻在用的有几个：同一编码只数此刻在用的那一版，截止了的旧版与还没生效的不算。 */
+export function inForceCountVerdict(rows: readonly NetworkVersionRecord[], unit: string, now: Date): CheckVerdict {
+  const live = inForceByKey(rows, (row) => row.code, now);
+  return live.size > 0 ? { met: true, fact: `在用 ${live.size} ${unit}` } : { met: false, fact: '暂无在用的' };
 }
 
 /** 每条在用线路的各段都挂了成本依据：缺一段，路线规划就停在候选成本未齐，选不出线路。段号从 1 数给人看。 */

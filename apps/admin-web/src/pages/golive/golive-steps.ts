@@ -1,6 +1,6 @@
 import type { QueueAnswer as TodoAnswer } from '../my-work/work-queues';
 import type { CataloguePage } from '../catalogue-query';
-import type { NetworkCatalogFamily } from '../network/api';
+import type { NetworkCatalogFamily, NetworkVersionRecord } from '../network/api';
 import type { SettlementParameterRow } from '../settlement/parameters';
 import { approvalRulesHash } from '../operator-access/approval-address';
 import { checkGuidance } from './golive-guidance';
@@ -23,6 +23,8 @@ import {
   inUseCountVerdict,
   ledgerBookVerdict,
   lineCostBasisVerdict,
+  connectionTravelVerdict,
+  inForceCountVerdict,
   nodeCalendarVerdict,
   nodeZoneVerdict,
   operatingConversionVerdict,
@@ -314,10 +316,17 @@ function networkFamily(family: NetworkCatalogFamily) {
   });
 }
 
+const networkNodes = networkFamily('node');
 const networkLines = networkFamily('line');
 const networkConnections = networkFamily('connection');
+const serviceAreas = networkFamily('service-area');
 const serviceCalendars = networkFamily('service-calendar');
 const routeStrategies = networkFamily('route-strategy');
+
+// 「至少一个」数的是此刻在用的：同一编码几版只算一个，截止了的旧版不算——数版本行会把改过三次的一个网点数成三个。
+function inForceCheck(label: string, page: string, rows: () => Promise<Collected<NetworkVersionRecord>>, unit: string): GoLiveCheck {
+  return { label, page, judge: async () => fromAll([await rows()] as const, ([all]) => inForceCountVerdict(all, unit, new Date())) };
+}
 
 const routeStrategyCheck: GoLiveCheck = {
   label: '每个适用范围都能取到唯一一份生效的路线策略',
@@ -327,12 +336,19 @@ const routeStrategyCheck: GoLiveCheck = {
 };
 
 const nodeCalendarCheck: GoLiveCheck = {
-  label: '在用线路经过的每个网点都已登记服务日历',
+  label: '在用线路经过的每个网点都已登记服务日历（含处理时长）',
   page: 'network-catalog',
   judge: async () =>
     fromAll(await Promise.all([networkLines(), networkConnections(), serviceCalendars()]), ([lines, connections, calendars]) =>
       nodeCalendarVerdict(lines, connections, calendars, new Date()),
     ),
+};
+
+const connectionTravelCheck: GoLiveCheck = {
+  label: '在用线路经过的每条运输连接都已登记运输时长',
+  page: 'network-catalog',
+  judge: async () =>
+    fromAll(await Promise.all([networkLines(), serviceCalendars()]), ([lines, calendars]) => connectionTravelVerdict(lines, calendars, new Date())),
 };
 
 const lineCostBasisCheck: GoLiveCheck = {
@@ -999,26 +1015,16 @@ const steps: GoLiveStep[] = [
     goal: '搭建运输网络，使每个包裹都能规划出路线与时刻。',
     owner: '业务配置员',
     pages: ['network-catalog', 'service-areas'],
-    checks: (
-      [
-        ['node', '至少一个网点', 'network-catalog'],
-        ['connection', '至少一条运输连接', 'network-catalog'],
-        ['line', '至少一条线路', 'network-catalog'],
-        ['service-area', '至少一个服务区域', 'service-areas'],
-      ] as const
-    )
-      .map(([family, label, page]) =>
-        check({
-          label,
-          page,
-          load: async () => {
-            const api = await import('../network/api');
-            return api.listNetworkCatalog(api.networkCatalogConditions(family, firstPage));
-          },
-          judge: (body) => atLeastOne(body.versions, body.page, '条'),
-        }),
-      )
-      .concat([routeStrategyCheck, nodeCalendarCheck, lineCostBasisCheck]),
+    checks: [
+      inForceCheck('至少一个在用的网点', 'network-catalog', networkNodes, '个'),
+      inForceCheck('至少一条在用的运输连接', 'network-catalog', networkConnections, '条'),
+      inForceCheck('至少一条在用的线路', 'network-catalog', networkLines, '条'),
+      inForceCheck('至少一个在用的服务区域', 'service-areas', serviceAreas, '个'),
+      routeStrategyCheck,
+      nodeCalendarCheck,
+      connectionTravelCheck,
+      lineCostBasisCheck,
+    ],
   },
   {
     number: 8,

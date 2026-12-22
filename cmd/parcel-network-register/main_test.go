@@ -399,7 +399,7 @@ func TestExecuteRoutesEachKindToItsRegisterMethod(t *testing.T) {
 		kindServiceArea: `{"tenant_id":"SYN-TENANT-1","code":"SYN-AREA-DE","version":1,
 			"effective_from":"2026-08-20T12:00:00Z"}`,
 		kindServiceCalendar: `{"tenant_id":"SYN-TENANT-1","target_kind":"NODE",
-			"target_code":"SYN-NODE-A","version":1,"effective_from":"2026-08-20T12:00:00Z"}`,
+			"target_code":"SYN-NODE-A","version":1,"processing_minutes":240,"effective_from":"2026-08-20T12:00:00Z"}`,
 		kindAvailabilityAdjustment: `{"tenant_id":"SYN-TENANT-1","code":"SYN-ADJ-1","version":1,
 			"target_kind":"LINE","target_code":"SYN-LINE-EU","kind":"SUSPENSION",
 			"source":"SYN-NET-OPS/EVT-1","effective_at":"2026-08-20T12:00:00Z"}`,

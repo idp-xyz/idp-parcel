@@ -3,9 +3,32 @@ import { useLookup } from '../../query/answers';
 import { listPortsPaths, registryConditions } from '../customs/api';
 import { everyPage } from '../customs/every-page';
 import { listNetworkCatalog, networkCatalogConditions } from './api';
-import { placeNameIndexOf, type NamedVersion, type PlaceNameIndex } from './place-names';
+import { connectionEndsIndexOf, placeNameIndexOf, type ConnectionEndsIndex, type NamedVersion, type PlaceNameIndex } from './place-names';
 
 const emptyIndex: PlaceNameIndex = new Map();
+const emptyEnds: ConnectionEndsIndex = new Map();
+
+type ConnectionVersion = { code: string; from?: string; to?: string; fromNode?: string; toNode?: string };
+
+async function loadConnectionVersions(): Promise<ConnectionVersion[] | null> {
+  const versions: ConnectionVersion[] = [];
+  let after: string | null = null;
+  do {
+    const answer = await listNetworkCatalog(networkCatalogConditions('connection'), after);
+    if (answer.kind !== 'outcome') return null;
+    for (const record of answer.body.versions) {
+      if (record.code) versions.push({ code: record.code, from: record.effectiveFrom, to: record.effectiveTo, fromNode: record.fromNode, toNode: record.toNode });
+    }
+    after = answer.body.page.next;
+  } while (after !== null);
+  return versions;
+}
+
+/** 运输连接两端的索引（此刻生效那一版）；读不回是空索引，页面照旧显编码。 */
+export function useConnectionEnds(): ConnectionEndsIndex {
+  const versions = useLookup(['network', 'connection-versions'], loadConnectionVersions);
+  return useMemo(() => (versions ? connectionEndsIndexOf(versions, new Date()) : emptyEnds), [versions]);
+}
 
 async function loadNodeVersions(): Promise<NamedVersion[] | null> {
   const versions: NamedVersion[] = [];

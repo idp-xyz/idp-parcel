@@ -34,19 +34,29 @@ import {
 } from './presentation';
 import { networkRegistrationForm, networkSnapshotOf, nextVersionValues, type NetworkFormChoices } from './registration-forms';
 import { useNetworkFormChoices } from './use-network-choices';
-import { adjustmentWindowOf, calendarContentLines, timeZoneLabel, validityOf, versionWord } from './network-rows';
-import { placeLabel, placePairLabel, type PlaceNameIndex } from './place-names';
-import { usePlaceNames } from './use-place-names';
+import { adjustmentWindowOf, calendarContentLines, calendarSummaryOf, timeZoneLabel, validityOf, versionWord } from './network-rows';
+import { connectionLabel, lineRouteLabel, placeLabel, placePairLabel, type ConnectionEndsIndex, type PlaceNameIndex } from './place-names';
+import { useConnectionEnds, usePlaceNames } from './use-place-names';
 import { LineLegsSection } from './LineLegsSection';
+import { VersionHistorySection } from './VersionHistorySection';
+import { networkVersionNumbering } from './version-numbering';
 import { RecordDetailPanel, RouteWorkbench, SectionTabs, techRows, type DetailFact, type RowStatus } from './route-workbench';
 
 const info = moduleInfoById['network-catalog'];
 
 // 工作台形态：各族一本册，签在工具条里切；行首放运营认的对象（网点 / 连接 / 线路的编码，同一对象几版逐版列出），状态胶囊是
 // 此刻在不在期（network-rows 的 validityOf，呈现判断不是选版）。版本号、时区原名与各种原码进右栏「技术详情」。
-// 读面有的上列，读面没有的不上列（MCP-3 裁决总则）：网点名称、日历正文今天读面不带，不发明。
+// 读面有的上列，读面没有的不上列（MCP-3 裁决总则）。运输连接与线路按两端网点的名称说「从哪到哪」，编码在技术详情里。
+// 默认只列没截止的版本（在用的与将生效的）：同一对象改过几次，旧版摊满列表会让人分不清哪一版在用；旧版在详情的「历次版本」里，
+// 或勾「含已截止的旧版」整本列出。
 // 检索词沿地址上的 ?q= 停稳后下推到读口（ADR-0144），翻页走游标；不在答回来的那一页上再筛——截断之后再筛，答出的「没有」可能是假的。
 type Row = NetworkVersionRecord & { key: string };
+
+/** 页面说地名要用的两份索引：网点名称，与运输连接的两端。 */
+interface Places {
+  names: PlaceNameIndex;
+  ends: ConnectionEndsIndex;
+}
 
 const mono = (value: string) => <span className="truncate font-mono type-body">{value}</span>;
 
@@ -60,19 +70,21 @@ function statusOf(family: NetworkCatalogFamily, row: Row): RowStatus | undefined
 
 /**
  * 行首的字：网点行显这一版自己登的名称（名称是版本内容，旧版没登就显编码，不拿新版的名称顶）；日历与停运的行首是它适用的
- * 对象，对象是网点时按此刻生效那一版查名；其余显编码。编码都在右栏技术详情里。
+ * 对象，网点按此刻生效那一版查名，运输连接说「A → B」；其余显编码。编码都在右栏技术详情里。
  */
-function identityText(row: Row, family: NetworkCatalogFamily, names: PlaceNameIndex): string {
+function identityText(row: Row, family: NetworkCatalogFamily, places: Places): string {
   if (family === 'node') return row.displayName ?? row.code ?? '—';
   if (family === 'service-calendar' || family === 'availability-adjustment') {
-    return row.targetKind === 'NODE' ? placeLabel(names, row.targetCode) : (row.targetCode ?? '—');
+    if (row.targetKind === 'NODE') return placeLabel(places.names, row.targetCode);
+    if (row.targetKind === 'CONNECTION') return connectionLabel(places.names, places.ends, row.targetCode);
+    return row.targetCode ?? '—';
   }
   return row.code ?? '—';
 }
 
 /** 行首格：对象在上，第几版（或对象类别）在下。 */
-function identityCell(row: Row, family: NetworkCatalogFamily, names: PlaceNameIndex) {
-  const code = identityText(row, family, names);
+function identityCell(row: Row, family: NetworkCatalogFamily, places: Places) {
+  const code = identityText(row, family, places);
   const second =
     family === 'service-calendar'
       ? `${row.targetKind ? labelFor(row.targetKind) : ''} · ${versionWord(row.version)}`
@@ -105,8 +117,9 @@ const identityHeaders: Record<NetworkCatalogFamily, string> = {
 const periodText = (row: Row) => (row.effectiveFrom ? formatRange(row.effectiveFrom, row.effectiveTo) : '—');
 const scopesText = (row: Row) => (row.applicableScopes?.length ? row.applicableScopes.map((scope) => labelFor(scope)).join('、') : '—');
 
-function columnsOf(family: NetworkCatalogFamily, names: PlaceNameIndex): WorkbenchColumn<Row>[] {
-  const identity: WorkbenchColumn<Row> = { key: 'code', header: identityHeaders[family], sortKey: 'code', render: (row) => identityCell(row, family, names) };
+function columnsOf(family: NetworkCatalogFamily, places: Places): WorkbenchColumn<Row>[] {
+  const { names } = places;
+  const identity: WorkbenchColumn<Row> = { key: 'code', header: identityHeaders[family], sortKey: 'code', render: (row) => identityCell(row, family, places) };
   const status: WorkbenchColumn<Row> = {
     key: 'status',
     header: '状态',
@@ -122,12 +135,12 @@ function columnsOf(family: NetworkCatalogFamily, names: PlaceNameIndex): Workben
     hideWhenDetailOpen: true,
     render: (row) => <span title={row.businessTimezone}>{timeZoneLabel(row.businessTimezone)}</span>,
   };
-  const scope: WorkbenchColumn<Row> = { key: 'scope', header: '适用服务', render: (row) => scopesText(row) };
+  const scope: WorkbenchColumn<Row> = { key: 'scope', header: '适用服务', hideWhenDetailOpen: family === 'line', render: (row) => scopesText(row) };
   switch (family) {
     case 'connection':
       return [identity, { key: 'endpoints', header: '从 → 到', render: (row) => placePairLabel(names, row.fromNode, row.toNode) }, status, zone, period];
     case 'line':
-      return [identity, { key: 'segments', header: '途经的运输连接', render: (row) => lineRouteCell(row, names) }, status, scope, period];
+      return [identity, { key: 'segments', header: '走向', hideWhenDetailOpen: true, render: (row) => lineRouteCell(row, places) }, status, scope, period];
     case 'availability-adjustment':
       return [
         identity,
@@ -151,24 +164,25 @@ function columnsOf(family: NetworkCatalogFamily, names: PlaceNameIndex): Workben
         period,
       ];
     case 'service-calendar':
-      return [identity, status, period];
+      return [identity, { key: 'content', header: '截单与时长', render: (row) => calendarSummaryOf(row) }, status, period];
     default:
       return [identity, status, zone, period];
   }
 }
 
-/** 线路的走向：经运输连接的列出连接顺序；只有一个派送网点、不经连接的线路说出那个网点。 */
-function lineRouteCell(row: Row, names: PlaceNameIndex): ReactNode {
+/** 线路的走向：经运输连接的按经过的网点说「A → B → C」（连接编码悬停可见）；只有一个派送网点、不经连接的线路说出那个网点。 */
+function lineRouteCell(row: Row, places: Places): ReactNode {
   if (row.segments && row.segments.length > 0) {
-    return mono(row.segments.join(' → '));
+    return <span title={row.segments.join(' → ')}>{lineRouteLabel(places.names, places.ends, row.segments)}</span>;
   }
   if (row.soleNode) {
-    return <span>仅 {placeLabel(names, row.soleNode)}（不经运输连接）</span>;
+    return <span>仅 {placeLabel(places.names, row.soleNode)}（不经运输连接）</span>;
   }
   return mono('—');
 }
 
-function factsOf(family: NetworkCatalogFamily, row: Row, names: PlaceNameIndex): DetailFact[] {
+function factsOf(family: NetworkCatalogFamily, row: Row, places: Places): DetailFact[] {
+  const { names } = places;
   const period: DetailFact = { label: '有效期', value: <span className="font-mono">{periodText(row)}</span> };
   switch (family) {
     case 'connection':
@@ -180,7 +194,7 @@ function factsOf(family: NetworkCatalogFamily, row: Row, names: PlaceNameIndex):
       ];
     case 'line':
       return [
-        { label: '途经', value: lineRouteCell(row, names) },
+        { label: '走向', value: lineRouteCell(row, places) },
         { label: '适用服务', value: scopesText(row) },
         { label: '时区', value: timeZoneLabel(row.businessTimezone) },
         period,
@@ -218,20 +232,20 @@ function factsOf(family: NetworkCatalogFamily, row: Row, names: PlaceNameIndex):
 function NetworkDetail({
   family,
   row,
-  names,
+  places,
   onClose,
   onRefresh,
   onNewVersion,
 }: {
   family: NetworkCatalogFamily;
   row: Row;
-  names: PlaceNameIndex;
+  places: Places;
   onClose: () => void;
   onRefresh: () => void;
   /** 没有登记册写授予时不给，按钮不摆。 */
   onNewVersion?: () => void;
 }) {
-  const title = identityText(row, family, names);
+  const title = identityText(row, family, places);
   return (
     <RecordDetailPanel
       title={title}
@@ -239,12 +253,13 @@ function NetworkDetail({
       mono={title === (row.code ?? row.targetCode)}
       status={statusOf(family, row)}
       subtitle={`${familyLabels[family]} · ${versionWord(row.version)}`}
-      facts={factsOf(family, row, names)}
+      facts={factsOf(family, row, places)}
       technical={techRows([
         { label: '编码', value: row.code },
         { label: '对象编码', value: row.targetCode },
         { label: '出发网点编码', value: row.fromNode },
         { label: '到达网点编码', value: row.toNode },
+        { label: '运输连接编码', value: row.segments?.join(' → ') },
         { label: '版本号', value: String(row.version) },
         { label: '时区', value: row.businessTimezone },
         { label: '适用服务码', value: row.applicableScopes?.join('、') },
@@ -263,9 +278,12 @@ function NetworkDetail({
       }
       onClose={onClose}
     >
-      {family === 'line' ? <LineLegsSection row={row} onRegistered={onRefresh} /> : null}
+      {family === 'line' ? (
+        <LineLegsSection row={row} onRegistered={onRefresh} connectionLabel={(code) => connectionLabel(places.names, places.ends, code)} />
+      ) : null}
+      <VersionHistorySection family={family} row={row} />
       <p>
-        同一对象改过几次就有几版，逐版列出、不覆盖；要改就登一个更大的版本号，旧版到新版生效时自动截止。哪一版被路线规划用上，由定路线时的那一刻决定。
+        同一对象改过几次就有几版，登过的不覆盖；要改就点「照这一版改出新版」，版本号由系统接着往下排，旧版到新版生效时自动截止。哪一版被路线规划用上，由定路线时的那一刻决定。
       </p>
     </RecordDetailPanel>
   );
@@ -280,10 +298,13 @@ function rowOf(family: NetworkCatalogFamily, record: NetworkVersionRecord): Row 
 function NetworkCatalogTable({ onNewVersion, onRegister }: { onRegister: () => void; onNewVersion?: (family: NetworkCatalogFamily, values: GuidedFormValues) => void }) {
   const [familyId, setFamilyId] = useTabViewState<NetworkCatalogFamily>('NetworkCatalogTable.familyId', 'node');
   const [keyword, setKeyword] = useAddressKeyword();
-  const conditions = networkCatalogConditions(familyId, { q: useSettledKeyword(keyword) });
+  const [includeEnded, setIncludeEnded] = useTabViewState<boolean>('NetworkCatalogTable.includeEnded', false);
+  const conditions = networkCatalogConditions(familyId, { q: useSettledKeyword(keyword), filters: includeEnded ? {} : { ended: ['false'] } });
   const { answer, pagination, retry } = useCatalogueCursor('network', conditions, listNetworkCatalog, 'listNetworkCatalog');
   const mayWrite = useMayWriteRegistry();
   const names = usePlaceNames();
+  const ends = useConnectionEnds();
+  const places = useMemo(() => ({ names, ends }), [names, ends]);
   // 手上的答复认的是此刻这一问的条件签名(族在其中),答的一定是当前族,不会把上一族的行套进这一族的列。
   const rows = answer?.kind === 'outcome' ? answer.body.versions.map((record) => rowOf(familyId, record)) : [];
 
@@ -300,6 +321,12 @@ function NetworkCatalogTable({ onNewVersion, onRegister }: { onRegister: () => v
           onChange={setFamilyId}
         />
       }
+      extraFilters={
+        <label className="flex items-center gap-1 type-body text-idpxyz-text">
+          <input type="checkbox" checked={includeEnded} onChange={(event) => setIncludeEnded(event.target.checked)} />
+          {familyId === 'availability-adjustment' ? '含已解除的' : '含已截止的旧版'}
+        </label>
+      }
       answered={answer?.kind === 'outcome'}
       rows={rows}
       rowKey={(row) => row.key}
@@ -307,17 +334,17 @@ function NetworkCatalogTable({ onNewVersion, onRegister }: { onRegister: () => v
       searchCells={() => []}
       search={{ value: keyword, onChange: setKeyword, pushedDown: true }}
       searchPlaceholder={keywordPlaceholders[familyId]}
-      columns={columnsOf(familyId, names)}
+      columns={columnsOf(familyId, places)}
       sortAccessors={{ code: { value: (row) => row.code ?? row.targetCode } }}
       defaultSort={{ key: 'code', dir: 1 }}
       renderDetail={(row, close) => (
         <NetworkDetail
           family={familyId}
           row={row}
-          names={names}
+          places={places}
           onClose={close}
           onRefresh={retry}
-          onNewVersion={onNewVersion ? () => onNewVersion(familyId, nextVersionValues(familyId, row, rows)) : undefined}
+          onNewVersion={onNewVersion ? () => onNewVersion(familyId, nextVersionValues(familyId, row)) : undefined}
         />
       )}
       onRefresh={retry}
@@ -343,7 +370,7 @@ function registrationTargetsOf(choices: NetworkFormChoices): RegistrationTarget[
     title: registrationTitles[family],
     endpoint: `POST ${networkRegistrationEndpoints[family]}`,
     snapshotHint: registrationFormHints[family],
-    form: networkRegistrationForm(family, choices),
+    form: networkRegistrationForm(family, choices, networkVersionNumbering),
     snapshotFallback: registrationSnapshotHints[family],
     submit: (snapshot) => registerNetworkCatalogVersion(family, networkSnapshotOf(family, snapshot)),
     outcomeLabels: registrationOutcomeLabels,

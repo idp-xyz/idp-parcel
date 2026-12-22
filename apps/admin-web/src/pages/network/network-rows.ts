@@ -90,10 +90,38 @@ export function calendarContentLines(row: Pick<
   const lines: { label: string; value: string }[] = [];
   if (row.cutoffLocalMinute !== undefined) lines.push({ label: '截单', value: `${clockOf(row.cutoffLocalMinute)}（到达不早于它就排次日处理）` });
   if (row.processingMinutes !== undefined) lines.push({ label: '处理时长', value: durationOf(row.processingMinutes) });
-  if (row.bufferMinutes !== undefined) lines.push({ label: '衔接缓冲', value: durationOf(row.bufferMinutes) });
+  if (row.bufferMinutes !== undefined) lines.push({ label: '运输时长', value: durationOf(row.bufferMinutes) });
   if (row.deliveryMinutes !== undefined) lines.push({ label: '派送时长', value: durationOf(row.deliveryMinutes) });
   if (row.deliveryDepartureLocalMinute !== undefined) {
     lines.push({ label: '派送出车', value: `每天 ${clockOf(row.deliveryDepartureLocalMinute)}（备好不晚于它当天派，晚了排次日）` });
   }
   return lines;
+}
+
+/** 时长的短写法：整天写几天，整小时写几小时，其余写分钟。列表一格放得下。 */
+function shortDurationOf(minutes: number): string {
+  if (minutes > 0 && minutes % 1440 === 0) return `${minutes / 1440} 天`;
+  if (minutes > 0 && minutes % 60 === 0) return `${minutes / 60} 小时`;
+  return `${minutes} 分钟`;
+}
+
+/**
+ * 服务日历这一版的一句话，放在列表一格里：「截单 18:00 · 处理 4 小时 · 派送 9 小时（09:00 出车）」，连接是「运输 1 天」。
+ * 没登的格不说；都没登答「没登内容」。登错了格（连接上登了派送时长）照登的说出来，人一眼看得出不对。
+ */
+export function calendarSummaryOf(row: Pick<
+  NetworkVersionRecord,
+  'cutoffLocalMinute' | 'processingMinutes' | 'bufferMinutes' | 'deliveryMinutes' | 'deliveryDepartureLocalMinute'
+>): string {
+  const parts: string[] = [];
+  if (row.cutoffLocalMinute !== undefined) parts.push(`截单 ${clockOf(row.cutoffLocalMinute)}`);
+  if (row.processingMinutes !== undefined) parts.push(`处理 ${shortDurationOf(row.processingMinutes)}`);
+  if (row.bufferMinutes !== undefined) parts.push(`运输 ${shortDurationOf(row.bufferMinutes)}`);
+  if (row.deliveryMinutes !== undefined) {
+    const departure = row.deliveryDepartureLocalMinute === undefined ? '' : `（${clockOf(row.deliveryDepartureLocalMinute)} 出车）`;
+    parts.push(`派送 ${shortDurationOf(row.deliveryMinutes)}${departure}`);
+  } else if (row.deliveryDepartureLocalMinute !== undefined) {
+    parts.push(`${clockOf(row.deliveryDepartureLocalMinute)} 出车`);
+  }
+  return parts.length === 0 ? '没登内容' : parts.join(' · ');
 }

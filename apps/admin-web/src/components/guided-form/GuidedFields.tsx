@@ -1,8 +1,22 @@
 import { MasterCodeField } from '../../pages/document-numbering/MasterCodeField';
-import { useId, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useRegistrationSignal } from '../registration/registration-refresh';
 import { Button, Input, Textarea } from '@idpxyz/ui-primitives';
 import { InstantInput } from './InstantInput';
-import { emptyRowFor, fieldValueOf, guidedFieldShown, guidedValuesAfterChange, suggestedName, suggestionsOf, type GuidedFieldSpec, type GuidedFormValues, type GuidedSelectOption } from './guided-forms';
+import {
+  emptyRowFor,
+  fieldValueOf,
+  guidedFieldShown,
+  guidedNumberingNote,
+  guidedValuesAfterChange,
+  suggestedName,
+  suggestionsOf,
+  type GuidedFieldSpec,
+  type GuidedFormValues,
+  type GuidedNumberingAnswer,
+  type GuidedNumberingState,
+  type GuidedSelectOption,
+} from './guided-forms';
 
 const selectClass =
   'w-full rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 py-1.5 type-value text-idpxyz-text focus:outline-none focus:border-idpxyz-accent';
@@ -21,7 +35,11 @@ export function GuidedFields({
   fields: readonly GuidedFieldSpec[];
   values: GuidedFormValues;
   errors: Record<string, string>;
-  onChange: (path: string, next: unknown) => void;
+  /**
+   * 一格的值变了。system 为 true 的是系统写的（排号一格把排出的号写进来），不是人的输入：面板据此不把表单记成「有没提交的
+   * 改动」，免得人什么都没填就被拦着离开。
+   */
+  onChange: (path: string, next: unknown, system?: boolean) => void;
   /** 紧挨着某一格下面的东西（挑单据、核对这一格写着的值），按格名给；没有就不摆。 */
   companion?: (path: string, value: unknown, onChange: (next: unknown) => void) => ReactNode;
 }) {
@@ -38,6 +56,8 @@ export function GuidedFields({
             errors={errors}
             onChange={(next) => onChange(field.path, next)}
           />
+        ) : field.numbering ? (
+          <NumberedField key={field.path} field={field} values={values} onChange={(next) => onChange(field.path, next, true)} />
         ) : (
           <div key={field.path} className={field.kind === 'string-list' || field.kind === 'json' ? 'md:col-span-2' : undefined}>
             <ScalarField
@@ -45,6 +65,7 @@ export function GuidedFields({
               value={fieldValueOf(field, values)}
               error={errors[field.path]}
               suggestions={suggestionsOf(field, values)}
+              picks={field.pickFrom?.(values, values)}
               onChange={(next) => onChange(field.path, next)}
             />
             {companion?.(field.path, fieldValueOf(field, values), (next) => onChange(field.path, next))}
@@ -55,17 +76,81 @@ export function GuidedFields({
   );
 }
 
+/**
+ * 系统排号的一格（GuidedFieldSpec.numbering）：对象一变就重问，答复认的是问它时的那个对象，换了对象旧答复不算；排出的号写进
+ * 表单值，报文照它送。没排好时格是空的，必填照样拦住提交，格下说明为什么空着。所在页登成一笔（登记刷新范围的信号）也重问：
+ * 刚登的那一版已占住这个号，表单留着原样再交，得用下一个号。
+ */
+function NumberedField({ field, values, onChange }: { field: GuidedFieldSpec; values: GuidedFormValues; onChange: (next: unknown) => void }) {
+  const id = useId();
+  const numbering = field.numbering;
+  const key = numbering ? numbering.keyOf(values) : null;
+  const [answer, setAnswer] = useState<{ key: string; result: GuidedNumberingAnswer | null } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const landed = useRegistrationSignal();
+  // 表单定义可能每次渲染新造一份；只认对象（key）、重试与登成的信号，不因定义换了一份就重问。
+  const reader = useRef(numbering);
+  reader.current = numbering;
+  useEffect(() => {
+    const read = reader.current?.read;
+    if (read === undefined || key === null) return;
+    let cancelled = false;
+    const settle = (result: GuidedNumberingAnswer | null) => {
+      if (!cancelled) setAnswer({ key, result });
+    };
+    read(key).then(settle, () => settle(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [key, attempt, landed]);
+  const state: GuidedNumberingState =
+    key === null
+      ? { status: 'idle' }
+      : answer === null || answer.key !== key
+        ? { status: 'loading' }
+        : answer.result === null
+          ? { status: 'failed' }
+          : { status: 'ready', answer: answer.result };
+  const numbered = state.status === 'ready' ? state.answer.next : '';
+  const current = fieldValueOf(field, values);
+  const held = typeof current === 'string' ? current : String(current ?? '');
+  useEffect(() => {
+    if (held !== numbered) onChange(numbered);
+    // onChange 每次渲染换一个；只在排出的号或表单里那一格变了时对齐，避免来回写。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [numbered, held]);
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="type-body text-idpxyz-textMuted">
+        <span>{field.label}</span>
+      </label>
+      <Input id={id} readOnly className="font-mono bg-idpxyz-editor" value={numbered === '' ? '' : `第 ${numbered} 版`} placeholder="由系统排" />
+      <span className={`type-caption ${state.status === 'failed' ? 'text-idpxyz-danger' : 'text-idpxyz-textMuted'}`}>
+        {guidedNumberingNote(state, numbering?.subject ?? '编码')}
+        {state.status === 'failed' ? (
+          <button type="button" className="ml-2 underline" onClick={() => setAttempt((value) => value + 1)}>
+            重试
+          </button>
+        ) : null}
+      </span>
+    </div>
+  );
+}
+
 function ScalarField({
   field,
   value,
   error,
   suggestions = [],
+  picks,
   onChange,
 }: {
   field: GuidedFieldSpec;
   value: unknown;
   error?: string;
   suggestions?: readonly GuidedSelectOption[];
+  /** 给了就只能从中挑（GuidedFieldSpec.pickFrom 按此刻的表单算出的那几项）。 */
+  picks?: readonly GuidedSelectOption[];
   onChange: (next: unknown) => void;
 }) {
   // 标签用 htmlFor 指到输入框：只包住文字的 label 不给输入框起名字，读屏软件念不出这一格是什么，按标签找格的走查也找不到。
@@ -140,10 +225,10 @@ function ScalarField({
       </label>
       {field.masterKind ? (
         <MasterCodeField id={id} kind={field.masterKind} label={field.label} value={text} onChange={onChange} />
-      ) : field.kind === 'select' ? (
+      ) : field.kind === 'select' || picks !== undefined ? (
         <select id={id} className={selectClass} value={text} onChange={(event) => onChange(event.target.value)}>
           <option value="">请选择…</option>
-          {(field.options ?? []).map((option) => (
+          {(picks ?? field.options ?? []).map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>
@@ -237,6 +322,7 @@ function RowsField({
                 value={fieldValueOf(sub, row)}
                 error={errors[`${field.path}[${index}].${sub.path}`]}
                 suggestions={suggestionsOf(sub, row, form)}
+                picks={sub.pickFrom?.(row, form)}
                 onChange={(next) => onChange(rows.map((item, i) => (i === index ? guidedValuesAfterChange(rowFields, item, sub.path, next, form) : item)))}
               />
             ))}

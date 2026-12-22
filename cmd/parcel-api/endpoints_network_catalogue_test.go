@@ -1,5 +1,7 @@
 package main
 
 func init() {
-	registerUnwired(networkCatalogueWiring{networkCatalog: unwiredNetworkCatalogue{}, routePlans: unwiredRoutePlans{}})
+	registerUnwired(networkCatalogueWiring{
+		networkCatalog: unwiredNetworkCatalogue{}, versionNumbers: unwiredNetworkCatalogue{}, routePlans: unwiredRoutePlans{},
+	})
 }

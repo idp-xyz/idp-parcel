@@ -39,6 +39,46 @@ export interface GuidedSelectOption {
   label: string;
 }
 
+/** 系统排的号读回来的样子：下一个号，与这个对象已占住几个号。 */
+export interface GuidedNumberingAnswer {
+  next: string;
+  taken: number;
+}
+
+/**
+ * 由系统排的号（登记表单上的版本号）：人不填，按 keyOf 从整份表单取出对象，问 read 得下一个号写进这一格，画成不能改的一格。
+ * 排法只在服务端一处——页面上的列表是分页读的，自己数会把页外已有的号再排一次。
+ */
+export interface GuidedNumbering {
+  /** 排号要看的对象；对象还没填齐答 null，这一格空着。 */
+  keyOf: (form: GuidedFormValues) => string | null;
+  /** 问下一个号；读不回答 null。 */
+  read: (key: string) => Promise<GuidedNumberingAnswer | null>;
+  /** 页面上管这个对象叫什么（编码、适用对象），写进格下那句话。 */
+  subject: string;
+}
+
+/** 排号这一格此刻的状态：对象没填、在排、没排出来、排好了。 */
+export type GuidedNumberingState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'failed' }
+  | { status: 'ready'; answer: GuidedNumberingAnswer };
+
+/** 格下那句话。 */
+export function guidedNumberingNote(state: GuidedNumberingState, subject: string): string {
+  switch (state.status) {
+    case 'idle':
+      return `填了${subject}，系统接着已有的版本往下排。`;
+    case 'loading':
+      return '正在排…';
+    case 'failed':
+      return `没读到这个${subject}已有的版本。`;
+    case 'ready':
+      return state.answer.taken === 0 ? `这个${subject}的第一版。` : `系统排的，接在已有的 ${state.answer.taken} 版之后。`;
+  }
+}
+
 export interface GuidedFieldSpec {
   /** 只给建立主数据身份的编码格，引用现有档案的字段继续使用查找器。 */
   masterKind?: 'WAREHOUSE' | 'LOGISTICS_NODE'
@@ -63,6 +103,13 @@ export interface GuidedFieldSpec {
    * 还要看表单上的辖区。没有候选就不挂。
    */
   suggestions?: readonly GuidedSelectOption[] | ((row: GuidedFormValues, form: GuidedFormValues) => readonly GuidedSelectOption[]);
+  /**
+   * 只能从这几项里挑：画成下拉、不给手填，值照 kind 解（段号照样写成整数）。按这一格所在的那一行与整份表单算，顶层格两者相同。
+   * 候选随表单上别的格变时用它——线路的成本依据挑「哪一段」，段是表单上填的运输连接。
+   */
+  pickFrom?: (row: GuidedFormValues, form: GuidedFormValues) => readonly GuidedSelectOption[];
+  /** 这一格的值由系统排（GuidedNumbering）；只给顶层格。 */
+  numbering?: GuidedNumbering;
   /** kind 为 rows 时每一行的列定义。 */
   rowFields?: readonly GuidedFieldSpec[];
   rowLabel?: string;

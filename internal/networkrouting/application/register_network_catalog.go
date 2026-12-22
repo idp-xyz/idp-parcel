@@ -121,6 +121,12 @@ const (
 	CatalogLegZoneAlreadyRegistered
 	// CatalogApplicableScopeDuplicated 是适用范围里同一项登了两次：要删重。与缺范围分开——范围在，只是多写了一遍。
 	CatalogApplicableScopeDuplicated
+	// 服务日历三格按适用对象分（排路线只读这几格，见 calendar_projection）：网点登截单、处理时长、派送时长与派送出车时刻，
+	// 连接只登运输时长（衔接缓冲一格），线路没有自己的时刻。三格分开，因为恢复动作不同——删掉放错的格、补上缺的那一格、
+	// 改登到网点或连接上。照收放错的格，排路线时那一格不起作用、该有的那一格又是空的，那一段就悄悄按缺席排。
+	CatalogCalendarFieldNotForTarget
+	CatalogCalendarRequiredFieldMissing
+	CatalogCalendarTargetNotTimed
 )
 
 func (reason CatalogRefusalReason) String() string {
@@ -183,6 +189,12 @@ func (reason CatalogRefusalReason) String() string {
 		return "LEG_ZONE_ALREADY_REGISTERED"
 	case CatalogApplicableScopeDuplicated:
 		return "APPLICABLE_SCOPE_DUPLICATED"
+	case CatalogCalendarFieldNotForTarget:
+		return "CALENDAR_FIELD_NOT_FOR_TARGET"
+	case CatalogCalendarRequiredFieldMissing:
+		return "CALENDAR_REQUIRED_FIELD_MISSING"
+	case CatalogCalendarTargetNotTimed:
+		return "CALENDAR_TARGET_NOT_TIMED"
 	default:
 		return ""
 	}
@@ -547,12 +559,39 @@ func (service *NetworkCatalogRegistration) RegisterServiceCalendarVersion(
 		row.DeliveryDepartureLocalMinute != nil && (*row.DeliveryDepartureLocalMinute < 0 || *row.DeliveryDepartureLocalMinute > 1439):
 		return catalogRefused(CatalogCalendarContentOutOfRange), nil
 	}
+	if reason := calendarFitsTarget(row); reason != CatalogRefusalReasonNone {
+		return catalogRefused(reason), nil
+	}
 
 	if err := service.registry.RegisterServiceCalendarVersion(ctx, command.TenantID, row); err != nil {
 		return alreadyRegisteredOr(err, "register service calendar version")
 	}
 	return service.announce(ctx, command.TenantID, ports.ServiceCalendarDefinitionFamily,
 		row.TargetKind.String()+"/"+row.TargetCode, row.Version)
+}
+
+// calendarFitsTarget 判一版日历的格放没放对对象：网点不登运输时长、必登处理时长（没有它节点排不出离开时刻）；连接只登、
+// 也必登运输时长；线路的时刻由它经过的网点与连接决定，自己不登日历。
+func calendarFitsTarget(row ports.ServiceCalendarDefinitionVersion) CatalogRefusalReason {
+	switch row.TargetKind {
+	case ports.TargetNode:
+		if row.BufferMinutes != nil {
+			return CatalogCalendarFieldNotForTarget
+		}
+		if row.ProcessingMinutes == nil {
+			return CatalogCalendarRequiredFieldMissing
+		}
+	case ports.TargetConnection:
+		if row.CutoffLocalMinute != nil || row.ProcessingMinutes != nil || row.DeliveryMinutes != nil || row.DeliveryDepartureLocalMinute != nil {
+			return CatalogCalendarFieldNotForTarget
+		}
+		if row.BufferMinutes == nil {
+			return CatalogCalendarRequiredFieldMissing
+		}
+	case ports.TargetLine:
+		return CatalogCalendarTargetNotTimed
+	}
+	return CatalogRefusalReasonNone
 }
 
 func (service *NetworkCatalogRegistration) RegisterRouteStrategyVersion(

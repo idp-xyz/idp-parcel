@@ -1792,6 +1792,12 @@ func (unwiredNetworkCatalogue) LoadLineLegs(
 	return nil, errOrchestrationNotWired
 }
 
+func (unwiredNetworkCatalogue) TakenCatalogVersions(
+	context.Context, networkdomain.TenantID, networkports.VersionNumberingSubject,
+) ([]int32, error) {
+	return nil, errOrchestrationNotWired
+}
+
 // unwiredRoutePlans 是路由判断两册列表读口的占位，方法表与
 // networkports.RoutePlanCatalogueRead 逐一对上（票 admin-skeleton-closure-batch/03）。
 // 独立成形的理由同 unwiredPricingEvaluations。

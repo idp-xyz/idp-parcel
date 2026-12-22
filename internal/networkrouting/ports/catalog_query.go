@@ -15,7 +15,7 @@ var (
 		Sorts:       []cataloguepage.SortDimension{byCode, byEffectiveFrom},
 		DefaultSort: cataloguepage.Sort{Field: "code"},
 		Identity:    codeAndVersion,
-		Filters:     []cataloguepage.FilterDimension{{Name: "code"}},
+		Filters:     []cataloguepage.FilterDimension{{Name: "code"}, ended},
 		Selectors:   familySelector,
 	})
 	ConnectionVersionCatalogue = cataloguepage.MustCatalogue(cataloguepage.Spec{
@@ -28,7 +28,7 @@ var (
 		},
 		DefaultSort: cataloguepage.Sort{Field: "code"},
 		Identity:    codeAndVersion,
-		Filters:     []cataloguepage.FilterDimension{{Name: "code"}, {Name: "fromNode"}, {Name: "toNode"}},
+		Filters:     []cataloguepage.FilterDimension{{Name: "code"}, {Name: "fromNode"}, {Name: "toNode"}, ended},
 		Selectors:   familySelector,
 	})
 	LineVersionCatalogue = cataloguepage.MustCatalogue(cataloguepage.Spec{
@@ -36,7 +36,7 @@ var (
 		Sorts:       []cataloguepage.SortDimension{byCode, byEffectiveFrom},
 		DefaultSort: cataloguepage.Sort{Field: "code"},
 		Identity:    codeAndVersion,
-		Filters:     []cataloguepage.FilterDimension{{Name: "code"}},
+		Filters:     []cataloguepage.FilterDimension{{Name: "code"}, ended},
 		Selectors:   familySelector,
 	})
 	ServiceAreaVersionCatalogue = cataloguepage.MustCatalogue(cataloguepage.Spec{
@@ -44,7 +44,7 @@ var (
 		Sorts:       []cataloguepage.SortDimension{byCode, byEffectiveFrom},
 		DefaultSort: cataloguepage.Sort{Field: "code"},
 		Identity:    codeAndVersion,
-		Filters:     []cataloguepage.FilterDimension{{Name: "code"}},
+		Filters:     []cataloguepage.FilterDimension{{Name: "code"}, ended},
 		Selectors:   familySelector,
 	})
 	ServiceCalendarVersionCatalogue = cataloguepage.MustCatalogue(cataloguepage.Spec{
@@ -59,6 +59,7 @@ var (
 		Filters: []cataloguepage.FilterDimension{
 			{Name: "targetKind", Vocabulary: targetKindVocabulary},
 			{Name: "targetCode"},
+			ended,
 		},
 		Selectors: familySelector,
 	})
@@ -81,6 +82,7 @@ var (
 				AdjustmentResumption.String(),
 				AdjustmentScopeAdjustment.String(),
 			}},
+			ended,
 		},
 		Selectors: familySelector,
 	})
@@ -89,7 +91,7 @@ var (
 		Sorts:       []cataloguepage.SortDimension{byCode, byEffectiveFrom},
 		DefaultSort: cataloguepage.Sort{Field: "code"},
 		Identity:    codeAndVersion,
-		Filters:     []cataloguepage.FilterDimension{{Name: "code"}},
+		Filters:     []cataloguepage.FilterDimension{{Name: "code"}, ended},
 		Selectors:   familySelector,
 	})
 )
@@ -99,6 +101,9 @@ var (
 	byEffectiveFrom = cataloguepage.SortDimension{Name: "effectiveFrom", Kind: cataloguepage.Instant}
 	codeAndVersion  = []cataloguepage.ValueKind{cataloguepage.Text, cataloguepage.Integer}
 	familySelector  = []string{"family"}
+	// ended 是「这一版已截止」：区间终点（停运与恢复是解除时刻）已到。管理台默认只列没截止的，旧版收在对象的历次版本里；
+	// 筛在读口上，不在答回来的那一页上筛——截断之后再筛，答出的「没有」可能是假的。判的是此刻，与选版无关。
+	ended = cataloguepage.FilterDimension{Name: "ended", Vocabulary: cataloguepage.BooleanVocabulary()}
 
 	targetKindVocabulary = []string{TargetNode.String(), TargetConnection.String(), TargetLine.String()}
 )

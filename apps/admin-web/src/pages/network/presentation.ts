@@ -21,7 +21,7 @@ export const keywordPlaceholders: Record<NetworkCatalogFamily, string> = {
   connection: '搜连接编码或两端网点编码',
   line: '搜线路编码',
   'service-area': '搜服务区域编码',
-  'service-calendar': '搜网点、连接或线路编码',
+  'service-calendar': '搜网点或连接编码',
   'availability-adjustment': '搜调整编码、对象编码或来源',
   'route-strategy': '搜策略编码',
 };
@@ -62,7 +62,7 @@ export const registrationTitles: Record<NetworkCatalogFamily, string> = {
 function formHint(fields: string): string {
   return (
     fields +
-    '要改一条已有的，在列表里点开那一版选「照这一版改出新版」，或用同一个编码登一个更大的版本号、填新的生效时间；旧版到那时自动截止，已登的版本不会被覆盖。'
+    '要改一条已有的，在列表里点开那一版选「照这一版改出新版」，或用同一个编码再登一次、填新的生效时间；版本号由系统接着往下排，旧版到那时自动截止，已登的版本不会被覆盖。'
   );
 }
 
@@ -71,7 +71,7 @@ export const registrationFormHints: Record<NetworkCatalogFamily, string> = {
   connection: formHint('登一条两个网点之间的运输连接：出发与到达网点不能相同，编码里不要带「+」。'),
   line: formHint('登一条线路：按先后排好经过的运输连接，或只填一个唯一网点；各段可挂成本依据。'),
   'service-area': formHint('登一个服务区域：覆盖的国家或地区、邮编前缀，以及由哪些网点揽收、派送。'),
-  'service-calendar': formHint('给一个网点、运输连接或线路登截单时刻与各段时长；时刻按它所在时区的当地时间填。'),
+  'service-calendar': formHint('给网点登截单时刻、处理时长与派送，给运输连接登运输时长；时刻按它所在时区的当地时间填。线路不登日历，它的时刻由经过的网点与连接决定。'),
   'availability-adjustment': formHint('登一次停运、关闭、恢复或范围调整：适用对象、消息来源与开始时间。'),
   'route-strategy':
     formHint('登一条路线策略：适用服务、排序方式，以及可选的冻结与自动改道。') +
@@ -96,7 +96,7 @@ export const registrationSnapshotHints: Record<NetworkCatalogFamily, string> = {
   'service-area': snapshotHint('service-area', '写明区域编码、版本号和从何时起生效；可以带覆盖的国家（两位代码）、邮编前缀，以及揽收、派送网点。'),
   'service-calendar': snapshotHint(
     'service-calendar',
-    '写明适用对象（NODE 网点 / CONNECTION 运输连接 / LINE 线路）与它的编码、版本号、截单时间与各段时长，以及从何时起生效。派送网点可再登派送时长与派送出车时刻（当日分钟，如 540 即 09:00）：到站备好不晚于出车时刻就当天派，晚了排次日。',
+    '写明适用对象（NODE 网点 / CONNECTION 运输连接）与它的编码、版本号和从何时起生效。网点登 processing_minutes 处理时长（必填），可登 cutoff_local_minute 截单时刻；派送网点再登 delivery_minutes 派送时长与 delivery_departure_local_minute 派送出车时刻（当日分钟，如 540 即 09:00）。运输连接只登 buffer_minutes 运输时长（必填）。',
   ),
   'availability-adjustment': snapshotHint(
     'availability-adjustment',

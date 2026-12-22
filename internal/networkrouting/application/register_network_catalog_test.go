@@ -169,7 +169,7 @@ func validArea() ports.ServiceAreaDefinitionVersion {
 func validCalendar() ports.ServiceCalendarDefinitionVersion {
 	return ports.ServiceCalendarDefinitionVersion{
 		TargetKind: ports.TargetNode, TargetCode: "SYN-NODE-HUB", Version: 1,
-		EffectiveFrom: catalogEffective,
+		EffectiveFrom: catalogEffective, ProcessingMinutes: minutes(240),
 	}
 }
 
@@ -347,9 +347,40 @@ func TestCatalogRegistrationRefusesIncompleteRowsBySlot(t *testing.T) {
 		{"日历衔接缓冲为负", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
 			row := validCalendar()
 			row.TargetKind, row.TargetCode = ports.TargetConnection, "SYN-CONN-A-B"
+			row.ProcessingMinutes = nil
 			row.BufferMinutes = minutes(-1)
 			return s.RegisterServiceCalendarVersion(t.Context(), application.RegisterServiceCalendarVersionCommand{TenantID: tenant(t), Calendar: row})
 		}, application.CatalogCalendarContentOutOfRange},
+		// 日历的格按适用对象分：排路线只读对得上对象的那几格，放错的格照收就成了一段悄悄缺席的时长。
+		{"网点日历登了运输时长", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
+			row := validCalendar()
+			row.BufferMinutes = minutes(60)
+			return s.RegisterServiceCalendarVersion(t.Context(), application.RegisterServiceCalendarVersionCommand{TenantID: tenant(t), Calendar: row})
+		}, application.CatalogCalendarFieldNotForTarget},
+		{"网点日历没登处理时长", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
+			row := validCalendar()
+			row.ProcessingMinutes = nil
+			row.CutoffLocalMinute = minutes(1080)
+			return s.RegisterServiceCalendarVersion(t.Context(), application.RegisterServiceCalendarVersionCommand{TenantID: tenant(t), Calendar: row})
+		}, application.CatalogCalendarRequiredFieldMissing},
+		{"连接日历把运输时长登成了派送时长", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
+			row := validCalendar()
+			row.TargetKind, row.TargetCode = ports.TargetConnection, "SYN-CONN-A-B"
+			row.ProcessingMinutes = nil
+			row.DeliveryMinutes = minutes(1440)
+			return s.RegisterServiceCalendarVersion(t.Context(), application.RegisterServiceCalendarVersionCommand{TenantID: tenant(t), Calendar: row})
+		}, application.CatalogCalendarFieldNotForTarget},
+		{"连接日历没登运输时长", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
+			row := validCalendar()
+			row.TargetKind, row.TargetCode = ports.TargetConnection, "SYN-CONN-A-B"
+			row.ProcessingMinutes = nil
+			return s.RegisterServiceCalendarVersion(t.Context(), application.RegisterServiceCalendarVersionCommand{TenantID: tenant(t), Calendar: row})
+		}, application.CatalogCalendarRequiredFieldMissing},
+		{"线路不登日历", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
+			row := validCalendar()
+			row.TargetKind, row.TargetCode = ports.TargetLine, "SYN-LINE-A-C"
+			return s.RegisterServiceCalendarVersion(t.Context(), application.RegisterServiceCalendarVersionCommand{TenantID: tenant(t), Calendar: row})
+		}, application.CatalogCalendarTargetNotTimed},
 		// AT-NR-063：派送时长与截单、处理时长、衔接缓冲同一受理门。
 		{"日历派送时长为负", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
 			row := validCalendar()

@@ -12,6 +12,7 @@ import {
   type GuidedFieldSpec,
   type GuidedFormDefinition,
   type GuidedFormValues,
+  type GuidedNumberingAnswer,
   type GuidedSelectOption,
 } from '../../components/guided-form/guided-forms';
 import { labelFor } from '../../vocabulary/status';
@@ -86,9 +87,45 @@ const versionField: GuidedFieldSpec = {
   hint: '新登一条填 1；改已有的一条，填比册上最新那一版大的数',
 };
 
+/** 一族的「下一版叫什么」：页面接服务端的版本号读口传进来。服务日历按适用对象问，其余按编码问。 */
+export type NetworkVersionNumbering = (
+  family: NetworkCatalogFamily,
+  subject: { code: string; targetKind?: string },
+) => Promise<GuidedNumberingAnswer | null>;
+
+const trimmed = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+
+/**
+ * 版本号一格。页面给了排号读口就由系统排（人不填，表单照服务端答的号送）；没给（纯函数测试、把快照摊回表单）时仍是可填的整数格，
+ * 报文形状两者相同。
+ */
+function versionFieldOf(family: NetworkCatalogFamily, numbering: NetworkVersionNumbering | undefined): GuidedFieldSpec {
+  if (numbering === undefined) return versionField;
+  const calendar = family === 'service-calendar';
+  return {
+    path: 'version',
+    label: '版本号',
+    kind: 'integer',
+    required: true,
+    numbering: {
+      subject: calendar ? '对象' : family === 'availability-adjustment' ? '调整编码' : '编码',
+      keyOf: (form) => {
+        const code = trimmed(calendar ? form.target_code : form.code);
+        const kind = trimmed(form.target_kind);
+        if (code === '' || (calendar && kind === '')) return null;
+        return JSON.stringify(calendar ? [code, kind] : [code]);
+      },
+      read: (key) => {
+        const [code, targetKind] = JSON.parse(key) as [string, string?];
+        return numbering(family, targetKind === undefined ? { code } : { code, targetKind });
+      },
+    },
+  };
+}
+
 const effectiveFields: readonly GuidedFieldSpec[] = [
   { path: 'effective_from', label: '生效起', kind: 'datetime', required: true },
-  { path: 'effective_to', label: '生效止', kind: 'datetime', hint: '一般不填：登了更大的版本号，这一版到新版生效时自动截止' },
+  { path: 'effective_to', label: '生效止', kind: 'datetime', hint: '一般不填：同一对象登了新版，这一版到新版生效时自动截止' },
 ];
 
 const tailFields: readonly GuidedFieldSpec[] = [
@@ -142,19 +179,43 @@ function options(codes: readonly string[]): GuidedSelectOption[] {
 }
 
 const targetKinds = ['NODE', 'CONNECTION', 'LINE'] as const;
+// 服务日历只给网点与运输连接登：线路的时刻由它经过的网点与连接决定，登记口拒线路日历（CALENDAR_TARGET_NOT_TIMED）。
+const calendarTargetKinds = ['NODE', 'CONNECTION'] as const;
 
-function targetFields(choices: NetworkFormChoices): GuidedFieldSpec[] {
+function targetFields(choices: NetworkFormChoices, kinds: readonly string[]): GuidedFieldSpec[] {
   return [
-    { path: 'target_kind', label: '适用对象', kind: 'select', required: true, options: options(targetKinds) },
+    { path: 'target_kind', label: '适用对象', kind: 'select', required: true, options: options(kinds) },
     {
       path: 'target_code',
-      label: '对象编码',
+      label: '具体是哪一个',
       kind: 'text',
       required: true,
+      hint: '填编码或从候选里挑，挑中后下面显示它的名称',
       suggestions: (values) =>
         values.target_kind === 'NODE' ? choices.nodes : values.target_kind === 'CONNECTION' ? choices.connections : values.target_kind === 'LINE' ? choices.lines : [],
     },
   ];
+}
+
+/** 日历的内容格按适用对象分（登记口同一条，见 CALENDAR_FIELD_NOT_FOR_TARGET）：网点登截单、处理与派送，运输连接只登运输时长。 */
+function calendarField(field: GuidedFieldSpec, kind: 'NODE' | 'CONNECTION'): GuidedFieldSpec {
+  return { ...field, shownWhen: (values) => writesDirectly(values) && values.target_kind === kind };
+}
+
+/**
+ * 线路各段的候选：表单上按先后填的每条运输连接一段，之后那一位是末端派送（交付段）；只派送、不经连接的线路只有交付段。段号仍是
+ * 报文里的下标（从 0 起），人看到的是「第几段：从哪到哪」。
+ */
+export function lineLegChoices(form: GuidedFormValues, choices: Pick<NetworkFormChoices, 'connections'>): GuidedSelectOption[] {
+  const segments = (Array.isArray(form.segments) ? (form.segments as GuidedFormValues[]) : [])
+    .map((row) => trimmed(row.connection))
+    .filter((code) => code !== '');
+  const named = new Map(choices.connections.map((option) => [option.value, option.label]));
+  const legs = segments.map((code, index) => ({ value: String(index), label: `第 ${index + 1} 段：${named.get(code) ?? code}` }));
+  if (segments.length > 0 || trimmed(form.sole_node) !== '') {
+    legs.push({ value: String(segments.length), label: `第 ${segments.length + 1} 段：末端派送（交付段）` });
+  }
+  return legs;
 }
 
 function nodeRows(path: string, label: string, rowLabel: string, choices: NetworkFormChoices): GuidedFieldSpec {
@@ -186,8 +247,13 @@ function strategyValidate(_values: GuidedFormValues, payload: Record<string, unk
   return null;
 }
 
-/** 一族的逐格表单。choices 只供挑选，不进报文；读不回时传空表。 */
-export function networkRegistrationForm(family: NetworkCatalogFamily, choices: NetworkFormChoices): GuidedFormDefinition {
+/** 一族的逐格表单。choices 只供挑选，不进报文；读不回时传空表。numbering 给了，版本号由系统排。 */
+export function networkRegistrationForm(
+  family: NetworkCatalogFamily,
+  choices: NetworkFormChoices,
+  numbering?: NetworkVersionNumbering,
+): GuidedFormDefinition {
+  const versionField = versionFieldOf(family, numbering);
   switch (family) {
     case 'node':
       return {
@@ -238,9 +304,16 @@ export function networkRegistrationForm(family: NetworkCatalogFamily, choices: N
             label: '各段的成本依据',
             kind: 'rows',
             rowLabel: '成本依据',
-            hint: '段号从 0 起：0 是第一条运输连接，运输连接之后那一位是交付段。不挂成本依据的段不填',
+            hint: '每一段挂一行：外包的挂采购价卡方案，自营的挂内部价卡方案。末端派送单独计价时才给交付段挂',
             rowFields: [
-              { path: 'segment_index', label: '段号', kind: 'integer', required: true, allowZero: true },
+              {
+                path: 'segment_index',
+                label: '哪一段',
+                kind: 'integer',
+                required: true,
+                allowZero: true,
+                pickFrom: (_row, form) => lineLegChoices(form, choices),
+              },
               {
                 path: 'kind',
                 label: '这一段怎么算成本',
@@ -282,19 +355,59 @@ export function networkRegistrationForm(family: NetworkCatalogFamily, choices: N
       return {
         fields: [
           writingField,
-          ...targetFields(choices),
+          ...targetFields(choices, calendarTargetKinds),
           versionField,
           ...effectiveFields,
-          direct({ path: 'cutoff_local_minute', label: '截单时刻', kind: 'minute-of-day', hint: '按适用对象所在时区的当地时间' }),
-          direct({ path: 'processing_minutes', label: '处理时长（分钟）', kind: 'integer', allowZero: true, hint: '不登就空着；写 0 才是零分钟' }),
-          direct({ path: 'buffer_minutes', label: '缓冲时长（分钟）', kind: 'integer', allowZero: true }),
-          direct({ path: 'delivery_minutes', label: '派送时长（分钟）', kind: 'integer', allowZero: true, hint: '只对派送网点有意义' }),
-          direct({
-            path: 'delivery_departure_local_minute',
-            label: '派送出车时刻',
-            kind: 'minute-of-day',
-            hint: '到站备好不晚于出车时刻就当天派，晚了排次日',
-          }),
+          calendarField(
+            {
+              path: 'cutoff_local_minute',
+              label: '截单时刻',
+              kind: 'minute-of-day',
+              hint: '网点所在时区的当地时间；到达不早于它的货排到次日处理。不截单就不填',
+            },
+            'NODE',
+          ),
+          calendarField(
+            {
+              path: 'processing_minutes',
+              label: '处理时长（分钟）',
+              kind: 'integer',
+              required: true,
+              allowZero: true,
+              hint: '货到网点后多久能发出，如 240 即 4 小时；写 0 才是零分钟',
+            },
+            'NODE',
+          ),
+          calendarField(
+            {
+              path: 'delivery_minutes',
+              label: '派送时长（分钟）',
+              kind: 'integer',
+              allowZero: true,
+              hint: '这个网点负责末端派送时填：从出车到交到收件人要多久。不填，路线到这个网点就结束（例如在这里交给别家派送）',
+            },
+            'NODE',
+          ),
+          calendarField(
+            {
+              path: 'delivery_departure_local_minute',
+              label: '派送出车时刻',
+              kind: 'minute-of-day',
+              hint: '登了派送时长才用得上：到站备好不晚于出车时刻就当天派，晚了排次日',
+            },
+            'NODE',
+          ),
+          calendarField(
+            {
+              path: 'buffer_minutes',
+              label: '运输时长（分钟）',
+              kind: 'integer',
+              required: true,
+              allowZero: true,
+              hint: '从出发网点发出到到达网点收到要多久，含路上与交接，如 1440 即 1 天；路线规划按它排这一段的到达时刻',
+            },
+            'CONNECTION',
+          ),
           ...tailFields,
         ],
       };
@@ -303,11 +416,11 @@ export function networkRegistrationForm(family: NetworkCatalogFamily, choices: N
         fields: [
           code('调整编码'),
           versionField,
-          ...targetFields(choices),
+          ...targetFields(choices, targetKinds),
           { path: 'kind', label: '调整种类', kind: 'select', required: true, options: options(['SUSPENSION', 'CLOSURE', 'RESUMPTION', 'SCOPE_ADJUSTMENT']) },
           { path: 'source', label: '消息来源', kind: 'text', required: true, hint: '谁通知的，如气象台、承运商公告编号' },
           { path: 'effective_at', label: '开始时间', kind: 'datetime', required: true },
-          { path: 'lifted_at', label: '解除时间', kind: 'datetime', hint: '已知何时解除就填，不知道先空着，之后登一个更大的版本号补上' },
+          { path: 'lifted_at', label: '解除时间', kind: 'datetime', hint: '已知何时解除就填，不知道先空着，之后用同一个调整编码再登一版补上' },
         ],
       };
     case 'route-strategy':
@@ -450,27 +563,14 @@ export function snapshotOfRecord(family: NetworkCatalogFamily, record: NetworkVe
   return snapshot;
 }
 
-function identityOf(family: NetworkCatalogFamily, record: NetworkVersionRecord): string {
-  return family === 'service-calendar' ? `${record.targetKind ?? ''}:${record.targetCode ?? ''}` : (record.code ?? '');
-}
-
 /**
- * 「照这一版改出新版」的预填：内容照抄这一版，写法是直接填写，版本号取眼前读回的同一对象里最大的那版加一（别的页上还有更大的，
- * 服务端答修订不连续）。生效起止与依据留空要人填——新版从哪一刻起、凭什么改，是这次要说的话。停运与恢复的开始与解除时间是内容，
- * 照抄。
+ * 「照这一版改出新版」的预填：内容照抄这一版，写法是直接填写。版本号不预填：由系统按册上已有的版本往下排（版本号一格的排号读口），
+ * 页面只看得到眼前这一页，自己数会撞上页外的号。生效起止与依据留空要人填——新版从哪一刻起、凭什么改，是这次要说的话。停运与恢复
+ * 的开始与解除时间是内容，照抄。
  */
-export function nextVersionValues(
-  family: NetworkCatalogFamily,
-  record: NetworkVersionRecord,
-  loaded: readonly NetworkVersionRecord[],
-): GuidedFormValues {
-  const identity = identityOf(family, record);
-  const latest = loaded.reduce(
-    (max, other) => (identityOf(family, other) === identity && other.version > max ? other.version : max),
-    record.version,
-  );
+export function nextVersionValues(family: NetworkCatalogFamily, record: NetworkVersionRecord): GuidedFormValues {
   const values = networkFormValuesOf(family, snapshotOfRecord(family, record));
-  values.version = String(latest + 1);
+  delete values.version;
   if (family !== 'availability-adjustment') {
     delete values.effective_from;
     delete values.effective_to;

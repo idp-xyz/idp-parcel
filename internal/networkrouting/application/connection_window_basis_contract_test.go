@@ -29,8 +29,8 @@ import (
 // 只在这里拼。
 
 // connectionContractCatalog 是一条两段线路 A → B → C：两条连接各有一版，一条故意在代码里带 `@` 与 `/`——TF 按最后一个
-// `@` 切版本、按前缀认格，这种代码也得读回原样。A → B 那条另登衔接缓冲，候选的投影依据因此多出一格 CONNECTION，计划段
-// 不该跟着多。末个节点登了派送时长，路径接一段交付段。
+// `@` 切版本、按前缀认格，这种代码也得读回原样。两条连接都登了运输时长（没登的连接候选不成），候选的投影依据因此多出
+// CONNECTION 格，计划段不该跟着多。末个节点登了派送时长，路径接一段交付段。
 func connectionContractCatalog(t *testing.T, connections ...ports.ConnectionDefinitionVersion) *catalogReadDouble {
 	t.Helper()
 	processing := 60
@@ -42,7 +42,7 @@ func connectionContractCatalog(t *testing.T, connections ...ports.ConnectionDefi
 			ProcessingMinutes: &processing, DeliveryMinutes: &delivery,
 		}
 	}
-	return &catalogReadDouble{configured: true, snapshot: ports.NetworkCatalogSnapshot{
+	snapshot := ports.NetworkCatalogSnapshot{
 		Nodes: []ports.NodeDefinitionVersion{
 			{Code: "SYN-NODE-A", Version: 1, BusinessTimezone: "Asia/Shanghai", EffectiveFrom: catalogEffectiveFrom},
 			{Code: "SYN-NODE-B", Version: 1, BusinessTimezone: "Asia/Shanghai", EffectiveFrom: catalogEffectiveFrom},
@@ -66,11 +66,26 @@ func connectionContractCatalog(t *testing.T, connections ...ports.ConnectionDefi
 		},
 		Calendars: []ports.ServiceCalendarDefinitionVersion{
 			nodeCalendar("SYN-NODE-A"), nodeCalendar("SYN-NODE-B"), nodeCalendar("SYN-NODE-C"), nodeCalendar("SYN-NODE-C2"),
-			{TargetKind: ports.TargetConnection, TargetCode: "SYN-CONN-A-B", Version: 2, EffectiveFrom: catalogEffectiveFrom,
-				BufferMinutes: &buffer},
 		},
 		Revision: value(t, domain.NewNetworkViewRevision, "7"),
-	}}
+	}
+	// 每条连接一版运输时长；日历版本号与连接版本号各走各的，A → B 故意登成第 2 版。
+	seen := map[string]bool{}
+	for _, connection := range connections {
+		if seen[connection.Code] {
+			continue
+		}
+		seen[connection.Code] = true
+		version := int32(1)
+		if connection.Code == "SYN-CONN-A-B" {
+			version = 2
+		}
+		snapshot.Calendars = append(snapshot.Calendars, ports.ServiceCalendarDefinitionVersion{
+			TargetKind: ports.TargetConnection, TargetCode: connection.Code, Version: version,
+			EffectiveFrom: catalogEffectiveFrom, BufferMinutes: &buffer,
+		})
+	}
+	return &catalogReadDouble{configured: true, snapshot: snapshot}
 }
 
 func contractConnection(code string, version int32, from, to string) ports.ConnectionDefinitionVersion {

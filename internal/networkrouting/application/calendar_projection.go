@@ -9,7 +9,9 @@ import (
 )
 
 // projectCandidateTime 按节点业务时区把处理时长和截单折成绝对时刻（ADR-0175）。
-// 节点没有可用日历（整行缺席，或没登记处理时长）时第三返回值点名那个节点：不补默认日历。
+// 节点没有可用日历（整行缺席，或没登记处理时长）时第三返回值点名那个节点：不补默认日历。连接没登运输时长（日历上的
+// 衔接缓冲一格）同样点名那条连接、候选不成：按零分钟排，这一段就成了出发即到达，整条线的预计承诺悄悄提前，
+// 而页面与向导都看不出缺了什么。
 //
 // 末个节点的日历登了派送时长、且候选的交付范围已解析出来（scoped），段链末尾接一段交付段，
 // 候选的投影窗口也延到交付段的终点（ADR-0217）：预计承诺说的是交到收件人，止于交付节点的投影
@@ -67,11 +69,12 @@ func projectCandidateTime(
 			break
 		}
 		connection := candidate.legs[index]
-		arrival := departed
-		if buffer, declared := connectionBuffer(calendars, connection.Code); declared {
-			arrival = departed.Add(time.Duration(*buffer.BufferMinutes) * time.Minute)
-			basis = append(basis, "CONNECTION/"+versionReference(buffer.TargetCode, buffer.Version))
+		buffer, declared := connectionBuffer(calendars, connection.Code)
+		if !declared {
+			return none, noPath, connection.Code, nil
 		}
+		arrival := departed.Add(time.Duration(*buffer.BufferMinutes) * time.Minute)
+		basis = append(basis, "CONNECTION/"+versionReference(buffer.TargetCode, buffer.Version))
 		leg, err := plannedLeg(connection, departed, arrival)
 		if err != nil {
 			return none, noPath, "", err

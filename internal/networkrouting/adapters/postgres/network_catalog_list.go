@@ -109,6 +109,17 @@ type catalogFamily[Row any] struct {
 	identityOf func(Row) []string
 }
 
+// 「已截止」一维落成的布尔文本（cataloguepage.BooleanVocabulary）：版本区间的终点已到即截止，终点缺席即没截止。停运与恢复
+// 不按区间接替——同一调整编码的当前陈述是版本最大的那一版（LoadDefinitionsAt 同此），所以被更大版本接替的旧版也算已截止，
+// 否则「先登停运、再登一版写上解除时间」之后，默认列表会藏起新版、只留旧版，把已解除的停运说成还在停。比的是数据库此刻的
+// 时钟，与读口其余各维同一次取页。
+const (
+	versionEnded     = "(effective_to IS NOT NULL AND effective_to <= now())::text"
+	adjustmentLifted = "((lifted_at IS NOT NULL AND lifted_at <= now()) OR version < (SELECT max(newer.version) " +
+		"FROM network_routing.availability_adjustment AS newer WHERE newer.tenant_id = availability_adjustment.tenant_id " +
+		"AND newer.adjustment_code = availability_adjustment.adjustment_code))::text"
+)
+
 func codeVersion(code string, version int32) []string {
 	return []string{code, cataloguepage.FormatInteger(int64(version))}
 }
@@ -120,7 +131,7 @@ var nodeFamily = catalogFamily[ports.NodeDefinitionVersion]{
 	pages: ports.NodeVersionCatalogue.MustBind(cataloguepage.Columns{
 		Sorts:    map[string]string{"code": "node_code", "effectiveFrom": "effective_from"},
 		Identity: []string{"node_code", "version"},
-		Filters:  map[string]string{"code": "node_code"},
+		Filters:  map[string]string{"code": "node_code", "ended": versionEnded},
 		Keyword:  []string{"node_code", "display_name"},
 	}),
 	scan: func(rows pgx.Rows) (ports.NodeDefinitionVersion, error) {
@@ -155,7 +166,7 @@ var connectionFamily = catalogFamily[ports.ConnectionDefinitionVersion]{
 			"effectiveFrom": "effective_from",
 		},
 		Identity: []string{"connection_code", "version"},
-		Filters:  map[string]string{"code": "connection_code", "fromNode": "from_node_code", "toNode": "to_node_code"},
+		Filters:  map[string]string{"code": "connection_code", "fromNode": "from_node_code", "toNode": "to_node_code", "ended": versionEnded},
 		Keyword:  []string{"connection_code", "from_node_code", "to_node_code"},
 	}),
 	scan: func(rows pgx.Rows) (ports.ConnectionDefinitionVersion, error) {
@@ -187,7 +198,7 @@ var lineFamily = catalogFamily[ports.LineDefinitionVersion]{
 	pages: ports.LineVersionCatalogue.MustBind(cataloguepage.Columns{
 		Sorts:    map[string]string{"code": "line_code", "effectiveFrom": "effective_from"},
 		Identity: []string{"line_code", "version"},
-		Filters:  map[string]string{"code": "line_code"},
+		Filters:  map[string]string{"code": "line_code", "ended": versionEnded},
 		Keyword:  []string{"line_code"},
 	}),
 	scan: func(rows pgx.Rows) (ports.LineDefinitionVersion, error) {
@@ -223,7 +234,7 @@ var serviceAreaFamily = catalogFamily[ports.ServiceAreaDefinitionVersion]{
 	pages: ports.ServiceAreaVersionCatalogue.MustBind(cataloguepage.Columns{
 		Sorts:    map[string]string{"code": "area_code", "effectiveFrom": "effective_from"},
 		Identity: []string{"area_code", "version"},
-		Filters:  map[string]string{"code": "area_code"},
+		Filters:  map[string]string{"code": "area_code", "ended": versionEnded},
 		Keyword:  []string{"area_code"},
 	}),
 	scan: func(rows pgx.Rows) (ports.ServiceAreaDefinitionVersion, error) {
@@ -264,7 +275,7 @@ var serviceCalendarFamily = catalogFamily[ports.ServiceCalendarDefinitionVersion
 	pages: ports.ServiceCalendarVersionCatalogue.MustBind(cataloguepage.Columns{
 		Sorts:    map[string]string{"targetKind": "target_kind", "targetCode": "target_code", "effectiveFrom": "effective_from"},
 		Identity: []string{"target_kind", "target_code", "version"},
-		Filters:  map[string]string{"targetKind": "target_kind", "targetCode": "target_code"},
+		Filters:  map[string]string{"targetKind": "target_kind", "targetCode": "target_code", "ended": versionEnded},
 		Keyword:  []string{"target_code"},
 	}),
 	scan: func(rows pgx.Rows) (ports.ServiceCalendarDefinitionVersion, error) {
@@ -307,6 +318,7 @@ var adjustmentFamily = catalogFamily[ports.AvailabilityAdjustmentStatement]{
 		Identity: []string{"adjustment_code", "version"},
 		Filters: map[string]string{
 			"code": "adjustment_code", "targetKind": "target_kind", "targetCode": "target_code", "kind": "adjustment_kind",
+			"ended": adjustmentLifted,
 		},
 		Keyword: []string{"adjustment_code", "target_code", "source"},
 	}),
@@ -346,7 +358,7 @@ var routeStrategyFamily = catalogFamily[ports.RouteStrategyDefinitionVersion]{
 	pages: ports.RouteStrategyVersionCatalogue.MustBind(cataloguepage.Columns{
 		Sorts:    map[string]string{"code": "strategy_code", "effectiveFrom": "effective_from"},
 		Identity: []string{"strategy_code", "version"},
-		Filters:  map[string]string{"code": "strategy_code"},
+		Filters:  map[string]string{"code": "strategy_code", "ended": versionEnded},
 		Keyword:  []string{"strategy_code"},
 	}),
 	scan: func(rows pgx.Rows) (ports.RouteStrategyDefinitionVersion, error) {

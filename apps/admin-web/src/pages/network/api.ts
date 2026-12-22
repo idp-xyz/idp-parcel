@@ -111,6 +111,29 @@ export function networkCatalogConditions(
   return { ...conditions, selectors: { family } };
 }
 
+/**
+ * 「下一版叫什么」的答复（GET /network-catalog/version-numbering）。版本号由系统排、不由人起：登记表单不摆可填的版本一格，照
+ * `nextVersion` 送。排法只在服务端一处——目录是分页读的，页面自己数会把页外已有的号再排一次。
+ */
+export interface CatalogVersionNumberingBody {
+  outcome: 'NETWORK_CATALOG_VERSION_NUMBERING_READ';
+  family: NetworkCatalogFamily;
+  code: string;
+  targetKind?: string;
+  nextVersion: number;
+  /** 已占住的号，升序；截止了的旧版照样占着。 */
+  takenVersions: number[];
+}
+
+export function readCatalogVersionNumbering(
+  family: NetworkCatalogFamily,
+  subject: { code: string; targetKind?: string },
+): Promise<ApiResult<CatalogVersionNumberingBody>> {
+  const params = new URLSearchParams({ family, code: subject.code });
+  if (subject.targetKind !== undefined) params.append('targetKind', subject.targetKind);
+  return exchangeMasterData<CatalogVersionNumberingBody>(`/network-catalog/version-numbering?${params.toString()}`);
+}
+
 /** 游标缺即第一页。 */
 export function listNetworkCatalog(
   conditions: NetworkCatalogConditions,
@@ -219,7 +242,11 @@ export const registrationRefusalReasonLabels: Record<string, string> = {
   NODE_ROLE_BLANK: '揽收或派送网点里有一项是空的；补上网点编码',
   NODE_ROLE_DUPLICATED: '同一个网点在揽收或派送里写了两次；删掉重复的那一个',
   NODE_ROLES_WITHOUT_COVERAGE: '没写覆盖国家就写了揽收或派送网点；先写覆盖国家',
-  CALENDAR_CONTENT_OUT_OF_RANGE: '日历里有数不对：截单与派送出车时刻要在当天之内，处理、衔接和派送时长不能是负数；改那个数',
+  CALENDAR_CONTENT_OUT_OF_RANGE: '日历里有数不对：截单与派送出车时刻要在当天之内，处理、运输和派送时长不能是负数；改那个数',
+  CALENDAR_FIELD_NOT_FOR_TARGET:
+    '日历里有一格放错了对象：网点只登截单、处理时长、派送时长与派送出车时刻，运输连接只登运输时长（JSON 里是 buffer_minutes）；删掉放错的那一格',
+  CALENDAR_REQUIRED_FIELD_MISSING: '日历缺了必填的那一格：网点要登处理时长，运输连接要登运输时长；补上再提交',
+  CALENDAR_TARGET_NOT_TIMED: '线路不登服务日历：线路的时刻由它经过的网点与运输连接决定，改到那些网点和连接上登',
   COST_BASIS_MALFORMED: '逐段成本写法不对：段号要在线路之内、同一段只写一条、种类与引用都要填；改那一行',
   LEG_ZONE_MALFORMED: '段计价区域写法不对：段号不能为负、同一段只写一次、区域与依据都要填，区域前后不能带空格；改那一行',
   LEG_ZONE_ALREADY_REGISTERED: '这一段已经登过计价区域；登过的不能改，要换区域就登一个新的线路版本，在新版上登',

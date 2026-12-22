@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button, ConfirmDialog, Input } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
@@ -13,7 +13,18 @@ import {
   type LegPricingZoneRegistration,
   type NetworkVersionRecord,
 } from './api';
-import { costKindLabel, legTitle, legZoneRequestOf, legZoneText, lineLegsOf, type LineLeg } from './line-legs';
+import {
+  cardBindsZoneCatalogue,
+  costKindLabel,
+  legTitle,
+  legZoneEditable,
+  legZoneRequestOf,
+  legZoneText,
+  lineLegsOf,
+  planOfReference,
+  type CardZoneBindings,
+  type LineLeg,
+} from './line-legs';
 import { labelOf, problemNote } from './presentation';
 
 type SubmissionState =
@@ -24,14 +35,66 @@ type SubmissionState =
   | { kind: 'answered'; answer: ApiResult<RegistrationResponseBody>; count: number };
 
 /**
- * 线路详情里的「逐段成本与计价区域」：每一段挂了什么成本、登了什么区域，挂了成本没登区域的段可以在这里登。
+ * 各段所挂价卡绑没绑分区目录。引用拆不出方案与版本、卡不在册或读口没答，都记 null（判断不了）；还在读的引用不在表里。
+ * 只读挂了成本、还没登区域的段：登过的与没挂成本的不用判。
+ */
+function useCardZoneBindings(row: NetworkVersionRecord): CardZoneBindings {
+  const references = useMemo(() => {
+    const zoned = new Set((row.legPricingZones ?? []).map((zone) => zone.segmentIndex));
+    return [...new Set((row.costBases ?? []).filter((cost) => !zoned.has(cost.segmentIndex)).map((cost) => cost.reference))].sort();
+  }, [row]);
+  const key = references.join('\n');
+  const [bindings, setBindings] = useState<{ key: string; read: Map<string, boolean | null> }>({ key: '', read: new Map() });
+  useEffect(() => {
+    let cancelled = false;
+    setBindings({ key, read: new Map() });
+    for (const reference of references) {
+      const plan = planOfReference(reference);
+      const settle = (bound: boolean | null) => {
+        if (cancelled) return;
+        setBindings((prior) => (prior.key === key ? { key, read: new Map(prior.read).set(reference, bound) } : prior));
+      };
+      if (plan === null) {
+        settle(null);
+        continue;
+      }
+      void import('../pricing/api')
+        .then((api) => api.readPriceCardContent(plan.planId, plan.planVersion))
+        .then(
+          (answer) =>
+            settle(answer.kind === 'outcome' && answer.body.outcome === 'PRICE_CARD_CONTENT_FOUND' ? cardBindsZoneCatalogue(answer.body.document) : null),
+          () => settle(null),
+        );
+    }
+    return () => {
+      cancelled = true;
+    };
+    // references 由 key 决定；只在要读的那几张卡变了时重读。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return bindings.key === key ? bindings.read : new Map();
+}
+
+/**
+ * 线路详情里的「逐段成本与计价区域」：每一段挂了什么成本、要不要登区域、登了什么。要不要登由系统读各段价卡判（绑了分区目录的不用登），
+ * 要登的段在这里登。
  *
  * 登记入口放在这里，不放「新增或更新」签：区域挂在一条线路版本的段上，要看着段链与每段的成本才填得对，登完也在这里看得到。
  * 区域只增不改，提交前确认一次。登上后列表重读、详情栏随之重挂，本组件的状态留不住，所以成功那一句走提示条。
  */
-export function LineLegsSection({ row, onRegistered }: { row: NetworkVersionRecord; onRegistered: () => void }) {
-  const legs = lineLegsOf(row);
-  const open = legs.filter((leg) => leg.state === 'open');
+export function LineLegsSection({
+  row,
+  onRegistered,
+  connectionLabel,
+}: {
+  row: NetworkVersionRecord;
+  onRegistered: () => void;
+  /** 运输连接的屏上写法（「A → B」）；不给就显编码。 */
+  connectionLabel?: (code: string) => string;
+}) {
+  const bindings = useCardZoneBindings(row);
+  const legs = lineLegsOf(row, bindings);
+  const open = legs.filter(legZoneEditable);
   const hiddenHint = useEntryHiddenHint(legPricingZoneRegistrationEndpoint, '登计价区域');
   const [editing, setEditing] = useState(false);
   const [zones, setZones] = useState<Record<number, string>>({});
@@ -67,7 +130,8 @@ export function LineLegsSection({ row, onRegistered }: { row: NetworkVersionReco
           <LegItem
             key={leg.index}
             leg={leg}
-            editing={editing && leg.state === 'open'}
+            title={legTitle(leg, connectionLabel)}
+            editing={editing && legZoneEditable(leg)}
             zone={zones[leg.index] ?? ''}
             onZone={(value) => setZones({ ...zones, [leg.index]: value })}
           />
@@ -125,10 +189,10 @@ export function LineLegsSection({ row, onRegistered }: { row: NetworkVersionReco
   );
 }
 
-function LegItem({ leg, editing, zone, onZone }: { leg: LineLeg; editing: boolean; zone: string; onZone: (value: string) => void }) {
+function LegItem({ leg, title, editing, zone, onZone }: { leg: LineLeg; title: string; editing: boolean; zone: string; onZone: (value: string) => void }) {
   return (
     <li className="rounded-md border border-idpxyz-border bg-idpxyz-sidebar px-3 py-2">
-      <div className="font-semibold text-idpxyz-textBright">{legTitle(leg)}</div>
+      <div className="font-semibold text-idpxyz-textBright">{title}</div>
       <div>
         成本：
         {leg.cost ? (
@@ -139,10 +203,10 @@ function LegItem({ leg, editing, zone, onZone }: { leg: LineLeg; editing: boolea
           '没挂'
         )}
       </div>
-      <div className={leg.state === 'registered' ? 'text-idpxyz-textBright' : undefined}>{legZoneText(leg)}</div>
+      <div className={leg.state === 'registered' ? 'text-idpxyz-textBright' : leg.state === 'needs-zone' ? 'text-idpxyz-accent' : undefined}>{legZoneText(leg)}</div>
       {editing ? (
         <Input
-          aria-label={`${legTitle(leg)}的区域`}
+          aria-label={`${title}的区域`}
           value={zone}
           className="mt-1 font-mono type-value"
           placeholder="价卡上的区名"

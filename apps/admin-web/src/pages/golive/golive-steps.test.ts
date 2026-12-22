@@ -18,6 +18,8 @@ import {
   ledgerBookVerdict,
   feeItemTermsVerdict,
   gateRulesVerdict,
+  connectionTravelVerdict,
+  inForceCountVerdict,
   lineCostBasisVerdict,
   nodeCalendarVerdict,
   nodeZoneVerdict,
@@ -158,7 +160,8 @@ test('第 6、7、8、9 步各补的判据：方案单版、金额取整与择�
   ]);
   deepEqual(labelsOf(7).slice(4), [
     ['每个适用范围都能取到唯一一份生效的路线策略', 'network-catalog', false],
-    ['在用线路经过的每个网点都已登记服务日历', 'network-catalog', false],
+    ['在用线路经过的每个网点都已登记服务日历（含处理时长）', 'network-catalog', false],
+    ['在用线路经过的每条运输连接都已登记运输时长', 'network-catalog', false],
     ['每条在用线路的各段都已关联成本依据', 'network-catalog', false],
   ]);
   deepEqual(labelsOf(8).slice(3), [
@@ -220,14 +223,50 @@ test('网点日历只看在用线路此刻那一版连接的两端；过期的�
     { code: 'SYN-CONN-03', version: 1, effectiveFrom: since, fromNode: 'SYN-NODE-C', toNode: 'SYN-NODE-D' },
   ];
   const calendars: NetworkVersionRecord[] = [
-    { version: 1, effectiveFrom: since, targetKind: 'NODE', targetCode: 'SYN-NODE-A' },
-    { version: 1, effectiveFrom: since, effectiveTo: '2026-12-01T00:00:00Z', targetKind: 'NODE', targetCode: 'SYN-NODE-B' },
-    { version: 1, effectiveFrom: since, targetKind: 'LINE', targetCode: 'SYN-NODE-C' },
+    { version: 1, effectiveFrom: since, targetKind: 'NODE', targetCode: 'SYN-NODE-A', processingMinutes: 240 },
+    { version: 1, effectiveFrom: since, effectiveTo: '2026-12-01T00:00:00Z', targetKind: 'NODE', targetCode: 'SYN-NODE-B', processingMinutes: 240 },
+    { version: 1, effectiveFrom: since, targetKind: 'LINE', targetCode: 'SYN-NODE-C', processingMinutes: 240 },
   ];
   deepEqual(nodeCalendarVerdict(lines, connections, calendars, now), { met: false, fact: '缺：SYN-NODE-B、SYN-NODE-C' });
-  const complete = [...calendars, { version: 2, effectiveFrom: since, targetKind: 'NODE', targetCode: 'SYN-NODE-B' }, { version: 1, effectiveFrom: since, targetKind: 'NODE', targetCode: 'SYN-NODE-C' }];
+  // 在用那一版没登处理时长，同没登日历：路线规划排不出这个网点的时刻。
+  const untimed = [...calendars, { version: 2, effectiveFrom: since, targetKind: 'NODE', targetCode: 'SYN-NODE-B', deliveryMinutes: 540 }];
+  deepEqual(nodeCalendarVerdict(lines, connections, untimed, now), { met: false, fact: '缺：SYN-NODE-B、SYN-NODE-C' });
+  const complete = [
+    ...calendars,
+    { version: 2, effectiveFrom: since, targetKind: 'NODE', targetCode: 'SYN-NODE-B', processingMinutes: 0 },
+    { version: 1, effectiveFrom: since, targetKind: 'NODE', targetCode: 'SYN-NODE-C', processingMinutes: 120 },
+  ];
   deepEqual(nodeCalendarVerdict(lines, connections, complete, now), { met: true, fact: '3 个在用线路经过的网点均已齐备' });
   deepEqual(nodeCalendarVerdict([], connections, complete, now), { met: false, fact: '暂无在用的线路' });
+});
+
+test('运输时长只看在用线路此刻经过的连接：连接日历要登运输时长，登成派送时长的、过期的不算', () => {
+  const lines: NetworkVersionRecord[] = [
+    { code: 'SYN-LINE-01', version: 1, effectiveFrom: since, segments: ['SYN-CONN-01', 'SYN-CONN-02'] },
+    { code: 'SYN-LINE-02', version: 1, effectiveFrom: '2027-01-01T00:00:00Z', segments: ['SYN-CONN-03'] },
+    { code: 'SYN-LINE-LM', version: 1, effectiveFrom: since, soleNode: 'SYN-NODE-LM' },
+  ];
+  const calendars: NetworkVersionRecord[] = [
+    { version: 1, effectiveFrom: since, targetKind: 'CONNECTION', targetCode: 'SYN-CONN-01', bufferMinutes: 1440 },
+    { version: 1, effectiveFrom: since, targetKind: 'CONNECTION', targetCode: 'SYN-CONN-02', deliveryMinutes: 2880 },
+    { version: 1, effectiveFrom: since, effectiveTo: '2026-12-01T00:00:00Z', targetKind: 'CONNECTION', targetCode: 'SYN-CONN-03', bufferMinutes: 60 },
+  ];
+  deepEqual(connectionTravelVerdict(lines, calendars, now), { met: false, fact: '缺：SYN-CONN-02' });
+  const complete = [...calendars, { version: 2, effectiveFrom: since, targetKind: 'CONNECTION', targetCode: 'SYN-CONN-02', bufferMinutes: 0 }];
+  deepEqual(connectionTravelVerdict(lines, complete, now), { met: true, fact: '2 条在用线路经过的运输连接均已齐备' });
+  deepEqual(connectionTravelVerdict([lines[2]], [], now), { met: true, fact: '在用线路都不经运输连接' });
+  deepEqual(connectionTravelVerdict([], complete, now), { met: false, fact: '暂无在用的线路' });
+});
+
+test('至少一个在用的：同一编码几版只数一个，截止了的与还没生效的不数', () => {
+  const nodes: NetworkVersionRecord[] = [
+    { code: 'SYN-NODE-A', version: 1, effectiveFrom: since, effectiveTo: '2026-12-01T00:00:00Z' },
+    { code: 'SYN-NODE-A', version: 2, effectiveFrom: '2026-12-01T00:00:00Z' },
+    { code: 'SYN-NODE-B', version: 1, effectiveFrom: since, effectiveTo: '2026-12-01T00:00:00Z' },
+    { code: 'SYN-NODE-C', version: 1, effectiveFrom: '2027-01-01T00:00:00Z' },
+  ];
+  deepEqual(inForceCountVerdict(nodes, '个', now), { met: true, fact: '在用 1 个' });
+  deepEqual(inForceCountVerdict(nodes.slice(2), '个', now), { met: false, fact: '暂无在用的' });
 });
 
 test('成本依据逐段对：缺哪条线路的第几段就说哪一段', () => {

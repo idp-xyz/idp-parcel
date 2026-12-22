@@ -26,7 +26,7 @@
 | 网络连接 | 两个相邻节点之间一个方向上的连接 |
 | 线路 | 一个或多个网络连接按顺序组成；或者不带连接、只指名唯一一个节点（只做尾程的派送站） |
 | 服务区域 | 一版覆盖范围，用来解析寄件与收件地址落在哪 |
-| 服务日历 | 节点、连接或线路在明确业务时区下的截单、处理时长、派送时长、派送出车时刻与衔接缓冲，按版本生效 |
+| 服务日历 | 节点或连接在明确业务时区下按版本生效的时刻与时长：节点登截单、处理时长、派送时长与派送出车时刻，连接只登运输时长（快照与库面叫衔接缓冲 `buffer_minutes`）；线路不登 |
 | 网络可用性调整 | 对节点、连接或线路的临时停运、关闭、恢复或范围调整，不覆盖稳定定义 |
 | 路由策略版本 | 一个范围与有效期内声明排序形态、冻结形态、自动改路形态及其取值的版本 |
 | 可达性判断 | 委托接受前，包裹级的可达、不可达或资料不足 |
@@ -96,7 +96,7 @@
 - 线路的段链与唯一节点两格互斥：两格都空拒 `SEGMENTS_MISSING`，两格都给拒 `SOLE_NODE_WITH_SEGMENTS`。单节点线路的两端都是那个节点，它要同时承担某区域的收寄与交付角色才成候选。
 - 线路的逐段成本依据按段号挂在段链各段上；段链之后再多一格（段号等于段链长度）给交付段。单节点线路的交付段段号为 0。段计价区域只登在挂了成本依据的段上，一段一个、登了不改：没挂依据拒 `LEG_ZONE_WITHOUT_COST_BASIS`，已登过拒 `LEG_ZONE_ALREADY_REGISTERED`，要换区域另起线路版本。价卡绑了分区目录的段不读它。
 - 客户地址不入库。本上下文只存服务区域版本和当次解析所用地理投影的内容摘要。
-- 服务日历的截单、处理时长、派送时长、衔接缓冲没登记就不补；登记了 0 才是零分钟。跨节点时间按绝对时刻比。
+- 服务日历的截单、处理时长、派送时长、运输时长没登记就不补；登记了 0 才是零分钟。节点日历必登处理时长、连接日历必登运输时长，缺拒 `CALENDAR_REQUIRED_FIELD_MISSING`；格放错对象拒 `CALENDAR_FIELD_NOT_FOR_TARGET`，线路日历拒 `CALENDAR_TARGET_NOT_TIMED`。候选经过的连接此刻没有登了运输时长的日历，这条候选排不出时刻、不进比较，依据点名 `CALENDAR_NOT_REGISTERED/<连接编码>`。版本号由系统接着同一对象已有的最大号往下排（`/network-catalog/version-numbering`），登记口照旧收快照里的号。跨节点时间按绝对时刻比。
 - 临时调整与稳定定义分开存，必须记来源、范围和起止时间。
 - 节点的显示名称随那一版登记，只供人辨认，不进任何判断。
 - 每一版可以带登记依据；采用随产品发布的参考配置是一次普通登记，不点名就不进任何租户的目录。参考配置要给个别服务产品单登线路或策略，须在原文里声明指名的产品与它的服务目的（`service_products`）；没声明的范围项一律当服务目的；每个服务目的、每个声明过的产品都要有线路可走、有恰一份策略可用，对不上的原文发布不了也采用不了。
@@ -172,7 +172,7 @@
 | 做什么 | 路径 |
 |---|---|
 | 网络目录登记 | `/network-catalog-node-registrations` `/network-catalog-connection-registrations` `/network-catalog-line-registrations` `/network-catalog-service-area-registrations` `/network-catalog-service-calendar-registrations` `/network-catalog-availability-adjustment-registrations` `/network-catalog-route-strategy-registrations`；段计价区域 `/network-catalog-leg-pricing-zone-registrations` |
-| 查目录 | `/network-catalog`（`family` 取 `node` `connection` `line` `service-area` `service-calendar` `availability-adjustment` `route-strategy`）；线路行带这一版的逐段成本依据与段计价区域（`costBases` `legPricingZones`，没登是空数组） |
+| 查目录 | `/network-catalog`（`family` 取 `node` `connection` `line` `service-area` `service-calendar` `availability-adjustment` `route-strategy`；各族可按 `ended` 筛已截止或已解除的）；线路行带这一版的逐段成本依据与段计价区域（`costBases` `legPricingZones`，没登是空数组）；下一版版本号 `/network-catalog/version-numbering`（`family` `code`，日历另带 `targetKind`） |
 | 查路由判断 | `/route-plans`（`register` 取 `initial-route` `reassessment`）；成计划行逐段带选路时的成本出处（`cost*`：哪张卡、全精度比较金额、包裹事实依据），是试算不是费用；每行带判断当时委托申报的服务产品（`serviceProduct`，没带即缺席），成计划行另带选中的线路版本与排序所用的策略版本（`selectedLine` `routeStrategy`） |
 | 改路建议与决定 | `/route-reroute-suggestions` `/route-reroute-decisions` |
 | 并列与裁决；没定出路线 | `/route-initial-route-ties` `/route-initial-route-decisions`；`/route-initial-routes-not-formed`（并列之外至今没定出路线的，按 `reason` 筛，成本待判断带缺口） |

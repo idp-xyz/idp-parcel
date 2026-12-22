@@ -340,10 +340,11 @@ func validRegistrationIntake(t *testing.T) *recordingRegistrationIntake {
 			EffectiveFrom: endpointBaseAt,
 		},
 		calendar: ports.ServiceCalendarDefinitionVersion{
-			TargetKind:    ports.TargetNode,
-			TargetCode:    "SYN-NODE-HUB",
-			Version:       1,
-			EffectiveFrom: endpointBaseAt,
+			TargetKind:        ports.TargetNode,
+			TargetCode:        "SYN-NODE-HUB",
+			Version:           1,
+			EffectiveFrom:     endpointBaseAt,
+			ProcessingMinutes: func() *int { minutes := 240; return &minutes }(),
 		},
 		adjustment: ports.AvailabilityAdjustmentStatement{
 			Code:        "SYN-ADJ-1",
