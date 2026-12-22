@@ -59,9 +59,13 @@ func (repository *ChargeConfirmationConditions) ReplaceFinalOutcomeBasis(
 	return nil
 }
 
-// finalOutcomeStandingSQL 取这笔费用在用的那份终局依据，没有在用的取最近收回的那一份；连同那种终局当时在用的计收比例。
+// finalOutcomeStandingSQL 取这笔费用在用的那份终局依据，没有在用的取最近收回的那一份；连同那种终局当时在用的计收比例，
+// 与这个费用项目是不是要等签收才确认。
 const finalOutcomeStandingSQL = `
-SELECT basis.basis_kind, basis.basis_ref, basis.withdrawn_at IS NULL, rate.rate_bps
+SELECT basis.basis_kind, basis.basis_ref, basis.withdrawn_at IS NULL, rate.rate_bps,
+       EXISTS (SELECT 1 FROM settlement_accounting.charge_confirmation_condition AS required
+                WHERE required.tenant_id = basis.tenant_id AND required.fee_item = basis.fee_item
+                  AND required.required_basis_kind = 'EFFECTIVE_DELIVERY_FINALIZED')
   FROM settlement_accounting.charge_confirmation_basis AS basis
   LEFT JOIN LATERAL (
       SELECT known.rate_bps
@@ -78,6 +82,7 @@ type finalOutcomeStandingRow struct {
 	kind, reference string
 	inForce         bool
 	rateBps         *int
+	awaitsDelivery  bool
 }
 
 func (repository *ChargeConfirmationConditions) loadFinalOutcomeStanding(
@@ -92,7 +97,7 @@ func (repository *ChargeConfirmationConditions) loadFinalOutcomeStanding(
 		return row, false, fmt.Errorf("load final outcome standing: %w", err)
 	}
 	err = querier.QueryRow(ctx, finalOutcomeStandingSQL, tenant.String(), charge.String(), feeItem.String(), domain.FinalBasisKinds()).
-		Scan(&row.kind, &row.reference, &row.inForce, &row.rateBps)
+		Scan(&row.kind, &row.reference, &row.inForce, &row.rateBps, &row.awaitsDelivery)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return row, false, nil
 	}
@@ -115,7 +120,10 @@ func (repository *ChargeConfirmationConditions) LoadFinalOutcomeStanding(
 	}
 	standing := domain.FinalOutcomeStanding{}
 	switch {
+	case !row.inForce && row.awaitsDelivery:
 	case !row.inForce:
+		// 不等签收的项目（按仓内作业确认的）本来就不凭终局收：终局失效了回到原额，不是退掉。
+		standing.RateBps = domain.FullChargeRateBps
 	case row.kind == domain.EffectiveDeliveryFinalizedBasis().String():
 		standing.RateBps = domain.FullChargeRateBps
 	case row.rateBps == nil:

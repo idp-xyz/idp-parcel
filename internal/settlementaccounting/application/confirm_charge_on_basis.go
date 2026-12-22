@@ -169,7 +169,7 @@ func (handler *ConfirmChargeOnBasisHandler) OnParcelWithoutFinal(
 		return err
 	}
 	for _, charge := range record.FormedCharges() {
-		if err := handler.replaceBasis(ctx, tenant, charge, nil); err != nil {
+		if err := handler.followCharge(ctx, tenant, charge, nil); err != nil {
 			return err
 		}
 	}
@@ -188,27 +188,32 @@ func (handler *ConfirmChargeOnBasisHandler) followFinal(
 		return err
 	}
 	for _, charge := range charges {
-		if err := handler.replaceBasis(ctx, tenant, charge, current); err != nil {
-			return err
-		}
-		if err := handler.deps.Finals.SettleFinalOutcome(ctx, tenant, charge); err != nil {
+		if err := handler.followCharge(ctx, tenant, charge, current); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (handler *ConfirmChargeOnBasisHandler) replaceBasis(
+// followCharge 先取这笔费用的确认锁再换依据、补差额。页面上的手工确认手里没有包裹、不排包裹那一列：不取这把锁，它会凭正被收回的
+// 那份依据全额确认，而这一头读到的还是预估，两头都不冲。补差额对没确认的费用什么也不做。
+func (handler *ConfirmChargeOnBasisHandler) followCharge(
 	ctx context.Context,
 	tenant domain.TenantID,
 	charge domain.CustomerChargeID,
 	current *domain.FinalOutcomeBasis,
 ) error {
+	if err := handler.deps.Confirm.deps.ChargeLock.LockChargeStage(ctx, tenant, charge); err != nil {
+		return err
+	}
 	stored, found, err := handler.deps.Charges.FindByID(ctx, tenant, charge)
 	if err != nil || !found {
 		return err
 	}
-	return handler.deps.Bases.ReplaceFinalOutcomeBasis(ctx, tenant, charge, stored.FeeItem(), current, handler.deps.Clock.Now())
+	if err := handler.deps.Bases.ReplaceFinalOutcomeBasis(ctx, tenant, charge, stored.FeeItem(), current, handler.deps.Clock.Now()); err != nil {
+		return err
+	}
+	return handler.deps.Finals.SettleFinalOutcome(ctx, tenant, charge)
 }
 
 // OnCharge 记依据 → 问确认时点 → 调确认。费用已确认的照样记依据（重放无害），确认编排自己答已确认。

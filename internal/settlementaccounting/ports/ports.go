@@ -593,7 +593,8 @@ type FinalOutcomeBasisRegister interface {
 	) error
 }
 
-// FinalOutcomeStandingView 答一笔费用此刻按哪份终局、按几成收：签收全额，没有签收的终局按租户登的比例，失效了是零。没到过终局，或
+// FinalOutcomeStandingView 答一笔费用此刻按哪份终局、按几成收：签收全额，没有签收的终局按租户登的比例；失效了，要等签收才确认的项目是零，
+// 别的项目回到全额。没到过终局，或
 // 那种终局的比例还没登，答 false。比例取终局依据记下那一刻在用的一版；当时还没登的取头一版——之后再改不动已经结过的费用。
 type FinalOutcomeStandingView interface {
 	LoadFinalOutcomeStanding(

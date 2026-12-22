@@ -185,3 +185,19 @@ func TestALostParcelStaysEstimatedUntilTheTenantRegistersItsRate(t *testing.T) {
 	rig.announce(t, "formed", lost)
 	rig.mustCharge(t, "登了两成", "CONFIRMED", oneFifth)
 }
+
+// Covers: 不等签收就能确认的费用项目，签收撤销时回到原额而不是退掉。
+func TestRevokingADeliveryDoesNotReverseAChargeThatNeverAwaitedIt(t *testing.T) {
+	rig := newFinalRateRig(t)
+	delivered := rig.reach(t, psdomain.EffectiveDeliveryOutcome)
+	mustWithinTX(t, rig.db.Transactor(), t.Context(), func(txCtx context.Context) error {
+		executor, err := rig.db.RequireExecutor(txCtx)
+		if err != nil {
+			return err
+		}
+		_, err = executor.Exec(txCtx, `UPDATE settlement_accounting.charge_confirmation_condition SET required_basis_kind = 'WAREHOUSE_WORK_OCCURRED'`)
+		return err
+	})
+	rig.revoke(t, delivered)
+	rig.mustCharge(t, "不等签收的项目撤销签收", "CONFIRMED", whole)
+}
