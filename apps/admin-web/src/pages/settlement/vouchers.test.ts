@@ -9,6 +9,7 @@ import {
   voucherBatchMoveAnswer,
   voucherGapAdvice,
   voucherGenerationAnswer,
+  voucherUnreadText,
   voucherNumberRange,
   voucherPreviewHold,
   voucherSourceText,
@@ -92,4 +93,12 @@ test('挑几张出：按种类与往来单位找，选中的从头连着编号�
   const generated = { kind: 'outcome', status: 201, body: { outcome: 'VOUCHER_BATCH_GENERATED' } } as const;
   equal(voucherGenerationAnswer(generated, '2026-12', 2).text, '已生成。没选的 2 张还在「出凭证」里。');
   equal(voucherGenerationAnswer(generated, '2026-12').text, '已生成。');
+});
+
+test('看不全客户的人看或办凭证：说清要授全部客户，不说稍后再试', () => {
+  const refused = { kind: 'callerProblem', status: 403, code: 'EVERY_CUSTOMER_REQUIRED' } as const;
+  ok(voucherUnreadText(refused, '稍后再试。').includes('全部客户'));
+  equal(voucherUnreadText({ kind: 'noAnswer', status: 500, code: 'NO_ANSWER_FORMED' }, '稍后再试。'), '稍后再试。');
+  const answer = voucherGenerationAnswer(refused, '2026-12');
+  ok(!answer.done && answer.text.includes('数据可见范围'), answer.text);
 });

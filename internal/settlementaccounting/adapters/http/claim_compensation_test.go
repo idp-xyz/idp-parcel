@@ -43,7 +43,7 @@ func (desk *compensationDesk) DecideClaimCompensation(
 }
 
 func (desk *compensationDesk) ListClaimCompensations(
-	_ context.Context, _ domain.TenantID, _ int, query cataloguepage.Query,
+	_ context.Context, _ domain.TenantID, _ domain.CustomerVisibility, _ int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ClaimCompensationStanding], error) {
 	desk.listed = &query
 	return cataloguepage.Result[ports.ClaimCompensationStanding]{Rows: desk.rows, Total: int64(len(desk.rows))}, desk.err

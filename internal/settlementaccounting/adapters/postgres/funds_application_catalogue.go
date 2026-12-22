@@ -91,6 +91,7 @@ const (
 func (catalogue *FundsApplicationCatalogue) ListExternalFundsFacts(
 	ctx context.Context,
 	tenant domain.TenantID,
+	visible domain.CustomerVisibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ExternalFundsFactCatalogueRow], error) {
@@ -100,7 +101,8 @@ func (catalogue *FundsApplicationCatalogue) ListExternalFundsFacts(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := externalFundsFactPages.Plan(query, externalFundsFactCondition, []any{tenant.String()}, limit)
+	base, args := cutToVisible(externalFundsFactCondition, []any{tenant.String()}, visible, visibleFundsFactCondition)
+	plan, err := externalFundsFactPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}

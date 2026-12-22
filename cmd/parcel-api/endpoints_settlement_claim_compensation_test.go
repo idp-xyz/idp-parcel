@@ -32,7 +32,7 @@ func (unwiredClaimCompensations) DecideClaimCompensation(
 }
 
 func (unwiredClaimCompensations) ListClaimCompensations(
-	context.Context, sadomain.TenantID, int, cataloguepage.Query,
+	context.Context, sadomain.TenantID, sadomain.CustomerVisibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[saports.ClaimCompensationStanding], error) {
 	return cataloguepage.Result[saports.ClaimCompensationStanding]{}, errors.New("unwired")
 }

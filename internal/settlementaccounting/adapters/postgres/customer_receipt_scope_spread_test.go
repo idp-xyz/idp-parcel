@@ -136,7 +136,7 @@ func (rig spreadRig) assertCatalogued(t *testing.T, fact string, scopes, unscope
 	if err != nil {
 		t.Fatalf("构造资金事实册：%v", err)
 	}
-	rows, err := rowsOf(catalogue.ListExternalFundsFacts(t.Context(), rig.tenant, 50, firstPage(t, ports.ExternalFundsFactPages)))
+	rows, err := rowsOf(catalogue.ListExternalFundsFacts(t.Context(), rig.tenant, everyCustomer, 50, firstPage(t, ports.ExternalFundsFactPages)))
 	if err != nil {
 		t.Fatalf("列资金事实册：%v", err)
 	}

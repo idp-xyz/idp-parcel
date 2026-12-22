@@ -16,6 +16,7 @@ type ChargeCatalogueReader interface {
 	ListCustomerCharges(
 		ctx context.Context,
 		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.CustomerChargeCatalogueRow], error)
@@ -115,7 +116,7 @@ func NewQuerySettlementChargesEndpoint(
 
 		switch values.Get("registry") {
 		case registryCustomerCharge:
-			serveCustomerCharges(response, request, values, reader, weights, tenant, query.Limit)
+			serveCustomerCharges(response, request, values, reader, weights, tenant, query.Scope.Customers(), query.Limit)
 		case registrySupplierExpectedCost:
 			serveSupplierExpectedCosts(response, request, values, reader, tenant, query.Limit)
 		default:
@@ -131,6 +132,7 @@ func serveCustomerCharges(
 	reader ChargeCatalogueReader,
 	weights PricedWeightAndOriginReader,
 	tenant domain.TenantID,
+	visible domain.CustomerVisibility,
 	limit int,
 ) {
 	pageQuery, err := ports.CustomerChargePages.Decode(values)
@@ -141,7 +143,7 @@ func serveCustomerCharges(
 	if pageQuery.PageSize > 0 {
 		limit = pageQuery.PageSize
 	}
-	page, err := reader.ListCustomerCharges(request.Context(), tenant, limit, pageQuery)
+	page, err := reader.ListCustomerCharges(request.Context(), tenant, visible, limit, pageQuery)
 	if err != nil {
 		// 读不回是答案未形成，不是「空册」——伪装成后者会让一次该重试的故障变成终局。
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)

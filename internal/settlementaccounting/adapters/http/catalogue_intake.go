@@ -24,7 +24,7 @@ import (
 var ErrMalformedRequest = errors.New("settlement accounting http: malformed request")
 
 // CatalogueQuery 是一次已授权的主数据目录查阅（ADR-0077）：作用域来自认证与授权
-// 结果，授权边界只有租户——责任法人、结算账户与币种是账上的归属维，不是查阅方身份
+// 结果，带租户与客户可见范围——责任法人、结算账户与币种是账上的归属维，不是查阅方身份
 // （见 domain.OperationsQueryScope）；页大小由接入面按渠道契约裁决。两样都不采信
 // 调用方自报。
 type CatalogueQuery struct {
@@ -79,6 +79,14 @@ func writeCatalogueIntakeProblem(response http.ResponseWriter, err error) {
 	}
 	if errors.Is(err, ErrIdentityDependencyUnavailable) {
 		writeProblem(response, http.StatusServiceUnavailable, codeIdentityDependencyUnavailable)
+		return
+	}
+	if errors.Is(err, ErrCustomerObjectNotVisible) {
+		writeProblem(response, http.StatusNotFound, codeCustomerObjectNotVisible)
+		return
+	}
+	if errors.Is(err, ErrEveryCustomerRequired) {
+		writeProblem(response, http.StatusForbidden, codeEveryCustomerRequired)
 		return
 	}
 	if errors.Is(err, ErrMalformedRequest) {

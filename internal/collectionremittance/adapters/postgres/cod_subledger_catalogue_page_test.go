@@ -33,7 +33,7 @@ func walkCodSubledgers(
 	query := pageQuery(t, ports.CodSubledgerPages, values)
 	var walked []ports.CodSubledgerCatalogueRow
 	for turned := 0; turned <= int(want); turned++ {
-		page, err := catalogue.ListCodSubledgers(t.Context(), tenant, size, query)
+		page, err := catalogue.ListCodSubledgers(t.Context(), tenant, everyCustomer, size, query)
 		if err != nil {
 			t.Fatalf("第 %d 页：%v", turned+1, err)
 		}
@@ -71,7 +71,7 @@ func TestCodSubledgersPageByCursorWithoutRepeatsOrGapsWhileLedgersOpen(t *testin
 			 $1, 'COLLECTED', $1)`,
 		catalogueBaseAt)
 
-	first, err := catalogue.ListCodSubledgers(ctx, tenant, 2, firstPage(t, ports.CodSubledgerPages))
+	first, err := catalogue.ListCodSubledgers(ctx, tenant, everyCustomer, 2, firstPage(t, ports.CodSubledgerPages))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestCodSubledgersPageByCursorWithoutRepeatsOrGapsWhileLedgersOpen(t *testin
 	}
 
 	fixture.seedSubledger(t, "SYN-TENANT-01", "SYN-CUST-00", "SYN-LE-01", "SYN-CUR-01", "SYN-CHAN-01")
-	second, err := catalogue.ListCodSubledgers(ctx, tenant, 2, nextPage(t, ports.CodSubledgerPages, url.Values{}, first.Next))
+	second, err := catalogue.ListCodSubledgers(ctx, tenant, everyCustomer, 2, nextPage(t, ports.CodSubledgerPages, url.Values{}, first.Next))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestCodSubledgersPageByCursorWithoutRepeatsOrGapsWhileLedgersOpen(t *testin
 		t.Fatalf("第二页上的批次没有随本页行带出：%+v", batched)
 	}
 
-	last, err := catalogue.ListCodSubledgers(ctx, tenant, 2, nextPage(t, ports.CodSubledgerPages, url.Values{}, second.Next))
+	last, err := catalogue.ListCodSubledgers(ctx, tenant, everyCustomer, 2, nextPage(t, ports.CodSubledgerPages, url.Values{}, second.Next))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestCodSubledgersTotalFollowsTheKeyword(t *testing.T) {
 	}
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {
-			page, err := catalogue.ListCodSubledgers(t.Context(), tenant, 10,
+			page, err := catalogue.ListCodSubledgers(t.Context(), tenant, everyCustomer, 10,
 				pageQuery(t, ports.CodSubledgerPages, url.Values{"q": {test.keyword}}))
 			if err != nil {
 				t.Fatal(err)
@@ -188,12 +188,36 @@ func TestCodSubledgersTotalFollowsTheKeyword(t *testing.T) {
 		})
 	}
 
-	empty, err := catalogue.ListCodSubledgers(t.Context(), catalogueValue(t, domain.NewTenantID, "SYN-TENANT-EMPTY"), 10,
+	empty, err := catalogue.ListCodSubledgers(t.Context(), catalogueValue(t, domain.NewTenantID, "SYN-TENANT-EMPTY"), everyCustomer, 10,
 		firstPage(t, ports.CodSubledgerPages))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(empty.Rows) != 0 || empty.Total != 0 || empty.Next != "" {
 		t.Fatalf("空册：得 %+v", empty)
+	}
+}
+
+// Covers: 分户账按查阅方的客户可见范围收窄，总数同裁；什么都没授的一本都读不到。
+func TestCodSubledgersAreCutToTheCustomersTheReaderSees(t *testing.T) {
+	catalogue, fixture := newCodSubledgerCatalogue(t)
+	tenant := catalogueValue(t, domain.NewTenantID, "SYN-TENANT-01")
+	for _, customer := range []string{"SYN-CUST-01", "SYN-CUST-02", "SYN-CUST-03"} {
+		fixture.seedSubledger(t, "SYN-TENANT-01", customer, "SYN-LE-01", "SYN-CUR-01", "SYN-CHAN-01")
+	}
+	for _, reader := range []struct {
+		visible domain.CustomerVisibility
+		want    []string
+	}{
+		{domain.CustomerVisibility{}, []string{}},
+		{domain.NewCustomerVisibility(false, []string{"SYN-CUST-02"}), []string{"SYN-CUST-02/SYN-LE-01/SYN-CUR-01/SYN-CHAN-01"}},
+	} {
+		page, err := catalogue.ListCodSubledgers(t.Context(), tenant, reader.visible, 10, firstPage(t, ports.CodSubledgerPages))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := codSubledgerKeys(page.Rows); !reflect.DeepEqual(got, reader.want) || page.Total != int64(len(reader.want)) {
+			t.Errorf("读到 %v（总数 %d），要 %v", got, page.Total, reader.want)
+		}
 	}
 }

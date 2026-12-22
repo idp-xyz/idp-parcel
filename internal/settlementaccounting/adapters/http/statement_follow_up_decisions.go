@@ -12,6 +12,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
+	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
 // 本文件是对账单发布之后的四个结算运营决定口（UC-SA-003 步 6–7）：对一笔已确认费用登记调整、依据作废整张对账单、把
@@ -118,6 +119,9 @@ func (intake *OperatorDecisionIntake) IntakeChargeAdjustment(ctx context.Context
 	if err != nil {
 		return none, err
 	}
+	if err := intake.requireVisible(ctx, operator, proposed(ports.CustomerObjectAdjustment, payload.Adjustment), named(ports.CustomerObjectCharge, payload.Charge)); err != nil {
+		return none, err
+	}
 	kind, err := adjustmentKindFromWord(payload.Kind)
 	if err != nil {
 		return none, err
@@ -148,6 +152,9 @@ func (intake *OperatorDecisionIntake) IntakeStatementVoid(ctx context.Context, r
 	if err != nil {
 		return application.VoidStatementCommand{}, err
 	}
+	if err := intake.requireVisible(ctx, operator, named(ports.CustomerObjectStatement, payload.Statement)); err != nil {
+		return application.VoidStatementCommand{}, err
+	}
 	return application.VoidStatementCommand{TenantID: operator.Tenant, Number: payload.Statement, Basis: payload.Basis}, nil
 }
 
@@ -155,6 +162,10 @@ func (intake *OperatorDecisionIntake) IntakeLateChargeInclusion(ctx context.Cont
 	var payload LateChargeInclusionPayload
 	operator, err := intake.followUpPayload(ctx, request, OperatorDecisionLateChargeInclusion, &payload)
 	if err != nil {
+		return application.IncludeLateChargeCommand{}, err
+	}
+	if err := intake.requireVisible(ctx, operator, proposed(ports.CustomerObjectInclusion, payload.Inclusion),
+		named(ports.CustomerObjectStatement, payload.Statement), named(ports.CustomerObjectCharge, payload.Charge)); err != nil {
 		return application.IncludeLateChargeCommand{}, err
 	}
 	return application.IncludeLateChargeCommand{
@@ -166,6 +177,10 @@ func (intake *OperatorDecisionIntake) IntakeAdjustmentInclusion(ctx context.Cont
 	var payload AdjustmentInclusionPayload
 	operator, err := intake.followUpPayload(ctx, request, OperatorDecisionAdjustmentInclusion, &payload)
 	if err != nil {
+		return application.IncludeAdjustmentCommand{}, err
+	}
+	if err := intake.requireVisible(ctx, operator, proposed(ports.CustomerObjectInclusion, payload.Inclusion),
+		named(ports.CustomerObjectStatement, payload.Statement), named(ports.CustomerObjectAdjustment, payload.Adjustment)); err != nil {
 		return application.IncludeAdjustmentCommand{}, err
 	}
 	return application.IncludeAdjustmentCommand{

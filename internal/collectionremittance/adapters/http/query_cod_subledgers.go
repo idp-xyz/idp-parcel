@@ -14,8 +14,7 @@ import (
 )
 
 // CatalogueQuery 是一次已授权的主数据目录查阅(ADR-0077):作用域来自认证与授权结果,
-// 授权边界只有租户——分户账是租户内部的受托保管账,没有客户维不是「可选缺席」,是
-// 这个维不存在;页大小由接入面按渠道契约裁决——两样都不采信调用方自报。
+// 带租户与查阅方的客户可见范围;页大小由接入面按渠道契约裁决——两样都不采信调用方自报。
 type CatalogueQuery struct {
 	Scope domain.OperationsQueryScope
 	Limit int
@@ -49,6 +48,7 @@ type CodSubledgerCatalogueReader interface {
 	ListCodSubledgers(
 		ctx context.Context,
 		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.CodSubledgerCatalogueRow], error)
@@ -100,7 +100,7 @@ func NewQueryCodSubledgersEndpoint(
 			query.Limit = pageQuery.PageSize
 		}
 
-		page, err := reader.ListCodSubledgers(request.Context(), query.Scope.Tenant(), query.Limit, pageQuery)
+		page, err := reader.ListCodSubledgers(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), query.Limit, pageQuery)
 		if err != nil {
 			// 读不回是答案未形成,不是「空册」——伪装成后者会让一次该重试的故障变成终局。
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)

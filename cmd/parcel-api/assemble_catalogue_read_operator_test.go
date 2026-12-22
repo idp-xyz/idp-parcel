@@ -49,7 +49,20 @@ func (operationsReaderRegister) FindOperator(_ context.Context, subject accessid
 	if err != nil {
 		return accessidentity.OperatorStanding{}, false, err
 	}
-	standing, err := accessidentity.NewOperatorStanding(binding, []accessidentity.RecordedGrant{recorded, visible})
+	// 记账凭证切不开客户，要看得见全部客户才读得到。
+	customers, err := accessidentity.NewDataVisibility(accessidentity.DataVisibilityCustomerAccount, "*")
+	if err != nil {
+		return accessidentity.OperatorStanding{}, false, err
+	}
+	customerGrant, err := accessidentity.NewDataVisibilityGrant("SYN-TENANT-01", "SYN-GRANT-CUSTOMERS", subject, customers, interval, "SYN-BASIS-GRANT")
+	if err != nil {
+		return accessidentity.OperatorStanding{}, false, err
+	}
+	everyone, err := accessidentity.NewRecordedGrant(customerGrant, nil)
+	if err != nil {
+		return accessidentity.OperatorStanding{}, false, err
+	}
+	standing, err := accessidentity.NewOperatorStanding(binding, []accessidentity.RecordedGrant{recorded, visible, everyone})
 	return standing, err == nil, err
 }
 

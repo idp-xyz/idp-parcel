@@ -25,7 +25,7 @@ func NewOperatorDecisionAuthenticator(minter OperatorMinter) (*OperatorDecisionA
 	return &OperatorDecisionAuthenticator{minter: minter}, nil
 }
 
-// AuthenticateOperatorDecision 交回信封上的租户与主体。主体写成「发行方#sub」：sub 只在它的发行方之内唯一（ADR-0100 决定二
+// AuthenticateOperatorDecision 交回信封上的租户、主体与客户可见范围。主体写成「发行方#sub」：sub 只在它的发行方之内唯一（ADR-0100 决定二
 // 第三条），单拿 sub 会让两个发行方的同一个 sub 在操作证据里读成一个人。
 func (authenticator *OperatorDecisionAuthenticator) AuthenticateOperatorDecision(
 	ctx context.Context,
@@ -49,7 +49,9 @@ func (authenticator *OperatorDecisionAuthenticator) AuthenticateOperatorDecision
 		return settlementhttp.OperatorIdentity{}, fmt.Errorf("settlement accounting accessidentity: tenant: %w", err)
 	}
 	subject := envelope.Subject()
-	return settlementhttp.OperatorIdentity{Tenant: tenant, Operator: subject.Issuer() + "#" + subject.Subject()}, nil
+	return settlementhttp.OperatorIdentity{
+		Tenant: tenant, Operator: subject.Issuer() + "#" + subject.Subject(), Customers: domain.NewCustomerVisibility(envelope.CustomerVisibility()),
+	}, nil
 }
 
 // answerOperatorDecision 把操作者铸造的格译成 settlementhttp 的格。比查阅读那一份多出准入范围的格：运营决定形成生产事实，查阅不形成。

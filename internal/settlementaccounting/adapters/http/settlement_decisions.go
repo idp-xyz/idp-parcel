@@ -11,6 +11,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/registrationjson"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
+	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
 // 运营确认口与截单发布口（ADR-0339 决定一、二）：操作者渠道「运营决定」能力面上的两种结算决定。两口进的都是 parcel-api 已装配的
@@ -66,6 +67,9 @@ func (intake *OperatorDecisionIntake) IntakeChargeConfirmation(
 	if err != nil {
 		return application.ConfirmChargeCommand{}, fmt.Errorf("%w: %v", ErrMalformedRequest, err)
 	}
+	if err := intake.requireVisible(ctx, operator, named(ports.CustomerObjectCharge, command.ChargeID)); err != nil {
+		return application.ConfirmChargeCommand{}, err
+	}
 	return command, nil
 }
 
@@ -85,6 +89,13 @@ func (intake *OperatorDecisionIntake) IntakeStatementPublication(
 	command, err := registrationjson.StatementPublicationFromJSONForTenant(payload, operator.Tenant, at)
 	if err != nil {
 		return application.PublishStatementCommand{}, fmt.Errorf("%w: %v", ErrMalformedRequest, err)
+	}
+	objects := []ports.CustomerObject{named(ports.CustomerObjectAccount, command.Account)}
+	for _, charge := range command.ChargeIDs {
+		objects = append(objects, named(ports.CustomerObjectCharge, charge))
+	}
+	if err := intake.requireVisible(ctx, operator, objects...); err != nil {
+		return application.PublishStatementCommand{}, err
 	}
 	return command, nil
 }

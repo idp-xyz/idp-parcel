@@ -21,7 +21,7 @@ type estimateReaderDouble struct {
 }
 
 func (double *estimateReaderDouble) ListPreAcceptanceEstimates(
-	_ context.Context, tenant domain.TenantID, shipmentRequest string,
+	_ context.Context, tenant domain.TenantID, _ domain.CustomerVisibility, shipmentRequest string,
 ) ([]ports.PreAcceptanceEstimateEntry, error) {
 	double.askedTenant, double.askedFor = tenant.String(), shipmentRequest
 	return double.entries, double.err

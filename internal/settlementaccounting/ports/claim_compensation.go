@@ -154,6 +154,7 @@ type ClaimCompensationCatalogue interface {
 	ListClaimCompensations(
 		ctx context.Context,
 		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ClaimCompensationStanding], error)

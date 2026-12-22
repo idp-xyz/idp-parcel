@@ -16,6 +16,7 @@ type StatementCatalogueReader interface {
 	ListCustomerStatements(
 		ctx context.Context,
 		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.CustomerStatementCatalogueRow], error)
@@ -73,7 +74,7 @@ func NewQuerySettlementStatementsEndpoint(
 
 		switch values.Get("registry") {
 		case registryCustomerStatement:
-			serveCustomerStatements(response, request, values, reader, tenant, query.Limit)
+			serveCustomerStatements(response, request, values, reader, tenant, query.Scope.Customers(), query.Limit)
 		case registrySupplierBillReception:
 			serveSupplierBillReceptions(response, request, values, reader, tenant, query.Limit)
 		default:
@@ -88,6 +89,7 @@ func serveCustomerStatements(
 	values url.Values,
 	reader StatementCatalogueReader,
 	tenant domain.TenantID,
+	visible domain.CustomerVisibility,
 	limit int,
 ) {
 	pageQuery, err := ports.CustomerStatementPages.Decode(values)
@@ -98,7 +100,7 @@ func serveCustomerStatements(
 	if pageQuery.PageSize > 0 {
 		limit = pageQuery.PageSize
 	}
-	page, err := reader.ListCustomerStatements(request.Context(), tenant, limit, pageQuery)
+	page, err := reader.ListCustomerStatements(request.Context(), tenant, visible, limit, pageQuery)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -348,6 +350,7 @@ type DisputedStatementReader interface {
 	ListDisputedCustomerStatements(
 		ctx context.Context,
 		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
 		limit int,
 		query cataloguepage.Query,
 	) (ports.DisputedCustomerStatements, error)
@@ -395,7 +398,7 @@ func NewQueryDisputedCustomerStatementsEndpoint(
 		if pageQuery.PageSize > 0 {
 			query.Limit = pageQuery.PageSize
 		}
-		listed, err := reader.ListDisputedCustomerStatements(request.Context(), query.Scope.Tenant(), query.Limit, pageQuery)
+		listed, err := reader.ListDisputedCustomerStatements(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), query.Limit, pageQuery)
 		if err != nil {
 			// 读不回不伪装成 0 张：首页把 0 读成「没有待对账的」，等人裁的异议就没人看见了。
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
@@ -419,7 +422,7 @@ func NewQueryDisputedCustomerStatementsEndpoint(
 
 // StatementLineReader 是对账单费用行查阅消费的读口。
 type StatementLineReader interface {
-	FindStatementLines(ctx context.Context, tenant domain.TenantID, number string) (ports.StatementLines, bool, error)
+	FindStatementLines(ctx context.Context, tenant domain.TenantID, visible domain.CustomerVisibility, number string) (ports.StatementLines, bool, error)
 }
 
 var _ StatementLineReader = ports.StatementLineRead(nil)
@@ -472,7 +475,7 @@ func NewQueryStatementLinesEndpoint(intake CatalogueQueryIntake, reader Statemen
 			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 			return
 		}
-		found, has, err := reader.FindStatementLines(request.Context(), query.Scope.Tenant(), number)
+		found, has, err := reader.FindStatementLines(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), number)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

@@ -394,7 +394,7 @@ func TestTheStatementPublicationFacePublishesAListedPeriod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed, err := catalogue.ListCustomerCharges(t.Context(), fixture.tenant, 10, firstPage)
+	listed, err := catalogue.ListCustomerCharges(t.Context(), fixture.tenant, everyCustomer, 10, firstPage)
 	if rows := listed.Rows; err != nil || len(rows) != 1 || rows[0].AttributionDate != last || rows[0].BilledOn != number {
 		t.Fatalf("读口 = %+v err = %v，want 归属日 %s、所在单 %s", rows, err, last, number)
 	}

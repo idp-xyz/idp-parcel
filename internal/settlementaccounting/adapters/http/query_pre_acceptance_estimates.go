@@ -12,7 +12,7 @@ import (
 
 // PreAcceptanceEstimateReader 是受理前估价查阅消费的读口。
 type PreAcceptanceEstimateReader interface {
-	ListPreAcceptanceEstimates(ctx context.Context, tenant domain.TenantID, shipmentRequest string) ([]ports.PreAcceptanceEstimateEntry, error)
+	ListPreAcceptanceEstimates(ctx context.Context, tenant domain.TenantID, visible domain.CustomerVisibility, shipmentRequest string) ([]ports.PreAcceptanceEstimateEntry, error)
 }
 
 var _ PreAcceptanceEstimateReader = ports.PreAcceptanceEstimateRead(nil)
@@ -107,7 +107,7 @@ func NewQueryPreAcceptanceEstimatesEndpoint(intake CatalogueQueryIntake, reader 
 			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 			return
 		}
-		entries, err := reader.ListPreAcceptanceEstimates(request.Context(), query.Scope.Tenant(), shipmentRequest)
+		entries, err := reader.ListPreAcceptanceEstimates(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), shipmentRequest)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

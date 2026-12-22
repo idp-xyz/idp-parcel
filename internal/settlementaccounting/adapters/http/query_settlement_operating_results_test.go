@@ -30,14 +30,14 @@ type stubOperatingCatalogue struct {
 }
 
 func (stub *stubOperatingCatalogue) ListOperatingResults(
-	_ context.Context, tenant domain.TenantID, limit int, _ cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ domain.CustomerVisibility, limit int, _ cataloguepage.Query,
 ) (cataloguepage.Result[ports.OperatingResultCatalogueRow], error) {
 	stub.gotTenant, stub.gotLimit = tenant.String(), limit
 	return cataloguepage.Result[ports.OperatingResultCatalogueRow]{Rows: stub.results, Total: int64(len(stub.results))}, stub.err
 }
 
 func (stub *stubOperatingCatalogue) ListCostAllocations(
-	_ context.Context, tenant domain.TenantID, limit int, _ cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ domain.CustomerVisibility, limit int, _ cataloguepage.Query,
 ) (cataloguepage.Result[ports.CostAllocationCatalogueRow], error) {
 	stub.gotTenant, stub.gotLimit = tenant.String(), limit
 	return cataloguepage.Result[ports.CostAllocationCatalogueRow]{Rows: stub.allocations, Total: int64(len(stub.allocations))}, stub.err
@@ -53,7 +53,7 @@ func (stub *stubOperatingCatalogue) OperatingBasisAdoption(
 }
 
 func (stub *stubOperatingCatalogue) ListDirectOperatingDispositions(
-	_ context.Context, _ domain.TenantID, filter ports.DirectOperatingDispositionFilter,
+	_ context.Context, _ domain.TenantID, _ domain.CustomerVisibility, filter ports.DirectOperatingDispositionFilter,
 ) ([]ports.DirectOperatingDispositionRecord, error) {
 	stub.gotFilter = filter
 	return stub.dispositions, stub.err

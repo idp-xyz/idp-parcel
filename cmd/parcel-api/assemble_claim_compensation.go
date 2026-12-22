@@ -22,9 +22,10 @@ import (
 
 // claimCompensationWiring 是赔付核定三个口的装配结果：看全貌与核定走同一只编排，查册直接读库。
 type claimCompensationWiring struct {
-	standing  settlementhttp.ClaimCompensationStandingReader
-	decisions settlementhttp.ClaimCompensationDecider
-	catalogue saports.ClaimCompensationCatalogue
+	standing        settlementhttp.ClaimCompensationStandingReader
+	decisions       settlementhttp.ClaimCompensationDecider
+	catalogue       saports.ClaimCompensationCatalogue
+	customerObjects saports.CustomerObjectView
 }
 
 type transactionalClaimCompensations struct {
@@ -136,9 +137,14 @@ func buildClaimCompensations(db *bentopg.DB) (claimCompensationWiring, error) {
 	if err != nil {
 		return fail("handler", err)
 	}
+	customerObjects, err := sapostgres.NewCustomerObjects(db)
+	if err != nil {
+		return fail("customer objects", err)
+	}
 	return claimCompensationWiring{
-		standing:  handler,
-		decisions: transactionalClaimCompensations{handler: handler, transactor: db.Transactor()},
-		catalogue: compensations,
+		customerObjects: customerObjects,
+		standing:        handler,
+		decisions:       transactionalClaimCompensations{handler: handler, transactor: db.Transactor()},
+		catalogue:       compensations,
 	}, nil
 }

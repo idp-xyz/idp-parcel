@@ -2,12 +2,14 @@ package settlementhttp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
+	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
 // 评价的运营续办口（POST /settlement-evaluation-resumes，ADR-0229 决定六）：运营在「结算参数 › 待处理」看过一件停着的计费，
@@ -30,7 +32,7 @@ var _ EvaluationResumeIntake = (*OperatorRegistryIntake)(nil)
 
 func (intake *OperatorRegistryIntake) IntakeEvaluationResume(ctx context.Context, request *http.Request) (EvaluationResumeRequest, error) {
 	none := EvaluationResumeRequest{}
-	tenant, err := intake.authenticator.AuthenticateRegistryWrite(ctx, httpapi.BearerToken(request))
+	tenant, customers, err := intake.authenticator.AuthenticateRegistryWrite(ctx, httpapi.BearerToken(request))
 	if err != nil {
 		return none, err
 	}
@@ -44,6 +46,15 @@ func (intake *OperatorRegistryIntake) IntakeEvaluationResume(ctx context.Context
 	document, err := documentForTenant(raw, tenant)
 	if err != nil {
 		return none, err
+	}
+	// 点名包裹的是客户一侧的计费，要看得见那家客户；点名发生项的是供应商一侧。形状由续办用例判，这里只取这一格。
+	var target struct {
+		Parcel string `json:"parcel"`
+	}
+	if json.Unmarshal(document, &target) == nil && target.Parcel != "" {
+		if err := requireVisible(ctx, intake.customers, tenant, customers, []ports.CustomerObject{named(ports.CustomerObjectParcel, target.Parcel)}); err != nil {
+			return none, err
+		}
 	}
 	return EvaluationResumeRequest{Tenant: tenant, Document: document}, nil
 }

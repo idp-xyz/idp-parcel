@@ -16,5 +16,5 @@ type SettlementParameterRow struct {
 
 // SettlementParameterRead 读一个租户在各本结算参数册上登了什么，连同还停着、没续办出来的计费。
 type SettlementParameterRead interface {
-	ListSettlementParameters(ctx context.Context, tenant domain.TenantID) ([]SettlementParameterRow, error)
+	ListSettlementParameters(ctx context.Context, tenant domain.TenantID, visible domain.CustomerVisibility) ([]SettlementParameterRow, error)
 }

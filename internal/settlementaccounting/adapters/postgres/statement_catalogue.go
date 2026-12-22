@@ -156,6 +156,7 @@ func customerStatementPosition(row ports.CustomerStatementCatalogueRow, sortFiel
 func (catalogue *StatementCatalogue) ListCustomerStatements(
 	ctx context.Context,
 	tenant domain.TenantID,
+	visible domain.CustomerVisibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.CustomerStatementCatalogueRow], error) {
@@ -165,7 +166,8 @@ func (catalogue *StatementCatalogue) ListCustomerStatements(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := customerStatementPages.Plan(query, "s.tenant_id = $1", []any{tenant.String()}, limit)
+	base, args := cutToVisible("s.tenant_id = $1", []any{tenant.String()}, visible, visibleStatementCondition)
+	plan, err := customerStatementPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -216,6 +218,7 @@ const disputedCustomerStatementCondition = `s.tenant_id = $1
 func (catalogue *StatementCatalogue) ListDisputedCustomerStatements(
 	ctx context.Context,
 	tenant domain.TenantID,
+	visible domain.CustomerVisibility,
 	limit int,
 	query cataloguepage.Query,
 ) (ports.DisputedCustomerStatements, error) {
@@ -225,8 +228,8 @@ func (catalogue *StatementCatalogue) ListDisputedCustomerStatements(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	conditionArgs := []any{tenant.String(), finalDisputeResolutions}
-	plan, err := disputedCustomerStatementPages.Plan(query, disputedCustomerStatementCondition, conditionArgs, limit)
+	condition, conditionArgs := cutToVisible(disputedCustomerStatementCondition, []any{tenant.String(), finalDisputeResolutions}, visible, visibleStatementCondition)
+	plan, err := disputedCustomerStatementPages.Plan(query, condition, conditionArgs, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -241,7 +244,7 @@ func (catalogue *StatementCatalogue) ListDisputedCustomerStatements(
 	backlog := total
 	if query.Keyword != "" || len(query.Filters) > 0 {
 		if err := querier.QueryRow(ctx,
-			"SELECT count(*) FROM "+customerStatementTable+" WHERE "+disputedCustomerStatementCondition,
+			"SELECT count(*) FROM "+customerStatementTable+" WHERE "+condition,
 			conditionArgs...).Scan(&backlog); err != nil {
 			return fail(fmt.Errorf("count backlog: %w", err))
 		}
@@ -543,10 +546,11 @@ func (catalogue *StatementCatalogue) ListSupplierBillReceptions(
 	return page, nil
 }
 
-// FindStatementLines 读一张已发布对账单自己的费用行与赔付行（单上的不可覆盖快照），连同币种、发布与作废时刻；单不在册答 false。
+// FindStatementLines 读一张已发布对账单自己的费用行与赔付行（单上的不可覆盖快照），连同币种、发布与作废时刻；单不在册或看不见答 false。
 func (catalogue *StatementCatalogue) FindStatementLines(
 	ctx context.Context,
 	tenant domain.TenantID,
+	visible domain.CustomerVisibility,
 	number string,
 ) (ports.StatementLines, bool, error) {
 	querier, err := catalogue.db.ReadExecutor(ctx)
@@ -561,6 +565,7 @@ func (catalogue *StatementCatalogue) FindStatementLines(
 		compensationsJSON []byte
 		claimsJSON        []byte
 	)
+	condition, args := cutToVisible(`s.tenant_id = $1 AND s.statement_number = $2`, []any{tenant.String(), number}, visible, visibleStatementCondition)
 	err = querier.QueryRow(ctx,
 		`SELECT statement_number, currency, published_at, voided_at, lines, compensation_lines,
 		        (SELECT COALESCE(jsonb_object_agg(c.compensation_id, c.claim_reference), '{}'::jsonb)
@@ -568,8 +573,8 @@ func (catalogue *StatementCatalogue) FindStatementLines(
 		          WHERE c.tenant_id = s.tenant_id
 		            AND s.compensation_lines @> jsonb_build_array(jsonb_build_object('compensation', c.compensation_id)))
 		   FROM settlement_accounting.customer_statement AS s
-		  WHERE tenant_id = $1 AND statement_number = $2`,
-		tenant.String(), number,
+		  WHERE `+condition,
+		args...,
 	).Scan(&found.StatementNumber, &found.Currency, &publishedAt, &voidedAt, &linesJSON, &compensationsJSON, &claimsJSON)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.StatementLines{}, false, nil

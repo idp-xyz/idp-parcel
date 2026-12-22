@@ -98,7 +98,7 @@ func newRecoveryFixture(t *testing.T) *recoveryFixture {
 
 func (fixture *recoveryFixture) standing(t *testing.T, change func(*application.RecoveryAmountQuery)) application.RecoveryAmountStanding {
 	t.Helper()
-	query := application.RecoveryAmountQuery{Matter: fixture.matter}
+	query := application.RecoveryAmountQuery{Matter: fixture.matter, Customers: domain.NewCustomerVisibility(true, nil)}
 	if change != nil {
 		change(&query)
 	}
@@ -257,6 +257,14 @@ func TestWhatTheCustomerWasPaidDoesNotMoveTheRecovery(t *testing.T) {
 	}
 	if before.Computation.GoodsMinor != after.Computation.GoodsMinor || before.PaidToCustomer.AmountMinor != 0 {
 		t.Fatalf("应追偿随赔付变了：%d → %d", before.Computation.GoodsMinor, after.Computation.GoodsMinor)
+	}
+
+	// 看不见那家客户的人照样看得见该向供应商追多少，看不见赔给客户多少。
+	narrowed := fixture.standing(t, func(query *application.RecoveryAmountQuery) {
+		query.Customers = domain.NewCustomerVisibility(false, []string{"SYN-OTHER-CUSTOMER"})
+	})
+	if narrowed.PaidToCustomer != (domain.CompensationMoney{}) || narrowed.Computation.GoodsMinor != after.Computation.GoodsMinor {
+		t.Fatalf("看不见那家客户的人读到 = %+v", narrowed.PaidToCustomer)
 	}
 }
 

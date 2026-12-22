@@ -179,7 +179,7 @@ func NewPreviewVouchersEndpoint(intake CatalogueQueryIntake, desk VoucherDesk) h
 		if !guardGet(response, request) {
 			return
 		}
-		query, ok := intakeCatalogueQuery(response, request, intake)
+		query, ok := intakeEveryCustomerQuery(response, request, intake)
 		if !ok {
 			return
 		}
@@ -279,7 +279,7 @@ func NewQueryVoucherBatchesEndpoint(intake CatalogueQueryIntake, reader VoucherB
 		if !guardGet(response, request) {
 			return
 		}
-		query, ok := intakeCatalogueQuery(response, request, intake)
+		query, ok := intakeEveryCustomerQuery(response, request, intake)
 		if !ok {
 			return
 		}
@@ -323,7 +323,7 @@ func voucherExportFor(response http.ResponseWriter, request *http.Request, intak
 	if !guardGet(response, request) {
 		return application.VoucherExport{}, false
 	}
-	query, ok := intakeCatalogueQuery(response, request, intake)
+	query, ok := intakeEveryCustomerQuery(response, request, intake)
 	if !ok {
 		return application.VoucherExport{}, false
 	}
@@ -394,7 +394,7 @@ func NewQueryVoucherSourcesEndpoint(intake CatalogueQueryIntake, reader VoucherB
 		if !guardGet(response, request) {
 			return
 		}
-		query, ok := intakeCatalogueQuery(response, request, intake)
+		query, ok := intakeEveryCustomerQuery(response, request, intake)
 		if !ok {
 			return
 		}
@@ -459,6 +459,9 @@ func (intake *OperatorDecisionIntake) IntakeVoucherGeneration(ctx context.Contex
 	if err != nil {
 		return none, err
 	}
+	if !operator.Customers.All() {
+		return none, ErrEveryCustomerRequired
+	}
 	if payload.Digest == "" || payload.FirstNumber < 1 {
 		return none, fmt.Errorf("%w: digest and firstNumber come from the preview", ErrMalformedRequest)
 	}
@@ -479,6 +482,9 @@ func (intake *OperatorDecisionIntake) IntakeVoucherBatch(
 	operator, err := intake.followUpPayload(ctx, request, decision, &payload)
 	if err != nil {
 		return application.VoucherBatchCommand{}, err
+	}
+	if !operator.Customers.All() {
+		return application.VoucherBatchCommand{}, ErrEveryCustomerRequired
 	}
 	return application.VoucherBatchCommand{
 		TenantID: operator.Tenant, Batch: strings.TrimSpace(payload.Batch), Reason: strings.TrimSpace(payload.Reason), Operator: operatorEvidence(operator),

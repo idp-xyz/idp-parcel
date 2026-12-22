@@ -12,6 +12,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
+	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
 // 结算参数的在线登记口（POST /settlement-parameter-registrations）：租户在管理台登计费时点、费用项目映射、确认条件、对账安排、
@@ -21,7 +22,7 @@ import (
 
 // OperatorRegistryAuthenticator 认证一次登记册配置写出示，交回操作者绑定的租户。失败只交回本包的格。
 type OperatorRegistryAuthenticator interface {
-	AuthenticateRegistryWrite(ctx context.Context, bearerToken string) (domain.TenantID, error)
+	AuthenticateRegistryWrite(ctx context.Context, bearerToken string) (domain.TenantID, domain.CustomerVisibility, error)
 }
 
 // ParameterRegistration 是一次已认证的结算参数登记：Document 是这本册的登记载荷，已注入认证出的租户，交给
@@ -40,6 +41,7 @@ type ParameterRegistrationIntake interface {
 // OperatorRegistryIntake 是操作者渠道在结算参数登记口的 Intake。先认证、后读载荷：令牌不过的调用方看不到载荷校验的结果。
 type OperatorRegistryIntake struct {
 	authenticator OperatorRegistryAuthenticator
+	customers     ports.CustomerObjectView
 }
 
 var _ ParameterRegistrationIntake = (*OperatorRegistryIntake)(nil)
@@ -72,7 +74,7 @@ type parameterRegistrationBody struct {
 
 func (intake *OperatorRegistryIntake) IntakeParameterRegistration(ctx context.Context, request *http.Request) (ParameterRegistration, error) {
 	none := ParameterRegistration{}
-	tenant, err := intake.authenticator.AuthenticateRegistryWrite(ctx, httpapi.BearerToken(request))
+	tenant, _, err := intake.authenticator.AuthenticateRegistryWrite(ctx, httpapi.BearerToken(request))
 	if err != nil {
 		return none, err
 	}

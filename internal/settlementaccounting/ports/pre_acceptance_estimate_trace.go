@@ -119,5 +119,5 @@ type PreAcceptanceOccupation struct {
 // PreAcceptanceEstimateRead 按（租户，委托）列出各次受理前估价，按试算时点排；没有留痕答空列表。委托标识是 parcel-shipment 的原样，
 // 本上下文不解释。
 type PreAcceptanceEstimateRead interface {
-	ListPreAcceptanceEstimates(ctx context.Context, tenant domain.TenantID, shipmentRequest string) ([]PreAcceptanceEstimateEntry, error)
+	ListPreAcceptanceEstimates(ctx context.Context, tenant domain.TenantID, visible domain.CustomerVisibility, shipmentRequest string) ([]PreAcceptanceEstimateEntry, error)
 }

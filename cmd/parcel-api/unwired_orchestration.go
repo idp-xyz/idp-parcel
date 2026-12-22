@@ -2505,6 +2505,7 @@ type unwiredCodSubledgers struct{}
 func (unwiredCodSubledgers) ListCodSubledgers(
 	context.Context,
 	collectiondomain.TenantID,
+	collectiondomain.CustomerVisibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[collectionports.CodSubledgerCatalogueRow], error) {
@@ -2521,6 +2522,7 @@ type unwiredSettlementCharges struct{}
 func (unwiredSettlementCharges) ListCustomerCharges(
 	context.Context,
 	settlementdomain.TenantID,
+	settlementdomain.CustomerVisibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[settlementports.CustomerChargeCatalogueRow], error) {
@@ -2543,6 +2545,7 @@ type unwiredSettlementStatements struct{}
 func (unwiredSettlementStatements) ListCustomerStatements(
 	context.Context,
 	settlementdomain.TenantID,
+	settlementdomain.CustomerVisibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[settlementports.CustomerStatementCatalogueRow], error) {
@@ -2562,6 +2565,7 @@ func (unwiredSettlementStatements) ListSupplierBillReceptions(
 func (unwiredSettlementStatements) FindStatementLines(
 	context.Context,
 	settlementdomain.TenantID,
+	settlementdomain.CustomerVisibility,
 	string,
 ) (settlementports.StatementLines, bool, error) {
 	return settlementports.StatementLines{}, false, errOrchestrationNotWired
@@ -2574,6 +2578,7 @@ type unwiredPreAcceptanceEstimates struct{}
 func (unwiredPreAcceptanceEstimates) ListPreAcceptanceEstimates(
 	context.Context,
 	settlementdomain.TenantID,
+	settlementdomain.CustomerVisibility,
 	string,
 ) ([]settlementports.PreAcceptanceEstimateEntry, error) {
 	return nil, errOrchestrationNotWired
@@ -2582,6 +2587,7 @@ func (unwiredPreAcceptanceEstimates) ListPreAcceptanceEstimates(
 func (unwiredSettlementStatements) ListDisputedCustomerStatements(
 	context.Context,
 	settlementdomain.TenantID,
+	settlementdomain.CustomerVisibility,
 	int,
 	cataloguepage.Query,
 ) (settlementports.DisputedCustomerStatements, error) {
@@ -2623,6 +2629,7 @@ type unwiredSettlementFundsApplications struct{}
 func (unwiredSettlementFundsApplications) ListExternalFundsFacts(
 	context.Context,
 	settlementdomain.TenantID,
+	settlementdomain.CustomerVisibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[settlementports.ExternalFundsFactCatalogueRow], error) {
@@ -2634,7 +2641,7 @@ func (unwiredSettlementFundsApplications) ListExternalFundsFacts(
 // unwiredSettlementParameters 同上各格：结算参数页的读口与登记口在测试里没接库时如实答未接。
 type unwiredSettlementParameters struct{}
 
-func (unwiredSettlementParameters) ListSettlementParameters(context.Context, settlementdomain.TenantID) ([]settlementports.SettlementParameterRow, error) {
+func (unwiredSettlementParameters) ListSettlementParameters(context.Context, settlementdomain.TenantID, settlementdomain.CustomerVisibility) ([]settlementports.SettlementParameterRow, error) {
 	return nil, errOrchestrationNotWired
 }
 
@@ -2651,6 +2658,7 @@ type unwiredSettlementOperatingResults struct{}
 func (unwiredSettlementOperatingResults) ListOperatingResults(
 	context.Context,
 	settlementdomain.TenantID,
+	settlementdomain.CustomerVisibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[settlementports.OperatingResultCatalogueRow], error) {
@@ -2660,6 +2668,7 @@ func (unwiredSettlementOperatingResults) ListOperatingResults(
 func (unwiredSettlementOperatingResults) ListCostAllocations(
 	context.Context,
 	settlementdomain.TenantID,
+	settlementdomain.CustomerVisibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[settlementports.CostAllocationCatalogueRow], error) {
@@ -2676,6 +2685,7 @@ func (unwiredSettlementOperatingResults) OperatingBasisAdoption(
 func (unwiredSettlementOperatingResults) ListDirectOperatingDispositions(
 	context.Context,
 	settlementdomain.TenantID,
+	settlementdomain.CustomerVisibility,
 	settlementports.DirectOperatingDispositionFilter,
 ) ([]settlementports.DirectOperatingDispositionRecord, error) {
 	return nil, errOrchestrationNotWired

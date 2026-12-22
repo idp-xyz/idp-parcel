@@ -69,6 +69,7 @@ func (intake *OperatorDecisionIntake) IntakeRecoveryAmount(ctx context.Context, 
 	command := application.DecideRecoveryAmountCommand{
 		TenantID: operator.Tenant, Matter: matter, PriorDecisions: payload.PriorDecisions, Currency: strings.TrimSpace(payload.Currency),
 		GoodsMinor: goods, FreightMinor: freight, Reason: strings.TrimSpace(payload.Reason), DecidedBy: operatorEvidence(operator),
+		Customers: operator.Customers,
 	}
 	if payload.Loss != nil {
 		loss := domain.CompensationMoney(*payload.Loss)
@@ -111,7 +112,7 @@ func recoveryAmountBodyOf(amount domain.RecoveryAmount) recoveryAmountBody {
 }
 
 // recoveryAmountStandingBody 是一项追偿的应追偿金额全貌。hold 在场就是此刻核定不了，computation 随之缺席。paidToCustomer 是对应那项
-// 索赔给客户的合计，只给人参照。
+// 索赔给客户的合计，只给人参照；看不见那家客户的人读到的缺席。
 type recoveryAmountStandingBody struct {
 	Matter               recoveryForAmountBody         `json:"matter"`
 	Hold                 string                        `json:"hold,omitempty"`
@@ -181,6 +182,7 @@ func NewQueryRecoveryAmountEndpoint(intake CatalogueQueryIntake, reader Recovery
 			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 			return
 		}
+		asked.Customers = query.Scope.Customers()
 		standing, refusal, err := reader.Standing(request.Context(), query.Scope.Tenant(), asked)
 		switch {
 		case errors.Is(err, application.ErrRecoveryMatterNotFound):

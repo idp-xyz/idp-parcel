@@ -11,6 +11,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/registrationjson"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
+	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
 // OperatorDecision 是本包各口对应的运营决定种类，字面与操作者册的决定种类相同。
@@ -20,10 +21,11 @@ type OperatorDecision string
 // 认证与授予（ADR-0151 决定四的同一条判据）。
 const OperatorDecisionExternalFundsFactAdoption OperatorDecision = "EXTERNAL_FUNDS_FACT_ADOPTION"
 
-// OperatorIdentity 是一次运营决定出示认证出的身份：租户与做出决定的操作者（「发行方#sub」）。
+// OperatorIdentity 是一次运营决定出示认证出的身份：租户、做出决定的操作者（「发行方#sub」）与他的客户可见范围。
 type OperatorIdentity struct {
-	Tenant   domain.TenantID
-	Operator string
+	Tenant    domain.TenantID
+	Operator  string
+	Customers domain.CustomerVisibility
 }
 
 // OperatorDecisionAuthenticator 认证一次运营决定出示，交回出示者的身份。失败只交回本包的接入格，端点体按它们作答；从共享接入身份
@@ -43,6 +45,7 @@ const maxManualRegistrationBytes = 1 << 20
 // 提交操作者记成命令上的操作证据（`OPERATOR/<发行方>#<sub>`），只进审计。先认证、后读载荷：令牌不过的调用方看不到载荷校验的结果。
 type OperatorDecisionIntake struct {
 	authenticator OperatorDecisionAuthenticator
+	customers     ports.CustomerObjectView
 }
 
 var (
@@ -92,6 +95,9 @@ func (intake *OperatorDecisionIntake) IntakeExternalFundsFactCorrectionRegistrat
 	command, err := registrationjson.ExternalFundsFactCorrectionFromJSONForTenant(payload, operator.Tenant)
 	if err != nil {
 		return application.CorrectFundsFactCommand{}, fmt.Errorf("%w: %v", ErrMalformedRequest, err)
+	}
+	if err := intake.requireVisible(ctx, operator, named(ports.CustomerObjectFundsFact, command.Fact)); err != nil {
+		return application.CorrectFundsFactCommand{}, err
 	}
 	command.OperationEvidence = operatorEvidence(operator)
 	return command, nil

@@ -218,12 +218,12 @@ func TestAnOffsetCompensationWaitsForAStatementAndReturnsWhenItIsVoided(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	lines, found, err := catalogue.FindStatementLines(t.Context(), rig.tenant, "STMT-1")
+	lines, found, err := catalogue.FindStatementLines(t.Context(), rig.tenant, everyCustomer, "STMT-1")
 	if want := (ports.StatementCompensationEntry{Compensation: "COMP-OFFSET", Claim: "CLM-item-1", Parcel: "parcel-item-1", AmountMinor: 1500}); err != nil || !found ||
 		len(lines.Lines) != 0 || len(lines.Compensations) != 1 || lines.Compensations[0] != want {
 		t.Fatalf("单上的行 = %+v found=%v err=%v", lines, found, err)
 	}
-	if listed, err := catalogue.ListCustomerStatements(t.Context(), rig.tenant, 10, firstPage(t, ports.CustomerStatementPages)); err != nil ||
+	if listed, err := catalogue.ListCustomerStatements(t.Context(), rig.tenant, everyCustomer, 10, firstPage(t, ports.CustomerStatementPages)); err != nil ||
 		len(listed.Rows) != 1 || listed.Rows[0].CompensationCount != 1 || listed.Rows[0].AdjustmentCount != 0 {
 		t.Fatalf("对账单册 = %+v err=%v", listed.Rows, err)
 	}
@@ -398,7 +398,7 @@ func TestTheCompensationCatalogueFiltersByWhereEachOneStands(t *testing.T) {
 			limit = query.PageSize
 		}
 		var page cataloguepage.Result[ports.ClaimCompensationStanding]
-		if page, err = rig.compensations.ListClaimCompensations(t.Context(), rig.tenant, limit, query); err != nil {
+		if page, err = rig.compensations.ListClaimCompensations(t.Context(), rig.tenant, everyCustomer, limit, query); err != nil {
 			t.Fatalf("%s：%v", raw, err)
 		}
 		ids := []string{}
@@ -426,7 +426,7 @@ func TestTheCompensationCatalogueFiltersByWhereEachOneStands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := rig.compensations.ListClaimCompensations(t.Context(), rig.tenant, 10, query)
+	page, err := rig.compensations.ListClaimCompensations(t.Context(), rig.tenant, everyCustomer, 10, query)
 	if err != nil {
 		t.Fatal(err)
 	}

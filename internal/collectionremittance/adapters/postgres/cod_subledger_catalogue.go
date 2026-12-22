@@ -65,6 +65,7 @@ var codSubledgerPages = ports.CodSubledgerPages.MustBind(cataloguepage.Columns{
 func (catalogue *CodSubledgerCatalogue) ListCodSubledgers(
 	ctx context.Context,
 	tenant domain.TenantID,
+	visible domain.CustomerVisibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.CodSubledgerCatalogueRow], error) {
@@ -74,7 +75,13 @@ func (catalogue *CodSubledgerCatalogue) ListCodSubledgers(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := codSubledgerPages.Plan(query, "s.tenant_id = $1", []any{tenant.String()}, limit)
+	base, args := "s.tenant_id = $1", []any{tenant.String()}
+	if !visible.All() {
+		// 分户账上的货主客户就是客户账户。
+		base += " AND s.customer_ref = ANY($2)"
+		args = append(args, visible.Accounts())
+	}
+	plan, err := codSubledgerPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}

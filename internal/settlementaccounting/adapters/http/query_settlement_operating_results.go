@@ -16,12 +16,14 @@ type OperatingCatalogueReader interface {
 	ListOperatingResults(
 		ctx context.Context,
 		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.OperatingResultCatalogueRow], error)
 	ListCostAllocations(
 		ctx context.Context,
 		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.CostAllocationCatalogueRow], error)
@@ -29,6 +31,7 @@ type OperatingCatalogueReader interface {
 	ListDirectOperatingDispositions(
 		ctx context.Context,
 		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
 		filter ports.DirectOperatingDispositionFilter,
 	) ([]ports.DirectOperatingDispositionRecord, error)
 	PendingDirectOperatingRederive(ctx context.Context, tenant domain.TenantID) (ports.DirectOperatingRederiveStanding, bool, error)
@@ -82,9 +85,9 @@ func NewQuerySettlementOperatingResultsEndpoint(
 
 		switch values.Get("registry") {
 		case registryOperatingResult:
-			serveOperatingResults(response, request, values, reader, tenant, query.Limit)
+			serveOperatingResults(response, request, values, reader, tenant, query.Scope.Customers(), query.Limit)
 		case registryCostAllocation:
-			serveCostAllocations(response, request, values, reader, tenant, query.Limit)
+			serveCostAllocations(response, request, values, reader, tenant, query.Scope.Customers(), query.Limit)
 		default:
 			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 		}
@@ -97,6 +100,7 @@ func serveOperatingResults(
 	values url.Values,
 	reader OperatingCatalogueReader,
 	tenant domain.TenantID,
+	visible domain.CustomerVisibility,
 	limit int,
 ) {
 	pageQuery, err := ports.OperatingResultPages.Decode(values)
@@ -122,13 +126,13 @@ func serveOperatingResults(
 		})
 		return
 	}
-	page, err := reader.ListOperatingResults(request.Context(), tenant, limit, pageQuery)
+	page, err := reader.ListOperatingResults(request.Context(), tenant, visible, limit, pageQuery)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
 	}
 	// 答不出的答案不分页，但与快照受同一组检索：按包裹筛、按口径筛、检索词都照样收窄，免得搜一票时整份答不出的照列。
-	dispositions, err := reader.ListDirectOperatingDispositions(request.Context(), tenant, ports.DirectOperatingDispositionFilter{
+	dispositions, err := reader.ListDirectOperatingDispositions(request.Context(), tenant, visible, ports.DirectOperatingDispositionFilter{
 		Scopes:  pageQuery.Filters["scope"],
 		Bases:   pageQuery.Filters["basis"],
 		Keyword: pageQuery.Keyword,
@@ -172,6 +176,10 @@ func serveOperatingResults(
 					SourceAmount: minorAmount(allocation.SourceMinor), Currency: allocation.Currency,
 					Rule: allocation.Rule, Form: allocation.Form,
 					Weight: allocation.Weight, TotalWeight: allocation.TotalWeight, Unit: allocation.Unit,
+				}
+				// 按收入分摊时权重之和是同摊各件的客户费用合计，减去本件就是别家的；来源金额配上本件份额也推得出，两格都不给。
+				if allocation.Form == domain.AllocationByRevenue.String() && !visible.All() {
+					body.Allocation.SourceAmount, body.Allocation.TotalWeight = "", ""
 				}
 			}
 			components = append(components, body)
@@ -219,6 +227,7 @@ func serveCostAllocations(
 	values url.Values,
 	reader OperatingCatalogueReader,
 	tenant domain.TenantID,
+	visible domain.CustomerVisibility,
 	limit int,
 ) {
 	pageQuery, err := ports.CostAllocationPages.Decode(values)
@@ -229,7 +238,7 @@ func serveCostAllocations(
 	if pageQuery.PageSize > 0 {
 		limit = pageQuery.PageSize
 	}
-	page, err := reader.ListCostAllocations(request.Context(), tenant, limit, pageQuery)
+	page, err := reader.ListCostAllocations(request.Context(), tenant, visible, limit, pageQuery)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -346,16 +355,16 @@ type operatingComponentBody struct {
 }
 
 // operatingAllocationBody 透出从共享金额分来的那一项：分摊结果与版本、来源金额（最小单位，原币）、规则版本与分法、这一件的
-// 权重与全体权重之和；按重时另带重量单位，按收入时带币种。
+// 权重与全体权重之和；按重时另带重量单位，按收入时带币种。按收入分摊而看的人看不全客户时，来源金额与权重之和缺席。
 type operatingAllocationBody struct {
 	Allocation        string `json:"allocation"`
 	AllocationVersion string `json:"allocationVersion"`
-	SourceAmount      string `json:"sourceAmount"`
+	SourceAmount      string `json:"sourceAmount,omitempty"`
 	Currency          string `json:"currency"`
 	Rule              string `json:"rule"`
 	Form              string `json:"form"`
 	Weight            string `json:"weight"`
-	TotalWeight       string `json:"totalWeight"`
+	TotalWeight       string `json:"totalWeight,omitempty"`
 	Unit              string `json:"unit,omitempty"`
 }
 

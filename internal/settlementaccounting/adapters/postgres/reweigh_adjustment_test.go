@@ -75,7 +75,7 @@ func TestASupersessionWithoutASuccessorIsStoredAndTheSuccessorLaterFillsItIn(t *
 	// read 读回被替代那笔在客户费用册上的行，同时问确认口用的 Superseded。
 	read := func() (supersededBy string, superseded bool, supersededFlag bool) {
 		t.Helper()
-		rows, err := rowsOf(catalogue.ListCustomerCharges(t.Context(), tenant, 10, firstPage(t, ports.CustomerChargePages)))
+		rows, err := rowsOf(catalogue.ListCustomerCharges(t.Context(), tenant, everyCustomer, 10, firstPage(t, ports.CustomerChargePages)))
 		if err != nil {
 			t.Fatalf("上列客户费用：%v", err)
 		}

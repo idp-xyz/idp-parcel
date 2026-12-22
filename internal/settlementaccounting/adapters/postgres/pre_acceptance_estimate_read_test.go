@@ -56,7 +56,7 @@ func (rig estimateRig) record(trace ports.PreAcceptanceEstimateTrace) ports.PreA
 
 func (rig estimateRig) list(tenant, shipmentRequest string) []ports.PreAcceptanceEstimateEntry {
 	rig.t.Helper()
-	entries, err := rig.traces.ListPreAcceptanceEstimates(rig.t.Context(), mustAccountRef(rig.t, domain.NewTenantID, tenant), shipmentRequest)
+	entries, err := rig.traces.ListPreAcceptanceEstimates(rig.t.Context(), mustAccountRef(rig.t, domain.NewTenantID, tenant), everyCustomer, shipmentRequest)
 	if err != nil {
 		rig.t.Fatalf("读留痕：%v", err)
 	}

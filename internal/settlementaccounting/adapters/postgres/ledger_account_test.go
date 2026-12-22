@@ -123,7 +123,7 @@ func TestLedgerAccountsAppendRevisionsAndCountWhatHangsOnThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, err := parameters.ListSettlementParameters(t.Context(), tenant)
+	rows, err := parameters.ListSettlementParameters(t.Context(), tenant, everyCustomer)
 	if err != nil {
 		t.Fatal(err)
 	}

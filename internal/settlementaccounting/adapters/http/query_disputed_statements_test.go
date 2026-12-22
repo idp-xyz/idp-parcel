@@ -24,7 +24,7 @@ type stubDisputedStatements struct {
 }
 
 func (stub *stubDisputedStatements) ListDisputedCustomerStatements(
-	_ context.Context, tenant domain.TenantID, limit int, _ cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ domain.CustomerVisibility, limit int, _ cataloguepage.Query,
 ) (ports.DisputedCustomerStatements, error) {
 	stub.gotTenant, stub.gotLimit = tenant.String(), limit
 	return stub.listed, stub.err
@@ -149,7 +149,7 @@ type stubStatementLines struct {
 	gotNumber string
 }
 
-func (stub *stubStatementLines) FindStatementLines(_ context.Context, _ domain.TenantID, number string) (ports.StatementLines, bool, error) {
+func (stub *stubStatementLines) FindStatementLines(_ context.Context, _ domain.TenantID, _ domain.CustomerVisibility, number string) (ports.StatementLines, bool, error) {
 	stub.gotNumber = number
 	return stub.found, stub.has, stub.err
 }

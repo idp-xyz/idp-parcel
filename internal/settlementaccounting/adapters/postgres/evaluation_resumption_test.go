@@ -429,7 +429,7 @@ func TestAnInvalidatedOccurrenceVersionLeavesTheStalledQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	stalls := func() []ports.SettlementParameterRow {
-		rows, err := parameters.ListSettlementParameters(t.Context(), fixture.tenant)
+		rows, err := parameters.ListSettlementParameters(t.Context(), fixture.tenant, everyCustomer)
 		if err != nil {
 			t.Fatal(err)
 		}

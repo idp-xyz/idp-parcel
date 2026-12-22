@@ -23,6 +23,8 @@ var catalogueBaseAt = time.Date(2026, 8, 28, 9, 0, 0, 0, time.UTC)
 type grantedCatalogueIntake struct {
 	tenant string
 	limit  int
+	// visible 缺席即看得见全部客户。
+	visible *domain.CustomerVisibility
 }
 
 func (intake grantedCatalogueIntake) IntakeCatalogueQuery(
@@ -36,7 +38,11 @@ func (intake grantedCatalogueIntake) IntakeCatalogueQuery(
 	if err != nil {
 		return settlementhttp.CatalogueQuery{}, err
 	}
-	scope, err := domain.NewOperationsQueryScope(reference, tenant)
+	visible := everyCustomer
+	if intake.visible != nil {
+		visible = *intake.visible
+	}
+	scope, err := domain.NewOperationsQueryScope(reference, tenant, visible)
 	if err != nil {
 		return settlementhttp.CatalogueQuery{}, err
 	}
@@ -65,7 +71,7 @@ func (stub unreachableCatalogues) refuse(register string) {
 }
 
 func (stub unreachableCatalogues) ListCustomerCharges(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, domain.CustomerVisibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.CustomerChargeCatalogueRow], error) {
 	stub.refuse("customer charge")
 	return cataloguepage.Result[ports.CustomerChargeCatalogueRow]{}, nil
@@ -79,28 +85,28 @@ func (stub unreachableCatalogues) ListSupplierExpectedCosts(
 }
 
 func (stub unreachableCatalogues) ListCustomerStatements(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, domain.CustomerVisibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.CustomerStatementCatalogueRow], error) {
 	stub.refuse("customer statement")
 	return cataloguepage.Result[ports.CustomerStatementCatalogueRow]{}, nil
 }
 
 func (stub unreachableCatalogues) ListDisputedCustomerStatements(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, domain.CustomerVisibility, int, cataloguepage.Query,
 ) (ports.DisputedCustomerStatements, error) {
 	stub.refuse("disputed customer statement")
 	return ports.DisputedCustomerStatements{}, nil
 }
 
 func (stub unreachableCatalogues) FindStatementLines(
-	context.Context, domain.TenantID, string,
+	context.Context, domain.TenantID, domain.CustomerVisibility, string,
 ) (ports.StatementLines, bool, error) {
 	stub.refuse("statement lines")
 	return ports.StatementLines{}, false, nil
 }
 
 func (stub unreachableCatalogues) ListPreAcceptanceEstimates(
-	context.Context, domain.TenantID, string,
+	context.Context, domain.TenantID, domain.CustomerVisibility, string,
 ) ([]ports.PreAcceptanceEstimateEntry, error) {
 	stub.refuse("pre-acceptance estimate trace")
 	return nil, nil
@@ -128,21 +134,21 @@ func (stub unreachableCatalogues) ListAuditedPayables(
 }
 
 func (stub unreachableCatalogues) ListExternalFundsFacts(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, domain.CustomerVisibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.ExternalFundsFactCatalogueRow], error) {
 	stub.refuse("external funds fact")
 	return cataloguepage.Result[ports.ExternalFundsFactCatalogueRow]{}, nil
 }
 
 func (stub unreachableCatalogues) ListOperatingResults(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, domain.CustomerVisibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.OperatingResultCatalogueRow], error) {
 	stub.refuse("operating result")
 	return cataloguepage.Result[ports.OperatingResultCatalogueRow]{}, nil
 }
 
 func (stub unreachableCatalogues) ListCostAllocations(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, domain.CustomerVisibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.CostAllocationCatalogueRow], error) {
 	stub.refuse("cost allocation")
 	return cataloguepage.Result[ports.CostAllocationCatalogueRow]{}, nil
@@ -153,7 +159,7 @@ func (stub unreachableCatalogues) OperatingBasisAdoption(context.Context, domain
 	return ports.OperatingBasisAdoptionAnswer{}, nil
 }
 
-func (stub unreachableCatalogues) ListDirectOperatingDispositions(context.Context, domain.TenantID, ports.DirectOperatingDispositionFilter) ([]ports.DirectOperatingDispositionRecord, error) {
+func (stub unreachableCatalogues) ListDirectOperatingDispositions(context.Context, domain.TenantID, domain.CustomerVisibility, ports.DirectOperatingDispositionFilter) ([]ports.DirectOperatingDispositionRecord, error) {
 	stub.refuse("direct operating disposition")
 	return nil, nil
 }

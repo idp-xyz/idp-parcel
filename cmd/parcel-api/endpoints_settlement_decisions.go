@@ -7,16 +7,19 @@ import (
 	"go.idp.xyz/idp-parcel/internal/accessidentity"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 	settlementhttp "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/http"
+	settlementpostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	saapplication "go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
+	settlementports "go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
 type settlementDecisionsWiring struct {
-	confirmer settlementhttp.ChargeConfirmer
-	publisher settlementhttp.StatementPublisher
-	receiver  settlementhttp.SupplierBillReceiver
-	auditor   settlementhttp.SupplierBillAuditor
-	opener    settlementhttp.StatementDisputeOpener
-	resolver  settlementhttp.StatementDisputeResolver
+	customerObjects settlementports.CustomerObjectView
+	confirmer       settlementhttp.ChargeConfirmer
+	publisher       settlementhttp.StatementPublisher
+	receiver        settlementhttp.SupplierBillReceiver
+	auditor         settlementhttp.SupplierBillAuditor
+	opener          settlementhttp.StatementDisputeOpener
+	resolver        settlementhttp.StatementDisputeResolver
 }
 
 func init() {
@@ -42,9 +45,14 @@ func init() {
 			},
 		},
 		build: func(sources endpointSources) (settlementDecisionsWiring, error) {
+			customerObjects, err := settlementpostgres.NewCustomerObjects(sources.db)
+			if err != nil {
+				return settlementDecisionsWiring{}, err
+			}
 			orchestrations, err := buildSettlementOrchestrations(sources.db, sources.documentNumbers.Assigner)
 			return settlementDecisionsWiring{
-				confirmer: orchestrations, publisher: orchestrations,
+				customerObjects: customerObjects,
+				confirmer:       orchestrations, publisher: orchestrations,
 				receiver: supplierBillReceiver{orchestrations}, auditor: supplierBillAuditor{orchestrations},
 				opener: orchestrations, resolver: orchestrations,
 			}, err
@@ -53,14 +61,14 @@ func init() {
 			return []httpapi.BusinessEndpoint{
 				// 运营确认口与截单发布口（ADR-0339 决定一、二）：两种结算运营决定，进的是 ADR-0170 装在这里的确认与截单编排，先过结算
 				// 时点那一道门。写开关换不了它们（ADR-0150 决定三）。
-				{Pattern: "/settlement-charge-confirmations", Handler: settlementhttp.NewConfirmChargeEndpoint(channels.operatorDecisions.settlement, wiring.confirmer)},
-				{Pattern: "/settlement-statement-publications", Handler: settlementhttp.NewPublishStatementEndpoint(channels.operatorDecisions.settlement, wiring.publisher, systemClock{}.Now)},
+				{Pattern: "/settlement-charge-confirmations", Handler: settlementhttp.NewConfirmChargeEndpoint(channels.operatorDecisions.settlement.WithCustomerObjects(wiring.customerObjects), wiring.confirmer)},
+				{Pattern: "/settlement-statement-publications", Handler: settlementhttp.NewPublishStatementEndpoint(channels.operatorDecisions.settlement.WithCustomerObjects(wiring.customerObjects), wiring.publisher, systemClock{}.Now)},
 				// 供应商账单接收口与审核口（ADR-0340 决定一、二）：进的是同一只接收编排，审核是它的 Audit。
-				{Pattern: "/settlement-supplier-bill-receptions", Handler: settlementhttp.NewReceiveSupplierBillEndpoint(channels.operatorDecisions.settlement, wiring.receiver)},
-				{Pattern: "/settlement-supplier-bill-audits", Handler: settlementhttp.NewAuditSupplierBillEndpoint(channels.operatorDecisions.settlement, wiring.auditor)},
+				{Pattern: "/settlement-supplier-bill-receptions", Handler: settlementhttp.NewReceiveSupplierBillEndpoint(channels.operatorDecisions.settlement.WithCustomerObjects(wiring.customerObjects), wiring.receiver)},
+				{Pattern: "/settlement-supplier-bill-audits", Handler: settlementhttp.NewAuditSupplierBillEndpoint(channels.operatorDecisions.settlement.WithCustomerObjects(wiring.customerObjects), wiring.auditor)},
 				// 登记争议口与处理争议口（ADR-0354 决定一、二）：进的是截单编排上的开立与处理，各包一笔事务，不过结算时点那一道门。
-				{Pattern: "/settlement-statement-disputes", Handler: settlementhttp.NewRegisterStatementDisputeEndpoint(channels.operatorDecisions.settlement, wiring.opener)},
-				{Pattern: "/settlement-statement-dispute-resolutions", Handler: settlementhttp.NewResolveStatementDisputeEndpoint(channels.operatorDecisions.settlement, wiring.resolver)},
+				{Pattern: "/settlement-statement-disputes", Handler: settlementhttp.NewRegisterStatementDisputeEndpoint(channels.operatorDecisions.settlement.WithCustomerObjects(wiring.customerObjects), wiring.opener)},
+				{Pattern: "/settlement-statement-dispute-resolutions", Handler: settlementhttp.NewResolveStatementDisputeEndpoint(channels.operatorDecisions.settlement.WithCustomerObjects(wiring.customerObjects), wiring.resolver)},
 			}
 		},
 	})

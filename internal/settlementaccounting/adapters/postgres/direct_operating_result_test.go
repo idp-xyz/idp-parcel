@@ -122,7 +122,7 @@ func TestOnlyCustomerSideIsIndeterminate(t *testing.T) {
 	if len(results) != 0 {
 		t.Fatalf("只有客户侧不应有毛利，got %+v", results)
 	}
-	dispositions, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), ports.DirectOperatingDispositionFilter{})
+	dispositions, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), everyCustomer, ports.DirectOperatingDispositionFilter{})
 	if err != nil || len(dispositions) != 2 || dispositions[0].Disposition != "INDETERMINATE" {
 		t.Fatalf("应判不出：%+v err=%v", dispositions, err)
 	}
@@ -146,7 +146,7 @@ func TestNetworkServiceDerivesOnceFinalAndEverySegmentIsCosted(t *testing.T) {
 		})
 	}
 	reasons := func() map[string]string {
-		rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), ports.DirectOperatingDispositionFilter{})
+		rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), everyCustomer, ports.DirectOperatingDispositionFilter{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -207,7 +207,7 @@ func TestAStalledSupplierEvaluationLeavesTheCostIncomplete(t *testing.T) {
 		})
 	}
 	derive()
-	rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), ports.DirectOperatingDispositionFilter{})
+	rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), everyCustomer, ports.DirectOperatingDispositionFilter{})
 	if err != nil || len(rows) != 1 || rows[0].Basis != "ESTIMATED" || rows[0].Reason != "SUPPLIER_COST_UNFORMED" {
 		t.Fatalf("有一段停着 = %+v err=%v", rows, err)
 	}
@@ -347,7 +347,7 @@ func TestMissingOperatingBasisAdoptionReadsUnconfigured(t *testing.T) {
 	if err != nil || adoption.Configured {
 		t.Fatalf("没登记应未配置：%+v err=%v", adoption, err)
 	}
-	dispositions, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, "SYN-DIRECT-NONE"), ports.DirectOperatingDispositionFilter{})
+	dispositions, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, "SYN-DIRECT-NONE"), everyCustomer, ports.DirectOperatingDispositionFilter{})
 	if err != nil || len(dispositions) != 0 {
 		t.Fatalf("未配置不是空的判不出列表：%+v err=%v", dispositions, err)
 	}
@@ -575,7 +575,7 @@ func countOperatingResults(t *testing.T, pool *pgxpool.Pool, tenant string) int 
 
 func assertDispositions(t *testing.T, catalogue *adapter.OperatingCatalogue, tenant domain.TenantID, want string, count int) {
 	t.Helper()
-	dispositions, err := catalogue.ListDirectOperatingDispositions(t.Context(), tenant, ports.DirectOperatingDispositionFilter{})
+	dispositions, err := catalogue.ListDirectOperatingDispositions(t.Context(), tenant, everyCustomer, ports.DirectOperatingDispositionFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -591,7 +591,7 @@ func assertDispositions(t *testing.T, catalogue *adapter.OperatingCatalogue, ten
 
 func listDirectResults(t *testing.T, catalogue *adapter.OperatingCatalogue, tenant domain.TenantID) []ports.OperatingResultCatalogueRow {
 	t.Helper()
-	page, err := catalogue.ListOperatingResults(t.Context(), tenant, 20, firstPage(t, ports.OperatingResultPages))
+	page, err := catalogue.ListOperatingResults(t.Context(), tenant, everyCustomer, 20, firstPage(t, ports.OperatingResultPages))
 	if err != nil {
 		t.Fatal(err)
 	}

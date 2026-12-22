@@ -31,6 +31,8 @@ type RecoveryAmountQuery struct {
 	Matter   domain.RecoveryMatterReference
 	Currency string
 	Loss     *domain.CompensationMoney
+	// Customers 是看的人的客户可见范围：追偿是对供应商的事，人人看得见，只有赔给客户多少要看得见那家客户才带出。
+	Customers domain.CustomerVisibility
 }
 
 // RecoveryAmountStanding 是核定一项追偿的应追偿金额要看的全部：向谁追、凭什么、按条款算出来的数、先前各次，以及这件货赔了客户多少。
@@ -43,7 +45,7 @@ type RecoveryAmountStanding struct {
 	DeclaredValueAbsence ports.DeclaredValueAbsence
 	Computation          domain.CompensationComputation
 	Decisions            []domain.RecoveryAmount
-	// PaidToCustomer 是这一项追偿对应的那项索赔最近一次核定给客户的合计；没有对应索赔、或还没核定就是零值。
+	// PaidToCustomer 是这一项追偿对应的那项索赔最近一次核定给客户的合计；没有对应索赔、还没核定、或看的人看不见那家客户就是零值。
 	PaidToCustomer domain.CompensationMoney
 }
 
@@ -104,6 +106,7 @@ type DecideRecoveryAmountCommand struct {
 	FreightMinor   int64
 	Reason         string
 	DecidedBy      string
+	Customers      domain.CustomerVisibility
 }
 
 // RecoveryAmountResult 是核定的答案，连同定下之后（或没定成时）的全貌。
@@ -185,8 +188,9 @@ func (handler *RecoveryAmountHandler) assemble(
 			return RecoveryAmountStanding{}, LossAccepted, fmt.Errorf("recovery amount: paid to customer: %w", err)
 		}
 		if len(given) > 0 {
-			latest := given[len(given)-1].Compensation
-			standing.PaidToCustomer = domain.CompensationMoney{Currency: latest.Scope().Currency().String(), AmountMinor: latest.TotalMinor()}
+			if latest := given[len(given)-1].Compensation; query.Customers.Sees(latest.Customer()) {
+				standing.PaidToCustomer = domain.CompensationMoney{Currency: latest.Scope().Currency().String(), AmountMinor: latest.TotalMinor()}
+			}
 		}
 	}
 	// 核定不了的不再算：算出一份数摆在那里，看的人会以为还能照它定。
@@ -313,7 +317,8 @@ func (handler *RecoveryAmountHandler) Decide(
 	command DecideRecoveryAmountCommand,
 ) (RecoveryAmountResult, error) {
 	standing, lossRefusal, err := handler.Standing(ctx, command.TenantID, RecoveryAmountQuery{
-		Matter: command.Matter, Currency: command.Currency, Loss: command.Loss,
+		Customers: command.Customers,
+		Matter:    command.Matter, Currency: command.Currency, Loss: command.Loss,
 	})
 	if errors.Is(err, ErrRecoveryCurrencyUnknown) {
 		return RecoveryAmountResult{Outcome: RecoveryAmountRefused, Refusal: RecoveryAmountRefusedCurrency}, nil

@@ -134,6 +134,7 @@ const (
 func (catalogue *ChargeCatalogue) ListCustomerCharges(
 	ctx context.Context,
 	tenant domain.TenantID,
+	visible domain.CustomerVisibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.CustomerChargeCatalogueRow], error) {
@@ -143,7 +144,8 @@ func (catalogue *ChargeCatalogue) ListCustomerCharges(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := customerChargePages.Plan(query, "c.tenant_id = $1", []any{tenant.String()}, limit)
+	base, args := cutToVisible("c.tenant_id = $1", []any{tenant.String()}, visible, visibleChargeCondition)
+	plan, err := customerChargePages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}

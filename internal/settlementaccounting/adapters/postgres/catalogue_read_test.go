@@ -101,19 +101,19 @@ func TestEmptySettlementRegistersAnswerEmptyLists(t *testing.T) {
 	fixture := newCatalogueFixture(t)
 	ctx, tenant := t.Context(), catalogueTenantID(t, catalogueTenant)
 
-	disputed, err := fixture.statement.ListDisputedCustomerStatements(ctx, tenant, 10, firstPage(t, ports.DisputedCustomerStatementPages))
+	disputed, err := fixture.statement.ListDisputedCustomerStatements(ctx, tenant, everyCustomer, 10, firstPage(t, ports.DisputedCustomerStatementPages))
 	pages := map[string]emptyPage{
-		"客户费用": emptyPageOf(fixture.charges.ListCustomerCharges(ctx, tenant, 10, firstPage(t, ports.CustomerChargePages))),
+		"客户费用": emptyPageOf(fixture.charges.ListCustomerCharges(ctx, tenant, everyCustomer, 10, firstPage(t, ports.CustomerChargePages))),
 		"预期成本": emptyPageOf(fixture.charges.ListSupplierExpectedCosts(ctx, tenant, 10, firstPage(t, ports.SupplierExpectedCostPages))),
-		"对账单":  emptyPageOf(fixture.statement.ListCustomerStatements(ctx, tenant, 10, firstPage(t, ports.CustomerStatementPages))),
+		"对账单":  emptyPageOf(fixture.statement.ListCustomerStatements(ctx, tenant, everyCustomer, 10, firstPage(t, ports.CustomerStatementPages))),
 		"账单接收": emptyPageOf(fixture.statement.ListSupplierBillReceptions(ctx, tenant, ports.SupplierBillReceptionFilter{}, 10,
 			firstPage(t, ports.SupplierBillReceptionPages))),
 		"争议对账单": {rows: len(disputed.Statements), next: disputed.Next, total: disputed.Total, err: err},
 		"审核应付": emptyPageOf(fixture.statement.ListAuditedPayables(ctx, tenant, ports.AuditedPayableFilter{}, 10,
 			firstPage(t, ports.AuditedPayablePages))),
-		"资金事实": emptyPageOf(fixture.funds.ListExternalFundsFacts(ctx, tenant, 10, firstPage(t, ports.ExternalFundsFactPages))),
-		"经营结果": emptyPageOf(fixture.operating.ListOperatingResults(ctx, tenant, 10, firstPage(t, ports.OperatingResultPages))),
-		"成本分摊": emptyPageOf(fixture.operating.ListCostAllocations(ctx, tenant, 10, firstPage(t, ports.CostAllocationPages))),
+		"资金事实": emptyPageOf(fixture.funds.ListExternalFundsFacts(ctx, tenant, everyCustomer, 10, firstPage(t, ports.ExternalFundsFactPages))),
+		"经营结果": emptyPageOf(fixture.operating.ListOperatingResults(ctx, tenant, everyCustomer, 10, firstPage(t, ports.OperatingResultPages))),
+		"成本分摊": emptyPageOf(fixture.operating.ListCostAllocations(ctx, tenant, everyCustomer, 10, firstPage(t, ports.CostAllocationPages))),
 	}
 	for name, page := range pages {
 		if page.err != nil || page.rows != 0 || page.next != "" || page.total != 0 {
@@ -132,7 +132,7 @@ func TestSettlementCataloguesGuardTheirLimit(t *testing.T) {
 
 	for name, read := range map[string]func(int) error{
 		"客户费用": func(limit int) error {
-			_, err := fixture.charges.ListCustomerCharges(ctx, tenant, limit, firstPage(t, ports.CustomerChargePages))
+			_, err := fixture.charges.ListCustomerCharges(ctx, tenant, everyCustomer, limit, firstPage(t, ports.CustomerChargePages))
 			return err
 		},
 		"预期成本": func(limit int) error {
@@ -140,7 +140,7 @@ func TestSettlementCataloguesGuardTheirLimit(t *testing.T) {
 			return err
 		},
 		"对账单": func(limit int) error {
-			_, err := fixture.statement.ListCustomerStatements(ctx, tenant, limit, firstPage(t, ports.CustomerStatementPages))
+			_, err := fixture.statement.ListCustomerStatements(ctx, tenant, everyCustomer, limit, firstPage(t, ports.CustomerStatementPages))
 			return err
 		},
 		"账单接收": func(limit int) error {
@@ -149,15 +149,15 @@ func TestSettlementCataloguesGuardTheirLimit(t *testing.T) {
 			return err
 		},
 		"资金事实": func(limit int) error {
-			_, err := fixture.funds.ListExternalFundsFacts(ctx, tenant, limit, firstPage(t, ports.ExternalFundsFactPages))
+			_, err := fixture.funds.ListExternalFundsFacts(ctx, tenant, everyCustomer, limit, firstPage(t, ports.ExternalFundsFactPages))
 			return err
 		},
 		"经营结果": func(limit int) error {
-			_, err := fixture.operating.ListOperatingResults(ctx, tenant, limit, firstPage(t, ports.OperatingResultPages))
+			_, err := fixture.operating.ListOperatingResults(ctx, tenant, everyCustomer, limit, firstPage(t, ports.OperatingResultPages))
 			return err
 		},
 		"成本分摊": func(limit int) error {
-			_, err := fixture.operating.ListCostAllocations(ctx, tenant, limit, firstPage(t, ports.CostAllocationPages))
+			_, err := fixture.operating.ListCostAllocations(ctx, tenant, everyCustomer, limit, firstPage(t, ports.CostAllocationPages))
 			return err
 		},
 	} {
@@ -244,7 +244,7 @@ func TestCustomerChargeCatalogueTranscribesChargesAndTheirBases(t *testing.T) {
 		catalogueTenant, catalogueBaseAt)
 
 	rows, err := rowsOf(fixture.charges.ListCustomerCharges(
-		t.Context(), catalogueTenantID(t, catalogueTenant), 10, firstPage(t, ports.CustomerChargePages)))
+		t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, 10, firstPage(t, ports.CustomerChargePages)))
 	if err != nil {
 		t.Fatalf("上列客户费用：%v", err)
 	}
@@ -286,7 +286,7 @@ func TestCustomerChargeCatalogueTranscribesChargesAndTheirBases(t *testing.T) {
 		fixture.seedCustomerCharge(t, catalogueTenant, "SYN-CHG-02", "SYN-FEE-01", "ESTIMATED",
 			"SYN-CUR-01", 500, "SYN-CUR-01", 500, "", "")
 		rows, err := rowsOf(fixture.charges.ListCustomerCharges(
-			t.Context(), catalogueTenantID(t, catalogueTenant), 10, firstPage(t, ports.CustomerChargePages)))
+			t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, 10, firstPage(t, ports.CustomerChargePages)))
 		if err != nil {
 			t.Fatalf("上列客户费用：%v", err)
 		}
@@ -337,7 +337,7 @@ func TestCustomerChargeCatalogueKeepsUnconfiguredConditionApartFromMissingBasis(
 		catalogueTenant, catalogueBaseAt)
 
 	rows, err := rowsOf(fixture.charges.ListCustomerCharges(
-		t.Context(), catalogueTenantID(t, catalogueTenant), 10, firstPage(t, ports.CustomerChargePages)))
+		t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, 10, firstPage(t, ports.CustomerChargePages)))
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("上列客户费用走样：err=%v rows=%+v", err, rows)
 	}
@@ -384,7 +384,7 @@ func TestCustomerChargeCatalogueTranscribesAdjustmentsAndTheEvaluationThatCaused
 		catalogueTenant, catalogueBaseAt, catalogueBaseAt.Add(time.Minute))
 
 	rows, err := rowsOf(fixture.charges.ListCustomerCharges(
-		t.Context(), catalogueTenantID(t, catalogueTenant), 10, firstPage(t, ports.CustomerChargePages)))
+		t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, 10, firstPage(t, ports.CustomerChargePages)))
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("上列客户费用走样：err=%v rows=%d", err, len(rows))
 	}
@@ -540,7 +540,7 @@ func TestCustomerStatementCatalogueAttachesDisputesAndInclusions(t *testing.T) {
 		catalogueTenant, catalogueBaseAt)
 
 	rows, err := rowsOf(fixture.statement.ListCustomerStatements(
-		t.Context(), catalogueTenantID(t, catalogueTenant), 10, firstPage(t, ports.CustomerStatementPages)))
+		t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, 10, firstPage(t, ports.CustomerStatementPages)))
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("上列对账单走样：err=%v rows=%+v", err, rows)
 	}
@@ -597,7 +597,7 @@ func TestCustomerStatementCatalogueKeepsVoidedStatementsInPlace(t *testing.T) {
 		catalogueTenant, catalogueBaseAt, voidedAt)
 
 	rows, err := rowsOf(fixture.statement.ListCustomerStatements(
-		t.Context(), catalogueTenantID(t, catalogueTenant), 10, firstPage(t, ports.CustomerStatementPages)))
+		t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, 10, firstPage(t, ports.CustomerStatementPages)))
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("上列对账单走样：err=%v rows=%+v", err, rows)
 	}
@@ -682,7 +682,7 @@ func TestExternalFundsFactCatalogueSplitsAppliedFromReversed(t *testing.T) {
 		catalogueTenant, catalogueBaseAt, reversedAt)
 
 	rows, err := rowsOf(fixture.funds.ListExternalFundsFacts(
-		t.Context(), catalogueTenantID(t, catalogueTenant), 10, firstPage(t, ports.ExternalFundsFactPages)))
+		t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, 10, firstPage(t, ports.ExternalFundsFactPages)))
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("上列资金事实走样：err=%v rows=%+v", err, rows)
 	}
@@ -728,7 +728,7 @@ func TestExternalFundsFactCatalogueKeepsNeverAppliedFactsDistinct(t *testing.T) 
 	seedExternalFundsFactVersion(t, fixture, "SYN-FACT-01", "FUNDS_RETURNED", 100000, "V1", "", catalogueBaseAt)
 
 	rows, err := rowsOf(fixture.funds.ListExternalFundsFacts(
-		t.Context(), catalogueTenantID(t, catalogueTenant), 10, firstPage(t, ports.ExternalFundsFactPages)))
+		t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, 10, firstPage(t, ports.ExternalFundsFactPages)))
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("上列资金事实走样：err=%v rows=%+v", err, rows)
 	}
@@ -770,7 +770,7 @@ func TestExternalFundsFactCatalogueListsOneRowPerFactWithTheChainHead(t *testing
 		catalogueTenant, catalogueBaseAt)
 
 	rows, err := rowsOf(fixture.funds.ListExternalFundsFacts(
-		t.Context(), catalogueTenantID(t, catalogueTenant), 10, firstPage(t, ports.ExternalFundsFactPages)))
+		t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, 10, firstPage(t, ports.ExternalFundsFactPages)))
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("两条事实、其一两版，该列两行：err=%v rows=%+v", err, rows)
 	}
@@ -836,7 +836,7 @@ func TestOperatingResultCatalogueTranscribesComponentsWithoutNetting(t *testing.
 		catalogueTenant, catalogueBaseAt)
 
 	rows, err := rowsOf(fixture.operating.ListOperatingResults(
-		t.Context(), catalogueTenantID(t, catalogueTenant), 10, firstPage(t, ports.OperatingResultPages)))
+		t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, 10, firstPage(t, ports.OperatingResultPages)))
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("上列经营结果走样：err=%v rows=%+v", err, rows)
 	}
@@ -884,7 +884,7 @@ func TestCostAllocationCatalogueTranscribesPortionsAndUnallocated(t *testing.T) 
 		catalogueTenant, catalogueBaseAt)
 
 	rows, err := rowsOf(fixture.operating.ListCostAllocations(
-		t.Context(), catalogueTenantID(t, catalogueTenant), 10, firstPage(t, ports.CostAllocationPages)))
+		t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, 10, firstPage(t, ports.CostAllocationPages)))
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("上列成本分摊走样：err=%v rows=%+v", err, rows)
 	}

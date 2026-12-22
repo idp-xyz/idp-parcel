@@ -36,7 +36,7 @@ func (intake grantedCatalogueIntake) IntakeCatalogueQuery(
 	if err != nil {
 		return collectionhttp.CatalogueQuery{}, err
 	}
-	scope, err := domain.NewOperationsQueryScope(reference, tenant)
+	scope, err := domain.NewOperationsQueryScope(reference, tenant, everyCustomer)
 	if err != nil {
 		return collectionhttp.CatalogueQuery{}, err
 	}
@@ -65,7 +65,7 @@ type stubCodSubledgers struct {
 }
 
 func (stub *stubCodSubledgers) ListCodSubledgers(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ domain.CustomerVisibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.CodSubledgerCatalogueRow], error) {
 	stub.called = true
 	stub.gotTenant, stub.gotLimit, stub.gotQuery = tenant.String(), limit, query
@@ -79,7 +79,7 @@ func (stub *stubCodSubledgers) ListCodSubledgers(
 type unreachableCodSubledgers struct{ t *testing.T }
 
 func (stub unreachableCodSubledgers) ListCodSubledgers(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, domain.CustomerVisibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.CodSubledgerCatalogueRow], error) {
 	stub.t.Fatal("a refused request reached the subledger register")
 	return cataloguepage.Result[ports.CodSubledgerCatalogueRow]{}, nil

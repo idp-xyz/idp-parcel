@@ -87,7 +87,7 @@ func TestANetworkParcelWaitsForEverySegmentItWentThrough(t *testing.T) {
 	seedExpectedCost(t, pool, tenant, parcel, "occ-sg", "occ-v1", "cost-sg", "", 1500)
 	seedPayable(t, pool, tenant, "claim-sg", "2026-11-20", "cost-sg", "pay-sg", 1500)
 	rederiveSegments(t, db, advance, tenant, "SYN-SEG-LH")
-	rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), ports.DirectOperatingDispositionFilter{})
+	rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), everyCustomer, ports.DirectOperatingDispositionFilter{})
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("三段都到齐后不该还有答不出的答案：%+v err=%v", rows, err)
 	}
@@ -141,7 +141,7 @@ func TestANetworkParcelWithASelfPerformedSegmentGetsItsMargin(t *testing.T) {
 
 	leaveSegment(t, pool, tenant, "SYN-SEG-PICKUP", parcel)
 	rederiveSegments(t, db, advance, tenant, "SYN-SEG-PICKUP")
-	rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), ports.DirectOperatingDispositionFilter{})
+	rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), everyCustomer, ports.DirectOperatingDispositionFilter{})
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("离了自营段之后不该还有答不出的答案：%+v err=%v", rows, err)
 	}
@@ -200,7 +200,7 @@ func TestASegmentRiddenInsideAUnitCountsAndLabelParcelsIgnoreSegments(t *testing
 			t.Fatalf("面单渠道照旧出毛利：%+v", row)
 		}
 	}
-	rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), ports.DirectOperatingDispositionFilter{})
+	rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), everyCustomer, ports.DirectOperatingDispositionFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func rederiveSegments(t *testing.T, db *bentopg.DB, advance *application.Advance
 
 func assertSegmentGaps(t *testing.T, catalogue *adapter.OperatingCatalogue, tenant, reason string, want []ports.SegmentGap) {
 	t.Helper()
-	rows, err := catalogue.ListDirectOperatingDispositions(t.Context(), directTenantID(t, tenant), ports.DirectOperatingDispositionFilter{})
+	rows, err := catalogue.ListDirectOperatingDispositions(t.Context(), directTenantID(t, tenant), everyCustomer, ports.DirectOperatingDispositionFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}

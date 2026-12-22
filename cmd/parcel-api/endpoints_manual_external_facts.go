@@ -7,10 +7,13 @@ import (
 	customshttp "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 	settlementhttp "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/http"
+	settlementpostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
+	settlementports "go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 	tfhttp "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/http"
 )
 
 type manualExternalFactsWiring struct {
+	customerObjects                     settlementports.CustomerObjectView
 	externalFundsFactAdoption           settlementhttp.ExternalFundsFactRegistrar
 	externalFundsFactCorrectionAdoption settlementhttp.ExternalFundsFactCorrectionRegistrar
 	regulatoryCredentialRegistration    customshttp.RegulatoryCredentialRegistrar
@@ -72,10 +75,15 @@ func init() {
 			if err != nil {
 				return manualExternalFactsWiring{}, err
 			}
+			customerObjects, err := settlementpostgres.NewCustomerObjects(sources.db)
+			if err != nil {
+				return manualExternalFactsWiring{}, err
+			}
 			// 外部舱单引用的手工录入进的是集成客户端口后面的同一只编排。
 			manifests, err := buildManifestReferencesOrchestration(sources.db)
 			return manualExternalFactsWiring{
 				manifests:                           manifests,
+				customerObjects:                     customerObjects,
 				manualLodgement:                     lodgement,
 				trackingEntries:                     tracking,
 				externalResults:                     results,
@@ -89,8 +97,8 @@ func init() {
 				// 外部资金事实与监管凭证的手工采用口（ADR-0236）：租户的财务、关务人员照银行回单或凭证原件在管理台录入，挂「运营
 				// 决定」能力面，两类事实各按自己那一种认证，提交操作者记成操作证据。与集成客户端族的同名口并存而不替代：有接口的外部
 				// 系统照旧推，没接口的由人照单录，路径带 manual 让两族在端点表上一眼分得开。写开关换不了它们（ADR-0150 决定三）。
-				{Pattern: "/settlement-external-funds-fact-manual-registrations", Handler: settlementhttp.NewRegisterExternalFundsFactEndpoint(channels.operatorDecisions.settlement, wiring.externalFundsFactAdoption)},
-				{Pattern: "/settlement-external-funds-fact-correction-manual-registrations", Handler: settlementhttp.NewRegisterExternalFundsFactCorrectionEndpoint(channels.operatorDecisions.settlement, wiring.externalFundsFactCorrectionAdoption)},
+				{Pattern: "/settlement-external-funds-fact-manual-registrations", Handler: settlementhttp.NewRegisterExternalFundsFactEndpoint(channels.operatorDecisions.settlement.WithCustomerObjects(wiring.customerObjects), wiring.externalFundsFactAdoption)},
+				{Pattern: "/settlement-external-funds-fact-correction-manual-registrations", Handler: settlementhttp.NewRegisterExternalFundsFactCorrectionEndpoint(channels.operatorDecisions.settlement.WithCustomerObjects(wiring.customerObjects), wiring.externalFundsFactCorrectionAdoption)},
 				{Pattern: "/customs-regulatory-credential-manual-registrations", Handler: customshttp.NewRegisterRegulatoryCredentialEndpoint(channels.operatorDecisions.customs, wiring.regulatoryCredentialRegistration)},
 				// 海关外部结果的手工录入口（dox/decisions.md「产品形态」）：没有对接海关或报关行系统的租户，由关务人员照回执录入。
 				// 录入人与所凭原件记在结果上，与接口来的分得开。

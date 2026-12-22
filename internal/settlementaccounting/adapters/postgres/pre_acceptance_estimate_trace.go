@@ -221,12 +221,15 @@ func withoutDetail(rows []estimateTrialRow) []estimateTrialRow {
 func (repository *PreAcceptanceEstimateTraces) ListPreAcceptanceEstimates(
 	ctx context.Context,
 	tenant domain.TenantID,
+	visible domain.CustomerVisibility,
 	shipmentRequest string,
 ) ([]ports.PreAcceptanceEstimateEntry, error) {
 	querier, err := repository.db.ReadExecutor(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list pre-acceptance estimates: %w", err)
 	}
+	condition, args := cutToVisible(`trace.tenant_id = $1 AND trace.shipment_request_ref = $2`,
+		[]any{tenant.String(), shipmentRequest}, visible, visibleEstimateCondition)
 	rows, err := querier.Query(ctx,
 		`SELECT trace.submission_version_ref, trace.form, trace.pricing_scope_id, trace.price_card,
 		        trace.service_product, trace.detail_recorded, trace.total_minor, trace.currency,
@@ -246,10 +249,10 @@ func (repository *PreAcceptanceEstimateTraces) ListPreAcceptanceEstimates(
 		          ON credit.tenant_id = trace.tenant_id AND credit.legal_entity = trace.legal_entity
 		         AND credit.account_id = trace.account_id AND credit.currency = trace.currency
 		         AND credit.control_request_id = trace.control_request_id
-		  WHERE trace.tenant_id = $1 AND trace.shipment_request_ref = $2
+		  WHERE `+condition+`
 		  ORDER BY trace.trial_at, trace.recorded_at, trace.submission_version_ref,
 		           trace.legal_entity, trace.account_id, trace.currency, trace.control_request_id`,
-		tenant.String(), shipmentRequest,
+		args...,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list pre-acceptance estimates: %w", err)

@@ -65,6 +65,10 @@ func (intake *OperatorDecisionIntake) IntakeStatementDisputeRegistration(
 	if err != nil {
 		return application.OpenDisputeCommand{}, fmt.Errorf("%w: %v", ErrMalformedRequest, err)
 	}
+	if err := intake.requireVisible(ctx, operator, proposed(ports.CustomerObjectDispute, command.Dispute),
+		named(ports.CustomerObjectStatement, command.Number), named(ports.CustomerObjectCharge, command.ChargeID)); err != nil {
+		return application.OpenDisputeCommand{}, err
+	}
 	command.OperationEvidence = operatorEvidence(operator)
 	return command, nil
 }
@@ -84,6 +88,9 @@ func (intake *OperatorDecisionIntake) IntakeStatementDisputeResolution(
 	command, err := registrationjson.DisputeResolutionFromJSONForTenant(payload, operator.Tenant)
 	if err != nil {
 		return application.ResolveDisputeCommand{}, fmt.Errorf("%w: %v", ErrMalformedRequest, err)
+	}
+	if err := intake.requireVisible(ctx, operator, named(ports.CustomerObjectDispute, command.Dispute)); err != nil {
+		return application.ResolveDisputeCommand{}, err
 	}
 	command.OperationEvidence = operatorEvidence(operator)
 	return command, nil

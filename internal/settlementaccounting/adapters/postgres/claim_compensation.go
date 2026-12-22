@@ -309,6 +309,7 @@ var claimCompensationPages = ports.ClaimCompensationPages.MustBind(cataloguepage
 func (repository *ClaimCompensations) ListClaimCompensations(
 	ctx context.Context,
 	tenant domain.TenantID,
+	visible domain.CustomerVisibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ClaimCompensationStanding], error) {
@@ -318,7 +319,8 @@ func (repository *ClaimCompensations) ListClaimCompensations(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := claimCompensationPages.Plan(query, "c.tenant_id = $1", []any{tenant.String()}, limit)
+	base, args := cutToVisible("c.tenant_id = $1", []any{tenant.String()}, visible, visibleCompensationCondition)
+	plan, err := claimCompensationPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -351,7 +353,7 @@ func (repository *ClaimCompensations) ListClaimCompensations(
 	if err != nil {
 		return fail(err)
 	}
-	facets, err := claimCompensationPages.FacetPlans(query, "c.tenant_id = $1", []any{tenant.String()})
+	facets, err := claimCompensationPages.FacetPlans(query, base, args)
 	if err != nil {
 		return fail(err)
 	}

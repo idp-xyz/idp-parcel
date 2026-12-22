@@ -24,7 +24,7 @@ type stubFundsApplicationCatalogue struct {
 }
 
 func (stub *stubFundsApplicationCatalogue) ListExternalFundsFacts(
-	_ context.Context, tenant domain.TenantID, limit int, _ cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ domain.CustomerVisibility, limit int, _ cataloguepage.Query,
 ) (cataloguepage.Result[ports.ExternalFundsFactCatalogueRow], error) {
 	stub.gotTenant, stub.gotLimit = tenant.String(), limit
 	return cataloguepage.Result[ports.ExternalFundsFactCatalogueRow]{Rows: stub.facts, Total: int64(len(stub.facts))}, stub.err

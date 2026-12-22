@@ -1,6 +1,7 @@
 // 「账务 → 记账凭证」的纯函数：缺口各怎么补、预览与各决定的答复怎么说。封闭词以 settlementaccounting/domain/voucher_composition.go、
 // voucher_source.go 与 application/voucher.go 为准。
 
+import { customerVisibilityNotes } from '../../components/action-feedback';
 import type { ApiResult } from '../catalogue-api';
 import { chargeCodeWithCode, type StatusTone } from '../../vocabulary/status';
 import { feeItemWithCode } from './fee-item-names';
@@ -107,12 +108,17 @@ function refusedText(answer: Exclude<ApiResult<unknown>, { kind: 'outcome' }>, w
       if (answer.code === 'VOUCHER_BATCH_NOT_FOUND') return '这一批不在册上，刷新后再看。';
       // 准入范围那一格没放行：授予有了也办不成，去处是试点治理，不是操作者与授予。
       if (answer.code === 'OUTSIDE_ADMISSION_SCOPE') return `${what}没有执行：公司还没有放行这件事。请管理员在「试点治理」的「生产写入放行」里放行后再办。`;
-      return `${what}没有执行：${answer.detail ?? answer.code}`;
+      return `${what}没有执行：${customerVisibilityNotes[answer.code] ?? answer.detail ?? answer.code}`;
     case 'noAnswer':
       return `${what}这次没有处理完，成没成还不确定；刷新后看一眼再决定要不要重试。`;
     default:
       return `连不上系统，${what}没有执行。`;
   }
+}
+
+/** 凭证这几处读不到时说的话：看不全客户的说清去处，其余用各处自己的那一句。 */
+export function voucherUnreadText(answer: Exclude<ApiResult<unknown>, { kind: 'outcome' }>, otherwise: string): string {
+  return ('code' in answer ? customerVisibilityNotes[answer.code] : undefined) ?? otherwise;
 }
 
 export interface VoucherAnswer {

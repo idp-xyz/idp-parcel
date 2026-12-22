@@ -10,9 +10,11 @@ import (
 	sapricing "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/parcelpricing"
 	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	sadomain "go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
+	settlementports "go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
 type settlementCatalogueWiring struct {
+	customerObjects             settlementports.CustomerObjectView
 	settlementCharges           settlementhttp.ChargeCatalogueReader
 	pricedWeights               settlementhttp.PricedWeightAndOriginReader
 	settlementStatements        settlementhttp.StatementCatalogueReader
@@ -97,7 +99,12 @@ func init() {
 			if err != nil {
 				return none, err
 			}
+			customerObjects, err := sapostgres.NewCustomerObjects(sources.db)
+			if err != nil {
+				return none, err
+			}
 			return settlementCatalogueWiring{
+				customerObjects:       customerObjects,
 				settlementParameters:  settlementParameters,
 				feeItems:              feeItems,
 				parameterRegistration: parameterRegistration,
@@ -144,7 +151,7 @@ func init() {
 				{Pattern: "/settlement-fee-items", Handler: settlementhttp.NewQueryFeeItemsEndpoint(settlementCatalogueIntake, wiring.feeItems)},
 				{Pattern: "/settlement-parameter-registrations", Handler: settlementhttp.NewRegisterParameterEndpoint(channels.operatorRegistries.settlement, wiring.parameterRegistration)},
 				// 停着的计费的运营续办（ADR-0229 决定六）：与补登参数同一页、同一个人，挂同一只登记册 Intake。
-				{Pattern: "/settlement-evaluation-resumes", Handler: settlementhttp.NewResumeEvaluationEndpoint(channels.operatorRegistries.settlement, wiring.evaluationResume)},
+				{Pattern: "/settlement-evaluation-resumes", Handler: settlementhttp.NewResumeEvaluationEndpoint(channels.operatorRegistries.settlement.WithCustomerObjects(wiring.customerObjects), wiring.evaluationResume)},
 			}
 		},
 	})

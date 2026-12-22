@@ -57,7 +57,7 @@ func TestDisputedStatementsAreThoseWithADisputeAwaitingAFinalResolution(t *testi
 	fixture.seedDispute(t, "tenant-b", "SYN-STMT-A", "SYN-DSP-X", "")
 
 	disputedPage := firstPage(t, ports.DisputedCustomerStatementPages)
-	listed, err := fixture.statement.ListDisputedCustomerStatements(t.Context(), catalogueTenantID(t, catalogueTenant), 10, disputedPage)
+	listed, err := fixture.statement.ListDisputedCustomerStatements(t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, 10, disputedPage)
 	if err != nil {
 		t.Fatalf("上列挂着未了结争议的单：%v", err)
 	}
@@ -81,7 +81,7 @@ func TestDisputedStatementsAreThoseWithADisputeAwaitingAFinalResolution(t *testi
 		t.Fatalf("单上的争议要整份带出（已终局的也在），与对账单册同形：%+v", listed.Statements)
 	}
 
-	page, err := fixture.statement.ListDisputedCustomerStatements(t.Context(), catalogueTenantID(t, catalogueTenant), 1, disputedPage)
+	page, err := fixture.statement.ListDisputedCustomerStatements(t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, 1, disputedPage)
 	if err != nil || page.Count != len(want) || len(page.Statements) != 1 || page.Statements[0].StatementNumber != "SYN-STMT-A" {
 		t.Fatalf("张数必须是全部而不是这一页：err=%v %+v", err, page)
 	}
@@ -89,11 +89,11 @@ func TestDisputedStatementsAreThoseWithADisputeAwaitingAFinalResolution(t *testi
 		t.Fatalf("截了页要给下一页的游标、总数仍是全部：next=%q total=%d", page.Next, page.Total)
 	}
 
-	none, err := fixture.statement.ListDisputedCustomerStatements(t.Context(), catalogueTenantID(t, "tenant-c"), 10, disputedPage)
+	none, err := fixture.statement.ListDisputedCustomerStatements(t.Context(), catalogueTenantID(t, "tenant-c"), everyCustomer, 10, disputedPage)
 	if err != nil || none.Count != 0 || len(none.Statements) != 0 {
 		t.Fatalf("没有单的租户答 0 张：err=%v %+v", err, none)
 	}
-	if _, err := fixture.statement.ListDisputedCustomerStatements(t.Context(), catalogueTenantID(t, catalogueTenant), 0, disputedPage); err == nil {
+	if _, err := fixture.statement.ListDisputedCustomerStatements(t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, 0, disputedPage); err == nil {
 		t.Fatal("limit 为 0 必须拒")
 	}
 }
@@ -103,7 +103,7 @@ func TestDisputedStatementsAreThoseWithADisputeAwaitingAFinalResolution(t *testi
 func TestStatementLinesAreReadFromTheStatementItself(t *testing.T) {
 	fixture := newCatalogueFixture(t)
 	fixture.seedStatement(t, catalogueTenant, "SYN-STMT-L", true)
-	found, has, err := fixture.statement.FindStatementLines(t.Context(), catalogueTenantID(t, catalogueTenant), "SYN-STMT-L")
+	found, has, err := fixture.statement.FindStatementLines(t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, "SYN-STMT-L")
 	if err != nil || !has {
 		t.Fatalf("读费用行：%v %v", err, has)
 	}
@@ -111,10 +111,10 @@ func TestStatementLinesAreReadFromTheStatementItself(t *testing.T) {
 		len(found.Lines) != 1 || found.Lines[0].Charge != "SYN-CHG-01" || found.Lines[0].AmountMinor != 1000 {
 		t.Fatalf("费用行走样：%+v", found)
 	}
-	if _, has, err := fixture.statement.FindStatementLines(t.Context(), catalogueTenantID(t, "tenant-b"), "SYN-STMT-L"); err != nil || has {
+	if _, has, err := fixture.statement.FindStatementLines(t.Context(), catalogueTenantID(t, "tenant-b"), everyCustomer, "SYN-STMT-L"); err != nil || has {
 		t.Fatalf("他租户不得读到：%v %v", err, has)
 	}
-	if _, has, err := fixture.statement.FindStatementLines(t.Context(), catalogueTenantID(t, catalogueTenant), "SYN-STMT-NONE"); err != nil || has {
+	if _, has, err := fixture.statement.FindStatementLines(t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, "SYN-STMT-NONE"); err != nil || has {
 		t.Fatalf("不在册答没有：%v %v", err, has)
 	}
 }

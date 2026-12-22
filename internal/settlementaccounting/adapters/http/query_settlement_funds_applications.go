@@ -15,6 +15,7 @@ type FundsApplicationCatalogueReader interface {
 	ListExternalFundsFacts(
 		ctx context.Context,
 		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ExternalFundsFactCatalogueRow], error)
@@ -61,7 +62,7 @@ func NewQuerySettlementFundsApplicationsEndpoint(
 			query.Limit = pageQuery.PageSize
 		}
 
-		page, err := reader.ListExternalFundsFacts(request.Context(), query.Scope.Tenant(), query.Limit, pageQuery)
+		page, err := reader.ListExternalFundsFacts(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), query.Limit, pageQuery)
 		if err != nil {
 			// 读不回是答案未形成，不是「空册」——伪装成后者会让一次该重试的故障变成终局。
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)

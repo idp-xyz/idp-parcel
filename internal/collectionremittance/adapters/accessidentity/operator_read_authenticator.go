@@ -32,17 +32,17 @@ func NewOperatorOperationsReadAuthenticator(minter Minter) (*OperatorOperationsR
 	return &OperatorOperationsReadAuthenticator{minter: minter}, nil
 }
 
-func (authenticator *OperatorOperationsReadAuthenticator) AuthenticateOperationsRead(ctx context.Context, bearerToken string) (domain.TenantID, error) {
+func (authenticator *OperatorOperationsReadAuthenticator) AuthenticateOperationsRead(ctx context.Context, bearerToken string) (domain.TenantID, domain.CustomerVisibility, error) {
 	envelope, err := authenticator.minter.MintOperator(ctx, identity.NewOperatorCredential(bearerToken),
 		identity.OperatorRequest{Face: identity.CapabilityMasterDataAndOperationsRead})
 	if err != nil {
-		return domain.TenantID{}, answerOperationsRead(err)
+		return domain.TenantID{}, domain.CustomerVisibility{}, answerOperationsRead(err)
 	}
 	tenant, err := domain.NewTenantID(envelope.TenantID())
 	if err != nil {
-		return domain.TenantID{}, fmt.Errorf("collection remittance accessidentity: tenant: %w", err)
+		return domain.TenantID{}, domain.CustomerVisibility{}, fmt.Errorf("collection remittance accessidentity: tenant: %w", err)
 	}
-	return tenant, nil
+	return tenant, domain.NewCustomerVisibility(envelope.CustomerVisibility()), nil
 }
 
 // answerOperationsRead 把操作者铸造的格译成 collectionhttp 的格：处理器只认本上下文的哨兵。

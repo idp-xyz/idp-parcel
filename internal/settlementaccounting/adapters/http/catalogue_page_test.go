@@ -78,7 +78,7 @@ func pagingResult[Row any]() cataloguepage.Result[Row] {
 }
 
 func (stub *pagingCatalogues) ListCustomerCharges(
-	_ context.Context, _ domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, _ domain.TenantID, _ domain.CustomerVisibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.CustomerChargeCatalogueRow], error) {
 	stub.record(limit, query)
 	return pagingResult[ports.CustomerChargeCatalogueRow](), nil
@@ -92,7 +92,7 @@ func (stub *pagingCatalogues) ListSupplierExpectedCosts(
 }
 
 func (stub *pagingCatalogues) ListCustomerStatements(
-	_ context.Context, _ domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, _ domain.TenantID, _ domain.CustomerVisibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.CustomerStatementCatalogueRow], error) {
 	stub.record(limit, query)
 	return pagingResult[ports.CustomerStatementCatalogueRow](), nil
@@ -106,7 +106,7 @@ func (stub *pagingCatalogues) ListSupplierBillReceptions(
 }
 
 func (stub *pagingCatalogues) ListDisputedCustomerStatements(
-	_ context.Context, _ domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, _ domain.TenantID, _ domain.CustomerVisibility, limit int, query cataloguepage.Query,
 ) (ports.DisputedCustomerStatements, error) {
 	stub.record(limit, query)
 	return ports.DisputedCustomerStatements{Count: pagingTotal, Next: pagingNext, Total: pagingTotal}, nil
@@ -120,21 +120,21 @@ func (stub *pagingCatalogues) ListAuditedPayables(
 }
 
 func (stub *pagingCatalogues) ListExternalFundsFacts(
-	_ context.Context, _ domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, _ domain.TenantID, _ domain.CustomerVisibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ExternalFundsFactCatalogueRow], error) {
 	stub.record(limit, query)
 	return pagingResult[ports.ExternalFundsFactCatalogueRow](), nil
 }
 
 func (stub *pagingCatalogues) ListOperatingResults(
-	_ context.Context, _ domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, _ domain.TenantID, _ domain.CustomerVisibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.OperatingResultCatalogueRow], error) {
 	stub.record(limit, query)
 	return pagingResult[ports.OperatingResultCatalogueRow](), nil
 }
 
 func (stub *pagingCatalogues) ListCostAllocations(
-	_ context.Context, _ domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, _ domain.TenantID, _ domain.CustomerVisibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.CostAllocationCatalogueRow], error) {
 	stub.record(limit, query)
 	return pagingResult[ports.CostAllocationCatalogueRow](), nil
@@ -144,7 +144,7 @@ func (stub *pagingCatalogues) OperatingBasisAdoption(context.Context, domain.Ten
 	return ports.OperatingBasisAdoptionAnswer{Configured: true, Estimated: true, Confirmed: true}, nil
 }
 
-func (stub *pagingCatalogues) ListDirectOperatingDispositions(context.Context, domain.TenantID, ports.DirectOperatingDispositionFilter) ([]ports.DirectOperatingDispositionRecord, error) {
+func (stub *pagingCatalogues) ListDirectOperatingDispositions(context.Context, domain.TenantID, domain.CustomerVisibility, ports.DirectOperatingDispositionFilter) ([]ports.DirectOperatingDispositionRecord, error) {
 	return []ports.DirectOperatingDispositionRecord{}, nil
 }
 

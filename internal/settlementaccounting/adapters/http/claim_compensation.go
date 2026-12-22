@@ -63,6 +63,9 @@ func (intake *OperatorDecisionIntake) IntakeClaimCompensation(ctx context.Contex
 	if err != nil {
 		return none, fmt.Errorf("%w: claim: %v", ErrMalformedRequest, err)
 	}
+	if err := intake.requireVisible(ctx, operator, ports.CustomerObject{Kind: ports.CustomerObjectClaim, Reference: claim.Batch(), Item: claim.Item()}); err != nil {
+		return none, err
+	}
 	goods, err := minorFromWord("goodsMinor", payload.GoodsMinor)
 	if err != nil {
 		return none, err
@@ -216,7 +219,8 @@ func NewQueryClaimCompensationEndpoint(intake CatalogueQueryIntake, reader Claim
 			return
 		}
 		standing, refusal, err := reader.Standing(request.Context(), query.Scope.Tenant(), asked)
-		if errors.Is(err, application.ErrClaimNotFound) {
+		// 看不见这家客户的，答的与没有这一项相同。
+		if errors.Is(err, application.ErrClaimNotFound) || err == nil && !query.Scope.Customers().Sees(standing.Claim.Customer) {
 			writeProblem(response, http.StatusNotFound, codeClaimNotFound)
 			return
 		}
@@ -327,7 +331,7 @@ func NewQueryClaimCompensationsEndpoint(intake CatalogueQueryIntake, reader port
 		if pageQuery.PageSize > 0 {
 			query.Limit = pageQuery.PageSize
 		}
-		page, err := reader.ListClaimCompensations(request.Context(), query.Scope.Tenant(), query.Limit, pageQuery)
+		page, err := reader.ListClaimCompensations(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), query.Limit, pageQuery)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

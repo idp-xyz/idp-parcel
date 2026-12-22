@@ -36,7 +36,7 @@ func (fake decisionAuthenticator) AuthenticateOperatorDecision(
 	if err != nil {
 		return settlementhttp.OperatorIdentity{}, err
 	}
-	return settlementhttp.OperatorIdentity{Tenant: tenant, Operator: "https://id.syn.example/dex#SYN-FINANCE-01"}, nil
+	return settlementhttp.OperatorIdentity{Tenant: tenant, Operator: "https://id.syn.example/dex#SYN-FINANCE-01", Customers: everyCustomer}, nil
 }
 
 func operatorDecisionIntakeForTest(t *testing.T, authenticator settlementhttp.OperatorDecisionAuthenticator) *settlementhttp.OperatorDecisionIntake {

@@ -57,7 +57,7 @@ func TestDispositionsNarrowByParcelBasisAndKeyword(t *testing.T) {
 	}
 	scopesOf := func(filter ports.DirectOperatingDispositionFilter) []string {
 		t.Helper()
-		rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), filter)
+		rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), everyCustomer, filter)
 		if err != nil {
 			t.Fatal(err)
 		}

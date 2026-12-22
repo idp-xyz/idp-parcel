@@ -18,8 +18,8 @@ import (
 
 type supplierBillBooksReader struct{ tenant sadomain.TenantID }
 
-func (reader supplierBillBooksReader) AuthenticateOperationsRead(context.Context, string) (sadomain.TenantID, error) {
-	return reader.tenant, nil
+func (reader supplierBillBooksReader) AuthenticateOperationsRead(context.Context, string) (sadomain.TenantID, sadomain.CustomerVisibility, error) {
+	return reader.tenant, everyCustomer, nil
 }
 
 func mountSettlementCatalogue(t *testing.T, fixture *settlementDecisionsFixture) map[string]http.Handler {

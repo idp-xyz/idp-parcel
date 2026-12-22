@@ -25,15 +25,15 @@ func NewOperatorRegistryAuthenticator(minter OperatorMinter) (*OperatorRegistryA
 	return &OperatorRegistryAuthenticator{minter: minter}, nil
 }
 
-func (authenticator *OperatorRegistryAuthenticator) AuthenticateRegistryWrite(ctx context.Context, bearerToken string) (domain.TenantID, error) {
+func (authenticator *OperatorRegistryAuthenticator) AuthenticateRegistryWrite(ctx context.Context, bearerToken string) (domain.TenantID, domain.CustomerVisibility, error) {
 	envelope, err := authenticator.minter.MintOperator(ctx, identity.NewOperatorCredential(bearerToken),
 		identity.OperatorRequest{Face: identity.CapabilityRegistryConfigurationWrite})
 	if err != nil {
-		return domain.TenantID{}, answerOperationsRead(err)
+		return domain.TenantID{}, domain.CustomerVisibility{}, answerOperationsRead(err)
 	}
 	tenant, err := domain.NewTenantID(envelope.TenantID())
 	if err != nil {
-		return domain.TenantID{}, fmt.Errorf("settlement accounting accessidentity: tenant: %w", err)
+		return domain.TenantID{}, domain.CustomerVisibility{}, fmt.Errorf("settlement accounting accessidentity: tenant: %w", err)
 	}
-	return tenant, nil
+	return tenant, domain.NewCustomerVisibility(envelope.CustomerVisibility()), nil
 }

@@ -47,12 +47,9 @@
 | 轴 | 取值 |
 |---|---|
 | 费用阶段 | `ESTIMATED` `PROVISIONAL` `CONFIRMED` |
-| 收付方向 | `RECEIVABLE` `PAYABLE` |
-| 调整类型 / 方向 | `PRICING_CORRECTION` `COMMERCIAL_CONCESSION`；`DEBIT` `CREDIT` |
-| 包裹计费时点 | `NETWORK_INTAKE_ADOPTED` `EFFECTIVE_DELIVERY_FINALIZED` |
-| 确认依据（内置） | `EFFECTIVE_DELIVERY_FINALIZED` |
-| 归属日形态 | `SOURCE_OCCURRED` `CHARGE_CONFIRMED` |
-| 对账周期切法 | `DAILY` `WEEKLY` `MONTHLY` |
+| 收付方向；调整类型 / 方向 | `RECEIVABLE` `PAYABLE`；`PRICING_CORRECTION` `COMMERCIAL_CONCESSION`；`DEBIT` `CREDIT` |
+| 包裹计费时点；确认依据（内置） | `NETWORK_INTAKE_ADOPTED` `EFFECTIVE_DELIVERY_FINALIZED`；`EFFECTIVE_DELIVERY_FINALIZED` |
+| 归属日形态；对账周期切法 | `SOURCE_OCCURRED` `CHARGE_CONFIRMED`；`DAILY` `WEEKLY` `MONTHLY` |
 | 争议处置 | `ACCEPTED` `PARTIALLY_ACCEPTED` `REJECTED` `PENDING_REVIEW` |
 | 匹配分类 | `MATCHED` `QUANTITY_VARIANCE` `PRICE_VARIANCE` `NO_MATCHING_OCCURRENCE` `DUPLICATE_BILLING` |
 | 审核结果 / 权限判断 | `PASSED` `DISPUTED` `REJECTED`；`WITHIN_AUTHORITY` `MUST_ESCALATE` |
@@ -63,10 +60,8 @@
 | 冻结状态 / 暴露状态 | `HELD` `RELEASED` `RESTRICTED` `CONVERTED`；`RECORDED` `RELEASED` `RESTRICTED` `CONVERTED` |
 | 实际代垫判断 | `ESTABLISHED` `NOT_ESTABLISHED` `UNDECIDED` `CONFLICTING` |
 | 赔付：怎么给；走到哪；核定的答案。应追偿核定的答案 | `OFFSET` `PAYOUT`；`AWAITING_STATEMENT` `ON_STATEMENT` `AWAITING_PAYMENT` `PARTLY_PAID` `PAID` `NOTHING_TO_GIVE` `SUPERSEDED`；`COMPENSATION_DECIDED` `COMPENSATION_STALE` `COMPENSATION_HELD` `NOT_ACCEPTED`。`RECOVERY_AMOUNT_DECIDED` `RECOVERY_AMOUNT_STALE` `RECOVERY_AMOUNT_HELD` `NOT_ACCEPTED` |
-| 分法 | `BY_WEIGHT` `BY_PIECE` `BY_REVENUE` `NOT_APPLICABLE` |
-| 周期费用形态 | `MINIMUM_SPEND` `VOLUME_FLOOR` `TIERED_REBATE` `NOT_APPLICABLE` |
-| 经营口径 | `ESTIMATED` `CONFIRMED` `SETTLED` |
-| 停下的阶段 | `BEFORE_REQUEST`（发起停办） `IN_PRICING` `AT_ADOPTION` |
+| 分法；周期费用形态 | `BY_WEIGHT` `BY_PIECE` `BY_REVENUE` `NOT_APPLICABLE`；`MINIMUM_SPEND` `VOLUME_FLOOR` `TIERED_REBATE` `NOT_APPLICABLE` |
+| 经营口径；停下的阶段 | `ESTIMATED` `CONFIRMED` `SETTLED`；`BEFORE_REQUEST`（发起停办） `IN_PRICING` `AT_ADOPTION` |
 
 ## SELL 评价请求的结论
 
@@ -99,6 +94,11 @@
 - 原币金额、合同结算币金额、换算依据是从同一个评价采用来的一组；同币种时两额必须相等且没有换算步骤。换算已在评价内完成，本上下文不重算。
 - 确认前，责任法人、结算相对方、收付方向、结算账户、依据、主要计费范围、来源事实登在确认事实册上；册上没有这一行，确认停在未决。
 - 费用项目映射、BUY 触发、确认条件、归属日、分摊规则与人工登记的预期成本只收费用项目目录里有的编码，目录里没有的登记答目标不在册（人工登记答未受理），一行不落；映射的计价那一头同样只收计价费用代码目录里有的码（见 parcel-pricing.md「费用行」）。映射在管理台「账务 → 费用代码」一页逐码归入、可成批归入，与代码的登记同屏，在用又没归类的码排前标出；结算参数页只列已登的映射。会计科目在「账务 → 会计科目」一页登：一级 4 位、明细是上级编码接 1 到 4 位数字（点可有可无），编码、类别、余额方向与上级登了不改，名称与停用改一版追加一版；停用前下级都已停用、没有代码记在上面。费用代码每一头的科目只收在用的末级科目，收入一头不收借方损益与成本类，成本一头不收贷方损益，往来科目两头都收（代收代付按代理人不算收入），所有者权益都不收；改选追加一版。产品随发布带《企业会计准则》《小企业会计准则》两套参考模板，采用与否、编码与名称是租户取值。目录建起之前各册与费用里已有的编码由迁移收进目录，名称留空，页面照编码显示。确认条件按费用项目点名要哪一种确认依据；用哪种依据确认哪个费用项目是租户取值。依据记下后，这一户采用了确认时点就当场确认，没采用只记依据。
+
+**谁看得见哪家客户的账**
+
+- 客户一侧的账按操作者的客户可见范围收窄（范围怎么授在 `access-identity`）。应收结算账户经它的结算政策认到客户合同，再认到合同关联的客户账户；政策各版认到几个客户账户时全看得见才算看得见，认不到的只有看得见全部客户的人看得见。收窄的册：客户费用、对账单与单上各行、有争议的单、受理前估价按结算账户认；赔付核定按索赔的客户认；经营结果与没算出来的包裹按包裹所属委托的客户认，按收入分摊的那一项不带来源金额与权重之和；共享金额的分摊要份额给到的包裹全看得见才列；停着的计费里 SELL 两支按包裹认；外部资金按映射到的目标认——客户一侧的目标全看得见才列，还没映射的、整笔认作代收本金的只有看得见全部客户的人读得到。总数、分面与积压数同裁。供应商一侧（预期成本、账单、应付、成本调整、追偿）与账套、费用项目、结算参数是租户自己的账与配置，不按客户收窄；追偿那一项上赔给客户多少，只给看得见那家客户的人。集成客户端渠道不看这个范围。
+- 运营决定指名的费用、调整、对账单、争议、应收账户、资金事实、映射、核销、赔付与索赔，以及续办点名的包裹，要全落在看得见的客户里才办；不在册与看不见同答 `CUSTOMER_OBJECT_NOT_VISIBLE`。采用一笔新的外部资金事实时还说不出是哪家的，不收窄，更正它要看得见它。记账凭证按责任法人把各家客户合编，切不开：看与办都要看得见全部客户，否则答 `EVERY_CUSTOMER_REQUIRED`，不答空表。
 
 **供应商成本**
 

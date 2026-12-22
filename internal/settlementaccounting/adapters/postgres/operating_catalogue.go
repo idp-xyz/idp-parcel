@@ -50,6 +50,7 @@ var operatingResultPages = ports.OperatingResultPages.MustBind(cataloguepage.Col
 func (catalogue *OperatingCatalogue) ListOperatingResults(
 	ctx context.Context,
 	tenant domain.TenantID,
+	visible domain.CustomerVisibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.OperatingResultCatalogueRow], error) {
@@ -59,7 +60,8 @@ func (catalogue *OperatingCatalogue) ListOperatingResults(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := operatingResultPages.Plan(query, "tenant_id = $1", []any{tenant.String()}, limit)
+	base, args := cutToVisible("tenant_id = $1", []any{tenant.String()}, visible, visibleParcelScope("scope_ref"))
+	plan, err := operatingResultPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -242,6 +244,7 @@ var costAllocationPages = ports.CostAllocationPages.MustBind(cataloguepage.Colum
 func (catalogue *OperatingCatalogue) ListCostAllocations(
 	ctx context.Context,
 	tenant domain.TenantID,
+	visible domain.CustomerVisibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.CostAllocationCatalogueRow], error) {
@@ -251,7 +254,8 @@ func (catalogue *OperatingCatalogue) ListCostAllocations(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := costAllocationPages.Plan(query, "tenant_id = $1", []any{tenant.String()}, limit)
+	base, args := cutToVisible("tenant_id = $1", []any{tenant.String()}, visible, visibleAllocationCondition)
+	plan, err := costAllocationPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -351,6 +355,7 @@ func (catalogue *OperatingCatalogue) OperatingBasisAdoption(
 func (catalogue *OperatingCatalogue) ListDirectOperatingDispositions(
 	ctx context.Context,
 	tenant domain.TenantID,
+	visible domain.CustomerVisibility,
 	filter ports.DirectOperatingDispositionFilter,
 ) ([]ports.DirectOperatingDispositionRecord, error) {
 	querier, err := catalogue.db.ReadExecutor(ctx)
@@ -358,15 +363,18 @@ func (catalogue *OperatingCatalogue) ListDirectOperatingDispositions(
 		return nil, fmt.Errorf("list direct operating dispositions: %w", err)
 	}
 	// 检索词用 strpos 比字面包含，与快照那边 ILIKE 的字面包含同义，又不用转义通配符。
+	condition, args := cutToVisible(`tenant_id = $1
+		    AND (cardinality($2::text[]) = 0 OR scope_ref = ANY($2))
+		    AND (cardinality($3::text[]) = 0 OR basis = ANY($3))
+		    AND ($4 = '' OR strpos(lower(scope_ref), lower($4)) > 0)`,
+		[]any{tenant.String(), nonNilStrings(filter.Scopes), nonNilStrings(filter.Bases), filter.Keyword},
+		visible, visibleParcelScope("scope_ref"))
 	rows, err := querier.Query(ctx,
 		`SELECT scope_ref, basis, disposition, reason, segments, recorded_at
 		   FROM settlement_accounting.direct_operating_disposition
-		  WHERE tenant_id = $1
-		    AND (cardinality($2::text[]) = 0 OR scope_ref = ANY($2))
-		    AND (cardinality($3::text[]) = 0 OR basis = ANY($3))
-		    AND ($4 = '' OR strpos(lower(scope_ref), lower($4)) > 0)
+		  WHERE `+condition+`
 		  ORDER BY scope_ref, basis`,
-		tenant.String(), nonNilStrings(filter.Scopes), nonNilStrings(filter.Bases), filter.Keyword,
+		args...,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list direct operating dispositions: %w", err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
@@ -64,7 +65,7 @@ const billingStallsSQL = `
 SELECT jsonb_build_object('source', 'SELL_INITIATION', 'subject', s.parcel_id, 'moment', s.billing_moment,
                           'account', s.settlement_account_id, 'cause', s.stop_cause, 'stoppedAt', s.stopped_at)
   FROM settlement_accounting.sell_evaluation_initiation_stall s
- WHERE s.tenant_id = $1 AND s.closed_at IS NULL
+ WHERE s.tenant_id = $1 AND s.closed_at IS NULL{sell_initiation}
    AND NOT EXISTS (SELECT 1 FROM settlement_accounting.sell_evaluation_request r
                     WHERE r.tenant_id = s.tenant_id AND r.parcel_id = s.parcel_id AND r.billing_moment = s.billing_moment)
 UNION ALL
@@ -82,7 +83,7 @@ UNION ALL
 SELECT jsonb_build_object('source', 'SELL_REQUEST', 'subject', q.parcel_id, 'moment', q.billing_moment,
                           'account', q.account_id, 'cause', q.stop_cause, 'stoppedAt', q.stopped_at)
   FROM settlement_accounting.sell_evaluation_request q
- WHERE q.tenant_id = $1 AND q.stop_cause IS NOT NULL
+ WHERE q.tenant_id = $1 AND q.stop_cause IS NOT NULL{sell_request}
    AND NOT EXISTS (SELECT 1 FROM settlement_accounting.sell_evaluation_request n
                     WHERE n.tenant_id = q.tenant_id AND n.previous_request_id = q.request_id)
 UNION ALL
@@ -96,14 +97,21 @@ SELECT jsonb_build_object('source', 'BUY_REQUEST', 'subject', q.occurrence_id, '
                     WHERE i.tenant_id = q.tenant_id AND i.occurrence_id = q.occurrence_id
                       AND i.invalidated_version = q.occurrence_version)`
 
-func (parameters *SettlementParameters) ListSettlementParameters(ctx context.Context, tenant domain.TenantID) ([]ports.SettlementParameterRow, error) {
+// billingStallsVisibleTo 把 SELL 两支收窄到看得见的客户的包裹；BUY 两支是供应商一侧，不收窄。
+func billingStallsVisibleTo(tenant domain.TenantID, visible domain.CustomerVisibility) (string, []any) {
+	initiation, args := cutToVisible("", []any{tenant.String()}, visible, visibleParcelScope("s.parcel_id"))
+	request, _ := cutToVisible("", []any{tenant.String()}, visible, visibleParcelScope("q.parcel_id"))
+	return strings.NewReplacer("{sell_initiation}", initiation, "{sell_request}", request).Replace(billingStallsSQL), args
+}
+
+func (parameters *SettlementParameters) ListSettlementParameters(ctx context.Context, tenant domain.TenantID, visible domain.CustomerVisibility) ([]ports.SettlementParameterRow, error) {
 	querier, err := parameters.db.ReadExecutor(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list settlement parameters: %w", err)
 	}
 	var listed []ports.SettlementParameterRow
-	read := func(register, sql string) error {
-		rows, err := querier.Query(ctx, sql, tenant.String())
+	read := func(register, sql string, args ...any) error {
+		rows, err := querier.Query(ctx, sql, args...)
 		if err != nil {
 			return fmt.Errorf("list settlement parameters %s: %w", register, err)
 		}
@@ -129,11 +137,12 @@ func (parameters *SettlementParameters) ListSettlementParameters(ctx context.Con
 	}
 	for _, book := range settlementParameterRegisters {
 		sql := fmt.Sprintf(`SELECT %s FROM settlement_accounting.%s t WHERE t.tenant_id = $1 ORDER BY %s`, rowAsText, book.table, book.order)
-		if err := read(book.register, sql); err != nil {
+		if err := read(book.register, sql, tenant.String()); err != nil {
 			return nil, err
 		}
 	}
-	if err := read("billing-stall", `SELECT row FROM (`+billingStallsSQL+`) AS stalls(row) ORDER BY row->>'stoppedAt'`); err != nil {
+	stalls, args := billingStallsVisibleTo(tenant, visible)
+	if err := read("billing-stall", `SELECT row FROM (`+stalls+`) AS stalls(row) ORDER BY row->>'stoppedAt'`, args...); err != nil {
 		return nil, err
 	}
 	return listed, nil

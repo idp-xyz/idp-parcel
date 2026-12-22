@@ -168,7 +168,7 @@ func TestRegisteringAConversionLeavesARederiveRequestInsteadOfRederiving(t *test
 	if !found || row.state != "PENDING" || row.phase != "PARCELS" || row.rederived != 0 || !row.requestedAt.Equal(directStackClock{}.Now()) {
 		t.Fatalf("登了换算应留下一份从头开始的请求：found=%v %+v", found, row)
 	}
-	dispositions, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), ports.DirectOperatingDispositionFilter{})
+	dispositions, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), everyCustomer, ports.DirectOperatingDispositionFilter{})
 	if err != nil || len(dispositions) != 0 || len(listDirectResults(t, catalogue, directTenantID(t, tenant))) != 0 {
 		t.Fatalf("登记口不应同笔重算：%+v err=%v", dispositions, err)
 	}
@@ -236,7 +236,7 @@ func TestRederiveBatchesAdvanceTheCursorAndFinish(t *testing.T) {
 	if _, pending, err := catalogue.PendingDirectOperatingRederive(ctx, directTenantID(t, tenant)); err != nil || pending {
 		t.Fatalf("走完之后读口不该再答重算中：pending=%v err=%v", pending, err)
 	}
-	dispositions, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), ports.DirectOperatingDispositionFilter{})
+	dispositions, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), everyCustomer, ports.DirectOperatingDispositionFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}

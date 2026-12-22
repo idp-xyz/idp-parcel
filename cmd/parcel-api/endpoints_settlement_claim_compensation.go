@@ -23,7 +23,7 @@ func init() {
 			return []httpapi.BusinessEndpoint{
 				{Pattern: "/settlement-claim-compensation", Handler: settlementhttp.NewQueryClaimCompensationEndpoint(channels.settlementCatalogue(), wiring.standing)},
 				{Pattern: "/settlement-claim-compensations", Handler: settlementhttp.NewQueryClaimCompensationsEndpoint(channels.settlementCatalogue(), wiring.catalogue)},
-				{Pattern: "/settlement-claim-compensation-decisions", Handler: settlementhttp.NewDecideClaimCompensationEndpoint(channels.operatorDecisions.settlement, wiring.decisions)},
+				{Pattern: "/settlement-claim-compensation-decisions", Handler: settlementhttp.NewDecideClaimCompensationEndpoint(channels.operatorDecisions.settlement.WithCustomerObjects(wiring.customerObjects), wiring.decisions)},
 			}
 		},
 	})

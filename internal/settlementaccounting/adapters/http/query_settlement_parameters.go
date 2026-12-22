@@ -10,7 +10,7 @@ import (
 
 // SettlementParameterReader 是结算参数页的读口，postgres.SettlementParameters 满足它。
 type SettlementParameterReader interface {
-	ListSettlementParameters(ctx context.Context, tenant domain.TenantID) ([]ports.SettlementParameterRow, error)
+	ListSettlementParameters(ctx context.Context, tenant domain.TenantID, visible domain.CustomerVisibility) ([]ports.SettlementParameterRow, error)
 }
 
 type settlementParameterRowBody struct {
@@ -34,7 +34,7 @@ func NewQuerySettlementParametersEndpoint(intake CatalogueQueryIntake, reader Se
 		if !ok {
 			return
 		}
-		rows, err := reader.ListSettlementParameters(request.Context(), query.Scope.Tenant())
+		rows, err := reader.ListSettlementParameters(request.Context(), query.Scope.Tenant(), query.Scope.Customers())
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

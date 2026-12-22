@@ -9,6 +9,7 @@ import (
 	identity "go.idp.xyz/idp-parcel/internal/accessidentity"
 	saaccess "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/accessidentity"
 	settlementhttp "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/http"
+	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
 )
 
 type decisionVerifier struct{}
@@ -99,5 +100,91 @@ func TestFundsAdoptionAuthenticatesItsOwnKindAndAsksTheAdmissionScope(t *testing
 		decisionAdmission{admitted: map[string]bool{}, asked: &asked})
 	if _, err := unadmitted.AuthenticateOperatorDecision(context.Background(), "presented.operator.token", settlementhttp.OperatorDecisionExternalFundsFactAdoption); !errors.Is(err, settlementhttp.ErrOutsideAdmissionScope) {
 		t.Fatalf("准入没登：err = %v", err)
+	}
+}
+
+// visibilityRegister 在 decisionRegister 之上再授客户可见范围与主数据与运营查阅。
+type visibilityRegister struct {
+	decisionRegister
+	accounts []string
+}
+
+func (register visibilityRegister) FindOperator(ctx context.Context, subject identity.OperatorSubject) (identity.OperatorStanding, bool, error) {
+	interval, err := identity.NewEffectiveInterval(fundsNow.Add(-time.Hour), time.Time{})
+	if err != nil {
+		return identity.OperatorStanding{}, false, err
+	}
+	binding, err := identity.NewOperatorBinding(subject, "SYN-TENANT-01", "SYN-BASIS-BINDING")
+	if err != nil {
+		return identity.OperatorStanding{}, false, err
+	}
+	var grants []identity.RecordedGrant
+	record := func(grant identity.OperatorGrant, err error) error {
+		if err != nil {
+			return err
+		}
+		recorded, err := identity.NewRecordedGrant(grant, nil)
+		grants = append(grants, recorded)
+		return err
+	}
+	for index, kind := range register.kinds {
+		if err := record(identity.NewOperationDecisionGrant("SYN-TENANT-01", "SYN-GRANT-D"+string(rune('A'+index)), subject, kind, interval, "SYN-BASIS-GRANT")); err != nil {
+			return identity.OperatorStanding{}, false, err
+		}
+	}
+	if err := record(identity.NewOperatorGrant("SYN-TENANT-01", "SYN-GRANT-READ", subject, identity.CapabilityMasterDataAndOperationsRead, interval, "SYN-BASIS-GRANT")); err != nil {
+		return identity.OperatorStanding{}, false, err
+	}
+	for _, account := range register.accounts {
+		visibility, err := identity.NewDataVisibility(identity.DataVisibilityCustomerAccount, account)
+		if err != nil {
+			return identity.OperatorStanding{}, false, err
+		}
+		if err := record(identity.NewDataVisibilityGrant("SYN-TENANT-01", "SYN-GRANT-V-"+account, subject, visibility, interval, "SYN-BASIS-GRANT")); err != nil {
+			return identity.OperatorStanding{}, false, err
+		}
+	}
+	standing, err := identity.NewOperatorStanding(binding, grants)
+	return standing, err == nil, err
+}
+
+// Covers: 查阅与运营决定两只认证方都把信封上的客户可见范围带出来——没授什么都看不见，点名的只看得见点名的，`*` 是全部。
+func TestTheCustomerVisibilityOnTheEnvelopeReachesSettlement(t *testing.T) {
+	for _, granted := range []struct {
+		accounts          []string
+		all, first, other bool
+	}{
+		{nil, false, false, false},
+		{[]string{"SYN-ACCOUNT-01"}, false, true, false},
+		{[]string{"*"}, true, true, true},
+	} {
+		register := visibilityRegister{decisionRegister{kinds: []identity.DecisionKind{identity.DecisionFundsMapping}}, granted.accounts}
+		var asked []identity.AdmissionRequirement
+		minter, err := identity.NewOperatorMinter(decisionVerifier{}, register, decisionAdmission{admitted: map[string]bool{"FUNDS_MAPPING": true}, asked: &asked},
+			func() time.Time { return fundsNow })
+		if err != nil {
+			t.Fatal(err)
+		}
+		reading, err := saaccess.NewOperatorOperationsReadAuthenticator(minter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, read, err := reading.AuthenticateOperationsRead(context.Background(), "presented.operator.token")
+		if err != nil {
+			t.Fatal(err)
+		}
+		deciding, err := saaccess.NewOperatorDecisionAuthenticator(minter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		operator, err := deciding.AuthenticateOperatorDecision(context.Background(), "presented.operator.token", settlementhttp.OperatorDecisionFundsMapping)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, visible := range []domain.CustomerVisibility{read, operator.Customers} {
+			if visible.All() != granted.all || visible.Sees("SYN-ACCOUNT-01") != granted.first || visible.Sees("SYN-ACCOUNT-02") != granted.other {
+				t.Errorf("授了 %v，看得见的 = %+v", granted.accounts, visible)
+			}
+		}
 	}
 }

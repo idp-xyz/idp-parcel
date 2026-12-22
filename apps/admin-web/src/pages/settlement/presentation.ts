@@ -2,6 +2,7 @@
 // settlement-accounting 领域枚举与用例文档的原词，不自造译法；集外取值由 labelOf 原样回显——
 // 坏数据该露出来，不该被译成一句像样的话。
 
+import { customerVisibilityNotes } from '../../components/action-feedback';
 import type {
   ChargeRegistry,
   OperatingRegistry,
@@ -71,6 +72,7 @@ export const unregistered = '未登记';
  * HANDOFF_ENVELOPE_REJECTED，服务端整笔回滚、什么都没登记，重发同一份永远同一个结果（票 sa-cc/32）。
  */
 export const problemCodeNotes: Record<string, string> = {
+  ...customerVisibilityNotes,
   METHOD_NOT_ALLOWED: '这个入口不接受这种提交方式，请刷新页面后重试；仍然不行请联系系统管理员。',
   MALFORMED_REQUEST: '填写的内容格式不对，系统读不出一笔完整的登记；请按提示检查各项后再提交。',
   INTAKE_FAILED: '登录信息没能核对通过，这次没有登记任何内容；请稍后重试。',

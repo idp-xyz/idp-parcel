@@ -13,13 +13,19 @@ import (
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
 )
 
-type registryAuthenticator struct{}
+// registryAuthenticator 缺省看得见全部客户；narrowed 为真时只看得见 oneCustomer。
+type registryAuthenticator struct{ narrowed bool }
 
-func (registryAuthenticator) AuthenticateRegistryWrite(_ context.Context, bearerToken string) (domain.TenantID, error) {
+func (fake registryAuthenticator) AuthenticateRegistryWrite(_ context.Context, bearerToken string) (domain.TenantID, domain.CustomerVisibility, error) {
 	if bearerToken == "" {
-		return domain.TenantID{}, settlementhttp.ErrOperatorCredentialRejected
+		return domain.TenantID{}, domain.CustomerVisibility{}, settlementhttp.ErrOperatorCredentialRejected
 	}
-	return domain.NewTenantID(clientTenant)
+	visible := everyCustomer
+	if fake.narrowed {
+		visible = oneCustomer
+	}
+	tenant, err := domain.NewTenantID(clientTenant)
+	return tenant, visible, err
 }
 
 // parameterRegistrarDouble 记下交给它的那一笔登记，交回预设的答案。

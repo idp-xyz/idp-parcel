@@ -250,6 +250,9 @@ export function allocationText(
 ): string {
   if (!allocation) return '';
   const form = allocationFormWords[allocation.form] ?? allocation.form;
+  if (allocation.sourceAmount === undefined || allocation.totalWeight === undefined) {
+    return `${form}分来（含别家客户的收入，看得到全部客户才列明细；规则 ${allocation.rule}）`;
+  }
   const source = formatMoney(allocation.sourceAmount, allocation.currency, allocation.currency, names);
   const ratio =
     allocation.form === 'BY_REVENUE' && allocation.unit

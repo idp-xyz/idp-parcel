@@ -27,7 +27,7 @@ type stubStatementCatalogue struct {
 }
 
 func (stub *stubStatementCatalogue) ListCustomerStatements(
-	_ context.Context, tenant domain.TenantID, limit int, _ cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ domain.CustomerVisibility, limit int, _ cataloguepage.Query,
 ) (cataloguepage.Result[ports.CustomerStatementCatalogueRow], error) {
 	stub.gotTenant, stub.gotLimit = tenant.String(), limit
 	return cataloguepage.Result[ports.CustomerStatementCatalogueRow]{Rows: stub.statements, Total: int64(len(stub.statements))}, stub.err

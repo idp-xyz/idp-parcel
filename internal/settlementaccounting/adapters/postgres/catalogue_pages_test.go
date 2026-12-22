@@ -95,7 +95,7 @@ func TestCustomerChargesPageWithoutRepeatsOrGapsWhileChargesArrive(t *testing.T)
 	charge("SYN-CHG-4", 2*time.Hour)
 	charge("SYN-CHG-5", 3*time.Hour)
 	list := func(query cataloguepage.Query) (cataloguepage.Result[ports.CustomerChargeCatalogueRow], error) {
-		return fixture.charges.ListCustomerCharges(t.Context(), tenant, 2, query)
+		return fixture.charges.ListCustomerCharges(t.Context(), tenant, everyCustomer, 2, query)
 	}
 	id := func(row ports.CustomerChargeCatalogueRow) string { return row.Charge }
 
@@ -137,7 +137,7 @@ func TestCustomerChargesTotalFollowsTheStageFilterAndTheKeyword(t *testing.T) {
 		"维与 q 为与":   {values: url.Values{"stage": {"ESTIMATED"}, "q": {"SYN-CHG-3"}}, want: [][]string{{}}, total: 0},
 		"q 的 % 按字面": {values: url.Values{"q": {"%"}}, want: [][]string{{}}, total: 0},
 	}, func(query cataloguepage.Query) (cataloguepage.Result[ports.CustomerChargeCatalogueRow], error) {
-		return fixture.charges.ListCustomerCharges(t.Context(), tenant, 10, query)
+		return fixture.charges.ListCustomerCharges(t.Context(), tenant, everyCustomer, 10, query)
 	}, func(row ports.CustomerChargeCatalogueRow) string { return row.Charge })
 }
 
@@ -175,7 +175,7 @@ func TestCustomerChargesNarrowByTheParcelTheirRequestNames(t *testing.T) {
 		"与阶段为与":      {values: url.Values{"parcel": {"SYN-PARCEL-1"}, "stage": {"CONFIRMED"}}, want: [][]string{{}}, total: 0},
 		"不带这一维照旧是整册": {values: url.Values{}, want: [][]string{{"SYN-CHG-1", "SYN-CHG-2", "SYN-CHG-3", "SYN-CHG-4"}}, total: 4},
 	}, func(query cataloguepage.Query) (cataloguepage.Result[ports.CustomerChargeCatalogueRow], error) {
-		return fixture.charges.ListCustomerCharges(t.Context(), tenant, 10, query)
+		return fixture.charges.ListCustomerCharges(t.Context(), tenant, everyCustomer, 10, query)
 	}, func(row ports.CustomerChargeCatalogueRow) string { return row.Charge })
 }
 
@@ -208,7 +208,7 @@ func TestUnconfirmedCustomerChargesCarryTheirParcelsAndPendingCounterparty(t *te
 		VALUES ($1, 'SYN-CHG-1', 'SYN-LE-01', 'SYN-CUST-01', 'RECEIVABLE', 'SYN-ACCOUNT', 'SYN-CONTRACT', 'SYN-SCOPE', 'SYN-FACT', $2)`,
 		catalogueTenant, catalogueBaseAt)
 
-	page, err := fixture.charges.ListCustomerCharges(t.Context(), tenant, 10, firstPage(t, ports.CustomerChargePages))
+	page, err := fixture.charges.ListCustomerCharges(t.Context(), tenant, everyCustomer, 10, firstPage(t, ports.CustomerChargePages))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +305,7 @@ func TestCustomerStatementsPageWhileStatementsArriveAndFindTheDisputeNumber(t *t
 	publish("SYN-STMT-3", 3*time.Hour)
 	publish("SYN-STMT-4", 2*time.Hour)
 	list := func(query cataloguepage.Query) (cataloguepage.Result[ports.CustomerStatementCatalogueRow], error) {
-		return fixture.statement.ListCustomerStatements(t.Context(), tenant, 2, query)
+		return fixture.statement.ListCustomerStatements(t.Context(), tenant, everyCustomer, 2, query)
 	}
 	id := func(row ports.CustomerStatementCatalogueRow) string { return row.StatementNumber }
 
@@ -351,7 +351,7 @@ func TestDisputedStatementCountStaysTheBacklogWhileTheKeywordNarrowsThePage(t *t
 		WHERE tenant_id = $1 AND dispute_id = 'SYN-DSP-B'`, catalogueTenant)
 	list := func(t *testing.T, query cataloguepage.Query) ports.DisputedCustomerStatements {
 		t.Helper()
-		listed, err := fixture.statement.ListDisputedCustomerStatements(t.Context(), tenant, 2, query)
+		listed, err := fixture.statement.ListDisputedCustomerStatements(t.Context(), tenant, everyCustomer, 2, query)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -433,7 +433,7 @@ func TestCustomerStatementVoidedDimensionAgreesWithTheVoidTrace(t *testing.T) {
 		"未作废且 q 不中": {values: url.Values{"voided": {"false"}, "q": {"SYN-STMT-V-2"}}, want: []string{}},
 	} {
 		t.Run("对账单册/"+name, func(t *testing.T) {
-			page, err := fixture.statement.ListCustomerStatements(t.Context(), tenant, 10, pageQuery(t, ports.CustomerStatementPages, test.values))
+			page, err := fixture.statement.ListCustomerStatements(t.Context(), tenant, everyCustomer, 10, pageQuery(t, ports.CustomerStatementPages, test.values))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -453,7 +453,7 @@ func TestCustomerStatementVoidedDimensionAgreesWithTheVoidTrace(t *testing.T) {
 		"未作废":  {values: url.Values{"voided": {"false"}}, want: []string{"SYN-STMT-V-3"}},
 	} {
 		t.Run("待对账队列/"+name, func(t *testing.T) {
-			listed, err := fixture.statement.ListDisputedCustomerStatements(t.Context(), tenant, 10,
+			listed, err := fixture.statement.ListDisputedCustomerStatements(t.Context(), tenant, everyCustomer, 10,
 				pageQuery(t, ports.DisputedCustomerStatementPages, test.values))
 			if err != nil {
 				t.Fatal(err)
@@ -681,7 +681,7 @@ func TestExternalFundsFactsPageOneChainHeadPerFact(t *testing.T) {
 	fact("SYN-FACT-3", "RECEIPT_CONFIRMED", -time.Hour)
 	fact("SYN-FACT-4", "PAYMENT_FAILED", time.Hour)
 	list := func(query cataloguepage.Query) (cataloguepage.Result[ports.ExternalFundsFactCatalogueRow], error) {
-		return fixture.funds.ListExternalFundsFacts(t.Context(), tenant, 2, query)
+		return fixture.funds.ListExternalFundsFacts(t.Context(), tenant, everyCustomer, 2, query)
 	}
 	id := func(row ports.ExternalFundsFactCatalogueRow) string { return row.Fact + "@" + row.Version }
 
@@ -760,7 +760,7 @@ func TestOperatingResultsPageAcrossTheThreePartIdentity(t *testing.T) {
 	result("SYN-SCOPE-2", "SYN-PER-1", "SETTLED", 2*time.Hour)
 	listBy := func(size int) func(cataloguepage.Query) (cataloguepage.Result[ports.OperatingResultCatalogueRow], error) {
 		return func(query cataloguepage.Query) (cataloguepage.Result[ports.OperatingResultCatalogueRow], error) {
-			return fixture.operating.ListOperatingResults(t.Context(), tenant, size, query)
+			return fixture.operating.ListOperatingResults(t.Context(), tenant, everyCustomer, size, query)
 		}
 	}
 	id := func(row ports.OperatingResultCatalogueRow) string {
@@ -838,7 +838,7 @@ func TestCostAllocationsPageWhileAllocationsArrive(t *testing.T) {
 	allocate("SYN-ALC-3", "SYN-SRC-B", 0)
 	allocate("SYN-ALC-4", "SYN-SRC-A", 2*time.Hour)
 	list := func(query cataloguepage.Query) (cataloguepage.Result[ports.CostAllocationCatalogueRow], error) {
-		return fixture.operating.ListCostAllocations(t.Context(), tenant, 2, query)
+		return fixture.operating.ListCostAllocations(t.Context(), tenant, everyCustomer, 2, query)
 	}
 	id := func(row ports.CostAllocationCatalogueRow) string { return row.Allocation }
 

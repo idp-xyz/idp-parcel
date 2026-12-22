@@ -517,16 +517,16 @@ export interface OperatingComponentRecord {
   declaration?: string;
 }
 
-/** 分摊留痕：sourceAmount 是来源金额（最小单位，原币）；weight / totalWeight 是十进制权重，按重带 unit、按收入时 unit 是币种。 */
+/** 分摊留痕：sourceAmount 是来源金额（最小单位，原币）；weight / totalWeight 是十进制权重，按重带 unit、按收入时 unit 是币种。按收入分摊而本会话看不全客户时，sourceAmount 与 totalWeight 缺席。 */
 export interface OperatingComponentAllocation {
   allocation: string;
   allocationVersion: string;
-  sourceAmount: string;
+  sourceAmount?: string;
   currency: string;
   rule: string;
   form: string;
   weight: string;
-  totalWeight: string;
+  totalWeight?: string;
   unit?: string;
 }
 

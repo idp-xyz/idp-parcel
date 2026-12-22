@@ -17,19 +17,17 @@ func NewOperationsScopeReference(value string) (OperationsScopeReference, error)
 }
 
 // OperationsQueryScope 是结算与核算运营查阅的授权作用域（ADR-0077 Decision 二）：
-// （作用域引用，租户）两维，两样必须非零。
+// （作用域引用，租户）两维必须非零，另带查阅方的客户可见范围。
 //
-// 没有结算账户维、也没有责任法人维——不是「那两维可选」，是它们在这里不是查阅方
-// 身份：CONTEXT 把责任法人、结算账户、币种定为一份余额与一本对账册的归属维，那是
-// 账上的登记内容；运营查阅的授权边界只有租户（租户是最高数据隔离边界，ADR-0003）。
-// 把归属维当授权维会得到一个看起来更严实、实际把「查得到哪些账」与「这些账归谁」
-// 混成一格的作用域。
+// 没有结算账户维、也没有责任法人维：那是账上的归属，不是查阅方身份。客户可见范围是查阅方身份，来自认证信封；它的零值是什么都
+// 看不见，读客户一侧各册的口按它收窄，供应商一侧与租户配置不看它。
 //
 // 它是本上下文语言的一部分，不从别的上下文导入共享作用域类型：共享类型让边界在类型
 // 上互相依赖——「每上下文自立，各自成形互不参数化」（ADR-0077 Decision 二）。
 type OperationsQueryScope struct {
 	reference OperationsScopeReference
 	tenant    TenantID
+	customers CustomerVisibility
 }
 
 // NewOperationsQueryScope 拒绝空租户与空引用：授权能力答不出租户时，该在接入处拒绝
@@ -38,6 +36,7 @@ type OperationsQueryScope struct {
 func NewOperationsQueryScope(
 	reference OperationsScopeReference,
 	tenant TenantID,
+	customers CustomerVisibility,
 ) (OperationsQueryScope, error) {
 	if !reference.valid() {
 		return OperationsQueryScope{}, fmt.Errorf("%w: scope reference is required", ErrInvalidOperationsQueryScope)
@@ -45,7 +44,7 @@ func NewOperationsQueryScope(
 	if !tenant.valid() {
 		return OperationsQueryScope{}, fmt.Errorf("%w: tenant is required", ErrInvalidOperationsQueryScope)
 	}
-	return OperationsQueryScope{reference: reference, tenant: tenant}, nil
+	return OperationsQueryScope{reference: reference, tenant: tenant, customers: customers}, nil
 }
 
 func (scope OperationsQueryScope) Reference() OperationsScopeReference {
@@ -54,4 +53,8 @@ func (scope OperationsQueryScope) Reference() OperationsScopeReference {
 
 func (scope OperationsQueryScope) Tenant() TenantID {
 	return scope.tenant
+}
+
+func (scope OperationsQueryScope) Customers() CustomerVisibility {
+	return scope.customers
 }

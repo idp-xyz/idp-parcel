@@ -55,6 +55,14 @@ export function feedbackFor(result: ApiResult<unknown> | null, verb: string): Ac
   }
 }
 
+/** 账务按客户可见范围收窄之后的两格拒绝，哪一页办都是同一句。 */
+export const customerVisibilityNotes: Readonly<Record<string, string>> = {
+  CUSTOMER_OBJECT_NOT_VISIBLE: '没有找到，或者你看不到这家客户的账。要办的话，请管理员在「操作者与授予」的「数据可见范围」里加上这家客户。',
+  EVERY_CUSTOMER_REQUIRED: '记账凭证把各家客户的账编在一起，要看得到全部客户才能看、才能办。请管理员在「操作者与授予」的「数据可见范围」里授全部客户。',
+};
+
 function codeText(code: string, status: number): string {
+  const note = customerVisibilityNotes[code];
+  if (note) return note;
   return `${code}（HTTP ${status}）`;
 }

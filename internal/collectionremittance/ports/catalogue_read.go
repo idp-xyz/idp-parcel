@@ -71,6 +71,7 @@ type CodSubledgerCatalogueRead interface {
 	ListCodSubledgers(
 		ctx context.Context,
 		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[CodSubledgerCatalogueRow], error)

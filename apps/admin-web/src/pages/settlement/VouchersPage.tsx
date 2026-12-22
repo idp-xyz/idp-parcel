@@ -55,6 +55,7 @@ import {
   voucherPreviewHold,
   voucherSourceKindLabels,
   voucherSourceText,
+  voucherUnreadText,
   vouchersMatching,
   vouchersTotal,
   type VoucherAnswer,
@@ -251,8 +252,10 @@ function PreviewView({
         <p className="type-body text-idpxyz-textMuted">正在编…</p>
       ) : answer.kind === 'loginRequired' || answer.kind === 'notGranted' ? (
         <OperatorRefusalNote kind={answer.kind} what="预览记账凭证" />
-      ) : !body ? (
-        <p className="type-body text-idpxyz-danger">这次没有编出来；稍后点「重新编一遍」。</p>
+      ) : answer.kind !== 'outcome' || !body ? (
+        <p className="type-body text-idpxyz-danger">
+          {answer.kind === 'outcome' ? '这次没有编出来；稍后点「重新编一遍」。' : voucherUnreadText(answer, '这次没有编出来；稍后点「重新编一遍」。')}
+        </p>
       ) : hold !== null ? (
         <p className="rounded border border-idpxyz-border p-4 type-body text-idpxyz-textMuted">
           {hold}
@@ -537,7 +540,7 @@ function SourceList({ batch, voucher }: { batch: string; voucher: VoucherRecord 
     };
   }, [batch, voucher.number]);
   if (answer === null) return <p className="mt-1 type-caption text-idpxyz-textMuted">正在读来源…</p>;
-  if (answer.kind !== 'outcome') return <p className="mt-1 type-caption text-idpxyz-danger">来源这次没有读到。</p>;
+  if (answer.kind !== 'outcome') return <p className="mt-1 type-caption text-idpxyz-danger">{voucherUnreadText(answer, '来源这次没有读到。')}</p>;
   const { sources, truncated } = answer.body;
   return (
     <details className="mt-2">
@@ -606,7 +609,7 @@ function BatchesView({
 
   if (answer === null) return <p className="type-body text-idpxyz-textMuted">正在读取…</p>;
   if (answer.kind === 'loginRequired' || answer.kind === 'notGranted') return <OperatorRefusalNote kind={answer.kind} what="读凭证批次" />;
-  if (answer.kind !== 'outcome') return <p className="type-body text-idpxyz-danger">批次这次没有读到；稍后再试。</p>;
+  if (answer.kind !== 'outcome') return <p className="type-body text-idpxyz-danger">{voucherUnreadText(answer, '批次这次没有读到；稍后再试。')}</p>;
   const { batches } = answer.body;
   if (batches.length === 0) return <p className="rounded border border-idpxyz-border p-4 type-body text-idpxyz-textMuted">还没有生成过凭证。</p>;
   return (
@@ -750,7 +753,7 @@ function BatchDetail({ batch, names }: { batch: VoucherBatchRecord; names: Opera
       {answer === null ? (
         <p className="type-body text-idpxyz-textMuted">正在读凭证…</p>
       ) : answer.kind !== 'outcome' ? (
-        <p className="type-body text-idpxyz-danger">这一批的凭证这次没有读到。</p>
+        <p className="type-body text-idpxyz-danger">{voucherUnreadText(answer, '这一批的凭证这次没有读到。')}</p>
       ) : (
         <VoucherTable vouchers={answer.body.vouchers} bookCurrency={batch.bookCurrency} batch={batch.batch} />
       )}

@@ -154,6 +154,7 @@ type ChargeCatalogueRead interface {
 	ListCustomerCharges(
 		ctx context.Context,
 		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[CustomerChargeCatalogueRow], error)
@@ -294,6 +295,7 @@ type StatementCatalogueRead interface {
 	ListCustomerStatements(
 		ctx context.Context,
 		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[CustomerStatementCatalogueRow], error)
@@ -363,7 +365,7 @@ type StatementLines struct {
 
 // StatementLineRead 按租户与单号读一张单的费用行；单不在册答 false。
 type StatementLineRead interface {
-	FindStatementLines(ctx context.Context, tenant domain.TenantID, number string) (StatementLines, bool, error)
+	FindStatementLines(ctx context.Context, tenant domain.TenantID, visible domain.CustomerVisibility, number string) (StatementLines, bool, error)
 }
 
 // DisputedStatementRead 按租户上列挂着未了结争议的客户对账单的一页，按 DisputedCustomerStatementPages 的声明取，缺省按单号排。
@@ -371,6 +373,7 @@ type DisputedStatementRead interface {
 	ListDisputedCustomerStatements(
 		ctx context.Context,
 		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
 		limit int,
 		query cataloguepage.Query,
 	) (DisputedCustomerStatements, error)
@@ -448,6 +451,7 @@ type FundsApplicationCatalogueRead interface {
 	ListExternalFundsFacts(
 		ctx context.Context,
 		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ExternalFundsFactCatalogueRow], error)
@@ -537,6 +541,7 @@ type OperatingCatalogueRead interface {
 	ListOperatingResults(
 		ctx context.Context,
 		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[OperatingResultCatalogueRow], error)
@@ -544,6 +549,7 @@ type OperatingCatalogueRead interface {
 	ListCostAllocations(
 		ctx context.Context,
 		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[CostAllocationCatalogueRow], error)
@@ -556,5 +562,5 @@ type OperatingCatalogueRead interface {
 
 	// ListDirectOperatingDispositions 交这户答不出毛利的当前答案，不跟快照册翻页：
 	// 判不出、成本不全、待判断与「还没有结果」不是同一句话。
-	ListDirectOperatingDispositions(ctx context.Context, tenant domain.TenantID, filter DirectOperatingDispositionFilter) ([]DirectOperatingDispositionRecord, error)
+	ListDirectOperatingDispositions(ctx context.Context, tenant domain.TenantID, visible domain.CustomerVisibility, filter DirectOperatingDispositionFilter) ([]DirectOperatingDispositionRecord, error)
 }
