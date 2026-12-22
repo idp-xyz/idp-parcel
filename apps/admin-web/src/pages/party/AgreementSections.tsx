@@ -50,7 +50,17 @@ export function AgreementActions({
   hasPending,
   latest,
   mayWrite,
-}: RecordProps & { refresh: () => void; onCloseOld?: () => void; issue: string; hasPending: boolean; latest: boolean; mayWrite: boolean }) {
+  onStart,
+}: RecordProps & {
+  refresh: () => void;
+  onCloseOld?: () => void;
+  issue: string;
+  hasPending: boolean;
+  latest: boolean;
+  mayWrite: boolean;
+  /** 别的页摆这组动作时接过去：打开表单之前要记下办完回哪里。 */
+  onStart?: (action: 'copy' | 'renew' | 'amend') => void;
+}) {
   const [modal, show] = useState(false);
   const [basis, setBasis] = useState('');
   const [failure, setFailure] = useState('');
@@ -76,7 +86,8 @@ export function AgreementActions({
 
   const copy = useCopyToClipboard();
   const jump = (action: 'copy' | 'renew' | 'amend') => {
-    window.location.hash = agreementStartHash(action, r);
+    if (onStart) onStart(action);
+    else window.location.hash = agreementStartHash(action, r);
   };
   const active = agreementState(r, Date.now()) === '已生效';
   return (

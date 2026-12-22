@@ -1,6 +1,6 @@
 import { AgreementPeriodFields } from './AgreementPeriodFields';
 import { deferredPlan, shortName, scopeCandidates, suggestedServices, templateTerms, renewalIssue } from './agreement-options';
-import { startOfDay, draftPeriodText } from './agreement-period';
+import { draftStart, draftPeriodText } from './agreement-period';
 import { planBrief, chargeEvents, chargeSummary } from './agreement-terms';
 import { listScopeNames } from './api';
 import { SystemVersionField } from './SystemVersionField';
@@ -63,7 +63,6 @@ import {
   type AgreementProfile,
 } from './agreement-management';
 import { agreementInstant } from './agreement-period';
-import { wallTimeOf } from '../moment';
 import type { PriceCardRecord } from '../pricing/api';
 import { AgreementDiff } from './AgreementDiff';
 import type { SupplierAgreementRecord } from './api';
@@ -73,10 +72,18 @@ export interface SupplierAgreementPublicationFormProps {
   onPublished?: () => void;
   start?: NewVersionStart<SupplierAgreementDraft>;
   initialSupplier?: string;
+  initialEntity?: string;
+  /** 双方的合作从什么时候开始；协议默认不早于它。 */
+  notBefore?: string;
   source?: SupplierAgreementRecord;
   mode?: 'copy' | 'renew' | 'revise' | 'amend';
 }
 import { useViewScope } from '../../shell/view-scope';
+// 本机草稿按来源认。签约主体由进来的地址指定时才并进去：同一份协议照给两家主体，是两份各写各的草稿；没指定的照旧键，写了一半的
+// 旧草稿不会因为键变了而找不回来。
+function draftEntity(entity: string, source: SupplierAgreementRecord | undefined, given: string): string[] {
+  return given || (source && entity !== source.legalEntity) ? [entity] : [];
+}
 export function SupplierAgreementPublicationForm(props: SupplierAgreementPublicationFormProps) {
   const scope = useViewScope();
   return scope === undefined ? (
@@ -90,6 +97,8 @@ function AgreementForm({
   completionLabel,
   start,
   initialSupplier = '',
+  initialEntity = '',
+  notBefore = '',
   mode,
   source,
   scope,
@@ -100,12 +109,15 @@ function AgreementForm({
   const initial = start?.draft ?? {
     ...emptySupplierAgreementDraft(),
     supplier: initialSupplier,
-    effectiveStartsAt: startOfDay(wallTimeOf(new Date(now), timeZone).slice(0, 10)),
+    legalEntity: initialEntity,
+    effectiveStartsAt: draftStart(new Date(now), notBefore, timeZone),
   };
   const local = useAgreementDraft(
     scope,
     initial,
-    [mode ?? 'new', source?.objectId, source?.version, initialSupplier, start?.draft.version].map((v) => encodeURIComponent(v ?? '')).join('/'),
+    [mode ?? 'new', source?.objectId, source?.version, initialSupplier, start?.draft.version, ...draftEntity(initial.legalEntity, source, initialEntity)]
+      .map((v) => encodeURIComponent(v ?? ''))
+      .join('/'),
   );
   const { session, patch } = local;
   const [automatic, setAuto] = useState(!initial.objectId && !session.draft.objectId);

@@ -3,6 +3,7 @@ import { FileText } from 'lucide-react';
 import { RecordDetailHeader } from '../../templates/RecordDetail';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { CopyAside, Fact, RefText } from './detail-primitives';
+import { keepSupplierAgreementsReturn } from './supplier-agreements-address';
 import type { VersionObjectAddress } from './version-object-address';
 import { agreementDetailHash, agreementDetailKey, agreementSection, type AgreementSection, type ReviewOrigin } from './agreement-detail-view';
 
@@ -18,7 +19,7 @@ export function useAgreementNavigation(
   const active = agreementSection(section ?? '') ?? agreementSection(saved) ?? 'summary';
   const change = (next: AgreementSection) => {
     save(next);
-    if (standalone) window.location.replace(agreementDetailHash(record, next, review, compare));
+    if (standalone) window.location.replace(keepSupplierAgreementsReturn(agreementDetailHash(record, next, review, compare)));
   };
   const open = () => {
     window.location.hash = agreementDetailHash(record, active, review, compare);

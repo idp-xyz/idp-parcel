@@ -14,6 +14,7 @@ import {
   listCustomerAccounts,
   partyIdentityOutcomeLabels,
   type BusinessPartyListResponseBody,
+  type BusinessPartyRecord,
   type PartyRelationshipRecord,
 } from './api';
 import { loadCustomerAccountSuggestions } from './reference-inputs';
@@ -92,6 +93,17 @@ export interface PartyRelationshipRegistrationFormProps {
    * 已生效的关系新一版必须带批准，保存即生效。只在挂载时读。
    */
   amending?: boolean;
+  /**
+   * 新登一段合作时已经知道的几格：往来单位、合作公司与角色（「供应商与采购」里把供应商拖到一家主体上）。人还能改；算在空白草稿
+   * 里，不算有没提交的输入。只在挂载时读。
+   */
+  preset?: CooperationPreset;
+}
+export interface CooperationPreset {
+  unit?: BusinessPartyRecord;
+  /** 合作公司的往来单位编码。 */
+  company?: string;
+  role?: string;
 }
 
 const info = moduleInfoById['business-parties'];

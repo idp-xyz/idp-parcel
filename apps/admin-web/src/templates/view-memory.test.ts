@@ -132,6 +132,9 @@ test('版本化的产品、合同和复合注册号类型可恢复，普通搜�
     ok(viewValue(key, 'SYN-ITEM@v1'));
     ok(viewValue(key, 'SYN-ITEM@1'));
   }
+  ok(viewValue('SupplierWorkspace.selectedKey', 'agreement:SYN-ITEM@v1'));
+  ok(viewValue('SupplierWorkspace.selectedKey', 'supplier:SYN-ITEM'));
+  equal(viewValue('SupplierWorkspace.selectedKey', 'agreement:SYN-ITEM@v1@v2'), false);
   ok(viewValue('RegistrationNumberTypesTab.selectedKey', 'CN\u0000USCC'));
   equal(viewValue('search', 'CN\u0000USCC'), false);
   equal(viewValue('filter.selectedKey', 'a@v1'), false);

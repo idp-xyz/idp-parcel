@@ -3,6 +3,7 @@
 export { GroupLegalEntitiesPage } from './GroupLegalEntitiesPage';
 export { BusinessPartiesPage } from './BusinessPartiesPage';
 export { PartyContractsPage } from './PartyContractsPage';
+export { SupplierWorkspacePage } from './SupplierWorkspacePage';
 export { SupplierAgreementsPage } from './SupplierAgreementsPage';
 export { ServiceProductsPage } from './ServiceProductsPage';
 export { ChannelProductCatalogPage } from './ChannelProductCatalogPage';

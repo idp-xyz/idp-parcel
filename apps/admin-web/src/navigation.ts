@@ -128,6 +128,7 @@ export const parcelNavigationSections: NavigationSection[] = [
     // 渠道从这里进；没有角色的叫往来单位。
     title: '合作伙伴',
     items: [
+      { id: 'supplier-workspace', label: '供应商与采购', icon: 'supplier-workspace' },
       { id: 'business-parties', label: '往来单位', icon: 'business-parties' },
       { id: 'supplier-agreements', label: '供应商协议', icon: 'supplier-agreements' },
       { id: 'channel-product-catalog', label: '渠道产品', icon: 'channel-product-catalog' },
@@ -313,6 +314,7 @@ export const sidebarIconMap: Record<string, ElementType> = {
   'party-contracts': Handshake,
   'service-products': Boxes,
   'channel-product-catalog': PackageOpen,
+  'supplier-workspace': Waypoints,
   'supplier-agreements': FileText,
   'commercial-policies': SlidersHorizontal,
   'pending-publications': FileClock,
@@ -492,6 +494,12 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
     owner: '参与方与商业（party-commercial）',
     source:
       'docs/domain/party-commercial/CONTEXT.md 角色中立的业务参与方身份，以及承运商、承运商代理商、转售商、聚合平台等参与方关系与渠道账号的持有人、有效范围、商业归属',
+  },
+  'supplier-workspace': {
+    title: '供应商与采购',
+    summary: '哪家公司主体向哪些供应商买什么：合作关系、协议与价格表摆在一张层级表里，差什么、快到期的一眼看到，拖动就能建立合作、起草协议。',
+    owner: '参与方与商业（party-commercial）',
+    source: 'dox/contexts/party-commercial.md 参与方关系、供应商协议与渠道产品',
   },
   'supplier-agreements': {
     title: '供应商协议',

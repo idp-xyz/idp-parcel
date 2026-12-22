@@ -21,8 +21,7 @@ import { pendingPublicationsHash } from './publication-draft-flow';
 import { useAgreementData } from './use-agreement-data';
 import { AgreementEditor } from './AgreementEditor';
 import { PendingDraftPanel } from './PendingDraftPanel';
-import { listOpenPublicationDrafts } from './publication-draft-api';
-import { readWholeRegister, everySupplierAgreement } from './whole-register';
+import { everyPendingAgreement, everySupplierAgreement } from './whole-register';
 import { partyServiceCategoryLabels } from './presentation';
 import { toggleWorkbenchSort, type WorkbenchSort, WorkbenchPageTemplate } from '../../templates';
 import { hashQueryValue } from '../../templates/address-query';
@@ -51,9 +50,16 @@ import { closableKeys, closureKeyOf, closureTargetOf, type ClosureTarget } from 
 import { VersionClosureDialog } from './VersionClosureDialog';
 import { RegisterView } from './RegisterView';
 import {
+  keepSupplierAgreementsReturn,
+  supplierAgreementRenewalsOf,
+  supplierAgreementsEntityOf,
+  supplierAgreementsNotBeforeOf,
+  supplierAgreementsReturnOf,
   supplierAgreementsSupplierOf,
   supplierAgreementsViewHash,
   supplierAgreementsViewOf,
+  withSupplierAgreementRenewals,
+  withSupplierAgreementsReturn,
   type SupplierAgreementsView,
 } from './supplier-agreements-address';
 import { useMayWriteRegistry, useRegistryWriteGrant } from '../use-operator-grants';
@@ -77,11 +83,6 @@ function managedTerms(r: SupplierAgreementRecord, directory: NameDirectory, now:
     status: agreementState(r, now),
   };
 }
-const pendingAgreements = () =>
-  readWholeRegister(
-    (after) => listOpenPublicationDrafts({ pageSize: 200 }, after),
-    (body) => body.drafts.filter((d) => d.kind === 'SUPPLIER_AGREEMENT'),
-  );
 const initialFilters = { company: '', supplier: '', service: '', state: '', pricing: '', from: '', to: '', evidence: '' };
 const pageSizeOptions = [20, 50, 100];
 
@@ -103,7 +104,7 @@ function SupplierAgreementWorkbench({ onOpenPublish, start }: { onOpenPublish: (
   const directory = useCommercialNameDirectory();
   const { directory: data, cards } = useAgreementData();
   const published = useAnswer([partyAnswersDomain, 'supplier-agreement-versions'], everySupplierAgreement, { fresh: true });
-  const pending = useAnswer([partyAnswersDomain, 'pending-supplier-agreements'], pendingAgreements, { fresh: true });
+  const pending = useAnswer([partyAnswersDomain, 'pending-supplier-agreements'], everyPendingAgreement, { fresh: true });
   const refresh = () => {
     published.retry();
     pending.retry();
@@ -460,15 +461,16 @@ function SupplierAgreementObjectPage({ objectId, version, section, compare }: Ve
     record && !agreements.some((candidate) => candidate.objectId === record.objectId && candidate.version === record.version)
       ? [...agreements, record]
       : agreements;
-  const pending = useAnswer([partyAnswersDomain, 'pending-supplier-agreements'], pendingAgreements, { fresh: true });
+  const pending = useAnswer([partyAnswersDomain, 'pending-supplier-agreements'], everyPendingAgreement, { fresh: true });
   const pendingIds = new Set(pending.answer?.kind === 'outcome' ? pending.answer.body.map((d) => d.objectId) : []);
   const refresh = () => {
     readback.retry();
     list.retry();
     pending.retry();
   };
+  // 从「供应商与采购」点进来的回那里去。
   const back = () => {
-    tabReturn.returnTo('supplier-agreements');
+    tabReturn.returnTo(supplierAgreementsReturnOf(window.location.hash)?.tab ?? 'supplier-agreements');
   };
   const readState = catalogueViewState(readback.answer, 0, readback.retry, {
     module: info,
@@ -501,7 +503,7 @@ function SupplierAgreementObjectPage({ objectId, version, section, compare }: Ve
             : undefined
         }
         onSelect={(v) => {
-          window.location.hash = agreementDetailHash({ objectId, version: v }, 'history');
+          window.location.hash = keepSupplierAgreementsReturn(agreementDetailHash({ objectId, version: v }, 'history'));
         }}
       />
       <VersionClosureDialog target={closing} onClose={() => setClosing(null)} onClosed={refresh} />
@@ -535,9 +537,29 @@ export function SupplierAgreementsPage() {
   const openPublish = () => pushed.push(supplierAgreementsViewHash(window.location.hash, 'publish'));
   const [queue, setQueue] = useTabViewState<BatchItem[]>('supplier.batch', [], false);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
+  // 「供应商与采购」一次交来几份逐份续签：排进队列、从地址上去掉，刷新时不再排第二遍。
+  useEffect(() => {
+    const renewals = supplierAgreementRenewalsOf(hash);
+    if (!renewals.length) return;
+    setQueue(renewals.length > 1 ? renewals : []);
+    const next = withSupplierAgreementRenewals(hash, []);
+    window.history.replaceState(window.history.state, '', next);
+    setHash(next);
+  }, [hash, setQueue]);
+  const cameFrom = supplierAgreementsReturnOf(hash);
+  const backLabel = cameFrom ? '返回供应商与采购' : undefined;
   const leaveView = () => {
     setQueue([]);
     setConfirmingLeave(false);
+    if (cameFrom) {
+      // 先把本标签的地址退回目录再走：壳层照离开那一刻的地址记这张标签，不退的话下次点开又是这张办完的表单。
+      const own = supplierAgreementsViewHash(window.location.hash, 'catalogue');
+      window.history.replaceState(window.history.state, '', own);
+      setHash(own);
+      if (cameFrom.temporary) returnToList.closeAndReturnTo('supplier-agreements', cameFrom.tab);
+      else returnToList.returnTo(cameFrom.tab);
+      return;
+    }
     if (pushed.back()) return;
     const next = supplierAgreementsViewHash(window.location.hash, 'catalogue');
     window.location.replace(next);
@@ -563,7 +585,7 @@ export function SupplierAgreementsPage() {
   const pos = mode === 'renew' ? queue.findIndex((item) => item.objectId === id && item.version === version) : -1;
   const next = pos >= 0 ? queue[pos + 1] : undefined;
   const proceed = () => {
-    if (next) window.location.hash = agreementStartHash('renew', next);
+    if (next) window.location.hash = withSupplierAgreementsReturn(agreementStartHash('renew', next), cameFrom);
     else leaveView();
   };
   const batch =
@@ -591,7 +613,7 @@ export function SupplierAgreementsPage() {
         section={hashQueryValue(hash, 'section')}
         origin={origin}
         target={{ ...object, kind: 'SUPPLIER_AGREEMENT' }}
-        onClose={() => returnToList.returnTo(origin)}
+        onClose={() => returnToList.returnTo(supplierAgreementsReturnOf(hash)?.tab ?? origin)}
       />
     );
   if (object)
@@ -606,21 +628,32 @@ export function SupplierAgreementsPage() {
 
   if (view === 'publish') {
     return (
-      <RegisterView title={title} aside={batch} subtitle="提交审批后，由审批人核对条款，批准后发布" onBack={requestLeave}>
+      <RegisterView
+        title={title}
+        aside={batch}
+        subtitle="提交审批后，由审批人核对条款，批准后发布"
+        onBack={requestLeave}
+        backLabel={backLabel}
+      >
         {mode ? (
           <AgreementEditor
             key={hash}
             mode={mode}
             id={id}
             version={version}
+            entity={supplierAgreementsEntityOf(hash)}
+            notBefore={supplierAgreementsNotBeforeOf(hash)}
             onPublished={pos >= 0 ? proceed : leaveView}
-            completionLabel={pos >= 0 && next ? '继续下一份' : undefined}
+            completionLabel={pos >= 0 && next ? '继续下一份' : backLabel}
           />
         ) : (
           <SupplierAgreementPublicationForm
-            key={supplierAgreementsSupplierOf(hash)}
+            key={supplierAgreementsSupplierOf(hash) + '\u0000' + supplierAgreementsEntityOf(hash)}
             initialSupplier={supplierAgreementsSupplierOf(hash)}
+            initialEntity={supplierAgreementsEntityOf(hash)}
+            notBefore={supplierAgreementsNotBeforeOf(hash)}
             onPublished={leaveView}
+            completionLabel={backLabel}
           />
         )}
         <ConfirmDialog

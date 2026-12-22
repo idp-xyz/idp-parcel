@@ -5,6 +5,7 @@ import { DetailReadoutCard as Card, DetailReadoutGrid as Grid, DetailReadoutFiel
 import { StatusPill } from '../../components/StatusPill';
 import { Fact, FactStrip, CopyAside, RefText, Instant, statusWordBadge } from './detail-primitives';
 import { type AgreementSection, agreementDetailKey, agreementDetailHash } from './agreement-detail-view';
+import { keepSupplierAgreementsReturn } from './supplier-agreements-address';
 import { planBrief, planRefs, chargeEvents, chargeUnit, pricingMode, chargeSummary } from './agreement-terms';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { agreementDue, agreementEnd, agreementStart, termination, billingReadiness, serviceNames } from './agreement-management';
@@ -59,7 +60,7 @@ export function AgreementDetails({
   const { key, active, change, open } = useAgreementNavigation(r, standalone, section, undefined, base);
   const select = (version: string) => {
     setBase(version);
-    if (standalone) window.location.replace(agreementDetailHash(r, active, undefined, version));
+    if (standalone) window.location.replace(keepSupplierAgreementsReturn(agreementDetailHash(r, active, undefined, version)));
   };
 
   const plans = planRefs(r);

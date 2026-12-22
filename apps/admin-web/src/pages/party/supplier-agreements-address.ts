@@ -17,10 +17,33 @@ export function supplierAgreementsViewOf(hash: string): SupplierAgreementsView {
  */
 export const SUPPLIER_AGREEMENTS_SUPPLIER_PARAM = 'supplier';
 
+/** 签约主体也已经定了时一并带上：从「供应商与采购」把供应商或一份协议拖到另一家主体上。 */
+export const SUPPLIER_AGREEMENTS_ENTITY_PARAM = 'entity';
+/** 双方的合作从什么时候开始；协议默认不早于它生效。 */
+export const SUPPLIER_AGREEMENTS_NOT_BEFORE_PARAM = 'notBefore';
+/** 办完回哪张标签；不带就回本页目录。 */
+export const SUPPLIER_AGREEMENTS_BACK_PARAM = 'back';
+/** 本页的标签是为这一次办理临时开的，办完连标签一起关掉。 */
+export const SUPPLIER_AGREEMENTS_TEMPORARY_PARAM = 'temporary';
+/** 要逐份续签的几份，编号@版本，逗号隔开。 */
+export const SUPPLIER_AGREEMENTS_RENEWALS_PARAM = 'renewals';
+
+const viewOnlyParams = [
+  'mode',
+  'from',
+  'version',
+  SUPPLIER_AGREEMENTS_SUPPLIER_PARAM,
+  SUPPLIER_AGREEMENTS_ENTITY_PARAM,
+  SUPPLIER_AGREEMENTS_NOT_BEFORE_PARAM,
+  SUPPLIER_AGREEMENTS_BACK_PARAM,
+  SUPPLIER_AGREEMENTS_TEMPORARY_PARAM,
+  SUPPLIER_AGREEMENTS_RENEWALS_PARAM,
+];
+
 /** 进出登记视图的地址：只改视图键，路径与检索词等别的键原样；回目录时键不写，带进来的供应商一并去掉，下次进来是空表单。 */
 export function supplierAgreementsViewHash(hash: string, view: SupplierAgreementsView): string {
   const next = hashWithQueryValue(hash, SUPPLIER_AGREEMENTS_VIEW_PARAM, view === 'catalogue' ? '' : view);
-  return view === 'catalogue' ? ['mode','from','version',SUPPLIER_AGREEMENTS_SUPPLIER_PARAM].reduce((h,k)=>hashWithQueryValue(h,k,''),next) : next;
+  return view === 'catalogue' ? viewOnlyParams.reduce((h, k) => hashWithQueryValue(h, k, ''), next) : next;
 }
 
 /** 给这家供应商签协议的地址。 */
@@ -32,4 +55,61 @@ export function supplierAgreementForSupplierHash(partyId: string): string {
 export function supplierAgreementsSupplierOf(hash: string): string {
   const supplier = hashQueryValue(hash, SUPPLIER_AGREEMENTS_SUPPLIER_PARAM);
   return supplier.trim() === '' ? '' : supplier;
+}
+
+/** 地址上带着的签约主体；没带或只有空白答空串。 */
+export function supplierAgreementsEntityOf(hash: string): string {
+  return hashQueryValue(hash, SUPPLIER_AGREEMENTS_ENTITY_PARAM).trim();
+}
+
+/** 地址上带着的合作起始时刻；没带或认不出是时刻的答空串。 */
+export function supplierAgreementsNotBeforeOf(hash: string): string {
+  const at = hashQueryValue(hash, SUPPLIER_AGREEMENTS_NOT_BEFORE_PARAM);
+  return Number.isFinite(Date.parse(at)) ? at : '';
+}
+
+// 回程只认这一张标签：地址可能是别人发来的，不照着它把人送到任意一页。
+const returnTabs: readonly string[] = ['supplier-workspace'];
+
+export function supplierAgreementsReturnOf(hash: string): { tab: string; temporary: boolean } | null {
+  const tab = hashQueryValue(hash, SUPPLIER_AGREEMENTS_BACK_PARAM);
+  return returnTabs.includes(tab) ? { tab, temporary: hashQueryValue(hash, SUPPLIER_AGREEMENTS_TEMPORARY_PARAM) === '1' } : null;
+}
+
+export function withSupplierAgreementsReturn(hash: string, back: { tab: string; temporary: boolean } | null): string {
+  if (!back) return hash;
+  return hashWithQueryValue(hashWithQueryValue(hash, SUPPLIER_AGREEMENTS_BACK_PARAM, back.tab), SUPPLIER_AGREEMENTS_TEMPORARY_PARAM, back.temporary ? '1' : '');
+}
+
+/** 对象页自己改写地址（换页签、换版本）时把来处带上；当前地址没有来处就原样。 */
+export const keepSupplierAgreementsReturn = (next: string): string => withSupplierAgreementsReturn(next, supplierAgreementsReturnOf(window.location.hash));
+
+/** 起草一份协议的地址；双方知道几格带几格。 */
+export function supplierAgreementDraftHash(parties: { supplierId?: string; companyId?: string }): string {
+  const view = supplierAgreementsViewHash('#/supplier-agreements', 'publish');
+  return hashWithQueryValue(
+    hashWithQueryValue(view, SUPPLIER_AGREEMENTS_SUPPLIER_PARAM, parties.supplierId ?? ''),
+    SUPPLIER_AGREEMENTS_ENTITY_PARAM,
+    parties.companyId ?? '',
+  );
+}
+
+export interface RenewalItem {
+  objectId: string;
+  version: string;
+}
+
+/** 只有一份也写上：协议页据它换掉上一回没办完的队列，不写的话会接着那一队往下走。 */
+export function withSupplierAgreementRenewals(hash: string, items: readonly RenewalItem[]): string {
+  return hashWithQueryValue(hash, SUPPLIER_AGREEMENTS_RENEWALS_PARAM, items.map((i) => i.objectId + '@' + i.version).join(','));
+}
+
+/** 地址上点名的几份；缺编号或版本的那一份略过。 */
+export function supplierAgreementRenewalsOf(hash: string): RenewalItem[] {
+  return hashQueryValue(hash, SUPPLIER_AGREEMENTS_RENEWALS_PARAM)
+    .split(',')
+    .flatMap((text) => {
+      const at = text.lastIndexOf('@');
+      return at > 0 && at < text.length - 1 ? [{ objectId: text.slice(0, at), version: text.slice(at + 1) }] : [];
+    });
 }

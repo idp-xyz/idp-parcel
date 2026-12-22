@@ -1,12 +1,12 @@
 import { renewalDates } from './agreement-options';
-import { localClock, startOfDay, periodText } from './agreement-period';
+import { localClock, draftStart, periodText } from './agreement-period';
 import { useAnswer } from '../../query/answers';
 import { useRefdataNames } from '../use-refdata-names';
 import { partyAnswersDomain } from './party-writes';
 import { readCommercialVersion, readVersionOf } from './commercial-version-api';
 import { readPublicationDraft } from './publication-draft-api';
 import { SupplierAgreementPublicationForm } from './SupplierAgreementPublicationForm';
-import { supplierAgreementDraftFromRecord, supplierAgreementScopeCaution } from './supplier-agreement-form';
+import { supplierAgreementDraftFromRecord, supplierAgreementScopeCaution, withPurchasePlans } from './supplier-agreement-form';
 import { draftRecord, revisedDraft, agreementEnd, agreementStart } from './agreement-management';
 import { currentDisplayTimeZone, wallTimeOf } from '../moment';
 import { useCommercialNameDirectory } from './RefLink';
@@ -17,12 +17,18 @@ export function AgreementEditor({
   mode,
   id,
   version,
+  entity = '',
+  notBefore = '',
   onPublished,
   completionLabel,
 }: {
   mode: AgreementMode;
   id: string;
   version: string;
+  /** 复制给另一家签约主体时的那一家。 */
+  entity?: string;
+  /** 与那一家的合作从什么时候开始。 */
+  notBefore?: string;
   completionLabel?: string;
   onPublished: () => void;
 }) {
@@ -52,13 +58,15 @@ export function AgreementEditor({
   if (copy) {
     dto.objectId = '';
     if (dto.profile) dto.profile = { ...dto.profile, contractNumber: '', name: dto.profile.name.slice(0, 116) + '（副本）' };
+    // 适用范围与采购价格表都跟着签约主体走，换了一家就得重选，照抄过去会指着别家的范围和价格表（同 AgreementForm 的 changeParties）。
+    if (entity && entity !== dto.legalEntity) Object.assign(dto, { legalEntity: entity, scope: '', ...withPurchasePlans([]) });
   }
   const end = agreementEnd(source);
 
   if (mode === 'renew') Object.assign(dto, renewalDates(source, new Date()));
   if (mode === 'amend' || copy) {
     const today = wallTimeOf(new Date(), currentDisplayTimeZone());
-    dto.effectiveStartsAt = copy ? startOfDay(today.slice(0, 10)) : today;
+    dto.effectiveStartsAt = copy ? draftStart(new Date(), notBefore, currentDisplayTimeZone()) : today;
     dto.effectiveEndsAt = !copy && end && Date.parse(end) > Date.now() ? localClock(end) : '';
   }
   return (

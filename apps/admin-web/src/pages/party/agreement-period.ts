@@ -11,6 +11,13 @@ export function shiftDate(day: string, offset: number) {
 export function startOfDay(day: string) {
   return day ? day + 'T00:00:00' : '';
 }
+/** 新协议默认从哪一刻起：今天零点；合作更晚才开始的从合作开始那一刻起，零头进到下一秒，免得差几毫秒又早于它。 */
+export function draftStart(now: Date, notBefore: string, zone: string) {
+  const midnight = startOfDay(wallTimeOf(now, zone).slice(0, 10));
+  const at = Date.parse(notBefore);
+  const from = Number.isFinite(at) ? wallTimeOf(new Date(Math.ceil(at / 1000) * 1000), zone) : '';
+  return from > midnight ? from : midnight;
+}
 export function afterLastDay(day: string) {
   return startOfDay(shiftDate(day, 1));
 }

@@ -24,7 +24,7 @@ export function viewValue(key: string, v: unknown): boolean {
   }
   if (typeof v === 'string' && v.includes('@') && (
     ['ServiceProductVersionsWorkbench.selectedKey', 'CustomerContractsWorkbench.selectedKey',
-      'SupplierAgreementWorkbench.selectedKey', 'pending-publications.selected'].includes(key) ||
+      'SupplierAgreementWorkbench.selectedKey', 'SupplierWorkspace.selectedKey', 'pending-publications.selected'].includes(key) ||
     /^PolicyRegisters\.[\w-]+\.selectedKey$/.test(key)
   )) {
     const parts = v.split('@');

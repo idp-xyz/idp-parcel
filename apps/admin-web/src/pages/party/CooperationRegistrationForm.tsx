@@ -98,11 +98,17 @@ export function CooperationRegistrationForm({
   onRegistered,
   onPartiesChange,
   onCancel,
+  preset,
 }: PartyRelationshipRegistrationFormProps) {
   const [zone] = useState(currentDisplayTimeZone);
-  const [initial] = useState(() => emptyPartyOnboardingDraft(submissionTime(Date.now(), zone)));
+  const [initial] = useState(() => ({
+    ...emptyPartyOnboardingDraft(submissionTime(Date.now(), zone)),
+    ...(preset?.company ? { ourCompanies: [preset.company] } : {}),
+    ...(preset?.role ? { roles: [preset.role] } : {}),
+  }));
   const [draft, setDraft] = useState(initial);
-  const [selected, select] = useState<BusinessPartyRecord | null>(null);
+  const [given] = useState(preset?.unit ?? null);
+  const [selected, select] = useState<BusinessPartyRecord | null>(given);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState<PartyRelationshipDraft[] | null>(null);
@@ -148,7 +154,7 @@ export function CooperationRegistrationForm({
   }
   if (ownSelf && self && !all?.some((c) => c.partyId === self.partyId) && all) issues.self = ['当前公司已不可用，请核对公司主体'];
   const first = relations[0];
-  const dirty = draft !== initial || !!selected || busy;
+  const dirty = draft !== initial || selected !== given || busy;
   useUnsavedGuard(registrationGroup('party-relationship'), dirty);
   useEffect(() => {
     onUnsavedChange?.(dirty);
@@ -204,7 +210,7 @@ export function CooperationRegistrationForm({
           <UnitPicker
             row={selected}
             disabled={fixed}
-            exclude={self?.partyId}
+            exclude={self?.partyId ?? preset?.company}
             onChange={(row) => {
               select(row);
               setDraft(initial);

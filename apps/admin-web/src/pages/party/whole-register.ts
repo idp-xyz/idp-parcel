@@ -18,6 +18,7 @@ import {
   type ServiceProductRecord,
   type SupplierAgreementRecord,
 } from './api';
+import { listOpenPublicationDrafts, type PublicationDraftRecord } from './publication-draft-api';
 
 const fullPage = { pageSize: 200 } as const;
 /** 防一本册大到读不完。 */
@@ -57,6 +58,10 @@ export const everyServiceProduct = (): Promise<ApiResult<ServiceProductRecord[]>
 
 export const everySupplierAgreement = (): Promise<ApiResult<SupplierAgreementRecord[]>> =>
   readWholeRegister((after) => listSupplierAgreements(fullPage, after), (body) => body.agreements);
+
+/** 还没了结的供应商协议审批稿。 */
+export const everyPendingAgreement = (): Promise<ApiResult<PublicationDraftRecord[]>> =>
+  readWholeRegister((after) => listOpenPublicationDrafts({ pageSize: 200 }, after), (body) => body.drafts.filter((d) => d.kind === 'SUPPLIER_AGREEMENT'));
 
 export const everyPriceCard = (): Promise<ApiResult<PriceCardRecord[]>> =>
   readWholeRegister((after) => listPriceCards(fullPage, after), (body) => body.cards);
