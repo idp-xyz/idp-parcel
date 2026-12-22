@@ -142,6 +142,16 @@ func (result SubmitPublicationDraftResult) Draft() (domain.PublicationDraft, boo
 
 func (result SubmitPublicationDraftResult) RefusalCause() error { return result.refusalCause }
 
+// SubmissionRefusedByMasterCode 把编号册的拒绝答成`未受理`。拒绝出在写入里，事务已经作废，由开事务的那一层在回滚以后来问；
+// 别的错误不归这里答。
+func SubmissionRefusedByMasterCode(err error) (SubmitPublicationDraftResult, bool) {
+	var refused *ports.MasterCodeRefusedError
+	if !errors.As(err, &refused) {
+		return SubmitPublicationDraftResult{}, false
+	}
+	return SubmitPublicationDraftResult{outcome: PublicationDraftNotAccepted, refusalCause: refused}, true
+}
+
 type SubmitPublicationDraftHandler struct {
 	purchase *PurchasePolicy
 

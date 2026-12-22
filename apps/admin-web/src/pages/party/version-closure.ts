@@ -8,25 +8,30 @@
 // 这里做的事：从重读的册面里认出旧版与可让位的后继、把草稿编成载荷、把确认框与答复要说的话拼出来。两版在不在册、都生效
 // 没有、后继接不接得住旧版此后那一段，仍由服务端按整册判；前端的筛选只为不让人对着显然收不了的组合填表，服务端的门一道不少。
 //
-// 只开读面带状态的册（服务产品、客户合同、供应商协议、授权规则、接受前财务控制策略、客户服务规则）：状态是判「旧版是否在用」的
-// 唯一依据，读面没有状态的册看不出哪一版还在参选，也就列不出可收尾的旧版。
+// 只对读面带状态的行开：状态是判「旧版是否在用」的唯一依据，读不到就看不出哪一版还在参选，也就列不出可收尾的旧版。
 // 纯函数，node:test 直接跑。
 
 import type { VersionClosureMode, VersionClosureResponseBody } from './api';
 import { formatInstant } from '../moment';
+import { startLabel } from './agreement-period';
 import { fieldProblemText, type FieldProblemText } from './field-problem-text';
 import type { KnownVersion } from './known-versions';
 import { wallTimeOf } from './party-relationship-end-form';
 import { wallMomentOf, wallMomentProblem } from './publication-form-shared';
+import { periodWords } from './version-period';
 
-/** 服务端 `CommercialObjectKind` 名称中读面带状态的那几类。 */
+/** 服务端 `CommercialObjectKind` 名称中能收尾的那几类；价格政策在这条轴上叫 PRICE_RULE。 */
 export type ClosureObjectKind =
   | 'SERVICE_PRODUCT'
   | 'CUSTOMER_CONTRACT'
   | 'SUPPLIER_AGREEMENT'
   | 'AUTHORIZATION_RULE'
   | 'PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY'
-  | 'CUSTOMER_SERVICE_RULE';
+  | 'CUSTOMER_SERVICE_RULE'
+  | 'ACCEPTANCE_RULE_PACKAGE'
+  | 'PRICE_RULE'
+  | 'SETTLEMENT_POLICY'
+  | 'CREDIT_POLICY';
 
 /**
  * 行上点中的那一版。只认「哪一类、哪一对象、哪一版、哪个范围」：起点、终点、状态以抽屉打开时重读的册面为准，不拿行上
@@ -195,12 +200,8 @@ export function closureConfirmTitle(mode: VersionClosureMode, target: ClosureTar
 
 export function closureConfirmMessage(mode: VersionClosureMode): string {
   return mode === 'cut'
-    ? '截止后，旧版只在后继生效时点之前照旧可选，之后不再参选，重叠造成的「适用冲突」随之消除。'
-    : '退役后，旧版整版不再参与任何新的选择，重叠造成的「适用冲突」随之消除；已经形成的委托、交易与结算继续引用它。';
-}
-
-function describeRange(startsAt: string, endsAt?: string): string {
-  return `${formatInstant(startsAt)} → ${endsAt ? formatInstant(endsAt) : '持续有效'}`;
+    ? '旧版管到新的一版开始那一刻为止，之后的业务都用新的，两版不再同时算数。'
+    : '旧版整版退役，之后的业务都用新的一版；已经按旧版办的委托、交易与结算照旧。';
 }
 
 /** 确认框要复述的几行：谁被收尾、让位给谁、落下的是什么、依据；末几句说清不可撤回与入口不替人查的事。 */
@@ -213,20 +214,20 @@ export function closureConfirmLines(
   timeZone: string,
 ): string[] {
   const lines = [
-    `旧版 ${old.version}：${describeRange(old.effectiveStartsAt, old.effectiveEndsAt)}`,
-    `后继 ${successor.version}：从 ${formatInstant(successor.effectiveStartsAt)} 起`,
+    `旧版 ${old.version}：${periodWords(old.effectiveStartsAt, old.effectiveEndsAt)}`,
+    `新的 ${successor.version}：${startLabel(successor.effectiveStartsAt)} 起`,
   ];
   if (mode === 'cut') {
     lines.push(
-      `截止点：${formatInstant(successor.effectiveStartsAt)}（取后继的生效时点，不用另填）`,
+      `截止点：${formatInstant(successor.effectiveStartsAt)}，就是新的一版开始那一刻`,
       `依据：${draft.reference}；更正时刻：${formatInstant(wallMomentOf(draft.correctedAt, timeZone))}`,
-      '写入后没有撤回截止的入口。',
+      '截止以后撤不回来。',
     );
   } else {
     lines.push(
-      '后继与旧版同一起点，旧版一刻都不剩，所以按退役处理，不是截止。',
-      `依据：${draft.reference}；退役时刻取提交这一刻，不用填`,
-      '一个版本只退役一次，写入后没有撤回退役的入口。',
+      '两版从同一刻开始，旧版一天都不留，所以是整版退役，不是截止。',
+      `依据：${draft.reference}；退役时刻就是提交这一刻`,
+      '退役以后撤不回来。',
     );
   }
   if (target.kind === 'SUPPLIER_AGREEMENT') {
@@ -298,10 +299,10 @@ export function closureAnswerOf(
   const echo =
     mode === 'cut'
       ? body.correctedStartsAt
-        ? `${target.version} 此后的选用区间是 ${describeRange(body.correctedStartsAt, body.correctedEndsAt)}。`
+        ? `${target.version} 的有效期改成 ${periodWords(body.correctedStartsAt, body.correctedEndsAt)}。`
         : ''
       : body.retiredAt
-        ? `${target.version} 从 ${formatInstant(body.retiredAt)} 起不再参与新的选择，让位给 ${body.successorVersion ?? ''}。`
+        ? `${target.version} 从 ${formatInstant(body.retiredAt)} 起不再用，让位给 ${body.successorVersion ?? ''}。`
         : '';
   switch (body.outcome) {
     case 'REGISTERED':
@@ -309,12 +310,12 @@ export function closureAnswerOf(
     case 'ALREADY_REGISTERED':
       return {
         done: true,
-        text: `这一次${versionClosureModeLabels[mode]}已经登记过，册面没有再变。${echo}`,
+        text: `这一次${versionClosureModeLabels[mode]}已经登记过，没有再记一次。${echo}`,
       };
     case 'NOT_ACCEPTED':
       return {
         done: false,
-        text: '没有受理，册面一个字节没写。',
+        text: '没有受理，什么都没有写。',
         cause: body.cause ? closureCauseText(body.cause) : undefined,
       };
     default:

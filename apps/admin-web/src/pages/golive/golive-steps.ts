@@ -981,8 +981,8 @@ const invoiceReadyEntity: GoLiveCheck = {
   },
 };
 
-// 策略各册的读口只收自己声明的筛选维（后端 partycommercial 的 catalogue_pages）：版本壳各册与授权规则有 status；价格、结算、
-// 信用政策与接单规则包是带生效区间或声明时刻的正文册，不收 status，送了答 400。
+// 策略各册的读口只收自己声明的筛选维（后端 partycommercial 的 catalogue_pages）。价格、结算、信用政策与接单规则包四本不送
+// status：行上带不带状态看服务端，不带的送了答 400；读全了按行上有的判。
 const statusFilteredPolicyKinds: ReadonlySet<import('../party/api').CommercialPolicyKind> = new Set([
   'AUTHORIZATION_RULE',
   'CUSTOMER_SERVICE_RULE',
@@ -1015,12 +1015,14 @@ function policyCheck(label: string, kind: import('../party/api').CommercialPolic
       page: 'commercial-policies',
       judge: async () => {
         const api = await import('../party/api');
+        const now = new Date();
         const policies = await collect(
           (after) => api.listCommercialPolicyPage(api.commercialPolicyConditions(kind, allRows), after),
-          (body) => (body.policies as readonly object[]).map(policyWindowOf),
+          // 行上带状态的，让位给后一版、退役了的不再算；不带的只看得到区间。
+          (body) => (body.policies as readonly object[]).filter((row) => !versionFactsOf(row).status || versionInUse(versionFactsOf(row), now)).map(policyWindowOf),
           (body) => body.page?.next,
         );
-        return fromAll([policies] as const, ([rows]) => policyInForceVerdict(rows, new Date()));
+        return fromAll([policies] as const, ([rows]) => policyInForceVerdict(rows, now));
       },
     };
   }

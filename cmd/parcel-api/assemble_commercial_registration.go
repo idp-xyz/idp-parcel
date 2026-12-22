@@ -65,10 +65,14 @@ func (publication transactionalCommercialPublication) Handle(
 	ctx context.Context,
 	command commercialapp.PublishCommercialAuthorityCommand,
 ) (commercialapp.PublishCommercialAuthorityResult, error) {
-	return commercialInTransaction(ctx, publication.transactor,
+	result, err := commercialInTransaction(ctx, publication.transactor,
 		func(txCtx context.Context) (commercialapp.PublishCommercialAuthorityResult, error) {
 			return publication.inner.Handle(txCtx, command)
 		})
+	if refused, is := commercialapp.PublicationRefusedByMasterCode(err); is {
+		return refused, nil
+	}
+	return result, err
 }
 
 type transactionalPartyIdentityRegistration struct {
@@ -332,10 +336,14 @@ func (drafts transactionalPublicationDrafts) Submit(
 	ctx context.Context,
 	command commercialapp.SubmitPublicationDraftCommand,
 ) (commercialapp.SubmitPublicationDraftResult, error) {
-	return commercialInTransaction(ctx, drafts.transactor,
+	result, err := commercialInTransaction(ctx, drafts.transactor,
 		func(txCtx context.Context) (commercialapp.SubmitPublicationDraftResult, error) {
 			return drafts.submit.Handle(txCtx, command)
 		})
+	if refused, is := commercialapp.SubmissionRefusedByMasterCode(err); is {
+		return refused, nil
+	}
+	return result, err
 }
 
 func (drafts transactionalPublicationDrafts) Approve(

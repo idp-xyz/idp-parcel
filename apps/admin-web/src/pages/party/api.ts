@@ -19,6 +19,14 @@ export interface VersionClosureEcho {
   retiredAt?: string;
 }
 
+/** 接单规则包、价格政策、结算政策、信用政策四本册的行上，这一版自己的范围、状态与收尾。读面还不带它们的服务端上这几格都缺席。 */
+export interface VersionStandingEcho extends VersionClosureEcho {
+  scope?: string;
+  /** 正文自己也有一个适用范围的册（接单规则包）才有：版本的那一个。 */
+  versionScope?: string;
+  status?: string;
+}
+
 export interface ServiceProductRecord extends VersionClosureEcho {
   objectId: string;
   version: string;
@@ -76,7 +84,7 @@ export interface FinalRuleRecord {
 // 两个 *Declared 布尔与合同页的 contentRegistered 同款:未声明与「声明了但为空」都
 // 表现为空数组,恢复动作却相反。allowedIntakeSources 与 intakeQualificationRefs 不并
 // 成一栏——前者不允许空、后者允许显式空,两栏的「空」不是同一件事。
-export interface RulePackageRecord {
+export interface RulePackageRecord extends VersionStandingEcho {
   objectId: string;
   version: string;
   serviceProduct: string;
@@ -103,7 +111,7 @@ export interface PreAcceptanceControlRecord {
   declaredAt: string;
 }
 
-export interface PricePolicyRecord {
+export interface PricePolicyRecord extends VersionStandingEcho {
   objectId: string;
   version: string;
   direction: string;
@@ -135,7 +143,7 @@ export interface PricePolicyCaliberRecord {
   registeredAt: string;
 }
 
-export interface SettlementPolicyRecord {
+export interface SettlementPolicyRecord extends VersionStandingEcho {
   objectId: string;
   version: string;
   method: string;
@@ -198,7 +206,7 @@ export interface AuthorityGrantRecord {
 // 零额度是合法声明（「授予零信用」）——前端同样不得拿 0 当缺席；两键都缺才是响应不合契约。
 // 比例行带 ratioBase（ADR-0129，0029 一列）；0029 之前登进去的存量比例行没有它，读面如实示为「未声明」。
 // 授权层级与费用类型是开放引用集，按原词展示。
-export interface CreditPolicyRecord {
+export interface CreditPolicyRecord extends VersionStandingEcho {
   objectId: string;
   version: string;
   legalEntity: string;

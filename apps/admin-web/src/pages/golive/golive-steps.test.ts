@@ -660,11 +660,12 @@ test('没有状态维的策略册按此刻在期认已发布：没到起点、�
 
 test('第 5 步的策略判据只送各册读口声明了的筛选维：结算政策不带 status，有状态维的照带', async () => {
   const seen: URL[] = [];
+  let record: object = {};
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = new URL(String(input), 'http://local');
     seen.push(url);
     const kind = url.searchParams.get('kind');
-    const policies = kind === 'SETTLEMENT_POLICY' ? [{ objectId: 'SYN-SETTLE-01', version: 'v1', effectiveStartsAt: '2026-01-01T00:00:00Z' }] : [];
+    const policies = kind === 'SETTLEMENT_POLICY' ? [{ objectId: 'SYN-SETTLE-01', version: 'v1', effectiveStartsAt: '2026-01-01T00:00:00Z', ...record }] : [];
     return new Response(JSON.stringify({ outcome: 'COMMERCIAL_POLICIES_LISTED', kind, policies, page: { size: 200, next: null, total: policies.length } }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -674,6 +675,11 @@ test('第 5 步的策略判据只送各册读口声明了的筛选维：结算�
   deepEqual(await checks.get('结算政策已发布')?.judge(), { kind: 'met', fact: '当前生效 1 条' });
   const settlement = seen.filter((url) => url.searchParams.get('kind') === 'SETTLEMENT_POLICY');
   equal(settlement.length > 0 && settlement.every((url) => !url.searchParams.has('status')), true);
+  // 带得回状态的服务端上，让了位、退了役的不再算发布着。
+  record = { status: 'RETIRED', retiredAt: '2026-02-01T00:00:00Z' };
+  equal((await checks.get('结算政策已发布')?.judge())?.kind, 'unmet');
+  record = { status: 'EFFECTIVE' };
+  equal((await checks.get('结算政策已发布')?.judge())?.kind, 'met');
   seen.length = 0;
   await checks.get('客户服务规则已发布')?.judge();
   deepEqual(seen[0]?.searchParams.getAll('status').sort(), ['EFFECTIVE', 'PUBLISHED']);

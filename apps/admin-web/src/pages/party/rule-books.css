@@ -1,0 +1,154 @@
+/* 商业规则：左边目录，右边是选中的那一本。目录宽窄跟着内容区走，摆不下时换成上面一枚下拉。 */
+.rb-page {
+  container: rb-page / inline-size;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.rb-split {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+.rb-nav {
+  display: flex;
+  width: 194px;
+  flex: none;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  border-right: 1px solid var(--idpxyz-border);
+  background: var(--idpxyz-editor);
+  padding: 14px 8px;
+  font-size: 13px;
+}
+.rb-nav h2 {
+  padding: 0 10px 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--idpxyz-breadcrumb);
+}
+.rb-book {
+  display: flex;
+  height: 30px;
+  width: 100%;
+  align-items: center;
+  gap: 6px;
+  border-radius: 5px;
+  padding: 0 10px;
+  text-align: left;
+  color: var(--idpxyz-text);
+}
+.rb-book[data-under] {
+  padding-left: 24px;
+}
+.rb-book:hover {
+  background: var(--idpxyz-hover);
+}
+.rb-book[aria-current] {
+  background: var(--idpxyz-activeItem);
+  color: var(--idpxyz-textBright);
+  font-weight: 600;
+}
+.rb-count {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--idpxyz-breadcrumb);
+}
+.rb-draft {
+  font-size: 12px;
+  color: var(--ds-status-warning-fg);
+}
+.rb-json {
+  margin-top: auto;
+  color: var(--idpxyz-breadcrumb);
+}
+.rb-pick {
+  display: none;
+  flex: none;
+  padding: 10px 24px 0;
+}
+@container rb-page (max-width: 1100px) {
+  .rb-split {
+    flex-direction: column;
+  }
+  .rb-nav {
+    display: none;
+  }
+  .rb-pick {
+    display: block;
+  }
+}
+
+/* ── 按客户 ── */
+.st-tree .sw-row {
+  grid-template-columns: var(--bp-cols);
+}
+.st-tree .sw-row-body[data-kind='contract'] {
+  background: color-mix(in srgb, var(--idpxyz-editor) 45%, var(--idpxyz-bg));
+}
+.st-tree .sw-row-body[data-kind='contract']:hover {
+  background: var(--idpxyz-hover);
+}
+.st-tree .sw-row-body[data-kind='contract'][aria-selected='true'] {
+  background: var(--idpxyz-activeItem);
+}
+.st-tree .sw-row-body[data-past] .text-idpxyz-textBright {
+  color: var(--idpxyz-breadcrumb);
+}
+.st-method {
+  font-weight: 550;
+  color: var(--idpxyz-textBright);
+}
+
+/* ── 定怎么结 ── */
+.st-item {
+  border: 1px solid var(--idpxyz-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.st-item + .st-item {
+  margin-top: 8px;
+}
+.st-item[data-wrong] {
+  border-color: var(--ds-status-danger-border);
+}
+.st-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 124px) 24px;
+  align-items: center;
+  gap: 8px;
+}
+.st-line[data-fixed] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.st-seg {
+  display: inline-flex;
+  gap: 2px;
+  border: 1px solid var(--idpxyz-border);
+  border-radius: 6px;
+  padding: 2px;
+}
+.st-seg[data-wrong] {
+  border-color: var(--ds-status-danger-border);
+}
+.st-seg > button {
+  height: 26px;
+  border-radius: 4px;
+  padding: 0 12px;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--idpxyz-text);
+}
+.st-seg > button:hover:not(:disabled) {
+  background: var(--idpxyz-hover);
+}
+.st-seg > button[aria-pressed='true'] {
+  background: var(--idpxyz-accent);
+  color: #fff;
+}
+.st-seg > button:disabled {
+  opacity: 0.6;
+}

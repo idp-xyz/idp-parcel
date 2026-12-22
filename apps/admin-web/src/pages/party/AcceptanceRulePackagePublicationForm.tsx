@@ -1,3 +1,4 @@
+import { MasterCodeField } from '../document-numbering/MasterCodeField';
 import { SystemVersionField } from './SystemVersionField';
 import { useState, type ReactNode } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
@@ -332,13 +333,8 @@ function ShellFields({ draft, update, form, timeZone }: Omit<SectionProps, 'voca
     <section className="flex flex-col gap-2">
       <h3 className={sectionTitle}>版本信息</h3>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="规则包编号 *" path="objectId" problems={form.problems}>
-          <Input
-            value={draft.objectId}
-            readOnly={form.locked}
-            className="font-mono type-value"
-            onChange={(event) => patch({ objectId: event.target.value })}
-          />
+        <Field label="规则包编号 *" path="objectId" problems={form.problems} as="div">
+          <MasterCodeField kind="ACCEPTANCE_RULE_PACKAGE" label="规则包编号" value={draft.objectId} disabled={form.locked} onChange={(objectId) => patch({ objectId })} />
         </Field>
         <SystemVersionField />
         {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}

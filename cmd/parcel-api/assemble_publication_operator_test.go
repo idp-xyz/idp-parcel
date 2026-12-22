@@ -142,6 +142,85 @@ func TestTheOperatorChannelPublishesTheControlledDocumentMirrorAgainstARealDatab
 	}
 }
 
+// Covers: 编号册不收的新编号在两个录入口上都答`未受理`加原因，一行不写，不答成 5xx——这一类设成只许系统取号时自己填的、别人取走还没
+// 用上的（迁移 0006、0069 的触发器在写入里拒，事务随之作废）。本人取到的号照收。测试输入是隔离合成，只记 `S`。
+func TestTheOperatorChannelAnswersARefusedMasterCodeAsNotAcceptedAgainstARealDatabase(t *testing.T) {
+	const submitter = "SYN-OPERATOR-SUBMITTER"
+	pool := pgtest.Pool(t)
+	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
+	if err != nil {
+		t.Fatalf("构造框架 DB：%v", err)
+	}
+	registration, err := buildCommercialRegistrationOrchestration(db)
+	if err != nil {
+		t.Fatalf("装配商业登记编排：%v", err)
+	}
+	minter, err := buildOperatorMinter(tokenSubjects{}, registryWriterRegister{}, admissionScopeUnset())
+	if err != nil {
+		t.Fatal(err)
+	}
+	registries, err := buildOperatorRegistryIntakes(minter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	submit := commercialhttp.NewSubmitPublicationDraftEndpoint(registries.commercial, registration.publicationDrafts)
+	publish := commercialhttp.NewPublishCommercialAuthorityEndpoint(registries.commercial, registration.publication)
+	post := func(endpoint http.Handler, body string) (int, string, string) {
+		request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		request.Header.Set("Authorization", "Bearer "+submitter)
+		response := httptest.NewRecorder()
+		endpoint.ServeHTTP(response, request)
+		var answer struct {
+			Outcome string `json:"outcome"`
+			Cause   string `json:"cause"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &answer); err != nil {
+			t.Fatalf("答复不是 JSON：%s", response.Body.Bytes())
+		}
+		return response.Code, answer.Outcome, answer.Cause
+	}
+	exec := func(statement string, arguments ...any) {
+		if _, err := pool.Exec(t.Context(), statement, arguments...); err != nil {
+			t.Fatalf("备数：%v", err)
+		}
+	}
+	for _, kind := range []string{"CREDIT_POLICY", "ACCEPTANCE_RULE_PACKAGE"} {
+		exec(`INSERT INTO document_numbering.master_rule(tenant_id,kind,revision,prefix,width,start_sequence,allow_manual,reason,registered_by)
+			SELECT 'SYN-TENANT-01', kind, 1, prefix, width, 1, false, 'SYN-REASON', 'OPERATOR/SYN-CONFIG' FROM document_numbering.master_kind WHERE kind = $1`, kind)
+	}
+	issue := func(code, by string) {
+		exec(`INSERT INTO document_numbering.master_code(tenant_id,space,code,kind,issued_at,issued_by,request_id)
+			VALUES ('SYN-TENANT-01','CREDIT_POLICY',$1,'CREDIT_POLICY',clock_timestamp(),$2,gen_random_uuid())`, code, by)
+	}
+	// 取号人与录入者同一种写法：登录方加主体。
+	issue("CR-000001", "OPERATOR/https://id.syn.example/dex#SYN-OPERATOR-OTHER")
+	issue("CR-000002", "OPERATOR/https://id.syn.example/dex#"+submitter)
+	draft := func(code string) string {
+		return strings.Replace(operatorCreditPolicyPayload, "SYN-OC06-CREDIT-1", code, 1)
+	}
+
+	for name, refused := range map[string]struct {
+		endpoint http.Handler
+		body     string
+		cause    string
+	}{
+		"自己填的审批稿":  {submit, operatorCreditPolicyPayload, "这一类编号由系统自动取，不能自己填"},
+		"别人取走的编号":  {submit, draft("CR-000001"), "这个编号已经由别的同事取走，换一个"},
+		"直接发布自己填的": {publish, `{"items": [` + controlledRulePackageItem + `]}`, "这一类编号由系统自动取，不能自己填"},
+	} {
+		if code, outcome, cause := post(refused.endpoint, refused.body); code != http.StatusOK || outcome != "NOT_ACCEPTED" || cause != refused.cause {
+			t.Fatalf("%s = %d %s %q, want 200 NOT_ACCEPTED %q", name, code, outcome, cause, refused.cause)
+		}
+	}
+	var written int
+	if err := pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM party_commercial.publication_draft) + (SELECT count(*) FROM party_commercial.commercial_version)`).Scan(&written); err != nil || written != 0 {
+		t.Fatalf("被拒之后册上有 %d 行（%v），want 0", written, err)
+	}
+	if code, outcome, cause := post(submit, draft("CR-000002")); code != http.StatusCreated || outcome != "DRAFT_SUBMITTED" {
+		t.Fatalf("本人取到的号 = %d %s %q, want 201 DRAFT_SUBMITTED", code, outcome, cause)
+	}
+}
+
 // tokenSubjects 是替身核验方：令牌就是 sub——录入与批准各持一枚，同一租户下认证出两个操作者。
 type tokenSubjects struct{}
 

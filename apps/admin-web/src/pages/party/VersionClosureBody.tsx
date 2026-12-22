@@ -6,6 +6,7 @@ import { RegistrationAnswerNote, type RegistrationPanelState } from '../../compo
 import { moduleInfoById } from '../../navigation';
 import type { ApiResult } from '../catalogue-api';
 import { currentDisplayTimeZone, formatInstant } from '../moment';
+import { startLabel } from './agreement-period';
 import {
   closeCommercialVersion,
   listCommercialPolicies,
@@ -46,6 +47,7 @@ import {
   type ClosureObjectKind,
   type ClosureTarget,
 } from './version-closure';
+import { periodWords } from './version-period';
 
 const info = moduleInfoById['commercial-policies'];
 
@@ -66,6 +68,10 @@ const loadVersionsOf: Record<ClosureObjectKind, () => Promise<ApiResult<KnownVer
   PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY: () =>
     listCommercialPolicies('PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY').then(mapOutcome(policyKnownVersions)),
   CUSTOMER_SERVICE_RULE: () => listCommercialPolicies('CUSTOMER_SERVICE_RULE').then(mapOutcome(policyKnownVersions)),
+  ACCEPTANCE_RULE_PACKAGE: () => listCommercialPolicies('ACCEPTANCE_RULE_PACKAGE').then(mapOutcome(policyKnownVersions)),
+  PRICE_RULE: () => listCommercialPolicies('PRICE_POLICY').then(mapOutcome(policyKnownVersions)),
+  SETTLEMENT_POLICY: () => listCommercialPolicies('SETTLEMENT_POLICY').then(mapOutcome(policyKnownVersions)),
+  CREDIT_POLICY: () => listCommercialPolicies('CREDIT_POLICY').then(mapOutcome(policyKnownVersions)),
 };
 
 // 服务产品收尾时要比形态，带形态的行只有目录读面有；与 loadVersionsOf 分开立，它交回的 KnownVersion 不带形态。
@@ -100,10 +106,6 @@ function ServiceProductClosureForm(props: Omit<Parameters<typeof ClosureForm>[0]
     return successionWarnings({ old, successor: next, mode, mappings, now: new Date() });
   };
   return <ClosureForm {...props} warningsFor={warningsFor} />;
-}
-
-function describeRange(row: KnownVersion): string {
-  return `${formatInstant(row.effectiveStartsAt)} → ${row.effectiveEndsAt ? formatInstant(row.effectiveEndsAt) : '持续有效'}`;
 }
 
 /**
@@ -147,15 +149,13 @@ export function ClosureBody({
         </div>
         <p className="mt-0.5 type-body text-idpxyz-textMuted">
           {target.kindLabel}
-          {current ? ` · 生效区间 ${describeRange(current)}` : ''}
+          {current ? ` · ${periodWords(current.effectiveStartsAt, current.effectiveEndsAt)}` : ''}
         </p>
       </div>
       <div className="px-5 py-4">
         <div className="flex flex-col gap-3">
           <p className="type-body text-idpxyz-textMuted">
-            {'同一对象发了新版本后，旧版不会自己结束：两版区间重叠的部分，解析会答「适用冲突」，直到旧版被收尾。' +
-              '收尾让旧版把位置让给指名的后继，分两种：后继晚于旧版起点的，旧版截止在后继生效的那一刻；' +
-              '两版同一起点的，旧版整版退役。'}
+            新的一版发布以后，旧的不会自己结束；两版都算数的那段时间，系统不知道该用哪一版，会停下来。收尾就是让旧的到新的开始那一刻为止。
           </p>
           {target.kind === 'SUPPLIER_AGREEMENT' ? (
             <PinningSourcingsNote kind="agreement" objectId={target.objectId} version={target.version} />
@@ -170,8 +170,7 @@ export function ClosureBody({
             <p className="type-body text-idpxyz-danger">{oldProblem}</p>
           ) : successors.length === 0 ? (
             <p className="type-body text-idpxyz-textMuted">
-              {'现在没有可以让这一版让位的后继。后继必须是同一对象、同一范围里「在用」、生效起点不早于这一版的另一个版本；' +
-                '需要的话先到发布页签发布新版本。'}
+              现在没有能接上这一版的。要先有同一编号、同一范围里已生效、开始得不比它早的另一版，再回来收尾。
             </p>
           ) : target.kind === 'SERVICE_PRODUCT' ? (
             <ServiceProductClosureForm
@@ -264,7 +263,7 @@ function ClosureForm({
           <option value="">请选择</option>
           {successors.map((row) => (
             <option key={row.version} value={row.version}>
-              {row.version}（{formatInstant(row.effectiveStartsAt)} 起）
+              {row.version}（{startLabel(row.effectiveStartsAt)} 起）
             </option>
           ))}
         </select>
@@ -272,8 +271,8 @@ function ClosureForm({
       {successor !== null && mode !== null && !finished ? (
         <p className="type-body text-idpxyz-text">
           {mode === 'cut'
-            ? `${successor.version} 晚于 ${old.version} 起点：${old.version} 将截止在 ${formatInstant(successor.effectiveStartsAt)}，此前照旧可选，此后不再参选。`
-            : `${successor.version} 与 ${old.version} 同一起点：${old.version} 将整版退役，此后不再参与新的选择。`}
+            ? `${old.version} 到 ${formatInstant(successor.effectiveStartsAt)} 为止，从那一刻起用 ${successor.version}；那以前的业务照旧按 ${old.version}。`
+            : `两版从同一刻开始：${old.version} 整版停用，新的业务都用 ${successor.version}。`}
         </p>
       ) : null}
       {/* 提醒、不拦：服务端不判形态与渠道接不接得上，收尾又是让旧版退场的唯一一条路。 */}
@@ -305,7 +304,7 @@ function ClosureForm({
           value={draft.reference}
           readOnly={locked}
           className="font-mono type-value"
-          placeholder="做出这个决定的依据，例如决议或工单编号"
+          placeholder="凭什么换成新的一版，如补充协议或工单编号"
           onChange={(event) => setDraft((current) => ({ ...current, reference: event.target.value }))}
         />
       </Field>
@@ -318,7 +317,7 @@ function ClosureForm({
           locked={locked}
           timeZone={timeZone}
           onChange={(correctedAt) => setDraft((current) => ({ ...current, correctedAt }))}
-          note="默认是打开这个窗口的时刻。请求超时要重发时保持它不变，服务端才认得出是同一次截止。"
+          note="默认就是现在，一般不用改。没等到答复要再点一次时别动它，免得记成两次。"
         />
       ) : null}
       <div className="flex items-center gap-2">

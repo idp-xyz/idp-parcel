@@ -10,14 +10,16 @@ import (
 	"go.idp.xyz/idp-parcel/internal/partycommercial/ports"
 )
 
-// Covers: `AT-PC-065` 在 HTTP 答复体上的那一半——服务产品、客户合同、授权规则、接受前财务控制策略、客户服务规则五本目录
-// 与供应商协议同键回显收尾（票 demo-chain-gaps/184）：截止的行带 selectionEndsAt，退役的行带 successorVersion 与 retiredAt，
-// 没收尾的行三键一个不长；没登正文的壳行同样回显。
-func TestFiveCatalogueEndpointsEchoTheVersionClosure(t *testing.T) {
+// Covers: `AT-PC-065` 在 HTTP 答复体上的那一半——带版本的九本目录与供应商协议同键回显收尾：截止的行带 selectionEndsAt，退役的行
+// 带 successorVersion 与 retiredAt，没收尾的行三键一个不长；没登正文的壳行同样回显。以正文为行的四本，范围与状态取自所属版本。
+func TestCatalogueEndpointsEchoTheVersionClosure(t *testing.T) {
 	query := catalogueQuery(t)
 	tenant := query.Scope.Tenant()
 	cutAt, retiredAt := catBaseAt.Add(24*time.Hour), catBaseAt.Add(48*time.Hour)
 	intake := intakeDouble{query: query}
+	cutStanding := ports.VersionStanding{VersionScope: "s", Status: "EFFECTIVE", SelectionEndsAt: cutAt, HasSelectionCut: true}
+	retiredStanding := ports.VersionStanding{VersionScope: "s", Status: "RETIRED", Successor: "v3", RetiredAt: retiredAt}
+	plainStanding := ports.VersionStanding{VersionScope: "s", Status: "EFFECTIVE"}
 
 	cases := []struct {
 		name    string
@@ -65,6 +67,30 @@ func TestFiveCatalogueEndpointsEchoTheVersionClosure(t *testing.T) {
 					Successor: "v3", RetiredAt: retiredAt},
 				{ObjectID: "o", VersionLabel: "v3", Scope: "s", Status: "EFFECTIVE", EffectiveStartsAt: catBaseAt, PublishedAt: catBaseAt},
 			}})},
+		{"接单规则包", "/commercial-policies?kind=ACCEPTANCE_RULE_PACKAGE", "policies", commercialhttp.NewQueryCommercialPoliciesEndpoint(intake,
+			&policyReaderDouble{tenant: tenant, packages: []ports.AcceptanceRulePackageRow{
+				{ObjectID: "o", VersionLabel: "v1", EffectiveStartsAt: catBaseAt, Scope: "body", VersionStanding: cutStanding},
+				{ObjectID: "o", VersionLabel: "v2", EffectiveStartsAt: catBaseAt, Scope: "body", VersionStanding: retiredStanding},
+				{ObjectID: "o", VersionLabel: "v3", EffectiveStartsAt: catBaseAt, Scope: "body", VersionStanding: plainStanding},
+			}})},
+		{"价格政策", "/commercial-policies?kind=PRICE_POLICY", "policies", commercialhttp.NewQueryCommercialPoliciesEndpoint(intake,
+			&policyReaderDouble{tenant: tenant, prices: []ports.PricePolicyRow{
+				{ObjectID: "o", VersionLabel: "v1", EffectiveStartsAt: catBaseAt, VersionStanding: cutStanding},
+				{ObjectID: "o", VersionLabel: "v2", EffectiveStartsAt: catBaseAt, VersionStanding: retiredStanding},
+				{ObjectID: "o", VersionLabel: "v3", EffectiveStartsAt: catBaseAt, VersionStanding: plainStanding},
+			}})},
+		{"结算政策", "/commercial-policies?kind=SETTLEMENT_POLICY", "policies", commercialhttp.NewQueryCommercialPoliciesEndpoint(intake,
+			&policyReaderDouble{tenant: tenant, settlements: []ports.SettlementPolicyRow{
+				{ObjectID: "o", VersionLabel: "v1", EffectiveStartsAt: catBaseAt, VersionStanding: cutStanding},
+				{ObjectID: "o", VersionLabel: "v2", EffectiveStartsAt: catBaseAt, VersionStanding: retiredStanding},
+				{ObjectID: "o", VersionLabel: "v3", EffectiveStartsAt: catBaseAt, VersionStanding: plainStanding},
+			}})},
+		{"信用政策", "/commercial-policies?kind=CREDIT_POLICY", "policies", commercialhttp.NewQueryCommercialPoliciesEndpoint(intake,
+			&policyReaderDouble{tenant: tenant, credits: []ports.CreditPolicyRow{
+				{ObjectID: "o", VersionLabel: "v1", EffectiveStartsAt: catBaseAt, VersionStanding: cutStanding},
+				{ObjectID: "o", VersionLabel: "v2", EffectiveStartsAt: catBaseAt, VersionStanding: retiredStanding},
+				{ObjectID: "o", VersionLabel: "v3", EffectiveStartsAt: catBaseAt, VersionStanding: plainStanding},
+			}})},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -78,6 +104,14 @@ func TestFiveCatalogueEndpointsEchoTheVersionClosure(t *testing.T) {
 				t.Fatalf("%s = %v", tc.listKey, rows)
 			}
 			cut, retired, plain := rows[0].(map[string]any), rows[1].(map[string]any), rows[2].(map[string]any)
+			// 接单规则包的正文自己也有适用范围，占着 scope；版本的那一个另起一键，收尾按它点名。
+			scope := plain["scope"]
+			if own, has := plain["versionScope"]; has && scope == "body" {
+				scope = own
+			}
+			if scope != "s" || plain["status"] != "EFFECTIVE" {
+				t.Fatalf("行上的范围与状态 = %v", plain)
+			}
 			if cut["selectionEndsAt"] == nil || cut["successorVersion"] != nil || cut["retiredAt"] != nil {
 				t.Fatalf("截止的行 = %v", cut)
 			}

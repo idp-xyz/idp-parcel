@@ -8,7 +8,7 @@ import { trackDrag } from './use-supply-drag';
 import { PageSelectAllCheckbox } from '../../templates/selection-checkbox';
 import type { PageSelectionState } from '../../templates/list-selection';
 import type { Column } from './party-tree-columns';
-import { CopyText, Logo, Two, under } from './party-workspace-parts';
+import { CopyText, Guides, Logo, Two, under } from './party-workspace-parts';
 import {
   companyOf,
   dayText,
@@ -227,18 +227,6 @@ function toneFor(row: Row, drag: PartyDrag, book: Book): string | undefined {
   const { over } = drag.view;
   const same = over?.companyId === row.companyId && (!over.role || over.role === row.role);
   return verdict.tone + (same ? ' over' : '');
-}
-
-function Guides({ row }: { row: Row }) {
-  if (row.level === 0) return null;
-  return (
-    <>
-      {row.guides.map((on, i) => (
-        <span key={i} aria-hidden className={'sw-guide' + (on ? ' sw-guide-line' : '')} />
-      ))}
-      <span aria-hidden className={'sw-guide ' + (row.last ? 'sw-guide-end' : 'sw-guide-tee')} />
-    </>
-  );
 }
 
 function liftOf(row: Row, book: Book) {

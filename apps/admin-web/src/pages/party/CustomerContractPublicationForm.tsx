@@ -1,3 +1,4 @@
+import { MasterCodeField } from '../document-numbering/MasterCodeField';
 import { SystemVersionField } from './SystemVersionField';
 import { useState, type ReactNode } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
@@ -145,13 +146,8 @@ function ShellFields({
     <section className="flex flex-col gap-2">
       <h3 className={sectionTitle}>版本信息</h3>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="合同编号 *" path="objectId" problems={form.problems}>
-          <Input
-            value={draft.objectId}
-            readOnly={form.locked}
-            className="font-mono type-value"
-            onChange={(event) => patch({ objectId: event.target.value })}
-          />
+        <Field label="合同编号 *" path="objectId" problems={form.problems} as="div">
+          <MasterCodeField kind="CUSTOMER_CONTRACT" label="合同编号" value={draft.objectId} disabled={form.locked} onChange={(objectId) => patch({ objectId })} />
         </Field>
         <SystemVersionField />
         {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}

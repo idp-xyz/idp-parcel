@@ -1,3 +1,4 @@
+import { MasterCodeField } from '../document-numbering/MasterCodeField';
 import { SystemVersionField } from './SystemVersionField';
 import { useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
@@ -109,13 +110,8 @@ export function PreAcceptanceFinancialControlPolicyPublicationForm({
               本身。策略正文没有自己的范围与区间：它只说控制怎么做，用在哪个费用范围由客户合同按范围指定。
             </p>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="策略编号 *" path="objectId" problems={problems}>
-                <Input
-                  value={draft.objectId}
-                  disabled={locked}
-                  className="font-mono type-value"
-                  onChange={(event) => patch({ objectId: event.target.value })}
-                />
+              <Field label="策略编号 *" path="objectId" problems={problems} as="div">
+                <MasterCodeField kind="PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY" label="策略编号" value={draft.objectId} disabled={locked} onChange={(objectId) => patch({ objectId })} />
               </Field>
               <SystemVersionField />
               {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}

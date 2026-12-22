@@ -46,7 +46,7 @@ test('带正文的行逐键上列：正文「已登记」，协议区间带结�
   equal(full.values.identity, 'agreement-1@v1');
   equal(full.values.scope, 'scope-1');
   equal(full.values.status, '已生效');
-  equal(full.values.effective, '2026-01-01 00:00:00 UTC → 持续有效');
+  equal(full.values.effective, '2026-01-01 起，长期有效');
   equal(full.values.publishedAt, '2026-01-01 00:00:00 UTC');
   equal(full.values.contentRegistered, '已登记');
   equal(full.values.signingEvidence, '已登记');
@@ -55,7 +55,7 @@ test('带正文的行逐键上列：正文「已登记」，协议区间带结�
   equal(full.values.purchasePlan, 'plan-buy-1（随价卡调价）');
   equal(full.values.chargeConditions, '没写：不会自动计成本');
   equal(full.values.agreementScope, 'scope-procurement');
-  equal(full.values.agreementEffective, '2026-01-01 00:00:00 UTC → 2026-01-02 00:00:00 UTC');
+  equal(full.values.agreementEffective, '2026-01-01 至 2026-01-01（含）');
   equal(full.values.registeredAt, '2026-01-01 01:00:00 UTC');
 });
 
@@ -97,7 +97,7 @@ test('协议区间不带结束是合法声明，按「持续有效」显示而�
   });
 
   equal(open.values.contentRegistered, '已登记');
-  equal(open.values.agreementEffective, '2026-01-01 00:00:00 UTC → 持续有效');
+  equal(open.values.agreementEffective, '2026-01-01 起，长期有效');
 });
 
 // 票 party-commercial-uiux/07：供应商与责任法人交引用原值给页面画带名称的链接；只有壳的行没有这两项。

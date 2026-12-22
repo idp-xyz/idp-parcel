@@ -169,7 +169,7 @@ var SupplierAgreementPages = versionShellPages("commercial-supplier-agreements")
 // 类型是开放引用，不设筛选维。
 
 // policyContentPages 是策略目录里自带版本与生效区间的正文册共用的声明形状：缺省按 at 倒序，另可按对象号排；行标识是对象
-// 与版本（各表的 object_kind 由 CHECK 钉成一格，主键去掉租户与类别即是）。
+// 与版本（各表的 object_kind 由 CHECK 钉成一格，主键去掉租户与类别即是）；status 取所属版本此刻的状态，词表同版本壳各册。
 func policyContentPages(kind, at string, filters ...cataloguepage.FilterDimension) *cataloguepage.Catalogue {
 	return cataloguepage.MustCatalogue(cataloguepage.Spec{
 		Name: "commercial-policies/" + kind,
@@ -179,7 +179,7 @@ func policyContentPages(kind, at string, filters ...cataloguepage.FilterDimensio
 		},
 		DefaultSort: cataloguepage.Sort{Field: at, Descending: true},
 		Identity:    []cataloguepage.ValueKind{cataloguepage.Text, cataloguepage.Text},
-		Filters:     filters,
+		Filters:     append([]cataloguepage.FilterDimension{{Name: "status", Vocabulary: versionStatuses}}, filters...),
 		Selectors:   []string{"kind"},
 	})
 }

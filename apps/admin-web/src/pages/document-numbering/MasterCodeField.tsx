@@ -42,7 +42,7 @@ export function useMasterCode(kind: MasterKind | null) {
     setError(answer.kind === 'outcome' ? masterIssue(answer.body) || '取号失败。' : '未能确认取号结果，请重试。');
     return '';
   }
-  return { rule, preview, reserved, issue, reload, take, releaseIntent, pending: pending && !rules && !error,
+  return { rule, unruled: rules !== undefined && !rule, preview, reserved, issue, reload, take, releaseIntent, pending: pending && !rules && !error,
     partyManual: rules?.find(r => r.kind === 'BUSINESS_PARTY')?.allowManual };
 }
 
@@ -81,9 +81,10 @@ export function MasterCodeField({ kind, id, label, value, disabled, onChange }: 
       <div className="flex items-center gap-2">
         <Input id={id} aria-label={label} className="min-w-0 flex-1 font-mono type-value"
           value={value} disabled={disabled || busy}
-          placeholder={code.rule?.allowManual ? '手填编码或自动取号' : '已有编码或自动取号'}
+          placeholder={code.unruled ? undefined : code.rule?.allowManual ? '手填编码或自动取号' : '已有编码或自动取号'}
           onChange={event => onChange(event.target.value)} />
-        {!value && <Button type="button" size="sm" variant="outline" disabled={busy || disabled || !code.preview}
+        {/* 服务端还没有这一类的编码规则，就只能自己填。 */}
+        {!value && !code.unruled && <Button type="button" size="sm" variant="outline" disabled={busy || disabled || !code.preview}
           onClick={allocate}>{busy ? '取号中…' : '自动取号'}</Button>}
       </div>
       <CodeIssue code={code} />

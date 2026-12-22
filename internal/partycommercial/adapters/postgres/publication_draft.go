@@ -114,7 +114,7 @@ func (repository *PublicationDrafts) SubmitDraft(
 	case err == nil:
 		return ports.PublicationDraftRevised, nil
 	case !errors.Is(err, pgx.ErrNoRows):
-		return ports.PublicationDraftSubmitOutcomeInvalid, fmt.Errorf("submit publication draft: %w", err)
+		return ports.PublicationDraftSubmitOutcomeInvalid, fmt.Errorf("submit publication draft: %w", masterCodeRefusal(err))
 	}
 
 	// 零行命中：库上有这一版、且要么同一次录入要么已不在`待批准`。读回判哪一格。

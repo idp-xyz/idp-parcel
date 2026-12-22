@@ -270,7 +270,7 @@ func (catalogue *OperationsCatalogue) FindServiceProduct(
 // 连接后的 NULL 来判。
 //
 // ListAcceptanceRulePackages 与 FindAcceptanceRulePackage 都经它（ADR-0361）：列表在上面取页，读回在上面多两格键过滤。
-const acceptanceRulePackageListed = `WITH listed AS (
+var acceptanceRulePackageListed = `WITH listed AS (
         SELECT parent.object_id, parent.version_label,
                parent.service_product_id, COALESCE(parent.contract_id, '') AS contract_id, parent.legal_entity_ref,
                parent.scope_ref, parent.effective_starts_at, parent.effective_ends_at,
@@ -318,8 +318,10 @@ const acceptanceRulePackageListed = `WITH listed AS (
                  WHERE final.tenant_id     = parent.tenant_id
                    AND final.object_kind   = parent.object_kind
                    AND final.object_id     = parent.object_id
-                   AND final.version_label = parent.version_label) AS final_rules
+                   AND final.version_label = parent.version_label) AS final_rules,
+               ` + versionStandingColumns + `
           FROM party_commercial.acceptance_rule_package AS parent
+          ` + versionStandingJoins("parent") + `
           LEFT JOIN party_commercial.intake_qualification_content AS intake
                  ON intake.tenant_id     = parent.tenant_id
                 AND intake.object_kind   = parent.object_kind
@@ -341,7 +343,8 @@ var acceptanceRulePackageRead = catalogueRead[ports.AcceptanceRulePackageRow]{
 	listed: acceptanceRulePackageListed,
 	selection: `object_id, version_label, service_product_id, contract_id, legal_entity_ref,
 		        scope_ref, effective_starts_at, effective_ends_at, declared_at, rules,
-		        intake_declared, intake_sources, intake_refs, finals_declared, final_rules`,
+		        intake_declared, intake_sources, intake_refs, finals_declared, final_rules,
+		        ` + versionStandingSelection,
 	scan: scanAcceptanceRulePackage,
 	position: func(row ports.AcceptanceRulePackageRow, sortField string) cataloguepage.Position {
 		return policyContentPosition(sortField, row.ObjectID, row.VersionLabel, row.DeclaredAt)
@@ -350,15 +353,16 @@ var acceptanceRulePackageRead = catalogueRead[ports.AcceptanceRulePackageRow]{
 
 func scanAcceptanceRulePackage(rows pgx.Rows) (ports.AcceptanceRulePackageRow, error) {
 	var row ports.AcceptanceRulePackageRow
+	var standing versionStandingScan
 	var endsAt *time.Time
 	var rulesJSON, sourcesJSON, refsJSON, finalsJSON []byte
-	if err := rows.Scan(
+	if err := rows.Scan(append([]any{
 		&row.ObjectID, &row.VersionLabel,
 		&row.ServiceProduct, &row.Contract, &row.LegalEntity,
 		&row.Scope, &row.EffectiveStartsAt, &endsAt, &row.DeclaredAt, &rulesJSON,
 		&row.HasIntakeQualification, &sourcesJSON, &refsJSON,
 		&row.HasFinalRules, &finalsJSON,
-	); err != nil {
+	}, standing.targets()...)...); err != nil {
 		return row, err
 	}
 	if endsAt != nil {
@@ -366,6 +370,9 @@ func scanAcceptanceRulePackage(rows pgx.Rows) (ports.AcceptanceRulePackageRow, e
 		row.HasEffectiveEnd = true
 	}
 	var err error
+	if row.VersionStanding, err = standing.standing(); err != nil {
+		return row, err
+	}
 	if row.Rules, err = assembledRuleRowsFromJSON(rulesJSON); err != nil {
 		return row, err
 	}
@@ -410,14 +417,20 @@ func policyContentPosition(sortField, objectID, version string, at time.Time) ca
 	return cataloguepage.Position{Value: value, Identity: []string{objectID, version}}
 }
 
-// policyContentColumns 是策略目录里自带版本与生效区间的正文册共用的落列：at 是本册缺省序那一维落的列，keyword 是 q 覆盖的列。
+// policyContentColumns 是策略目录里自带版本与生效区间的正文册共用的落列：at 是本册缺省序那一维落的列，keyword 是 q 覆盖的列；
+// status 落在所属版本的 status_code 上，与版本壳各册同一处换算。
 func policyContentColumns(at, atColumn string, filters map[string]string, keyword ...string) cataloguepage.Columns {
-	return cataloguepage.Columns{
+	columns := cataloguepage.Columns{
 		Sorts:    map[string]string{at: atColumn, "objectId": "object_id"},
 		Identity: []string{"object_id", "version_label"},
-		Filters:  filters,
+		Filters:  map[string]string{"status": "status_code"},
+		Codes:    map[string]func(string) (int64, error){"status": cataloguepage.Code[domain.CommercialVersionStatus]},
 		Keyword:  keyword,
 	}
+	for name, column := range filters {
+		columns.Filters[name] = column
+	}
+	return columns
 }
 
 func stringsFromJSON(raw []byte) ([]string, error) {
@@ -538,8 +551,10 @@ var pricePolicyRead = catalogueRead[ports.PricePolicyRow]{
                price.effective_starts_at, price.effective_ends_at, price.registered_at,
                caliber.tax_disposition, caliber.tax_classification_ref, caliber.volumetric_factor_ref,
                caliber.fx_quote_type_ref, caliber.fx_as_of_semantics_ref, caliber.fx_as_of_policy_version,
-               caliber.registered_at AS caliber_registered_at
+               caliber.registered_at AS caliber_registered_at,
+               ` + versionStandingColumns + `
           FROM party_commercial.commercial_price_policy AS price
+          ` + versionStandingJoins("price") + `
           LEFT JOIN party_commercial.price_policy_caliber AS caliber
                  ON caliber.tenant_id     = price.tenant_id
                 AND caliber.object_kind   = price.object_kind
@@ -550,7 +565,8 @@ var pricePolicyRead = catalogueRead[ports.PricePolicyRow]{
 	selection: `object_id, version_label, direction, plan_ref, plan_direction,
 		        binding_conversion, policy_scope_ref, effective_starts_at, effective_ends_at, registered_at,
 		        tax_disposition, tax_classification_ref, volumetric_factor_ref,
-		        fx_quote_type_ref, fx_as_of_semantics_ref, fx_as_of_policy_version, caliber_registered_at`,
+		        fx_quote_type_ref, fx_as_of_semantics_ref, fx_as_of_policy_version, caliber_registered_at,
+		        ` + versionStandingSelection,
 	scan: scanPricePolicy,
 	position: func(row ports.PricePolicyRow, sortField string) cataloguepage.Position {
 		return policyContentPosition(sortField, row.ObjectID, row.VersionLabel, row.RegisteredAt)
@@ -559,18 +575,23 @@ var pricePolicyRead = catalogueRead[ports.PricePolicyRow]{
 
 func scanPricePolicy(rows pgx.Rows) (ports.PricePolicyRow, error) {
 	var row ports.PricePolicyRow
+	var standing versionStandingScan
 	var endsAt *time.Time
 	var taxDisposition, taxClassification, volumetricFactor *string
 	var fxQuoteType, fxAsOfSemantics, fxAsOfPolicyVersion *string
 	var caliberRegisteredAt *time.Time
-	if err := rows.Scan(
+	if err := rows.Scan(append([]any{
 		&row.ObjectID, &row.VersionLabel, &row.Direction, &row.PlanRef, &row.PlanDirection,
 		&row.BindingConversion, &row.PolicyScope,
 		&row.EffectiveStartsAt, &endsAt, &row.RegisteredAt,
 		&taxDisposition, &taxClassification, &volumetricFactor,
 		&fxQuoteType, &fxAsOfSemantics, &fxAsOfPolicyVersion,
 		&caliberRegisteredAt,
-	); err != nil {
+	}, standing.targets()...)...); err != nil {
+		return row, err
+	}
+	var err error
+	if row.VersionStanding, err = standing.standing(); err != nil {
 		return row, err
 	}
 	if endsAt != nil {
@@ -617,7 +638,7 @@ func (catalogue *OperationsCatalogue) FindPricePolicy(
 	return pricePolicyRead.find(ctx, catalogue.db, "find price policy", keyOf(objectID, version), tenant.String())
 }
 
-// settlementPolicyRead 上列结算政策册:方式与六维适用范围平铺(ADR-0044)。
+// settlementPolicyRead 上列结算政策册:方式与六维适用范围平铺(ADR-0044)，范围、状态与收尾从所属版本带出。
 //
 // method 在库上存的就是领域的词(0011 的 CHECK 与 domain.SettlementMethod 同一组),筛选按原词比;q 覆盖对象、版本与
 // 适用范围里的法人、对手方、合同与费用范围引用。ListSettlementPolicies 与 FindSettlementPolicy 都经它（ADR-0361）：
@@ -627,23 +648,31 @@ var settlementPolicyRead = catalogueRead[ports.SettlementPolicyRow]{
 		map[string]string{"method": "method"},
 		"object_id", "version_label", "legal_entity_ref", "counterparty_ref", "contract_label", "charge_scope_ref")),
 	listed: `WITH listed AS (
-        SELECT object_id, version_label, method, legal_entity_ref, counterparty_ref,
-               contract_label, charge_scope_ref, currency_code,
-               effective_starts_at, effective_ends_at, registered_at
-          FROM party_commercial.commercial_settlement_policy
-         WHERE tenant_id = $1
+        SELECT policy.object_id, policy.version_label, policy.method, policy.legal_entity_ref, policy.counterparty_ref,
+               policy.contract_label, policy.charge_scope_ref, policy.currency_code,
+               policy.effective_starts_at, policy.effective_ends_at, policy.registered_at,
+               ` + versionStandingColumns + `
+          FROM party_commercial.commercial_settlement_policy AS policy
+          ` + versionStandingJoins("policy") + `
+         WHERE policy.tenant_id = $1
      )`,
 	selection: `object_id, version_label, method, legal_entity_ref, counterparty_ref,
 		        contract_label, charge_scope_ref, currency_code,
-		        effective_starts_at, effective_ends_at, registered_at`,
+		        effective_starts_at, effective_ends_at, registered_at,
+		        ` + versionStandingSelection,
 	scan: func(rows pgx.Rows) (ports.SettlementPolicyRow, error) {
 		var row ports.SettlementPolicyRow
+		var standing versionStandingScan
 		var endsAt *time.Time
-		if err := rows.Scan(
+		if err := rows.Scan(append([]any{
 			&row.ObjectID, &row.VersionLabel, &row.Method, &row.LegalEntity, &row.Counterparty,
 			&row.ContractLabel, &row.ChargeScope, &row.Currency,
 			&row.EffectiveStartsAt, &endsAt, &row.RegisteredAt,
-		); err != nil {
+		}, standing.targets()...)...); err != nil {
+			return row, err
+		}
+		var err error
+		if row.VersionStanding, err = standing.standing(); err != nil {
 			return row, err
 		}
 		if endsAt != nil {
@@ -1139,6 +1168,43 @@ func (closure *catalogueClosureScan) echo() (cutAt time.Time, hasCut bool, retir
 		retiredAt, successor = *closure.retiredAt, *closure.successor
 	}
 	return cutAt, hasCut, retiredAt, successor
+}
+
+// versionStandingColumns 与 versionStandingJoins 配对，给以正文为行的四册带上所属版本的范围、此刻的状态与收尾回显（见
+// ports.VersionStanding）。正文行的外键就指着这一行版本，内连接不会让正文少一行；alias 是正文行在外层查询里的别名。
+var versionStandingColumns = `version.scope_ref AS version_scope_ref, ` + versionStatusCode + ` AS status_code,
+               ` + catalogueClosureColumns
+
+func versionStandingJoins(alias string) string {
+	return `JOIN party_commercial.commercial_version AS version
+	         ON version.tenant_id     = ` + alias + `.tenant_id
+	        AND version.object_kind   = ` + alias + `.object_kind
+	        AND version.object_id     = ` + alias + `.object_id
+	        AND version.version_label = ` + alias + `.version_label
+	      ` + versionClosureJoins("version")
+}
+
+// versionStandingSelection 是 versionStandingColumns 在 listed 里导出的那几列，顺序即 versionStandingScan.targets 的顺序。
+const versionStandingSelection = `version_scope_ref, status_code, corrected_ends_at, successor_label, retired_at`
+
+type versionStandingScan struct {
+	scope   string
+	status  int16
+	closure catalogueClosureScan
+}
+
+func (scan *versionStandingScan) targets() []any {
+	return append([]any{&scan.scope, &scan.status}, scan.closure.targets()...)
+}
+
+func (scan *versionStandingScan) standing() (ports.VersionStanding, error) {
+	standing := ports.VersionStanding{VersionScope: scan.scope}
+	var err error
+	if standing.Status, err = versionStatusWord(scan.status); err != nil {
+		return standing, err
+	}
+	standing.SelectionEndsAt, standing.HasSelectionCut, standing.RetiredAt, standing.Successor = scan.closure.echo()
+	return standing, nil
 }
 
 // versionStatusWord 把 versionStatusCode 导出的那一列译成目录上的词。

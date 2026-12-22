@@ -1,3 +1,4 @@
+import { MasterCodeField } from '../document-numbering/MasterCodeField';
 import { SystemVersionField } from './SystemVersionField';
 import { useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
@@ -172,7 +173,9 @@ function PricePolicyFields({
         </p>
         <Problems lines={problems['kind']} />
         <div className="grid grid-cols-2 gap-3">
-          {text('objectId', '价格政策编号 *', 'objectId')}
+          <Field label="价格政策编号 *" path="objectId" problems={problems} as="div">
+            <MasterCodeField kind="PRICE_RULE" label="价格政策编号" value={draft.objectId} disabled={locked} onChange={(objectId) => patch({ objectId })} />
+          </Field>
           <SystemVersionField />
           <div className="col-span-2">
             <ScopePicker

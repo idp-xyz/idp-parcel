@@ -249,7 +249,7 @@ export function SearchableSelect({
       searchPlaceholder="搜索名称或标识"
       emptyText="没有匹配的候选"
       disabled={disabled}
-      triggerClassName="type-value"
+      triggerClassName="h-[33px] type-value"
     />
   );
   // 上游的搜索选单不收读屏名，给了名字就包一层组来带。

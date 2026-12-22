@@ -424,6 +424,15 @@ func (result PublishCommercialAuthorityResult) RefusalCause() error {
 	return result.refusalCause
 }
 
+// PublicationRefusedByMasterCode 同 SubmissionRefusedByMasterCode，答的是直接发布那一口。
+func PublicationRefusedByMasterCode(err error) (PublishCommercialAuthorityResult, bool) {
+	var refused *ports.MasterCodeRefusedError
+	if !errors.As(err, &refused) {
+		return PublishCommercialAuthorityResult{}, false
+	}
+	return PublishCommercialAuthorityResult{outcome: CommercialPublicationNotAccepted, refusalCause: refused}, true
+}
+
 // DigestReconciliation 交回对账门比过的两个串：声明的与算出的。只在`未受理`且确实比过时 ok——
 // 正文折不成文档时没有算出的串，ok 为假，成因在 RefusalCause。
 func (result PublishCommercialAuthorityResult) DigestReconciliation() (declared, computed string, ok bool) {

@@ -19,8 +19,8 @@ const everyKey = async () => {
 const everyContact = () => readWholeRegister((after) => listBusinessPartyContacts({ pageSize: 200 }, after), (b) => b.parties);
 
 /** 断线时留着上一回读到的，另说一声是旧的；没有授权照实答。 */
-function useKept<T>(load: () => Promise<ApiResult<T>>, key: AnswerKey = loaderKey(partyAnswersDomain, load)) {
-  const query = useAnswer(key, load, { fresh: true });
+export function useKept<T>(load: () => Promise<ApiResult<T>>, { key = loaderKey(partyAnswersDomain, load), enabled = true }: { key?: AnswerKey; enabled?: boolean } = {}) {
+  const query = useAnswer(key, load, { fresh: true, enabled });
   const last = useRef(query.answer);
   const broken = query.answer?.kind === 'transport' || query.answer?.kind === 'noAnswer';
   const stale = broken && last.current?.kind === 'outcome';
@@ -29,7 +29,8 @@ function useKept<T>(load: () => Promise<ApiResult<T>>, key: AnswerKey = loaderKe
   return { answer, stale, query, body: answer?.kind === 'outcome' ? answer.body : null };
 }
 
-export function useParties() {
+/** `customers` 只读得出客户办到哪一步的那几册：供应商那边和联系人不读，相关的几格是空的。 */
+export function useParties(only: 'everyone' | 'customers' = 'everyone') {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 60000);
@@ -37,19 +38,20 @@ export function useParties() {
   }, []);
   // 证照快到期、已过期按操作者这边的日历算，读口要收起止日期；过了零点换一把键，重读一次。
   const dates = validityWindow(new Date(now));
-  const parties = useKept(() => everyParty(dates), [partyAnswersDomain, 'directory', dates]);
+  const parties = useKept(() => everyParty(dates), { key: [partyAnswersDomain, 'directory', dates] });
   const relations = useKept(everyRelationship);
   const entities = useKept(everyLegalEntity);
   const accounts = useKept(everyAccount);
   const contracts = useKept(everyContract);
   const keys = useKept(everyKey);
-  const agreements = useKept(everySupplierAgreement);
-  const uses = useKept(everyChannelAccountUse);
-  const contacts = useKept(everyContact);
+  const enabled = only === 'everyone';
+  const agreements = useKept(everySupplierAgreement, { enabled });
+  const uses = useKept(everyChannelAccountUse, { enabled });
+  const contacts = useKept(everyContact, { enabled });
   const required = [parties, relations, entities];
   /** 说得出办到哪一步的那几册；通讯录没读到不影响它们，另说。 */
-  const steps = [accounts, contracts, keys, agreements, uses];
-  const others = [...steps, contacts];
+  const steps = enabled ? [accounts, contracts, keys, agreements, uses] : [accounts, contracts, keys];
+  const others = enabled ? [...steps, contacts] : steps;
   const settled = others.every((q) => q.answer !== null);
   // 写口答完会让这几册一起重读，先后到的几份答复各算一遍会让页面跳几下：读的途中先用上一份。
   const reading = [...required, ...others].some((q) => q.query.fetching);

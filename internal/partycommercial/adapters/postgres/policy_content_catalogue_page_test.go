@@ -54,6 +54,8 @@ func contentCatalogueCases(t *testing.T, catalogue *adapter.OperationsCatalogue,
 				{"sort=objectId", "SYN-RULES-A/v1,SYN-RULES-B/v1,SYN-RULES-C/v1"},
 				{"sort=-objectId&q=SYN-LE-1", "SYN-RULES-C/v1,SYN-RULES-A/v1"},
 				{"q=scope-1&sort=objectId", "SYN-RULES-A/v1,SYN-RULES-B/v1,SYN-RULES-C/v1"},
+				{"status=EFFECTIVE&q=SYN-LE-1", "SYN-RULES-C/v1,SYN-RULES-A/v1"},
+				{"status=RETIRED&status=EXPIRED", ""},
 				{"q=%25", ""},
 			},
 		},
@@ -102,6 +104,8 @@ func contentCatalogueCases(t *testing.T, catalogue *adapter.OperationsCatalogue,
 				{"q=syn-plan-buy", "SYN-PRICE-B/v1"},
 				{"sort=objectId&direction=SELL&direction=BUY", "SYN-PRICE-A/v1,SYN-PRICE-B/v1"},
 				{"q=SCOPE-1&direction=INTERNAL", "SYN-PRICE-C/v1"},
+				{"status=EFFECTIVE&direction=SELL", "SYN-PRICE-A/v1"},
+				{"status=RETIRED&status=EXPIRED", ""},
 				{"q=%25", ""},
 			},
 		},
@@ -126,6 +130,8 @@ func contentCatalogueCases(t *testing.T, catalogue *adapter.OperationsCatalogue,
 				{"q=SYN-CHARGE-FREIGHT&method=TERMS", "SYN-SETTLEMENT-B/v1"},
 				{"q=SYN-CONTRACT-1/v1&sort=objectId", "SYN-SETTLEMENT-A/v1,SYN-SETTLEMENT-B/v1,SYN-SETTLEMENT-C/v1"},
 				{"sort=-objectId&method=TERMS", "SYN-SETTLEMENT-C/v1,SYN-SETTLEMENT-B/v1"},
+				{"status=EFFECTIVE&method=PREPAID", "SYN-SETTLEMENT-A/v1"},
+				{"status=RETIRED&status=EXPIRED", ""},
 				{"q=%25", ""},
 			},
 		},
@@ -148,6 +154,8 @@ func contentCatalogueCases(t *testing.T, catalogue *adapter.OperationsCatalogue,
 				{"q=SYN-LE-2", "SYN-CREDIT-B/v1"},
 				{"sort=objectId&q=SYN-CHARGE-EXPRESS", "SYN-CREDIT-A/v1,SYN-CREDIT-C/v1"},
 				{"sort=-objectId", "SYN-CREDIT-C/v1,SYN-CREDIT-B/v1,SYN-CREDIT-A/v1"},
+				{"status=EFFECTIVE&q=SYN-LE-2", "SYN-CREDIT-B/v1"},
+				{"status=RETIRED&status=EXPIRED", ""},
 				{"q=%25", ""},
 			},
 		},
@@ -194,7 +202,12 @@ func policyContentOwner(t *testing.T, fixture cutFixture, kind domain.Commercial
 
 func saveRulePackageBody(t *testing.T, fixture cutFixture, objectID, product, contract, legalEntity string) {
 	t.Helper()
-	owner := policyContentOwner(t, fixture, domain.AcceptanceRulePackageObject, objectID)
+	saveRulePackageBodyOn(t, fixture, policyContentOwner(t, fixture, domain.AcceptanceRulePackageObject, objectID), product, contract, legalEntity)
+}
+
+// 各 save…BodyOn 给一版已入册的版本登正文，区间与范围取这一版自己的。
+func saveRulePackageBodyOn(t *testing.T, fixture cutFixture, owner domain.CommercialVersion, product, contract, legalEntity string) {
+	t.Helper()
 	applicability, err := domain.NewRulePackageApplicability(
 		pcValue(t, domain.NewCommercialObjectID, product),
 		pcValue(t, domain.NewCommercialObjectID, contract),
@@ -236,7 +249,11 @@ func saveControlDeclaration(t *testing.T, fixture cutFixture, objectID, basis st
 // savePricePolicyBody 给 objectID 登一版价格政策，方案绑定与政策同向、不换算。
 func savePricePolicyBody(t *testing.T, fixture cutFixture, objectID string, direction domain.PriceDirection, plan string) {
 	t.Helper()
-	version := policyContentOwner(t, fixture, domain.PriceRuleObject, objectID)
+	savePricePolicyBodyOn(t, fixture, policyContentOwner(t, fixture, domain.PriceRuleObject, objectID), direction, plan)
+}
+
+func savePricePolicyBodyOn(t *testing.T, fixture cutFixture, version domain.CommercialVersion, direction domain.PriceDirection, plan string) {
+	t.Helper()
 	policy, err := domain.NewCommercialPricePolicy(version, direction, pcValue(t, domain.NewPricingPlanReference, plan),
 		direction, domain.PlanBindingConversionNone, version.Scope(), version.Effective())
 	if err != nil {
@@ -253,7 +270,17 @@ func saveSettlementPolicyBody(
 	counterparty, chargeScope string,
 ) {
 	t.Helper()
-	version := policyContentOwner(t, fixture, domain.SettlementPolicyObject, objectID)
+	saveSettlementPolicyBodyOn(t, fixture, policyContentOwner(t, fixture, domain.SettlementPolicyObject, objectID), method, counterparty, chargeScope)
+}
+
+func saveSettlementPolicyBodyOn(
+	t *testing.T,
+	fixture cutFixture,
+	version domain.CommercialVersion,
+	method domain.SettlementMethod,
+	counterparty, chargeScope string,
+) {
+	t.Helper()
 	applicability, err := domain.NewSettlementApplicability(
 		pcValue(t, domain.NewLegalEntityReference, "SYN-LE-1"),
 		pcValue(t, domain.NewCounterpartyReference, counterparty),
@@ -279,7 +306,17 @@ func saveCreditPolicyBody(
 	limit domain.CreditLimit,
 ) {
 	t.Helper()
-	version := policyContentOwner(t, fixture, domain.CreditPolicyObject, objectID)
+	saveCreditPolicyBodyOn(t, fixture, policyContentOwner(t, fixture, domain.CreditPolicyObject, objectID), legalEntity, level, chargeType, limit)
+}
+
+func saveCreditPolicyBodyOn(
+	t *testing.T,
+	fixture cutFixture,
+	version domain.CommercialVersion,
+	legalEntity, level, chargeType string,
+	limit domain.CreditLimit,
+) {
+	t.Helper()
 	policy, err := domain.NewCreditPolicy(version,
 		pcValue(t, domain.NewLegalEntityReference, legalEntity),
 		pcValue(t, domain.NewAuthorityLevel, level),

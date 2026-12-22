@@ -44,7 +44,6 @@ import {
 } from './pre-acceptance-financial-control-policy-form';
 import { pricePolicyFieldPaths, pricePolicyRenderedPaths } from './price-policy-form';
 import { emptyServiceProductDraft, serviceProductFieldPaths, serviceProductRenderedPaths } from './service-product-form';
-import { settlementPolicyFieldPaths, settlementPolicyRenderedPaths } from './settlement-policy-form';
 import { supplierAgreementFieldPaths, supplierAgreementRenderedPaths } from './supplier-agreement-form';
 
 // 本文件钉的是票 admin-write-faces/22 判据 3：每张发布表单交给 PublicationDraftFlow 的认领表（*FieldPaths）里的每一条路径，
@@ -162,9 +161,8 @@ test('pre-acceptance financial control policy：联合通过条件与每条控�
   );
 });
 
-test('credit / price / supplier agreement / settlement policy：认领表是常量，逐条都有处显', () => {
+test('credit / price / supplier agreement：认领表是常量，逐条都有处显', () => {
   assertEveryClaimedPathRendered('CREDIT_POLICY', creditPolicyFieldPaths, creditPolicyRenderedPaths);
   assertEveryClaimedPathRendered('PRICE_POLICY', pricePolicyFieldPaths, pricePolicyRenderedPaths);
   assertEveryClaimedPathRendered('SUPPLIER_AGREEMENT', supplierAgreementFieldPaths, supplierAgreementRenderedPaths);
-  assertEveryClaimedPathRendered('SETTLEMENT_POLICY', settlementPolicyFieldPaths, settlementPolicyRenderedPaths);
 });

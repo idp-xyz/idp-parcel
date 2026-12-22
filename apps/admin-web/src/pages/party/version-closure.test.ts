@@ -124,11 +124,11 @@ test('确认行：截止点取后继生效时点；退役说明为什么不是�
   const draft = { successor: 'v2', reference: 'R-1', correctedAt: '2026-10-26T08:30:00' };
   const cutLines = closureConfirmLines(target, v1, v2, 'cut', draft, 'Asia/Shanghai');
   equal(cutLines.some((line) => line.startsWith('截止点：')), true);
-  equal(cutLines.some((line) => line.includes('没有撤回截止的入口')), true);
+  equal(cutLines.some((line) => line.includes('撤不回来')), true);
   equal(cutLines.some((line) => line.includes('在途的运输委托')), false);
   const retireLines = closureConfirmLines(target, v1, v1Same, 'retirement', draft, 'Asia/Shanghai');
-  equal(retireLines.some((line) => line.includes('同一起点')), true);
-  equal(retireLines.some((line) => line.includes('退役时刻取提交这一刻')), true);
+  equal(retireLines.some((line) => line.includes('从同一刻开始')), true);
+  equal(retireLines.some((line) => line.includes('退役时刻就是提交这一刻')), true);
   const agreementLines = closureConfirmLines({ ...target, kind: 'SUPPLIER_AGREEMENT' }, v1, v2, 'cut', draft, 'Asia/Shanghai');
   equal(agreementLines.some((line) => line.includes('在途的运输委托')), true);
 });
@@ -151,7 +151,7 @@ test('答复：已截止、已退役、重放、未受理、没见过的答案�
     correctedEndsAt: '2026-06-01T00:00:00Z',
   });
   equal(cut.done, true);
-  equal(cut.text.startsWith('已截止：v1 此后的选用区间是'), true);
+  equal(cut.text.startsWith('已截止：v1 的有效期改成 2026-01-01'), true);
   const retired = closureAnswerOf('retirement', target, {
     outcome: 'REGISTERED',
     successorVersion: 'v1b',

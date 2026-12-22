@@ -509,6 +509,11 @@ type rulePackageBody struct {
 
 	FinalRulesDeclared bool            `json:"finalRulesDeclared"`
 	FinalRules         []finalRuleBody `json:"finalRules"`
+
+	// versionScope 是所属版本的适用范围，收尾按它点名；scope 是正文自己声明的那一个，两者可以不同。
+	VersionScope string `json:"versionScope"`
+	Status       string `json:"status"`
+	versionClosureBody
 }
 
 func rulePackageBodyOf(row ports.AcceptanceRulePackageRow) rulePackageBody {
@@ -529,6 +534,10 @@ func rulePackageBodyOf(row ports.AcceptanceRulePackageRow) rulePackageBody {
 
 		FinalRulesDeclared: row.HasFinalRules,
 		FinalRules:         make([]finalRuleBody, 0, len(row.FinalRules)),
+
+		VersionScope:       row.VersionScope,
+		Status:             row.Status,
+		versionClosureBody: closureBodyOf(row.HasSelectionCut, row.SelectionEndsAt, row.Successor, row.RetiredAt),
 	}
 	if row.HasEffectiveEnd {
 		body.EffectiveEndsAt = rfc3339(row.EffectiveEndsAt)
@@ -594,6 +603,10 @@ type pricePolicyBody struct {
 
 	CaliberDeclared bool                    `json:"caliberDeclared"`
 	Caliber         *pricePolicyCaliberBody `json:"caliber,omitempty"`
+
+	Scope  string `json:"scope"`
+	Status string `json:"status"`
+	versionClosureBody
 }
 
 type pricePolicyCaliberBody struct {
@@ -622,6 +635,10 @@ func pricePolicyBodyOf(row ports.PricePolicyRow) pricePolicyBody {
 		EffectiveStartsAt: rfc3339(row.EffectiveStartsAt),
 		RegisteredAt:      rfc3339(row.RegisteredAt),
 		CaliberDeclared:   row.HasCaliber,
+
+		Scope:              row.VersionScope,
+		Status:             row.Status,
+		versionClosureBody: closureBodyOf(row.HasSelectionCut, row.SelectionEndsAt, row.Successor, row.RetiredAt),
 	}
 	if row.HasEffectiveEnd {
 		body.EffectiveEndsAt = rfc3339(row.EffectiveEndsAt)
@@ -652,9 +669,12 @@ type settlementPolicyListResponse struct {
 	Page     cataloguepage.Page     `json:"page"`
 }
 
+// settlementPolicyBody 的 scope、status 与收尾回显取自所属版本：同一格上定过两版时，靠它们看得出还有没有两版一起参选。
 type settlementPolicyBody struct {
 	ObjectID          string `json:"objectId"`
 	Version           string `json:"version"`
+	Scope             string `json:"scope"`
+	Status            string `json:"status"`
 	Method            string `json:"method"`
 	LegalEntity       string `json:"legalEntity"`
 	Counterparty      string `json:"counterparty"`
@@ -664,12 +684,17 @@ type settlementPolicyBody struct {
 	EffectiveStartsAt string `json:"effectiveStartsAt"`
 	EffectiveEndsAt   string `json:"effectiveEndsAt,omitempty"`
 	RegisteredAt      string `json:"registeredAt"`
+	versionClosureBody
 }
 
 func settlementPolicyBodyOf(row ports.SettlementPolicyRow) settlementPolicyBody {
 	body := settlementPolicyBody{
+		versionClosureBody: closureBodyOf(row.HasSelectionCut, row.SelectionEndsAt, row.Successor, row.RetiredAt),
+
 		ObjectID:          row.ObjectID,
 		Version:           row.VersionLabel,
+		Scope:             row.VersionScope,
+		Status:            row.Status,
 		Method:            row.Method,
 		LegalEntity:       row.LegalEntity,
 		Counterparty:      row.Counterparty,
@@ -724,6 +749,10 @@ type creditPolicyBody struct {
 	EffectiveStartsAt     string `json:"effectiveStartsAt"`
 	EffectiveEndsAt       string `json:"effectiveEndsAt,omitempty"`
 	RegisteredAt          string `json:"registeredAt"`
+
+	Scope  string `json:"scope"`
+	Status string `json:"status"`
+	versionClosureBody
 }
 
 func creditPolicyBodyOf(row ports.CreditPolicyRow) creditPolicyBody {
@@ -735,6 +764,10 @@ func creditPolicyBodyOf(row ports.CreditPolicyRow) creditPolicyBody {
 		ChargeType:        row.ChargeType,
 		EffectiveStartsAt: rfc3339(row.EffectiveStartsAt),
 		RegisteredAt:      rfc3339(row.RegisteredAt),
+
+		Scope:              row.VersionScope,
+		Status:             row.Status,
+		versionClosureBody: closureBodyOf(row.HasSelectionCut, row.SelectionEndsAt, row.Successor, row.RetiredAt),
 	}
 	if row.HasAmount {
 		minor := row.LimitMinor

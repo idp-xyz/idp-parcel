@@ -9,9 +9,8 @@
 //   - 区间重叠：新版的生效区间与该对象一个在用或已计划生效的版本重叠。新版发布本身不收尾旧版，重叠不阻发布，但重叠的部分在
 //     旧版收尾（截止在新版生效时点，或同起点退役）之前，解析答「适用冲突」（PC CONTEXT、ADR-0233）。
 //
-// 重叠只对读面带状态的册判：状态是判「旧版已退役 / 到期 / 被替代」的唯一依据，没有状态的册（信用政策、结算政策、价格政策、接单
-// 规则包）读不出旧版是否已经收尾，报了就可能是错报，所以只列版本与查撞号。区间是哪一层的也要同层相比：带状态的册读面上的
-// 区间是版本壳的，表单里取壳的那一对。
+// 重叠只对读面带状态的行判：状态是判「旧版已退役 / 到期 / 被替代」的唯一依据，读不到状态就看不出旧版是否已经收尾，报了可能是
+// 错报，只列版本与查撞号。区间是哪一层的也要同层相比：带状态的册读面上的区间是版本壳的，表单里取壳的那一对。
 //
 // 纯函数，node:test 直接跑。
 
@@ -23,14 +22,14 @@ import type {
   SupplierAgreementListResponseBody,
 } from './api';
 import { commercialStatusLabels, labelOf } from './presentation';
-import { versionStanding } from './version-period';
+import { versionScopeOf, versionStanding } from './version-period';
 
 export interface KnownVersion {
   objectId: string;
   version: string;
-  /** 版本所在的适用范围；读面不带范围的册（信用、结算、价格政策）不给。收尾要求两版同范围，靠它判。 */
+  /** 版本所在的适用范围；读面不带时缺席。收尾要求两版同范围，靠它判。 */
   scope?: string;
-  /** 服务端的状态码（`EFFECTIVE` 等）；读面没有状态的册不给。 */
+  /** 服务端的状态码（`EFFECTIVE` 等）；读面不带时缺席。 */
   status?: string;
   effectiveStartsAt: string;
   effectiveEndsAt?: string;
@@ -132,7 +131,7 @@ export function versionHintLines(hint: VersionHint, objectId: string): HintLine[
   return lines;
 }
 
-// ——读口响应 → 已知版本。带状态的册给状态，没有状态的册（信用政策、结算政策、价格政策、接单规则包）不给，见文件头。
+// ——读口响应 → 已知版本。行上带状态的给状态，不带的不给，见文件头。
 
 export function contractKnownVersions(body: CustomerContractListResponseBody): KnownVersion[] {
   return body.contracts.map((row) => ({
@@ -180,8 +179,10 @@ export function policyKnownVersions(body: CommercialPolicyListResponseBody): Kno
       return body.policies.map((row) => ({
         objectId: row.objectId,
         version: row.version,
+        scope: versionScopeOf(row),
+        status: row.status === undefined ? undefined : versionStanding({ ...row, status: row.status }),
         effectiveStartsAt: row.effectiveStartsAt,
-        effectiveEndsAt: row.effectiveEndsAt,
+        effectiveEndsAt: row.selectionEndsAt ?? row.effectiveEndsAt,
       }));
     case 'AUTHORIZATION_RULE':
     case 'PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY':

@@ -373,7 +373,7 @@ func (repository *CommercialPublications) SaveVersion(
 		publishedAt.UTC(),
 	)
 	if err != nil {
-		return ports.PublicationSaveOutcomeInvalid, fmt.Errorf("save commercial version: %w", err)
+		return ports.PublicationSaveOutcomeInvalid, fmt.Errorf("save commercial version: %w", masterCodeRefusal(err))
 	}
 	if tag.RowsAffected() > 0 {
 		return ports.PublicationSaved, nil

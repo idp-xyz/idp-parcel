@@ -122,7 +122,10 @@ test('政策册响应按册判别：带状态的给状态，没有状态的不�
     ],
     page: firstPage,
   } satisfies CommercialPolicyListResponseBody;
-  deepEqual(policyKnownVersions(credit), [{ objectId: 'CP', version: 'v1', effectiveStartsAt: '2026-01-01T00:00:00Z', effectiveEndsAt: undefined }]);
+  const bare = policyKnownVersions(credit)[0];
+  deepEqual([bare.objectId, bare.version, bare.status, bare.scope, bare.effectiveEndsAt], ['CP', 'v1', undefined, undefined, undefined]);
+  const cut = policyKnownVersions({ ...credit, policies: [{ ...credit.policies[0], scope: 'S', status: 'EXPIRED', selectionEndsAt: '2026-06-01T00:00:00Z', successorVersion: 'v2' }] })[0];
+  deepEqual([cut.scope, cut.status, cut.effectiveEndsAt], ['S', 'CUT_OFF', '2026-06-01T00:00:00Z']);
   const authorization = {
     outcome: 'COMMERCIAL_POLICIES_LISTED',
     kind: 'AUTHORIZATION_RULE',

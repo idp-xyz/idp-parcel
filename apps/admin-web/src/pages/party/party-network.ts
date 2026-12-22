@@ -743,20 +743,26 @@ export function roleCounts(relations: readonly Relation[]): string {
   }).join(' · ');
 }
 
-export type TreeStep = { focus: string } | { toggle: Row } | null;
-export function treeStep(rows: readonly Row[], current: string | null, key: string, page: number): TreeStep {
+/** 树上的一行；`open` 是下面还有东西的那几行才有的。 */
+interface TreeLine {
+  key: string;
+  level: number;
+  open?: boolean;
+}
+export type TreeStep<R> = { focus: string } | { toggle: R } | null;
+export function treeStep<R extends TreeLine>(rows: readonly R[], current: string | null, key: string, page: number): TreeStep<R> {
   if (!rows.length) return null;
   const at = rows.findIndex((r) => r.key === current);
-  const to = (i: number): TreeStep => ({ focus: rows[Math.max(0, Math.min(rows.length - 1, i))].key });
+  const to = (i: number): TreeStep<R> => ({ focus: rows[Math.max(0, Math.min(rows.length - 1, i))].key });
   if (key === 'Home') return to(0);
   if (key === 'End') return to(rows.length - 1);
   if (at < 0) return key.startsWith('Arrow') || key.startsWith('Page') ? to(0) : null;
   const move = { ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page }[key];
   if (move) return to(at + move);
   const row = rows[at];
-  if (key === 'ArrowRight') return row.kind === 'group' && !row.open ? { toggle: row } : rows[at + 1]?.level > row.level ? to(at + 1) : null;
+  if (key === 'ArrowRight') return row.open === false ? { toggle: row } : rows[at + 1]?.level > row.level ? to(at + 1) : null;
   if (key === 'ArrowLeft') {
-    if (row.kind === 'group' && row.open) return { toggle: row };
+    if (row.open) return { toggle: row };
     for (let i = at - 1; i >= 0; i--) if (rows[i].level < row.level) return to(i);
   }
   return null;

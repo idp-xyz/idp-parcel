@@ -4,18 +4,19 @@
 // 谁、从什么时候起。这里从目录已取回的各行里，取同一对象同一范围的各版，按生效起点倒序列成一条历史，每版给一行：版本号、
 // 状态、原区间，以及被收尾的话说清怎么收的。纯函数，node:test 直接跑。
 //
-// 只用目录行上已有的字：读面带状态的册才有状态与收尾回显（截止点、让位后继、退役时刻），别的册（信用、结算、价格政策、
-// 接单规则包）只有区间，历史里就只列区间。原区间与收尾回显分开显示，收尾不改写原区间。
+// 只用目录行上已有的字：行上带状态才有状态与收尾回显（截止点、让位后继、退役时刻），不带的历史里只列区间。原区间与收尾回显
+// 分开显示，收尾不改写原区间。
 
-import { formatInstant, formatRange } from '../moment';
-import { versionStanding } from './version-period';
+import { formatInstant } from '../moment';
+import { periodWords, versionScopeOf, versionStanding } from './version-period';
 
 /** 一版在目录行上的几项；各册记录形状不同，由调用方投出来。 */
 export interface HistoryFacts {
   objectId: string;
   version: string;
   scope?: string;
-  /** 服务端状态码；读面没有状态的册不给。 */
+  versionScope?: string;
+  /** 服务端状态码；读面不带时缺席。 */
   status?: string;
   effectiveStartsAt: string;
   effectiveEndsAt?: string;
@@ -43,7 +44,7 @@ const versionOrder = new Intl.Collator('en', { numeric: true, sensitivity: 'base
 /** 同一对象同一范围的各版，新的在前：先比生效起点，起点相同再按版本号自然序。 */
 export function versionHistoryOf(all: readonly HistoryFacts[], of: HistoryFacts): HistoryEntry[] {
   return all
-    .filter((row) => row.objectId === of.objectId && (row.scope ?? '') === (of.scope ?? ''))
+    .filter((row) => row.objectId === of.objectId && (versionScopeOf(row) ?? '') === (versionScopeOf(of) ?? ''))
     .sort(
       (a, b) =>
         b.effectiveStartsAt.localeCompare(a.effectiveStartsAt) || versionOrder.compare(b.version, a.version),
@@ -51,7 +52,7 @@ export function versionHistoryOf(all: readonly HistoryFacts[], of: HistoryFacts)
     .map((row) => ({
       version: row.version,
       status: row.status === undefined ? undefined : versionStanding({ ...row, status: row.status }),
-      interval: formatRange(row.effectiveStartsAt, row.effectiveEndsAt),
+      interval: periodWords(row.effectiveStartsAt, row.effectiveEndsAt),
       closure: closureText(row),
     }));
 }

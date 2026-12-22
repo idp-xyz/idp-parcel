@@ -76,6 +76,21 @@ func TestConcurrentAndReplay(t *testing.T) {
 	}
 }
 
+// Covers: 登在册上的每一类都取得到号，取到的就是预告的那个。类别名长短不一，格式校验收不下的那一类要到取号时才露出来。
+func TestEveryMasterKindAssignsItsPreviewedCode(t *testing.T) {
+	book, _ := setup(t)
+	rules, err := book.Read(t.Context(), tenant)
+	if err != nil || len(rules) == 0 {
+		t.Fatalf("%d 类 %v", len(rules), err)
+	}
+	for _, rule := range rules {
+		req := mc.Request{Kind: rule.Kind, Revision: rule.Revision, RequestID: "SYN-every-" + rule.Kind}
+		if got, err := book.Service().Assign(t.Context(), tenant, actor, req); err != nil || got.Outcome != "ASSIGNED" || got.Code != rule.Next {
+			t.Errorf("%s = %+v %v, want %s", rule.Kind, got, err, rule.Next)
+		}
+	}
+}
+
 func TestMasterRulesAndExistingCodes(t *testing.T) {
 	book, pool := setup(t)
 	b := book.Service()
@@ -144,6 +159,8 @@ func TestMasterRulesAndExistingCodes(t *testing.T) {
 	}
 	assign("SUPPLIER_AGREEMENT", 0, "SA-000001")
 	assign("COMMERCIAL_SCOPE", 0, "SC-000001")
+	assign("CUSTOMER_CONTRACT", 0, "CC-000001")
+	assign("SETTLEMENT_POLICY", 0, "ST-000001")
 	assign("CUSTOMER", 0, "CUS-000043")
 	assign("SUPPLIER", 0, "SUP-000017")
 	assign("BUSINESS_PARTY", 1, "BP-000071")
@@ -153,7 +170,7 @@ func TestMasterRulesAndExistingCodes(t *testing.T) {
 		}
 	}
 	rules, err := b.Read(ctx, tenant)
-	if err != nil || len(rules) != 17 {
+	if err != nil || len(rules) != 25 {
 		t.Fatalf("%+v %v", rules, err)
 	}
 	for _, r := range rules {

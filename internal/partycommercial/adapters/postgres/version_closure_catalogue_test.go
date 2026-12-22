@@ -9,9 +9,10 @@ import (
 	"go.idp.xyz/idp-parcel/internal/partycommercial/application"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 )
 
-// closureCatalogueEcho 是五本目录行上与收尾有关的那几格，抹平五种行类型之后逐本同口径断言。
+// closureCatalogueEcho 是各本目录行上与收尾有关的那几格，抹平行类型之后逐本同口径断言。
 type closureCatalogueEcho struct {
 	label     string
 	status    string
@@ -23,59 +24,107 @@ type closureCatalogueEcho struct {
 	successor string
 }
 
-// Covers: `AT-PC-065` 在真库上的那一半——服务产品、客户合同、授权规则、接受前财务控制策略、客户服务规则五本目录
-// 与供应商协议同口径回显收尾（票 demo-chain-gaps/184，ADR-0233 决定五）：按后继截止后旧版回显截止点，截止点已过的状态为已到期、
-// 截止点还没到的照旧已生效；同起点退役后回显后继与退役时刻、状态为已退役；三种情形原区间都不被覆盖，没收尾的后继不带收尾。
-func TestFiveCommercialCataloguesEchoTheVersionClosure(t *testing.T) {
-	list := map[domain.CommercialObjectKind]func(context.Context, *adapter.OperationsCatalogue, domain.TenantID) ([]closureCatalogueEcho, error){
-		domain.ServiceProductObject: func(ctx context.Context, c *adapter.OperationsCatalogue, tenant domain.TenantID) ([]closureCatalogueEcho, error) {
-			rows, err := rowsOf(c.ListServiceProducts(ctx, tenant, 20, firstPage(t, ports.ServiceProductPages)))
+// Covers: `AT-PC-065` 在真库上的那一半——带版本的九本目录与供应商协议同口径回显收尾（ADR-0233 决定五）：按后继截止后旧版回显
+// 截止点，截止点已过的状态为已到期、截止点还没到的照旧已生效；同起点退役后回显后继与退役时刻、状态为已退役；三种情形原区间都
+// 不被覆盖，没收尾的后继不带收尾；status 筛出来的与行上显示的是同一格。以正文为行的四本另登正文，收尾仍只记在版本上。
+func TestCommercialCataloguesEchoTheVersionClosure(t *testing.T) {
+	books := map[domain.CommercialObjectKind]struct {
+		pages *cataloguepage.Catalogue
+		list  func(context.Context, *adapter.OperationsCatalogue, domain.TenantID, cataloguepage.Query) ([]closureCatalogueEcho, error)
+		body  func(*testing.T, cutFixture, domain.CommercialVersion)
+	}{
+		domain.ServiceProductObject: {pages: ports.ServiceProductPages, list: func(ctx context.Context, c *adapter.OperationsCatalogue, tenant domain.TenantID, query cataloguepage.Query) ([]closureCatalogueEcho, error) {
+			rows, err := rowsOf(c.ListServiceProducts(ctx, tenant, 20, query))
 			echoes := make([]closureCatalogueEcho, 0, len(rows))
 			for _, r := range rows {
 				echoes = append(echoes, closureCatalogueEcho{r.ObjectID + "/" + r.VersionLabel, r.Status, r.EffectiveEndsAt, r.HasEffectiveEnd,
 					r.SelectionEndsAt, r.HasSelectionCut, r.RetiredAt, r.Successor})
 			}
 			return echoes, err
-		},
-		domain.CustomerContractObject: func(ctx context.Context, c *adapter.OperationsCatalogue, tenant domain.TenantID) ([]closureCatalogueEcho, error) {
-			rows, err := rowsOf(c.ListCustomerContracts(ctx, tenant, 20, firstPage(t, ports.CustomerContractPages)))
+		}},
+		domain.CustomerContractObject: {pages: ports.CustomerContractPages, list: func(ctx context.Context, c *adapter.OperationsCatalogue, tenant domain.TenantID, query cataloguepage.Query) ([]closureCatalogueEcho, error) {
+			rows, err := rowsOf(c.ListCustomerContracts(ctx, tenant, 20, query))
 			echoes := make([]closureCatalogueEcho, 0, len(rows))
 			for _, r := range rows {
 				echoes = append(echoes, closureCatalogueEcho{r.ObjectID + "/" + r.VersionLabel, r.Status, r.EffectiveEndsAt, r.HasEffectiveEnd,
 					r.SelectionEndsAt, r.HasSelectionCut, r.RetiredAt, r.Successor})
 			}
 			return echoes, err
-		},
-		domain.AuthorizationRuleObject: func(ctx context.Context, c *adapter.OperationsCatalogue, tenant domain.TenantID) ([]closureCatalogueEcho, error) {
-			rows, err := rowsOf(c.ListAuthorizationRules(ctx, tenant, 20, firstPage(t, ports.AuthorizationRulePages)))
+		}},
+		domain.AuthorizationRuleObject: {pages: ports.AuthorizationRulePages, list: func(ctx context.Context, c *adapter.OperationsCatalogue, tenant domain.TenantID, query cataloguepage.Query) ([]closureCatalogueEcho, error) {
+			rows, err := rowsOf(c.ListAuthorizationRules(ctx, tenant, 20, query))
 			echoes := make([]closureCatalogueEcho, 0, len(rows))
 			for _, r := range rows {
 				echoes = append(echoes, closureCatalogueEcho{r.ObjectID + "/" + r.VersionLabel, r.Status, r.EffectiveEndsAt, r.HasEffectiveEnd,
 					r.SelectionEndsAt, r.HasSelectionCut, r.RetiredAt, r.Successor})
 			}
 			return echoes, err
-		},
-		domain.PreAcceptanceFinancialControlPolicyObject: func(ctx context.Context, c *adapter.OperationsCatalogue, tenant domain.TenantID) ([]closureCatalogueEcho, error) {
-			rows, err := rowsOf(c.ListPreAcceptanceFinancialControlPolicies(ctx, tenant, 20, firstPage(t, ports.PreAcceptanceFinancialControlPolicyPages)))
+		}},
+		domain.PreAcceptanceFinancialControlPolicyObject: {pages: ports.PreAcceptanceFinancialControlPolicyPages, list: func(ctx context.Context, c *adapter.OperationsCatalogue, tenant domain.TenantID, query cataloguepage.Query) ([]closureCatalogueEcho, error) {
+			rows, err := rowsOf(c.ListPreAcceptanceFinancialControlPolicies(ctx, tenant, 20, query))
 			echoes := make([]closureCatalogueEcho, 0, len(rows))
 			for _, r := range rows {
 				echoes = append(echoes, closureCatalogueEcho{r.ObjectID + "/" + r.VersionLabel, r.Status, r.EffectiveEndsAt, r.HasEffectiveEnd,
 					r.SelectionEndsAt, r.HasSelectionCut, r.RetiredAt, r.Successor})
 			}
 			return echoes, err
-		},
-		domain.CustomerServiceRuleObject: func(ctx context.Context, c *adapter.OperationsCatalogue, tenant domain.TenantID) ([]closureCatalogueEcho, error) {
-			rows, err := rowsOf(c.ListCustomerServiceRules(ctx, tenant, 20, firstPage(t, ports.CustomerServiceRulePages)))
+		}},
+		domain.CustomerServiceRuleObject: {pages: ports.CustomerServiceRulePages, list: func(ctx context.Context, c *adapter.OperationsCatalogue, tenant domain.TenantID, query cataloguepage.Query) ([]closureCatalogueEcho, error) {
+			rows, err := rowsOf(c.ListCustomerServiceRules(ctx, tenant, 20, query))
 			echoes := make([]closureCatalogueEcho, 0, len(rows))
 			for _, r := range rows {
 				echoes = append(echoes, closureCatalogueEcho{r.ObjectID + "/" + r.VersionLabel, r.Status, r.EffectiveEndsAt, r.HasEffectiveEnd,
 					r.SelectionEndsAt, r.HasSelectionCut, r.RetiredAt, r.Successor})
 			}
 			return echoes, err
-		},
+		}},
+		domain.AcceptanceRulePackageObject: {pages: ports.AcceptanceRulePackagePages, list: func(ctx context.Context, c *adapter.OperationsCatalogue, tenant domain.TenantID, query cataloguepage.Query) ([]closureCatalogueEcho, error) {
+			rows, err := rowsOf(c.ListAcceptanceRulePackages(ctx, tenant, 20, query))
+			echoes := make([]closureCatalogueEcho, 0, len(rows))
+			for _, r := range rows {
+				echoes = append(echoes, closureCatalogueEcho{r.ObjectID + "/" + r.VersionLabel, r.Status, r.EffectiveEndsAt, r.HasEffectiveEnd,
+					r.SelectionEndsAt, r.HasSelectionCut, r.RetiredAt, r.Successor})
+			}
+			return echoes, err
+		}, body: func(t *testing.T, fixture cutFixture, version domain.CommercialVersion) {
+			saveRulePackageBodyOn(t, fixture, version, "SYN-PRODUCT-1", "SYN-CONTRACT-1", "SYN-LE-1")
+		}},
+		domain.PriceRuleObject: {pages: ports.PricePolicyPages, list: func(ctx context.Context, c *adapter.OperationsCatalogue, tenant domain.TenantID, query cataloguepage.Query) ([]closureCatalogueEcho, error) {
+			rows, err := rowsOf(c.ListPricePolicies(ctx, tenant, 20, query))
+			echoes := make([]closureCatalogueEcho, 0, len(rows))
+			for _, r := range rows {
+				echoes = append(echoes, closureCatalogueEcho{r.ObjectID + "/" + r.VersionLabel, r.Status, r.EffectiveEndsAt, r.HasEffectiveEnd,
+					r.SelectionEndsAt, r.HasSelectionCut, r.RetiredAt, r.Successor})
+			}
+			return echoes, err
+		}, body: func(t *testing.T, fixture cutFixture, version domain.CommercialVersion) {
+			savePricePolicyBodyOn(t, fixture, version, domain.SellDirection, "SYN-PLAN-SELL-1")
+		}},
+		domain.SettlementPolicyObject: {pages: ports.SettlementPolicyPages, list: func(ctx context.Context, c *adapter.OperationsCatalogue, tenant domain.TenantID, query cataloguepage.Query) ([]closureCatalogueEcho, error) {
+			rows, err := rowsOf(c.ListSettlementPolicies(ctx, tenant, 20, query))
+			echoes := make([]closureCatalogueEcho, 0, len(rows))
+			for _, r := range rows {
+				echoes = append(echoes, closureCatalogueEcho{r.ObjectID + "/" + r.VersionLabel, r.Status, r.EffectiveEndsAt, r.HasEffectiveEnd,
+					r.SelectionEndsAt, r.HasSelectionCut, r.RetiredAt, r.Successor})
+			}
+			return echoes, err
+		}, body: func(t *testing.T, fixture cutFixture, version domain.CommercialVersion) {
+			saveSettlementPolicyBodyOn(t, fixture, version, domain.TermsMethod, "SYN-CUSTOMER-1", "SYN-CHARGE-FREIGHT")
+		}},
+		domain.CreditPolicyObject: {pages: ports.CreditPolicyPages, list: func(ctx context.Context, c *adapter.OperationsCatalogue, tenant domain.TenantID, query cataloguepage.Query) ([]closureCatalogueEcho, error) {
+			rows, err := rowsOf(c.ListCreditPolicies(ctx, tenant, 20, query))
+			echoes := make([]closureCatalogueEcho, 0, len(rows))
+			for _, r := range rows {
+				echoes = append(echoes, closureCatalogueEcho{r.ObjectID + "/" + r.VersionLabel, r.Status, r.EffectiveEndsAt, r.HasEffectiveEnd,
+					r.SelectionEndsAt, r.HasSelectionCut, r.RetiredAt, r.Successor})
+			}
+			return echoes, err
+		}, body: func(t *testing.T, fixture cutFixture, version domain.CommercialVersion) {
+			saveCreditPolicyBodyOn(t, fixture, version, "SYN-LE-1", "SYN-LEVEL-COMMERCIAL", "SYN-CHARGE-FREIGHT", creditAmountLimit(t, 100000))
+		}},
 	}
 
-	for kind, listKind := range list {
+	for kind, book := range books {
 		t.Run(kind.String(), func(t *testing.T) {
 			fixture := newCutFixture(t)
 			ctx := t.Context()
@@ -94,6 +143,9 @@ func TestFiveCommercialCataloguesEchoTheVersionClosure(t *testing.T) {
 				cutVersion(t, kind, "retire-1", "v2", cutRowPredecessorStart),
 			} {
 				fixture.save(t, version)
+				if book.body != nil {
+					book.body(t, fixture, version)
+				}
 			}
 			for _, old := range []domain.CommercialVersion{cutOld, aheadOld} {
 				if result := fixture.cut(t, cutCommand(t, old, "v2", "SYN-CUT-CATALOGUE")); result.Outcome() != application.VersionClosureRegistered {
@@ -108,7 +160,7 @@ func TestFiveCommercialCataloguesEchoTheVersionClosure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			echoes, err := listKind(ctx, catalogue, cutOld.Tenant())
+			echoes, err := book.list(ctx, catalogue, cutOld.Tenant(), firstPage(t, book.pages))
 			if err != nil {
 				t.Fatalf("目录上列：%v", err)
 			}
@@ -116,10 +168,10 @@ func TestFiveCommercialCataloguesEchoTheVersionClosure(t *testing.T) {
 			for _, echo := range echoes {
 				byLabel[echo.label] = echo
 			}
-			effective, retired := domain.CommercialVersionEffective.String(), domain.CommercialVersionRetired.String()
+			effective, expired, retired := domain.CommercialVersionEffective.String(), domain.CommercialVersionExpired.String(), domain.CommercialVersionRetired.String()
 
 			cut := byLabel["cut-1/v1"]
-			if cut.status != domain.CommercialVersionExpired.String() || !cut.hasCut || !cut.cutAt.Equal(cutRowSuccessorStart) || cut.successor != "" || !cut.retiredAt.IsZero() {
+			if cut.status != expired || !cut.hasCut || !cut.cutAt.Equal(cutRowSuccessorStart) || cut.successor != "" || !cut.retiredAt.IsZero() {
 				t.Fatalf("目录 cut-1/v1 = %+v, want 已到期且截止于 v2 的生效时点", cut)
 			}
 			ahead := byLabel["ahead-1/v1"]
@@ -133,6 +185,12 @@ func TestFiveCommercialCataloguesEchoTheVersionClosure(t *testing.T) {
 			for _, echo := range []closureCatalogueEcho{cut, ahead, gone} {
 				if !echo.hasEnd || !echo.endsAt.Equal(cutRowEnd) {
 					t.Fatalf("目录 %s 的原区间终点被收尾覆盖：%+v", echo.label, echo)
+				}
+			}
+			for status, want := range map[string]string{expired: "cut-1/v1", retired: "retire-1/v1"} {
+				filtered, err := book.list(ctx, catalogue, cutOld.Tenant(), rawPageQuery(t, book.pages, "status="+status))
+				if got := joinedBy(filtered, func(echo closureCatalogueEcho) string { return echo.label }); err != nil || got != want {
+					t.Fatalf("status=%s 筛出 %q（%v）, want %q", status, got, err, want)
 				}
 			}
 			for _, label := range []string{"cut-1/v2", "retire-1/v2"} {

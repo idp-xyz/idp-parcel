@@ -14,6 +14,7 @@ import type {
   PricePolicyRecord,
   RulePackageRecord,
   SettlementPolicyRecord,
+  VersionStandingEcho,
 } from './api';
 import {
   authorityLevelLabels,
@@ -80,6 +81,7 @@ function col(id: string, header: string, mono = false): ListColumn<PolicyRow> {
 export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> = {
   ACCEPTANCE_RULE_PACKAGE: [
     col('identity', '规则包', true),
+    col('status', '状态'),
     col('serviceProduct', '服务产品', true),
     col('contract', '客户合同', true),
     col('legalEntity', '公司主体', true),
@@ -99,6 +101,7 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
   ],
   PRICE_POLICY: [
     col('identity', '政策', true),
+    col('status', '状态'),
     col('direction', '方向'),
     col('planRef', '价格表', true),
     col('planDirection', '价格表方向'),
@@ -110,6 +113,7 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
   ],
   SETTLEMENT_POLICY: [
     col('identity', '政策', true),
+    col('status', '状态'),
     col('method', '结算方式'),
     col('legalEntity', '公司主体', true),
     col('counterparty', '相对方', true),
@@ -144,6 +148,7 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
   // 读的人分不出那是「这一格不适用」还是「缺了」。
   CREDIT_POLICY: [
     col('identity', '政策', true),
+    col('status', '状态'),
     col('legalEntity', '公司主体', true),
     col('authorityLevel', '授权层级', true),
     col('chargeType', '费用类型', true),
@@ -350,6 +355,17 @@ export function grantCell(record: AuthorizationRuleRecord, names: NameDirectory 
   );
 }
 
+/** 读面带状态才有的两格；不带时两格都不给，页面不摆状态那一列。 */
+function standingOf(record: VersionStandingEcho): { fact?: string; word?: string } {
+  if (record.status === undefined) return {};
+  const fact = versionStanding({ ...record, status: record.status });
+  return { fact, word: labelOf(commercialStatusLabels, fact) };
+}
+const withStanding = (values: Record<string, string>, record: VersionStandingEcho): Record<string, string> => {
+  const { word } = standingOf(record);
+  return word === undefined ? values : { ...values, status: word };
+};
+
 // 响应体按 kind 判别(api.ts 的联合),各分支读各自的行形。`names` 是按标识查名称的目录,查不到照显标识。
 export function rowsOf(body: CommercialPolicyListResponseBody, names: NameDirectory = emptyNameDirectory): PolicyRow[] {
   switch (body.kind) {
@@ -357,8 +373,8 @@ export function rowsOf(body: CommercialPolicyListResponseBody, names: NameDirect
       return body.policies.map((record) => ({
         key: `package:${record.objectId}@${record.version}`,
         source: { kind: 'ACCEPTANCE_RULE_PACKAGE', record },
-        version: { objectId: record.objectId, version: record.version, effectiveStartsAt: record.effectiveStartsAt },
-        values: {
+        version: { objectId: record.objectId, version: record.version, status: standingOf(record).fact, effectiveStartsAt: record.effectiveStartsAt },
+        values: withStanding({
           identity: `${record.objectId}@${record.version}`,
           serviceProduct: record.serviceProduct,
           contract: record.contract === '' ? '本产品默认' : record.contract,
@@ -384,9 +400,9 @@ export function rowsOf(body: CommercialPolicyListResponseBody, names: NameDirect
             ),
             '已声明,正文为空',
           ),
-          effective: formatRange(record.effectiveStartsAt, record.effectiveEndsAt),
+          effective: versionPeriodText(record.effectiveStartsAt, record.effectiveEndsAt, record),
           declaredAt: formatInstant(record.declaredAt),
-        },
+        }, record),
         refs: {
           serviceProduct: { kind: 'service-product', id: record.serviceProduct },
           // 本产品默认没有合同可链。
@@ -410,8 +426,8 @@ export function rowsOf(body: CommercialPolicyListResponseBody, names: NameDirect
       return body.policies.map((record) => ({
         key: `price:${record.objectId}@${record.version}`,
         source: { kind: 'PRICE_POLICY', record },
-        version: { objectId: record.objectId, version: record.version, effectiveStartsAt: record.effectiveStartsAt },
-        values: {
+        version: { objectId: record.objectId, version: record.version, status: standingOf(record).fact, effectiveStartsAt: record.effectiveStartsAt },
+        values: withStanding({
           identity: `${record.objectId}@${record.version}`,
           direction: labelOf(commercialDirectionLabels, record.direction),
           planRef: record.planRef,
@@ -419,17 +435,17 @@ export function rowsOf(body: CommercialPolicyListResponseBody, names: NameDirect
           bindingConversion: labelOf(planBindingConversionLabels, record.bindingConversion),
           policyScope: nameWithId(names.scopes, record.policyScope),
           caliber: pricePolicyCaliberCell(record, names),
-          effective: formatRange(record.effectiveStartsAt, record.effectiveEndsAt),
+          effective: versionPeriodText(record.effectiveStartsAt, record.effectiveEndsAt, record),
           registeredAt: formatInstant(record.registeredAt),
-        },
+        }, record),
         refs: { planRef: { kind: 'price-card', id: planIdOfReference(record.planRef) } },
       }));
     case 'SETTLEMENT_POLICY':
       return body.policies.map((record) => ({
         key: `settlement:${record.objectId}@${record.version}`,
         source: { kind: 'SETTLEMENT_POLICY', record },
-        version: { objectId: record.objectId, version: record.version, effectiveStartsAt: record.effectiveStartsAt },
-        values: {
+        version: { objectId: record.objectId, version: record.version, status: standingOf(record).fact, effectiveStartsAt: record.effectiveStartsAt },
+        values: withStanding({
           identity: `${record.objectId}@${record.version}`,
           method: labelOf(settlementMethodLabels, record.method),
           legalEntity: record.legalEntity,
@@ -438,9 +454,9 @@ export function rowsOf(body: CommercialPolicyListResponseBody, names: NameDirect
           chargeScope: record.chargeScope,
           // 币种经基础数据目录译成「人民币（CNY）」，查不到原样显示（ADR-0335 决定七）；搜索仍按码命中，括号里有码。
           currency: currencyLabel(record.currency),
-          effective: formatRange(record.effectiveStartsAt, record.effectiveEndsAt),
+          effective: versionPeriodText(record.effectiveStartsAt, record.effectiveEndsAt, record),
           registeredAt: formatInstant(record.registeredAt),
-        },
+        }, record),
         refs: {
           legalEntity: { kind: 'legal-entity', id: record.legalEntity },
           counterparty: { kind: 'party', id: record.counterparty },
@@ -486,16 +502,16 @@ export function rowsOf(body: CommercialPolicyListResponseBody, names: NameDirect
       return body.policies.map((record) => ({
         key: `credit:${record.objectId}@${record.version}`,
         source: { kind: 'CREDIT_POLICY', record },
-        version: { objectId: record.objectId, version: record.version, effectiveStartsAt: record.effectiveStartsAt },
-        values: {
+        version: { objectId: record.objectId, version: record.version, status: standingOf(record).fact, effectiveStartsAt: record.effectiveStartsAt },
+        values: withStanding({
           identity: `${record.objectId}@${record.version}`,
           legalEntity: record.legalEntity,
           authorityLevel: record.authorityLevel,
           chargeType: record.chargeType,
           limit: creditLimitCell(record),
-          effective: formatRange(record.effectiveStartsAt, record.effectiveEndsAt),
+          effective: versionPeriodText(record.effectiveStartsAt, record.effectiveEndsAt, record),
           registeredAt: formatInstant(record.registeredAt),
-        },
+        }, record),
         refs: { legalEntity: { kind: 'legal-entity', id: record.legalEntity } },
       }));
     case 'PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY':
@@ -563,12 +579,21 @@ const policyGroupSorts: Record<CommercialPolicyKind, string> = {
   CUSTOMER_SERVICE_RULE: 'objectId',
 };
 
-/** 以版本壳为行的三本册：读面带状态，读口也只给它们声明了 status 维；别的册带上它答 400。 */
-export function policyKindHasVersionStatus(kind: CommercialPolicyKind): boolean {
-  return kind === 'AUTHORIZATION_RULE' || kind === 'PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY' || kind === 'CUSTOMER_SERVICE_RULE';
+/**
+ * 这本册能不能按状态筛。三本以版本壳为行的一直能；规则包、价格、结算、信用四本看读回来的行上带没带状态——不带的服务端也不认
+ * 这一维，送了答 400。`body` 是不带条件读回的那一页：筛空了的一页上没有行，看不出来。
+ */
+export function policyKindHasVersionStatus(kind: CommercialPolicyKind, body: CommercialPolicyListResponseBody | null = null): boolean {
+  if (kind === 'AUTHORIZATION_RULE' || kind === 'PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY' || kind === 'CUSTOMER_SERVICE_RULE') return true;
+  return (body?.policies ?? []).some((row) => 'status' in row && row.status !== undefined);
+}
+
+/** 读面不带状态时不摆那一列：一列全空，看着像每一条都没有状态。 */
+export function policyColumns(kind: CommercialPolicyKind, withStatus: boolean): ListColumn<PolicyRow>[] {
+  return withStatus ? kindColumns[kind] : kindColumns[kind].filter((column) => column.id !== 'status');
 }
 
 /** 一本政策册一问的条件（册子选择器由 api.ts 的 commercialPolicyConditions 加上）：检索词、「在用 / 其余」（只带状态的册有）与按对象号排。 */
-export function policyListConditions(kind: CommercialPolicyKind, keyword: string, filter: VersionStatusFilter): CatalogueConditions {
-  return versionListConditions(keyword, policyKindHasVersionStatus(kind) ? filter : 'all', policyGroupSorts[kind]);
+export function policyListConditions(kind: CommercialPolicyKind, keyword: string, filter: VersionStatusFilter, withStatus = policyKindHasVersionStatus(kind)): CatalogueConditions {
+  return versionListConditions(keyword, withStatus ? filter : 'all', policyGroupSorts[kind]);
 }

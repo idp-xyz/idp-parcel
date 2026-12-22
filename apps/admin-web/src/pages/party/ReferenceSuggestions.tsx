@@ -16,17 +16,21 @@ interface SuggestionFieldProps {
   onChange: (value: string) => void;
 }
 
-export function ChargeScopeInput(props: SuggestionFieldProps) {
+/** 各处用着的费用范围。 */
+export function useChargeScopes() {
   const contracts = useLoaded(listCustomerContracts);
   const controlPolicies = useLoaded(commercialPolicyLoaders.PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY);
   const settlementPolicies = useLoaded(commercialPolicyLoaders.SETTLEMENT_POLICY);
   const resolutionKeys = useLoaded(listResolutionKeys);
-  const options = chargeScopesInUse({
+  return chargeScopesInUse({
     contracts: contracts?.kind === 'outcome' ? contracts.body : undefined,
     controlPolicies: controlPolicies?.kind === 'outcome' ? controlPolicies.body : undefined,
     settlementPolicies: settlementPolicies?.kind === 'outcome' ? settlementPolicies.body : undefined,
     resolutionKeys: resolutionKeys?.kind === 'outcome' ? resolutionKeys.body : undefined,
   });
+}
+export function ChargeScopeInput(props: SuggestionFieldProps) {
+  const options = useChargeScopes();
   return <SuggestedInput {...props} options={options} hint={chargeScopeHint(props.value, options)} />;
 }
 

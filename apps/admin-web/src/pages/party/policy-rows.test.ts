@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal, ok } from 'node:assert/strict';
-import type { CommercialPolicyListResponseBody } from './api';
-import { cancellationCell, kindColumns, pricePolicyCaliberCell, rowsOf } from './policy-rows';
+import type { CommercialPolicyListResponseBody, SettlementPolicyRecord } from './api';
+import { cancellationCell, kindColumns, policyColumns, policyKindHasVersionStatus, policyListConditions, pricePolicyCaliberCell, rowsOf } from './policy-rows';
 import { emptyRefdataNames, setCurrentRefdataNames } from '../refdata-names';
 import { emptyNameDirectory } from './ref-links';
 import {
@@ -51,7 +51,7 @@ test('信用政策是第七本册：chip 词表与列集都有它', () => {
   equal(policyKindLabels.CREDIT_POLICY, '信用政策');
   deepEqual(
     kindColumns.CREDIT_POLICY.map((column) => column.header),
-    ['政策', '公司主体', '授权层级', '费用类型', '额度', '有效期', '登记时间'],
+    ['政策', '状态', '公司主体', '授权层级', '费用类型', '额度', '有效期', '登记时间'],
   );
 });
 
@@ -161,7 +161,7 @@ test('只有壳的策略版本照列为「未登记」，不从目录上消失',
   equal(bare.values.contentRegistered, '未登记');
   equal(bare.values.jointPassCondition, '—');
   equal(bare.values.controls, '未登记正文');
-  equal(bare.values.effective, '2026-01-01 00:00:00 UTC → 持续有效');
+  equal(bare.values.effective, '2026-01-01 起，长期有效');
 });
 
 test('登了正文的策略按判断顺序逐项列出控制项，共同通过条件配中文', () => {
@@ -173,7 +173,7 @@ test('登了正文的策略按判断顺序逐项列出控制项，共同通过�
     full.values.controls,
     '1. 预付冻结（费用范围 charge-scope-a），不通过就拒绝，customer-1负责；2. 信用校验（费用范围 charge-scope-a），不通过就进入授权处置，operator-legal-1负责',
   );
-  equal(full.values.effective, '2026-01-01 00:00:00 UTC → 2026-01-01 01:00:00 UTC');
+  equal(full.values.effective, '2026-01-01 至 2026-01-01 01:00:00 前');
 });
 
 test('布尔说已登记而正文节缺了是响应不合契约，如实点名而不是显示成空', () => {
@@ -286,7 +286,7 @@ test('只有壳的客户服务规则版本照列为「未登记」，不从目�
   equal(bare.values.ruleScope, '—');
   equal(bare.values.claimDeadlines, '未登记正文');
   equal(bare.values.minimumMaterials, '未登记正文');
-  equal(bare.values.effective, '2026-01-01 00:00:00 UTC → 持续有效');
+  equal(bare.values.effective, '2026-01-01 起，长期有效');
 });
 
 test('登了正文的客户服务规则按后端顺序逐项列出期限与材料，适用对象显哪个就是哪个', () => {
@@ -302,7 +302,7 @@ test('登了正文的客户服务规则按后端顺序逐项列出期限与材�
     '客户首次索赔期限：event-delivered 后 30 天，日历 calendar-cn（系统算不出截止日） | 资料补充期限：event-claim-filed 后 7 天，日历 calendar-cn（系统算不出截止日）',
   );
   equal(full.values.minimumMaterials, 'claim-loss：material-invoice、material-photo');
-  equal(full.values.effective, '2026-01-01 00:00:00 UTC → 2026-01-01 01:00:00 UTC');
+  equal(full.values.effective, '2026-01-01 至 2026-01-01 01:00:00 前');
 
   equal(product.values.appliesTo, '服务产品:product-1');
   // 空数组是正文说出的真话，不是坏数据，也不是「未登记正文」；挂产品的那一版无行，索赔那一维答未登记（ADR-0176 决定二）。
@@ -360,7 +360,7 @@ test('零金额额度上列为金额 0，不是「未声明」也不是缺席', 
   equal(zero.values.authorityLevel, 'level-commercial');
   equal(zero.values.chargeType, 'charge-freight');
   equal(zero.values.limit, '金额 0（最小货币单位）');
-  equal(zero.values.effective, '2026-01-01 00:00:00 UTC → 持续有效');
+  equal(zero.values.effective, '2026-01-01 起，长期有效');
 });
 
 // ADR-0129：比例与它相对的基数同显一格；存量比例行没有基数如实示「基数未声明」，词表没收录的码原样示出。
@@ -368,7 +368,7 @@ test('比例额度按基点换算成百分比、带上基数，并带上结束�
   const [, ratio] = rowsOf(creditPolicies);
 
   equal(ratio.values.limit, '比例 15% · 基数 入账余额');
-  equal(ratio.values.effective, '2026-01-01 00:00:00 UTC → 2026-01-01 01:00:00 UTC');
+  equal(ratio.values.effective, '2026-01-01 至 2026-01-01 01:00:00 前');
   equal(ratio.values.registeredAt, '2026-01-01 00:00:00 UTC');
 
   const [, legacy] = rowsOf({
@@ -452,7 +452,7 @@ const pricePolicies: CommercialPolicyListResponseBody = {
 test('商业价格政策册多一列口径：两段各显自己的真话，历史体积系数标不参与计价，没口径的行列为「未登记」而不是空', () => {
   deepEqual(
     kindColumns.PRICE_POLICY.map((column) => column.header),
-    ['政策', '方向', '价格表', '价格表方向', '绑定转换', '适用范围', '计价口径', '有效期', '登记时间'],
+    ['政策', '状态', '方向', '价格表', '价格表方向', '绑定转换', '适用范围', '计价口径', '有效期', '登记时间'],
   );
   const [withFx, plain, bare] = rowsOf(pricePolicies);
   equal(withFx.key, 'price:price-fx@v1');
@@ -607,6 +607,21 @@ test('结算政策的币种列译名，目录读不回或码在目录之外时�
   } finally {
     setCurrentRefdataNames(emptyRefdataNames);
   }
+});
+
+test('读面带状态就有状态列、能按状态筛，让位的旧版写到哪天为止；不带时不摆那一列，也不拿它去问', () => {
+  const row = { objectId: 'SYN-ST1', version: 'v1', method: 'TERMS', legalEntity: 'SYN-LE', counterparty: 'SYN-P', contractLabel: 'SYN-CC/v1', chargeScope: '运费', currency: 'CNY', effectiveStartsAt: '2026-01-01T00:00:00Z', registeredAt: '2026-01-01T00:00:00Z' };
+  const body = (policies: SettlementPolicyRecord[]) => ({ outcome: 'COMMERCIAL_POLICIES_LISTED', page: firstPage, kind: 'SETTLEMENT_POLICY', policies }) satisfies CommercialPolicyListResponseBody;
+  const bare = body([row]);
+  const told = body([{ ...row, scope: 'SYN-SCOPE', status: 'EFFECTIVE', selectionEndsAt: '2026-06-01T00:00:00Z', successorVersion: 'v2' }]);
+  deepEqual([bare, told, body([])].map((b) => policyKindHasVersionStatus('SETTLEMENT_POLICY', b)), [false, true, false]);
+  equal(policyKindHasVersionStatus('CUSTOMER_SERVICE_RULE'), true);
+  deepEqual([false, true].map((has) => policyColumns('SETTLEMENT_POLICY', has).some((column) => column.id === 'status')), [false, true]);
+  equal('status' in rowsOf(bare)[0].values, false);
+  const [cut] = rowsOf(told);
+  deepEqual([cut.values.status, cut.version?.status], ['已生效', 'EFFECTIVE']);
+  equal(cut.values.effective, '2026-01-01 至 2026-05-31（含），后继截止');
+  deepEqual([false, true].map((has) => policyListConditions('SETTLEMENT_POLICY', '', 'in-use', has).filters?.status?.length ?? 0), [0, 1]);
 });
 
 test('接单规则包不绑合同的那一行：合同格写本产品默认，不画合同链接', () => {

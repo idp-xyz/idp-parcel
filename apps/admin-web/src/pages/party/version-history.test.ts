@@ -25,15 +25,22 @@ test('历史：被退役的写让位给谁与退役时刻，被截止的写截�
   equal(byVersion.v2.closure, undefined);
 });
 
-test('历史：原区间照原样列（持续有效），读面没有状态的册状态为空', () => {
+test('历史：原区间照原样列（长期有效），读面没有状态的册状态为空', () => {
   const noStatus: HistoryFacts = { objectId: 'CP', version: 'v1', effectiveStartsAt: '2026-01-01T00:00:00Z' };
   const [entry] = versionHistoryOf([noStatus], noStatus);
   equal(entry.status, undefined);
-  equal(entry.interval.endsWith('持续有效'), true);
+  equal(entry.interval, '2026-01-01 起，长期有效');
 });
 
 test('历史：范围缺省的两条（读面没有范围的册）按同一范围算', () => {
   const a: HistoryFacts = { objectId: 'CP', version: 'v1', effectiveStartsAt: '2026-01-01T00:00:00Z' };
   const b: HistoryFacts = { objectId: 'CP', version: 'v2', effectiveStartsAt: '2026-02-01T00:00:00Z' };
   deepEqual(versionHistoryOf([a, b], a).map((entry) => entry.version), ['v2', 'v1']);
+});
+
+test('历史：正文另有适用范围的册，按版本的那个范围认同一对象的各版', () => {
+  const own: HistoryFacts = { ...v2, scope: 'BODY-1', versionScope: 'S' };
+  const next: HistoryFacts = { ...v3, scope: 'BODY-2', versionScope: 'S' };
+  const apart: HistoryFacts = { ...v10, scope: 'BODY-1', versionScope: 'S2' };
+  deepEqual(versionHistoryOf([own, next, apart], own).map((entry) => entry.version), ['v3', 'v2']);
 });

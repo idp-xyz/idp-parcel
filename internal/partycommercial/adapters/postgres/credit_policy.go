@@ -331,15 +331,18 @@ var creditPolicyRead = catalogueRead[ports.CreditPolicyRow]{
 	binding: ports.CreditPolicyPages.MustBind(policyContentColumns("registeredAt", "registered_at", nil,
 		"object_id", "version_label", "legal_entity_ref", "authority_level_ref", "charge_type_ref")),
 	listed: `WITH listed AS (
-        SELECT object_id, version_label, legal_entity_ref, authority_level_ref, charge_type_ref,
-               limit_minor, limit_ratio_bps, ratio_base,
-               effective_starts_at, effective_ends_at, registered_at
-          FROM party_commercial.credit_policy
-         WHERE tenant_id = $1
+        SELECT policy.object_id, policy.version_label, policy.legal_entity_ref, policy.authority_level_ref, policy.charge_type_ref,
+               policy.limit_minor, policy.limit_ratio_bps, policy.ratio_base,
+               policy.effective_starts_at, policy.effective_ends_at, policy.registered_at,
+               ` + versionStandingColumns + `
+          FROM party_commercial.credit_policy AS policy
+          ` + versionStandingJoins("policy") + `
+         WHERE policy.tenant_id = $1
      )`,
 	selection: `object_id, version_label, legal_entity_ref, authority_level_ref, charge_type_ref,
 		        limit_minor, limit_ratio_bps, ratio_base,
-		        effective_starts_at, effective_ends_at, registered_at`,
+		        effective_starts_at, effective_ends_at, registered_at,
+		        ` + versionStandingSelection,
 	scan: scanCreditPolicy,
 	position: func(row ports.CreditPolicyRow, sortField string) cataloguepage.Position {
 		return policyContentPosition(sortField, row.ObjectID, row.VersionLabel, row.RegisteredAt)
@@ -348,14 +351,19 @@ var creditPolicyRead = catalogueRead[ports.CreditPolicyRow]{
 
 func scanCreditPolicy(rows pgx.Rows) (ports.CreditPolicyRow, error) {
 	var row ports.CreditPolicyRow
+	var standing versionStandingScan
 	var limitMinor, limitBps *int64
 	var ratioBase *string
 	var endsAt *time.Time
-	if err := rows.Scan(
+	if err := rows.Scan(append([]any{
 		&row.ObjectID, &row.VersionLabel, &row.LegalEntity, &row.AuthorityLevel, &row.ChargeType,
 		&limitMinor, &limitBps, &ratioBase,
 		&row.EffectiveStartsAt, &endsAt, &row.RegisteredAt,
-	); err != nil {
+	}, standing.targets()...)...); err != nil {
+		return row, err
+	}
+	var err error
+	if row.VersionStanding, err = standing.standing(); err != nil {
 		return row, err
 	}
 	switch {

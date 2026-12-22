@@ -133,6 +133,8 @@ export interface WorkbenchPageTemplateProps<Row> {
   bulkActions?: ReactNode;
   /** 由业务页提供已选的完整记录，包含当前过滤范围外的选择。 */
   csvSelection?: { rows: Row[]; fileName: string };
+  /** 旁边开着页面自己的表单：列表和开着右栏时一样窄，次要列照样收起。 */
+  aside?: boolean;
   /** 需要人处理的行（橙底）；判据是业务决定，模板只摆。 */
   rowAttention?: (row: Row) => boolean;
   /**
@@ -215,6 +217,7 @@ export function WorkbenchPageTemplate<Row>({
   selection,
   bulkActions,
   csvSelection,
+  aside = false,
   rowAttention,
   rowAlign = 'middle',
   sort,
@@ -336,7 +339,7 @@ export function WorkbenchPageTemplate<Row>({
   const grid = useEnterpriseTable({
     name: 'workbench.' + (viewStateKey ?? title), columns: catalogue, rows, rowKey, sort, selection, scrollRef: listRef,
     policy: virtualRows,
-    collapsed: new Set(catalogue.filter(c => (detailOpen && c.hideWhenDetailOpen) ||
+    collapsed: new Set(catalogue.filter(c => ((detailOpen || aside) && c.hideWhenDetailOpen) ||
       (c.minListWidth !== undefined && listWidth !== null && listWidth < c.minListWidth)).map(c => c.key)),
   });
   const visibleColumns = grid.columns;

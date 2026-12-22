@@ -1639,6 +1639,20 @@ type AcceptanceRulePackageRow struct {
 
 	HasFinalRules bool
 	FinalRules    []FinalRuleRow
+
+	VersionStanding
+}
+
+// VersionStanding 是策略目录里以正文为行的四册（接单规则包、商业价格政策、结算政策、信用政策）从所属版本带出来的几格。
+// 解析按版本的范围收窄候选，退役与截止也只记在版本上：正文行自己说不出这一版此刻还参不参选。收尾那几格的含义同
+// SupplierAgreementCatalogueRow 的同名四格（ADR-0233 决定五），原区间仍在各行的 Effective* 两格，不被覆盖。
+type VersionStanding struct {
+	VersionScope    string
+	Status          string
+	SelectionEndsAt time.Time
+	HasSelectionCut bool
+	RetiredAt       time.Time
+	Successor       string
 }
 
 // PreAcceptanceControlRow 是接受前财务控制声明册上列的一行。拥有对象是**客户合同
@@ -1688,6 +1702,8 @@ type PricePolicyRow struct {
 	FxAsOfSemantics            string
 	FxAsOfPolicyVersion        string
 	CaliberRegisteredAt        time.Time
+
+	VersionStanding
 }
 
 // SettlementPolicyRow 是结算政策册上列的一行:方式与六维适用范围平铺(ADR-0044)。
@@ -1704,6 +1720,8 @@ type SettlementPolicyRow struct {
 	EffectiveEndsAt   time.Time
 	HasEffectiveEnd   bool
 	RegisteredAt      time.Time
+
+	VersionStanding
 }
 
 // CreditPolicyRow 是信用政策册上列的一行：责任法人、权限等级、费用类型、额度与区间。
@@ -1726,6 +1744,8 @@ type CreditPolicyRow struct {
 	EffectiveEndsAt   time.Time
 	HasEffectiveEnd   bool
 	RegisteredAt      time.Time
+
+	VersionStanding
 }
 
 // AsOfPolicyRow 是时点锚声明册上列的一行:某接单规则包版本为某类下游判断声明的

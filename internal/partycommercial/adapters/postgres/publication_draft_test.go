@@ -33,15 +33,21 @@ func newDraftRegistry(t *testing.T) (*adapter.PublicationDrafts, *adapter.Approv
 	if err != nil {
 		t.Fatalf("构造框架 DB：%v", err)
 	}
-	drafts, err := adapter.NewPublicationDrafts(db)
-	if err != nil {
-		t.Fatalf("构造载体册：%v", err)
-	}
+	drafts := newDraftsOn(t, db)
 	rules, err := adapter.NewApprovalDutyRules(db)
 	if err != nil {
 		t.Fatalf("构造审批职责规则册：%v", err)
 	}
 	return drafts, rules, db.Transactor(), db
+}
+
+func newDraftsOn(t *testing.T, db *bentopg.DB) *adapter.PublicationDrafts {
+	t.Helper()
+	drafts, err := adapter.NewPublicationDrafts(db)
+	if err != nil {
+		t.Fatalf("构造载体册：%v", err)
+	}
+	return drafts
 }
 
 func draftShellIn(t *testing.T, tenant, scope, objectID, version string) domain.PublicationDraftShell {

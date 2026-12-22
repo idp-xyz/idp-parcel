@@ -347,8 +347,8 @@ func supplierLiabilityBodyOf(row ports.SupplierAgreementCatalogueRow) *supplierL
 	return body
 }
 
-// versionClosureBody 是五本目录（服务产品、客户合同、授权规则、接受前财务控制策略、客户服务规则）答复体共用的收尾三键，
-// 内嵌后与供应商协议的三键同名同形；没收尾时三键缺席。
+// versionClosureBody 是带版本的各本目录（服务产品、客户合同与策略目录里自带版本的几种）答复体共用的收尾三键，内嵌后与
+// 供应商协议的三键同名同形；没收尾时三键缺席。
 type versionClosureBody struct {
 	SelectionEndsAt  string `json:"selectionEndsAt,omitempty"`
 	SuccessorVersion string `json:"successorVersion,omitempty"`

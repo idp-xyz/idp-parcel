@@ -19,7 +19,7 @@ import (
 const maxSerial int64 = 999999999999
 
 var (
-	kindPattern    = regexp.MustCompile(`^[A-Z_]{1,32}$`)
+	kindPattern    = regexp.MustCompile(`^[A-Z_]{1,64}$`)
 	prefixPattern  = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,11}$`)
 	requestPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{8,80}$`)
 	ErrInvalid     = errors.New("invalid master code request")

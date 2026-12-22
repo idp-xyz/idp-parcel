@@ -1,6 +1,7 @@
-import type { ReactNode, RefObject } from 'react';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Copy } from 'lucide-react';
+import { Copy, X, type LucideIcon } from 'lucide-react';
+import { Button } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
 import type { ProfileLogoRecord } from './api';
 import { CompanyLogoMark } from './CompanyLogoMark';
@@ -20,6 +21,19 @@ export function Two({ first, second, title }: { first: ReactNode; second?: React
       <span className="block truncate leading-5 text-idpxyz-textBright">{first}</span>
       {second ? <span className="block truncate type-caption leading-4 text-idpxyz-breadcrumb">{second}</span> : null}
     </span>
+  );
+}
+
+/** 树表行首的连线：上面各层还要不要往下接、这一行是不是同辈里最后一个。 */
+export function Guides({ row }: { row: { level: number; guides: readonly boolean[]; last: boolean } }) {
+  if (row.level === 0) return null;
+  return (
+    <>
+      {row.guides.map((on, i) => (
+        <span key={i} aria-hidden className={'sw-guide' + (on ? ' sw-guide-line' : '')} />
+      ))}
+      <span aria-hidden className={'sw-guide ' + (row.last ? 'sw-guide-end' : 'sw-guide-tee')} />
+    </>
   );
 }
 
@@ -50,6 +64,38 @@ export function CopyText({ what, value, className = '', children }: { what: stri
       <span className="truncate">{children ?? value}</span>
       <Copy aria-hidden className="h-3 w-3 shrink-0" />
     </button>
+  );
+}
+/** 右栏里的一张：表头与下面自己滚的内容。`aside` 是表头右边另摆的去处。 */
+export function Sheet({ icon: Icon, title, intro, aside, onClose, children }: { icon: LucideIcon; title: string; intro: ReactNode; aside?: ReactNode; onClose: () => void; children: ReactNode }) {
+  const body = useRef<HTMLDivElement>(null);
+  // 打开就能接着打字：光标落在头一个还空着的格里。
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      const fields = [...(body.current?.querySelectorAll<HTMLInputElement>('input,textarea,select,button[aria-expanded]') ?? [])];
+      // 选单是一枚按钮，没选时字是「未选」。
+      const empty = (f: HTMLElement & { value?: string }) => (f.tagName === 'BUTTON' ? f.textContent === '未选' : !f.value);
+      if (!fields.includes(document.activeElement as HTMLInputElement)) fields.find((f) => !f.disabled && !f.readOnly && empty(f) && !['checkbox', 'radio'].includes(f.type))?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+  return (
+    <>
+      <div className="flex shrink-0 items-start gap-2 border-b border-idpxyz-border px-5 py-3">
+        <Icon aria-hidden className="mt-1 h-4 w-4 shrink-0 text-idpxyz-accent" />
+        <div className="min-w-0 flex-1">
+          <h2 className="type-title font-semibold text-idpxyz-textBright">{title}</h2>
+          <p className="type-body text-idpxyz-breadcrumb">{intro}</p>
+        </div>
+        {aside}
+        <Button type="button" size="icon" variant="ghost" className="text-idpxyz-breadcrumb" aria-label="关闭" title="关闭（Esc）" onClick={onClose}>
+          <X aria-hidden className="h-4 w-4" />
+        </Button>
+      </div>
+      <div ref={body} className="relative min-h-0 flex-1 overflow-y-auto px-5 pt-4">
+        {children}
+      </div>
+    </>
   );
 }
 /** 弹层从按钮右下角展开。 */

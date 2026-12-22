@@ -1,3 +1,4 @@
+import { MasterCodeField } from '../document-numbering/MasterCodeField';
 import { SystemVersionField } from './SystemVersionField';
 import { useMemo, useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
@@ -173,13 +174,8 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
               本身。这一版引用的服务产品或客户合同取自下方「适用对象」，不用在这里另填。
             </p>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="规则编号 *" path="objectId" problems={problems}>
-                <Input
-                  value={draft.objectId}
-                  disabled={locked}
-                  className="font-mono type-value"
-                  onChange={(event) => patch({ objectId: event.target.value })}
-                />
+              <Field label="规则编号 *" path="objectId" problems={problems} as="div">
+                <MasterCodeField kind="CUSTOMER_SERVICE_RULE" label="规则编号" value={draft.objectId} disabled={locked} onChange={(objectId) => patch({ objectId })} />
               </Field>
               <SystemVersionField />
               {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}

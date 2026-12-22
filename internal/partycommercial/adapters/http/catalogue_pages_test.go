@@ -442,7 +442,7 @@ func pagedEndpointCases() []pagedEndpointCase {
 		{
 			name: "接单规则包", endpoint: policyEndpoint, recorder: &policies.pageRecorder, collection: "policies",
 			selector: "kind=ACCEPTANCE_RULE_PACKAGE", defaultSort: "-declaredAt", badSort: "registeredAt",
-			goodQuery: "q=SYN-RULES", changedQuery: "q=SYN-PRODUCT",
+			badFilter: "status=DRAFT", goodQuery: "status=EFFECTIVE&q=SYN-RULES", changedQuery: "q=SYN-RULES",
 		},
 		{
 			name: "接受前财务控制声明", endpoint: policyEndpoint, recorder: &policies.pageRecorder, collection: "policies",
@@ -452,12 +452,12 @@ func pagedEndpointCases() []pagedEndpointCase {
 		{
 			name: "价格政策", endpoint: policyEndpoint, recorder: &policies.pageRecorder, collection: "policies",
 			selector: "kind=PRICE_POLICY", defaultSort: "-registeredAt", badSort: "effectiveStartsAt",
-			badFilter: "direction=OUTBOUND", goodQuery: "direction=SELL", changedQuery: "direction=BUY&direction=SELL",
+			badFilter: "direction=OUTBOUND", goodQuery: "direction=SELL&status=EFFECTIVE", changedQuery: "direction=BUY&direction=SELL&status=EFFECTIVE",
 		},
 		{
 			name: "结算政策", endpoint: policyEndpoint, recorder: &policies.pageRecorder, collection: "policies",
 			selector: "kind=SETTLEMENT_POLICY", defaultSort: "-registeredAt", badSort: "currency",
-			badFilter: "method=CASH", goodQuery: "method=TERMS&q=SYN-LE", changedQuery: "method=TERMS",
+			badFilter: "method=CASH", goodQuery: "method=TERMS&status=EFFECTIVE&q=SYN-LE", changedQuery: "method=TERMS&q=SYN-LE",
 		},
 		{
 			name: "时点锚声明", endpoint: policyEndpoint, recorder: &policies.pageRecorder, collection: "policies",
@@ -473,7 +473,7 @@ func pagedEndpointCases() []pagedEndpointCase {
 		{
 			name: "信用政策", endpoint: policyEndpoint, recorder: &policies.pageRecorder, collection: "policies",
 			selector: "kind=CREDIT_POLICY", defaultSort: "-registeredAt", badSort: "chargeType",
-			goodQuery: "q=SYN-LE", changedQuery: "q=SYN-CHARGE",
+			badFilter: "status=DRAFT", goodQuery: "status=EFFECTIVE&q=SYN-LE", changedQuery: "q=SYN-LE",
 		},
 		{
 			name: "客户服务规则", endpoint: policyEndpoint, recorder: &policies.pageRecorder, collection: "policies",

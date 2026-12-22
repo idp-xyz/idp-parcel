@@ -1,13 +1,13 @@
 // 右栏里的表单：建立、确认、修改合作，登记代送授权，开客户账户。表单本身各在各的文件，这里只给表头与预填。
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Handshake, Truck, WalletCards, X, type LucideIcon } from 'lucide-react';
-import { Button } from '@idpxyz/ui-primitives';
+import { useRef, useState } from 'react';
+import { Handshake, Truck, WalletCards } from 'lucide-react';
 import { currentDisplayTimeZone } from '../moment';
 import type { PartyRelationshipRecord } from './api';
 import type { DeliveryAuthorizationPreset } from './business-parties-address';
 import { OpenAccountForm } from './OpenAccountForm';
 import { deliveryAuthorizationPrefill, partyRelationshipAmendPrefill, partyRelationshipApprovalPrefill, partyRelationshipFormIntro, type PartyRelationshipDraft } from './party-relationship-form';
 import { PartyRelationshipRegistrationForm } from './PartyRelationshipRegistrationForm';
+import { Sheet } from './party-workspace-parts';
 import type { PartiesData } from './use-party-network';
 import { companyOf, dayText, deliveringRole, roleName, unitOf, type Book, type Parties } from './party-network';
 
@@ -18,37 +18,6 @@ export type Compose =
   | { kind: 'authorize'; preset: DeliveryAuthorizationPreset }
   /** companyId 是从哪家公司那一行点进来的，办完光标还停在那一行。 */
   | { kind: 'account'; unitIds: string[]; companyId: string };
-
-export function Sheet({ icon: Icon, title, intro, onClose, children }: { icon: LucideIcon; title: string; intro: ReactNode; onClose: () => void; children: ReactNode }) {
-  const body = useRef<HTMLDivElement>(null);
-  // 打开就能接着打字：光标落在头一个还空着的格里。
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      const fields = [...(body.current?.querySelectorAll<HTMLInputElement>('input,textarea,select,button[aria-expanded]') ?? [])];
-      // 选单是一枚按钮，没选时字是「未选」。
-      const empty = (f: HTMLElement & { value?: string }) => (f.tagName === 'BUTTON' ? f.textContent === '未选' : !f.value);
-      if (!fields.includes(document.activeElement as HTMLInputElement)) fields.find((f) => !f.disabled && !f.readOnly && empty(f) && !['checkbox', 'radio'].includes(f.type))?.focus();
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, []);
-  return (
-    <>
-      <div className="flex shrink-0 items-start gap-2 border-b border-idpxyz-border px-5 py-3">
-        <Icon aria-hidden className="mt-1 h-4 w-4 shrink-0 text-idpxyz-accent" />
-        <div className="min-w-0 flex-1">
-          <h2 className="type-title font-semibold text-idpxyz-textBright">{title}</h2>
-          <p className="type-body text-idpxyz-breadcrumb">{intro}</p>
-        </div>
-        <Button type="button" size="icon" variant="ghost" className="text-idpxyz-breadcrumb" aria-label="关闭" title="关闭（Esc）" onClick={onClose}>
-          <X aria-hidden className="h-4 w-4" />
-        </Button>
-      </div>
-      <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-5 pt-4">
-        {children}
-      </div>
-    </>
-  );
-}
 
 interface Shared {
   book: Book;
