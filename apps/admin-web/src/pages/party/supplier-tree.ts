@@ -244,7 +244,7 @@ export function treeRowsOf(
       if (!open) return;
       const inner = level === 0 ? [] : [...guides, !last];
       if (group.length) walk(group, depth + 1, key, level + 1, inner, company, supplier);
-      else rows.push({ kind: 'bare', key: key + '/bare', level: level + 1, guides: inner, last: true, position: 1, siblings: 1, companyId: company, supplierId: supplier });
+      else rows.push({ kind: 'bare', key: key + '/none:', level: level + 1, guides: inner, last: true, position: 1, siblings: 1, companyId: company, supplierId: supplier });
     });
   };
   walk(items, 0, '', 0, [], '', '');
