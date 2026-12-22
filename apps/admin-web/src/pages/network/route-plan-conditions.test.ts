@@ -20,6 +20,19 @@ test('各册的状态胶囊下推到读口点名的那一维，词表照读口',
     {
       'initial-route': ['conclusion', ['ROUTE_FORMED', 'NO_CURRENT_ROUTE']],
       reassessment: ['conclusion', ['STILL_APPLICABLE', 'PLAN_LAPSED', 'FIRST_PLAN_FORMED', 'REROUTED']],
+      'reassessment-not-judged': [
+        'reason',
+        [
+          'NO_ROUTING_HISTORY',
+          'REASSESS_EVIDENCE_NOT_CONFIGURED',
+          'FREEZE_FORM_UNCONFIGURED',
+          'TRIGGER_PRECEDES_CURRENT_POSITION',
+          'TRIGGER_PRECEDES_SHIPMENT_ACCEPTANCE',
+          'PLAN_APPLICABILITY_UNCLEAR',
+          'TRIGGER_PRECEDES_PLAN_EFFECTIVE_FROM',
+          'CONTROL_POSITION_UNAVAILABLE',
+        ],
+      ],
       'reroute-suggestion': ['state', ['PENDING', 'DECIDED', 'SUPERSEDED']],
       'initial-route-tie': ['state', ['PENDING', 'DECIDED', 'FORMED_OTHERWISE']],
       'initial-route-not-formed': [

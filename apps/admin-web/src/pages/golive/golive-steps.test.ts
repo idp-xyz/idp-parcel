@@ -40,6 +40,7 @@ import {
   prepaidFreezeRequired,
   productChannelVerdict,
   routeStrategyVerdict,
+  freezeFormVerdict,
   seriesFreshnessVerdict,
   settlementMomentVerdict,
   singleVersionVerdict,
@@ -171,6 +172,7 @@ test('第 6、7、8、9 步各补的判据：方案单版、金额取整与择�
   ]);
   deepEqual(labelsOf(7).slice(4), [
     ['每个适用范围都能取到唯一一份生效的路线策略', 'network-catalog', false],
+    ['每份在用的路线策略都已登记冻结方式', 'network-catalog', false],
     ['在用线路经过的每个网点都已登记服务日历（含处理时长）', 'network-catalog', false],
     ['在用线路经过的每条运输连接都已登记运输时长', 'network-catalog', false],
     ['每条在用线路的各段都已关联成本依据', 'network-catalog', false],
@@ -1026,4 +1028,14 @@ test('每种索赔决定都要有人持有生效的授予并已放行：过期�
     met: true,
     fact: '3 步均已齐备',
   });
+});
+
+// Covers: 在用的路线策略逐份看冻结方式；只看此刻在用的那一版，补登新一版之后就齐了；一份都没有时不算做完。
+test('缺冻结方式的路线策略点名', () => {
+  const at = new Date('2026-12-01T00:00:00Z');
+  const old: NetworkVersionRecord = { code: 'SYN-RS-01', version: 1, effectiveFrom: '2026-01-01T00:00:00Z' };
+  const settled: NetworkVersionRecord = { ...old, version: 2, freezeForm: 'REMAINING_SEGMENT_COUNT', freezeRemainingSegments: 0 };
+  deepEqual(freezeFormVerdict([old], at), { met: false, fact: '缺：SYN-RS-01（没登冻结方式）' });
+  deepEqual(freezeFormVerdict([old, settled], at), { met: true, fact: '1 份在用的路线策略均已齐备' });
+  deepEqual(freezeFormVerdict([], at), { met: false, fact: '暂无在用的路线策略' });
 });

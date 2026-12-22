@@ -81,7 +81,7 @@
 
 路由未形成的原因：`ROUTE_EVIDENCE_NOT_CONFIGURED` `CANDIDATE_SPACE_NOT_ESTABLISHED` `CANDIDATE_EVIDENCE_INCOMPLETE` `RANKING_FORM_NOT_CONFIGURED` `CANDIDATES_TIED` `CANDIDATE_COSTS_PENDING` `CANDIDATE_COSTS_UNPRICEABLE` `CANDIDATE_COST_CURRENCIES_DIFFER` `COST_SOURCE_NOT_CONFIGURED`。
 
-触发未判的原因：`NO_ROUTING_HISTORY` `REASSESS_EVIDENCE_NOT_CONFIGURED` `FREEZE_FORM_UNCONFIGURED` `PLAN_APPLICABILITY_UNCLEAR` `TRIGGER_PRECEDES_SHIPMENT_ACCEPTANCE` `TRIGGER_PRECEDES_CURRENT_POSITION` `TRIGGER_PRECEDES_PLAN_EFFECTIVE_FROM`。
+触发未判的原因：`NO_ROUTING_HISTORY` `REASSESS_EVIDENCE_NOT_CONFIGURED` `FREEZE_FORM_UNCONFIGURED` `PLAN_APPLICABILITY_UNCLEAR` `TRIGGER_PRECEDES_SHIPMENT_ACCEPTANCE` `TRIGGER_PRECEDES_CURRENT_POSITION` `TRIGGER_PRECEDES_PLAN_EFFECTIVE_FROM` `CONTROL_POSITION_UNAVAILABLE`。
 
 建议上「为什么没自动」的阻塞：`AUTO_REROUTE_UNCONFIGURED` `POLICY_DOES_NOT_ALLOW_AUTOMATIC` `NOT_AT_CONTROLLED_NODE` `EXECUTED_PREFIX_AFFECTED` `IMPROVEMENT_BELOW_THRESHOLD` `UNRESOLVED_RESTRICTION/…` `OUTSTANDING_RESPONSIBILITY/…` `LOWEST_COST_TIED/…`。
 
@@ -174,7 +174,7 @@
 | 网络目录登记 | `/network-catalog-node-registrations` `/network-catalog-connection-registrations` `/network-catalog-line-registrations` `/network-catalog-service-area-registrations` `/network-catalog-service-calendar-registrations` `/network-catalog-availability-adjustment-registrations` `/network-catalog-route-strategy-registrations`；段计价区域 `/network-catalog-leg-pricing-zone-registrations` |
 | 查目录 | `/network-catalog`（`family` 取 `node` `connection` `line` `service-area` `service-calendar` `availability-adjustment` `route-strategy`；各族可按 `ended` 筛已截止或已解除的）；线路行带这一版的逐段成本依据与段计价区域（`costBases` `legPricingZones`，没登是空数组）；下一版版本号 `/network-catalog/version-numbering`（`family` `code`，日历另带 `targetKind`） |
 | 查路由判断 | `/route-plans`（`register` 取 `initial-route` `reassessment`）；成计划行逐段带选路时的成本出处（`cost*`：哪张卡、全精度比较金额、包裹事实依据），是试算不是费用；每行带判断当时委托申报的服务产品（`serviceProduct`，没带即缺席），成计划行另带选中的线路版本与排序所用的策略版本（`selectedLine` `routeStrategy`） |
-| 改路建议与决定 | `/route-reroute-suggestions` `/route-reroute-decisions` |
+| 改路建议与决定；复核没判成 | `/route-reroute-suggestions` `/route-reroute-decisions`；`/route-reassessments-not-judged`（触发未判、之后也没有不早于它的复核判成的，按 `reason` 筛） |
 | 并列与裁决；没定出路线 | `/route-initial-route-ties` `/route-initial-route-decisions`；`/route-initial-routes-not-formed`（并列之外至今没定出路线的，按 `reason` 筛，成本待判断带缺口） |
 
 事件口（`adapters/inbox`，由 `cmd/parcel-dispatch` 派发）：

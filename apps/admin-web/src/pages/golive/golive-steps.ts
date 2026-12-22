@@ -49,6 +49,7 @@ import {
   registeredRowsVerdict,
   supplierCostTriggerVerdict,
   routeStrategyVerdict,
+  freezeFormVerdict,
   settlementMomentVerdict,
   singleVersionVerdict,
   seriesFreshnessVerdict,
@@ -346,6 +347,12 @@ const routeStrategyCheck: GoLiveCheck = {
   page: 'network-catalog',
   judge: async () =>
     fromAll(await Promise.all([networkLines(), routeStrategies()]), ([lines, strategies]) => routeStrategyVerdict(lines, strategies, new Date())),
+};
+
+const freezeFormCheck: GoLiveCheck = {
+  label: '每份在用的路线策略都已登记冻结方式',
+  page: 'network-catalog',
+  judge: async () => fromAll([await routeStrategies()] as const, ([strategies]) => freezeFormVerdict(strategies, new Date())),
 };
 
 const nodeCalendarCheck: GoLiveCheck = {
@@ -1305,6 +1312,7 @@ const steps: GoLiveStep[] = [
       inForceCheck('至少一条在用的线路', 'network-catalog', networkLines, '条'),
       inForceCheck('至少一个在用的服务区域', 'service-areas', serviceAreas, '个'),
       routeStrategyCheck,
+      freezeFormCheck,
       nodeCalendarCheck,
       connectionTravelCheck,
       lineCostBasisCheck,

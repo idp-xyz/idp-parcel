@@ -54,6 +54,9 @@ export interface NetworkVersionRecord {
   applicableScopes?: string[];
   /** 路线策略的排序形态；登记方没声明即缺席。 */
   rankingForm?: string;
+  /** 路线策略的冻结方式；没登即缺席，那时复核都停在「没登冻结方式」。 */
+  freezeForm?: string;
+  freezeRemainingSegments?: number;
   /** 路线策略的比较币种：各段价卡币种不齐时换算到它再比；没登即缺席，那时取数侧停下不比。 */
   comparisonCurrency?: string;
   /** 服务区域的地理覆盖；没登覆盖即缺席。 */
@@ -509,6 +512,36 @@ export function listInitialRouteTies(
   return exchangeMasterData<InitialRouteTieListResponseBody>(
     catalogueRequestPath('/route-initial-route-ties', conditions, after),
   );
+}
+
+/** 「复核没判成」一行：一次控制触发没判成，之后也没有不早于它的复核判成。 */
+export interface ReassessmentNotJudgedRecord {
+  correlationId: string;
+  customerAccountId: string;
+  shipmentRequestId: string;
+  acceptanceBaseline: string;
+  declaredParcelId: string;
+  servicePurpose: string;
+  /** 未判原因原词（封闭词表见 reassessment-not-judged.ts）。 */
+  reason: string;
+  evidenceGap?: string;
+  reassessCondition?: string;
+  triggerOccurredAt: string;
+  settledAt: string;
+}
+
+export interface ReassessmentNotJudgedListResponseBody {
+  outcome: 'REASSESSMENTS_NOT_JUDGED_LISTED';
+  notJudged: ReassessmentNotJudgedRecord[];
+  page: CataloguePage;
+}
+
+/** 游标缺即第一页。 */
+export function listReassessmentsNotJudged(
+  conditions: RouteRegisterConditions = {},
+  after: string | null = null,
+): Promise<ApiResult<ReassessmentNotJudgedListResponseBody>> {
+  return exchangeMasterData<ReassessmentNotJudgedListResponseBody>(catalogueRequestPath('/route-reassessments-not-judged', conditions, after));
 }
 
 /** 待判断候选的头一处缺口：哪一段、哪一种缺（封闭词表见 initial-route-not-formed.ts）、引用的那张卡或那版政策、计价侧交回的问题码。 */

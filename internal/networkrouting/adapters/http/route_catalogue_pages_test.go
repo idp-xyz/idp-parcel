@@ -80,6 +80,17 @@ func pagedRouteFaces() map[string]pagedRouteFace {
 				return networkhttp.NewQueryInitialRouteTiesEndpoint(intake, reader), func() (cataloguepage.Query, bool) { return reader.query, reader.called }
 			},
 		},
+		"reassessments-not-judged": {
+			path:      "/route-reassessments-not-judged",
+			catalogue: ports.ReassessmentNotJudgedPages, sortField: "settledAt",
+			filter: "reason", words: [2]string{"CONTROL_POSITION_UNAVAILABLE", "FREEZE_FORM_UNCONFIGURED"},
+			last:    cataloguepage.Position{Value: "2026-08-20T12:00:00.123456Z", Identity: []string{"SYN-CORR-1"}},
+			sibling: "reroute-suggestions",
+			mount: func(intake networkhttp.CatalogueQueryIntake, next string, total int64) (http.Handler, func() (cataloguepage.Query, bool)) {
+				reader := &notJudgedReader{next: next, total: total}
+				return networkhttp.NewQueryReassessmentsNotJudgedEndpoint(intake, reader), func() (cataloguepage.Query, bool) { return reader.query, reader.called }
+			},
+		},
 		"initial-routes-not-formed": {
 			path:      "/route-initial-routes-not-formed",
 			catalogue: ports.InitialRouteNotFormedPages, sortField: "settledAt",

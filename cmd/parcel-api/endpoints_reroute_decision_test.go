@@ -12,7 +12,7 @@ import (
 )
 
 func init() {
-	registerUnwired(rerouteDecisionWiring{decider: unwiredRerouteDecision{}, suggestions: unwiredRerouteSuggestions{}})
+	registerUnwired(rerouteDecisionWiring{decider: unwiredRerouteDecision{}, suggestions: unwiredRerouteSuggestions{}, notJudged: unwiredRerouteSuggestions{}})
 }
 
 type unwiredRerouteDecision struct{}
@@ -27,4 +27,10 @@ func (unwiredRerouteSuggestions) ListRerouteSuggestions(
 	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.RerouteSuggestionCatalogueRow], error) {
 	return cataloguepage.Result[ports.RerouteSuggestionCatalogueRow]{}, errors.New("parcel-api: reroute suggestion catalogue not wired")
+}
+
+func (unwiredRerouteSuggestions) ListReassessmentsNotJudged(
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
+) (cataloguepage.Result[ports.ReassessmentNotJudgedRow], error) {
+	return cataloguepage.Result[ports.ReassessmentNotJudgedRow]{}, errors.New("parcel-api: reassessments not judged catalogue not wired")
 }

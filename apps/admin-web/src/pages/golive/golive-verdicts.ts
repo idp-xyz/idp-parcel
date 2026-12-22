@@ -387,6 +387,17 @@ export function routeStrategyVerdict(lines: readonly NetworkVersionRecord[], str
   );
 }
 
+/** 在用的每份路线策略都登了冻结方式：没登的，用它的包裹运输途中每次复核都判不成，路线失效了系统也看不出来。 */
+export function freezeFormVerdict(strategies: readonly NetworkVersionRecord[], now: Date): CheckVerdict {
+  const live = [...inForceByKey(strategies, (row) => row.code, now).values()];
+  return everyCovered(
+    unique(live.map((row) => row.code)),
+    (code) => (live.some((row) => row.code === code && !row.freezeForm) ? `${code}（没登冻结方式）` : null),
+    '份在用的路线策略',
+    '暂无在用的路线策略',
+  );
+}
+
 /** 排路线的服务形态：面单渠道形态的产品不要求路线判断。 */
 const routedForm = 'NETWORK_SERVICE';
 

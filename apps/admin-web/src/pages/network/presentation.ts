@@ -31,6 +31,7 @@ export const keywordPlaceholders: Record<NetworkCatalogFamily, string> = {
 export const routeKeywordPlaceholders: Record<RouteRegister, string> = {
   'initial-route': '搜包裹号、委托标识、客户编码、受理基线、计划版本',
   reassessment: '搜包裹号、委托标识、客户编码、受理基线、复核关联、被复核计划',
+  'reassessment-not-judged': '搜包裹号、委托标识、客户编码、受理基线、复核关联',
   'reroute-suggestion': '搜包裹号、委托标识、客户编码、受理基线、所在复核、失效的计划',
   'initial-route-tie': '搜包裹号、委托标识、客户编码、受理基线',
   'initial-route-not-formed': '搜包裹号、委托标识、客户编码、受理基线',

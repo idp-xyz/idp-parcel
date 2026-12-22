@@ -459,6 +459,9 @@ type routeStrategyVersionBody struct {
 	Version          int32    `json:"version"`
 	ApplicableScopes []string `json:"applicableScopes"`
 	RankingForm      string   `json:"rankingForm,omitempty"`
+	// 冻结方式与剩余段数同在同缺；缺席即没登，这份策略适用的包裹复核时都停在未判。
+	FreezeForm              string `json:"freezeForm,omitempty"`
+	FreezeRemainingSegments *int   `json:"freezeRemainingSegments,omitempty"`
 	// ComparisonCurrency 是各段币种不齐时换算到哪一种再比；缺席时取数侧停下不比。
 	ComparisonCurrency string `json:"comparisonCurrency,omitempty"`
 	EffectiveFrom      string `json:"effectiveFrom"`
@@ -467,10 +470,12 @@ type routeStrategyVersionBody struct {
 
 func routeStrategyVersionBodyOf(row ports.RouteStrategyDefinitionVersion) routeStrategyVersionBody {
 	return routeStrategyVersionBody{
-		Code:             row.Code,
-		Version:          row.Version,
-		ApplicableScopes: row.ApplicableScopes,
-		RankingForm:      row.RankingForm.String(),
+		Code:                    row.Code,
+		Version:                 row.Version,
+		ApplicableScopes:        row.ApplicableScopes,
+		RankingForm:             row.RankingForm.String(),
+		FreezeForm:              row.FreezeForm.String(),
+		FreezeRemainingSegments: row.FreezeRemainingSegmentLimit,
 		ComparisonCurrency: func() string {
 			if !row.HasComparisonCurrency {
 				return ""
