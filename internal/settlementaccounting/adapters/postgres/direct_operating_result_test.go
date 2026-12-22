@@ -107,6 +107,34 @@ func TestConfirmedBasisDerivesWhenClaimPeriodIsNotTheAttributionDate(t *testing.
 	}
 }
 
+// Covers: 已确认口径的毛利按连同调整的净额算，整笔冲掉的费用只剩成本；预估口径仍照原额。
+func TestConfirmedMarginCountsTheChargeAfterItsAdjustments(t *testing.T) {
+	ctx := t.Context()
+	db, pool, handler, catalogue := directOperatingStack(t)
+	tenant, parcel := "SYN-DIRECT-CREDITED", "SYN-PARCEL-CREDITED"
+	seedServiceForm(t, pool, tenant, parcel, "SYN-PRODUCT-CREDITED", "LABEL_CHANNEL_SERVICE")
+	seedCustomerCharge(t, pool, tenant, parcel, "SYN-CHG-CREDITED", "2026-11-20", true)
+	seedExpectedCost(t, pool, tenant, parcel, "occ-credited", "occ-v1", "cost-credited", "", 4000)
+	seedPayable(t, pool, tenant, "claim-credited", "2026-11-20", "cost-credited", "pay-credited", 4500)
+	mustExec(t, pool, ctx, `INSERT INTO settlement_accounting.charge_adjustment
+		(tenant_id, adjustment_id, charge_id, kind, direction, authorization_ref, original_currency, original_minor,
+		 settlement_currency, settlement_minor, formed_at, recorded_at)
+		SELECT tenant_id, 'SYN-ADJ-CREDITED', charge_id, 'COMMERCIAL_CONCESSION', 'CREDIT', 'SYN-AUTH', settlement_currency, settlement_minor,
+		       settlement_currency, settlement_minor, now(), now()
+		  FROM settlement_accounting.customer_charge WHERE tenant_id = $1`, tenant)
+	adoptBoth(t, db, tenant)
+	saWithin(t, db.Transactor(), ctx, func(txCtx context.Context) error {
+		return handler.AfterParcel(txCtx, directTenantID(t, tenant), directRef(t, parcel))
+	})
+	margins := map[string]int64{}
+	for _, row := range listDirectResults(t, catalogue, directTenantID(t, tenant)) {
+		margins[row.Basis] = row.MarginMinor
+	}
+	if len(margins) != 2 || margins["ESTIMATED"] != 6000 || margins["CONFIRMED"] != -4500 {
+		t.Fatalf("毛利 = %v, want 预估 6000、已确认 -4500", margins)
+	}
+}
+
 func TestOnlyCustomerSideIsIndeterminate(t *testing.T) {
 	ctx := t.Context()
 	db, pool, handler, catalogue := directOperatingStack(t)

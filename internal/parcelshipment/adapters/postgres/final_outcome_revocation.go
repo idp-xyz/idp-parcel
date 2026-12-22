@@ -47,6 +47,54 @@ func (repository *FinalOutcomes) RevokeCurrentFinal(ctx context.Context, revocat
 	return true, nil
 }
 
+// MarkDeliveryFinalsRevoked 见端口。当前位的那一版由 RevokeCurrentFinal 记，不归这里。
+func (repository *FinalOutcomes) MarkDeliveryFinalsRevoked(
+	ctx context.Context,
+	tenant domain.TenantID,
+	parcel domain.DeclaredParcelID,
+	decision domain.ResponsibilityDecisionReference,
+	reason string,
+	revokedAt, recordedAt time.Time,
+) error {
+	executor, err := repository.db.RequireExecutor(ctx)
+	if err != nil {
+		return fmt.Errorf("mark delivery finals revoked: %w", err)
+	}
+	if _, err := executor.Exec(ctx,
+		`INSERT INTO parcel_shipment.final_outcome_revocation
+		     (tenant_id, parcel_id, outcome_kind, outcome_version, final_version, reason, revoked_at, recorded_at)
+		 SELECT tenant_id, parcel_id, outcome_kind, outcome_version, final_version, $4, $5, $6
+		   FROM parcel_shipment.final_outcome
+		  WHERE tenant_id = $1 AND parcel_id = $2 AND outcome_kind = 'EFFECTIVE_DELIVERY' AND decision_ref = $3
+		    AND finalized AND NOT is_current
+		 ON CONFLICT DO NOTHING`,
+		tenant.String(), parcel.String(), decision.String(), reason, revokedAt.UTC(), recordedAt.UTC()); err != nil {
+		return fmt.Errorf("mark delivery finals revoked: %w", err)
+	}
+	return nil
+}
+
+// FindLatestStandingDeliveryFinal 见端口。
+func (repository *FinalOutcomes) FindLatestStandingDeliveryFinal(
+	ctx context.Context,
+	tenant domain.TenantID,
+	parcel domain.DeclaredParcelID,
+) (ports.FinalOutcomeRecord, bool, error) {
+	querier, err := repository.db.ReadExecutor(ctx)
+	if err != nil {
+		return ports.FinalOutcomeRecord{}, false, fmt.Errorf("find latest standing delivery final: %w", err)
+	}
+	return scanFinal(tenant, querier.QueryRow(ctx,
+		findFinalSQL+` AS final
+		 WHERE tenant_id = $1 AND parcel_id = $2 AND outcome_kind = 'EFFECTIVE_DELIVERY' AND finalized
+		   AND NOT EXISTS (
+		       SELECT 1 FROM parcel_shipment.final_outcome_revocation AS revoked
+		        WHERE revoked.tenant_id = final.tenant_id AND revoked.parcel_id = final.parcel_id
+		          AND revoked.outcome_kind = final.outcome_kind AND revoked.outcome_version = final.outcome_version)
+		 ORDER BY adopted_at DESC
+		 LIMIT 1`, tenant.String(), parcel.String()))
+}
+
 // FindFinalOutcomeRevocation 按终局采用键取回失效记录；没失效过答 false。
 func (repository *FinalOutcomes) FindFinalOutcomeRevocation(ctx context.Context, key ports.FinalAdoptionKey) (ports.FinalOutcomeRevocation, bool, error) {
 	none := ports.FinalOutcomeRevocation{}

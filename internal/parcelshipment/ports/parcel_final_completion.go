@@ -36,6 +36,11 @@ type FinalOutcomeRevocation struct {
 type FinalOutcomeRevocations interface {
 	RevokeCurrentFinal(ctx context.Context, revocation FinalOutcomeRevocation) (bool, error)
 	FindFinalOutcomeRevocation(ctx context.Context, key FinalAdoptionKey) (FinalOutcomeRevocation, bool, error)
+	// MarkDeliveryFinalsRevoked 给依据同一份签收、已不在当前位的各版也留痕：之后恢复旧终局时不会恢复到它们。
+	MarkDeliveryFinalsRevoked(ctx context.Context, tenant domain.TenantID, parcel domain.DeclaredParcelID,
+		decision domain.ResponsibilityDecisionReference, reason string, revokedAt, recordedAt time.Time) error
+	// FindLatestStandingDeliveryFinal 找签收没被撤销过的最近一版签收终局，不论它此刻是不是当前位。
+	FindLatestStandingDeliveryFinal(ctx context.Context, tenant domain.TenantID, parcel domain.DeclaredParcelID) (FinalOutcomeRecord, bool, error)
 }
 
 // FinalOutcomeRevocationHandoff 把终局失效写入 Outbox，与留痕同一事务；一版终局至多一封。

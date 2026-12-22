@@ -114,6 +114,8 @@ func buildPostIntakeCompletion(db *bentopg.DB) (shipmenthttp.PostIntakeCompletio
 			BoundaryLock:  boundaryLocks,
 		}),
 		Completions:  completions,
+		Revocations:  finals,
+		Downstream:   downstream,
 		BoundaryLock: boundaryLocks,
 		Clock:        clock,
 	})

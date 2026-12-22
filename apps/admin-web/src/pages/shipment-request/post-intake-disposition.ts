@@ -310,7 +310,7 @@ function completionOutcomeText(body: PostIntakeCompletionResponseBody): string {
     case 'COMPLETION_REGISTERED':
       return '已登记，这件货到了终局；收不收费、收多少按计费规则结。';
     case 'COMPLETION_CORRECTED':
-      return '已按新的原件与时间更正，前一次登记留着。';
+      return '已按这次登的结果、原件与时间更正，前一次登记留着。';
     case 'ALREADY_REGISTERED':
       return '同样的收尾先前已经登过，没有再记。';
     case 'NO_DISPOSITION':

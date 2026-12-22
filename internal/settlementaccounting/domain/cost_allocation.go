@@ -438,7 +438,8 @@ type OperatingResult struct {
 	corrects    OperatingResultVersion
 }
 
-// DeriveOperatingResult 从组成项派生指标。组成不空、金额为正、方向封闭；毛利=增项
+// DeriveOperatingResult 从组成项派生指标。组成不空、金额不为负、方向封闭（费用整笔冲掉的那一项是零，
+// 成本照在）；毛利=增项
 // 之和减去减项之和，只在这里算出（AT-SA-131/132 的口径成对消费由编排选料，这里守
 // 派生纪律）。
 func DeriveOperatingResult(
@@ -456,7 +457,7 @@ func DeriveOperatingResult(
 	}
 	margin := int64(0)
 	for _, component := range components {
-		if !component.Source.valid() || !component.Effect.valid() || component.AmountMinor <= 0 {
+		if !component.Source.valid() || !component.Effect.valid() || component.AmountMinor < 0 {
 			return OperatingResult{}, ErrInvalidOperatingResult
 		}
 		if !component.Role.admittedBy(basis) {

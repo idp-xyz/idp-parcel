@@ -119,3 +119,8 @@ CREATE INDEX customer_charge_confirmed_by_entity
     WHERE stage = 'CONFIRMED';
 CREATE INDEX customer_charge_by_formed_at
     ON settlement_accounting.customer_charge (tenant_id, formed_at DESC, charge_id DESC);
+
+-- 按终局计收冲减掉的合计每次重算都要取；这类调整只在没签收就结束或撤销签收时才有。
+CREATE INDEX charge_adjustment_final_outcome
+    ON settlement_accounting.charge_adjustment (tenant_id, charge_id)
+    WHERE kind = 'FINAL_OUTCOME_RATE';

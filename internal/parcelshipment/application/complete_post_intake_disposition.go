@@ -20,7 +20,7 @@ type PostIntakeCompletionOutcome uint8
 const (
 	PostIntakeCompletionOutcomeInvalid PostIntakeCompletionOutcome = iota
 	PostIntakeCompletionRegistered
-	// PostIntakeCompletionCorrected：同一种结果已经收过尾，这次换了原件或时间，终局按新的一份重派生，前一版留着。
+	// PostIntakeCompletionCorrected：这一版处置已经收过尾，这次换了结果种类、原件或时间，终局按新的一份立，前一版留着。
 	PostIntakeCompletionCorrected
 	PostIntakeCompletionAlreadyRegistered
 	PostIntakeCompletionNoDisposition
@@ -99,6 +99,9 @@ type CompletePostIntakeDispositionDeps struct {
 	Finals       ports.FinalOutcomeStore
 	Form         *FormParcelFinalHandler
 	Completions  ports.PostIntakeCompletions
+	// Revocations 与 Downstream 给登错结果种类的更正用：原来那一版失效，再按新种类形成。
+	Revocations  ports.FinalOutcomeRevocations
+	Downstream   ports.FinalOutcomeRevocationHandoff
 	BoundaryLock ports.CancellationBoundaryLock
 	Clock        ports.Clock
 }
@@ -111,7 +114,7 @@ type CompletePostIntakeDispositionHandler struct {
 
 func NewCompletePostIntakeDispositionHandler(deps CompletePostIntakeDispositionDeps) (*CompletePostIntakeDispositionHandler, error) {
 	if deps.Dispositions == nil || deps.Targets == nil || deps.Finals == nil || deps.Form == nil ||
-		deps.Completions == nil || deps.BoundaryLock == nil || deps.Clock == nil {
+		deps.Completions == nil || deps.Revocations == nil || deps.Downstream == nil || deps.BoundaryLock == nil || deps.Clock == nil {
 		return nil, errors.New("complete post-intake disposition: a dependency is missing")
 	}
 	return &CompletePostIntakeDispositionHandler{deps: deps}, nil
@@ -167,11 +170,18 @@ func (handler *CompletePostIntakeDispositionHandler) Handle(
 		return answer(PostIntakeCompletionTimeNotAccepted), nil
 	}
 
+	decision, err := domain.NewResponsibilityDecisionReference(
+		"POST-INTAKE-DISPOSITION/" + command.Parcel.String() + "/" + strconv.Itoa(head.Version()))
+	if err != nil {
+		return fail(err)
+	}
 	current, hasFinal, err := handler.deps.Finals.FindCurrentFinal(ctx, command.Tenant, command.Parcel)
 	if err != nil {
 		return fail(err)
 	}
-	if hasFinal && current.Finalized && current.Key.Kind != command.Outcome {
+	hasFinal = hasFinal && current.Finalized
+	kindChanges := hasFinal && current.Key.Kind != command.Outcome
+	if kindChanges && current.Final.Source().Decision() != decision {
 		// 不交给终局采用去拒：那边会给这次登记落一条不采用记录，签收日后被撤销时同一笔登记就再也登不进来。
 		result := answer(PostIntakeCompletionFinalStands)
 		result.final, result.formed = current, true
@@ -185,22 +195,54 @@ func (handler *CompletePostIntakeDispositionHandler) Handle(
 	if !found {
 		return fail(fmt.Errorf("%w: parcel %q has a disposition but no accepted request", ErrPostIntakeCompletionUnsettled, command.Parcel))
 	}
-	decision, err := domain.NewResponsibilityDecisionReference(
-		"POST-INTAKE-DISPOSITION/" + command.Parcel.String() + "/" + strconv.Itoa(head.Version()))
-	if err != nil {
-		return fail(err)
-	}
 	version, err := completionVersion(head.Version(), command.Evidence, occurredAt)
 	if err != nil {
 		return fail(err)
 	}
+	if hasFinal && !kindChanges && current.Final.Source().Decision() == decision &&
+		current.Final.Source().Execution() == command.Evidence && current.Final.Source().OccurredAt().Equal(occurredAt) {
+		version = current.Key.Version
+	} else if hasFinal {
+		// 改回先前登过的那一份也是更正：那一版还在账上、却不是当前，照旧版本号登会被当成重到。
+		_, registered, err := handler.deps.Finals.FindByKey(ctx, ports.FinalAdoptionKey{
+			TenantID: command.Tenant, Parcel: command.Parcel, Kind: command.Outcome, Version: version,
+		})
+		if err != nil {
+			return fail(err)
+		}
+		if registered {
+			if version, err = restatedVersion(version, current.Final.Version()); err != nil {
+				return fail(err)
+			}
+		}
+	}
+	spec := domain.ResponsibilityOutcomeSpec{
+		Kind: command.Outcome, Parcel: command.Parcel, Decision: decision,
+		Execution: command.Evidence, Version: version, OccurredAt: occurredAt,
+	}
+	if kindChanges {
+		// 先问规则再让原来那一版失效：新种类没声明时照实答，原来的终局不动。
+		outcome, err := domain.NewResponsibilityOutcome(spec)
+		if err != nil {
+			return fail(err)
+		}
+		judgment, configured, err := handler.deps.Form.deps.Rules.JudgeFinalOutcome(ctx, target.Identity(), outcome)
+		switch {
+		case err != nil:
+			return fail(err)
+		case !configured:
+			return answer(PostIntakeCompletionRuleUnconfigured), nil
+		case !judgment.Satisfied:
+			return answer(PostIntakeCompletionRuleNotDeclared), nil
+		}
+		if err := handler.withdraw(ctx, current, command.Outcome, now); err != nil {
+			return fail(err)
+		}
+	}
 	formed, err := handler.deps.Form.Handle(ctx, FormParcelFinalCommand{
 		Identity:          target.Identity(),
 		ShipmentRequestID: target.ShipmentRequestID(),
-		Outcome: domain.ResponsibilityOutcomeSpec{
-			Kind: command.Outcome, Parcel: command.Parcel, Decision: decision,
-			Execution: command.Evidence, Version: version, OccurredAt: occurredAt,
-		},
+		Outcome:           spec,
 	})
 	if err != nil {
 		return fail(err)
@@ -213,11 +255,18 @@ func (handler *CompletePostIntakeDispositionHandler) Handle(
 	switch formed.Outcome() {
 	case ParcelFinalFormed:
 		result = answer(PostIntakeCompletionRegistered)
+		if kindChanges {
+			result.outcome = PostIntakeCompletionCorrected
+		}
 	case ParcelFinalRederived:
 		result = answer(PostIntakeCompletionCorrected)
 	case ParcelFinalExistingResult:
 		result = answer(PostIntakeCompletionAlreadyRegistered)
 	case ParcelFinalUndecided:
+		if kindChanges {
+			// 原来那一版已在本事务里失效：没立起新的就整笔回滚。
+			return fail(fmt.Errorf("%w: %s", ErrPostIntakeCompletionUnsettled, formed.UndecidedReason()))
+		}
 		switch formed.UndecidedReason() {
 		case FinalRuleUnconfigured:
 			return answer(PostIntakeCompletionRuleUnconfigured), nil
@@ -241,6 +290,27 @@ func (handler *CompletePostIntakeDispositionHandler) Handle(
 		return fail(err)
 	}
 	return result, nil
+}
+
+// withdraw 令登错种类的那一版终局失效并交出失效信封，与随后形成的新终局同一事务。
+func (handler *CompletePostIntakeDispositionHandler) withdraw(
+	ctx context.Context,
+	current ports.FinalOutcomeRecord,
+	replacement domain.ResponsibilityOutcomeKind,
+	at time.Time,
+) error {
+	revocation := ports.FinalOutcomeRevocation{
+		Key: current.Key, FinalVersion: current.Final.Version(), Reason: "COMPLETION-KIND-CORRECTED/" + replacement.String(),
+		RevokedAt: at, RecordedAt: at,
+	}
+	revoked, err := handler.deps.Revocations.RevokeCurrentFinal(ctx, revocation)
+	if err != nil {
+		return err
+	}
+	if !revoked {
+		return ErrPostIntakeCompletionUnsettled
+	}
+	return handler.deps.Downstream.HandOffFinalOutcomeRevocation(ctx, revocation)
 }
 
 // completionVersion 由处置版本、原件与时间推出责任结果版本：原样重登得同一版（答已登记过），换了原件或时间是更正、得新一版。

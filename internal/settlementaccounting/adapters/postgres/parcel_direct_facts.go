@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -297,6 +298,7 @@ func (reader *ParcelDirectFacts) shipmentCharges(
 	return charges, rows.Err()
 }
 
+// CustomerAmounts 只供按收入分摊取权重，用费用原额：一件按终局收零的货若以零作权重，同袋各件的成本就都分不出来。
 func (reader *ParcelDirectFacts) CustomerAmounts(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -307,7 +309,7 @@ func (reader *ParcelDirectFacts) CustomerAmounts(
 	if err != nil {
 		return nil, fmt.Errorf("customer amounts: %w", err)
 	}
-	amounts, err := directAmounts(ctx, querier, customerAmountSQL, tenant.String(), parcel.String(), confirmed)
+	amounts, err := directAmounts(ctx, querier, customerOriginalAmountSQL, tenant.String(), parcel.String(), confirmed)
 	if err != nil {
 		return nil, fmt.Errorf("customer amounts: %w", err)
 	}
@@ -551,12 +553,20 @@ func occurrenceAmounts(ctx context.Context, querier directAmountQuery, query, te
 	return amounts, rows.Err()
 }
 
-// 直接记在这一件上的客户费用（逐件评价的请求）；confirmed 为真时只取已确认行。重新称重后只结差额的，前后两代请求指着同一笔费用，
+// adjustedChargeSQL 是一笔费用算进毛利的金额：已确认口径连同调整，预估口径照原额。
+const adjustedChargeSQL = `CASE WHEN $3::boolean THEN (charge.settlement_minor + COALESCE((
+                 SELECT SUM(CASE adjustment.direction WHEN 'DEBIT' THEN adjustment.settlement_minor ELSE -adjustment.settlement_minor END)
+                   FROM settlement_accounting.charge_adjustment AS adjustment
+                  WHERE adjustment.tenant_id = charge.tenant_id AND adjustment.charge_id = charge.charge_id
+                    AND adjustment.settlement_currency = charge.settlement_currency), 0))::bigint
+            ELSE charge.settlement_minor END`
+
+// 直接记在这一件上的客户费用（逐件评价的请求）；confirmed 为真时只取已确认行，金额连同调整。重新称重后只结差额的，前后两代请求指着同一笔费用，
 // 只算一次。
 const customerAmountSQL = `
 SELECT DISTINCT charge.charge_id,
        charge.settlement_currency,
-       charge.settlement_minor,
+       ` + adjustedChargeSQL + `,
        CASE WHEN $3::boolean THEN COALESCE(charge.confirmed_at, charge.formed_at)
             ELSE COALESCE(charge.source_occurred_at, charge.formed_at) END
   FROM settlement_accounting.sell_evaluation_request AS request
@@ -577,11 +587,13 @@ SELECT DISTINCT charge.charge_id,
    )
    AND ($3::boolean IS FALSE OR charge.stage = 'CONFIRMED')`
 
+var customerOriginalAmountSQL = strings.Replace(customerAmountSQL, adjustedChargeSQL, "charge.settlement_minor", 1)
+
 // 按票（委托）计、请求冻结的成员里有这一件的客户费用；时刻的取法与逐件的相同。
 const shipmentChargeSQL = `
 SELECT charge.charge_id,
        charge.settlement_currency,
-       charge.settlement_minor,
+       ` + adjustedChargeSQL + `,
        CASE WHEN $3::boolean THEN COALESCE(charge.confirmed_at, charge.formed_at)
             ELSE COALESCE(charge.source_occurred_at, charge.formed_at) END,
        charge.fee_item,

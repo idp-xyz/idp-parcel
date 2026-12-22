@@ -7,6 +7,7 @@ import (
 	"go.idp.xyz/idp-bento-go/postgres/inbox"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	psidentity "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/identity"
 	psinbox "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/inbox"
 	pspostgres "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
 	pstf "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/transportfulfillment"
@@ -97,8 +98,13 @@ func revokeFinalOnDeliveryRevocationConsumer(db *bentopg.DB, outboxStore *outbox
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: cancellation boundary locks: %w", err)
 	}
+	identities, err := psidentity.NewFinalOutcomeVersions()
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: final outcome versions: %w", err)
+	}
 	revoke, err := psapplication.NewRevokeDeliveryFinalHandler(psapplication.RevokeDeliveryFinalDeps{
-		Finals: finals, Revocations: finals, Downstream: downstream, BoundaryLock: boundaryLocks, Clock: clock,
+		Finals: finals, Revocations: finals, Downstream: downstream, Identities: identities, Restored: downstream,
+		BoundaryLock: boundaryLocks, Clock: clock,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: %w", err)

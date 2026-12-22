@@ -36,3 +36,22 @@ func TestPostedAndUnsettledRefusesANegativeUnsettled(t *testing.T) {
 		t.Fatalf("失败时仍交出数：入账 = %d，未结 = %d", posted, unsettled)
 	}
 }
+
+// Covers: 已付清的费用按终局冲减，差额成为客户可用的钱；超出冲减净额的那一段仍是账不平；后来新确认的费用先由它抵。
+func TestAFinalOutcomeCreditOnAPaidChargeBecomesBalance(t *testing.T) {
+	for _, probe := range []struct {
+		nets              domain.CustomerDirectionNets
+		posted, unsettled int64
+		unbalanced        bool
+	}{
+		{nets: domain.CustomerDirectionNets{Posted: 100, Writeoff: 100, FinalOutcomeCredited: 100}, posted: 100},
+		{nets: domain.CustomerDirectionNets{Posted: 100, Writeoff: 100, Confirmed: 50, FinalOutcomeCredited: 100}, posted: 50},
+		{nets: domain.CustomerDirectionNets{Confirmed: 40, FinalOutcomeCredited: 60}, unsettled: 40},
+		{nets: domain.CustomerDirectionNets{Posted: 101, Writeoff: 101, FinalOutcomeCredited: 100}, unbalanced: true},
+	} {
+		posted, unsettled, err := probe.nets.PostedAndUnsettled()
+		if errors.Is(err, domain.ErrNegativeConfirmedUnsettled) != probe.unbalanced || posted != probe.posted || unsettled != probe.unsettled {
+			t.Errorf("%+v = %d/%d err=%v", probe.nets, posted, unsettled, err)
+		}
+	}
+}

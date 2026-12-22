@@ -326,12 +326,26 @@ func (repository *CustomerReceiptPostings) CustomerDirectionNets(
 		           AND entry.legal_entity_id = $2
 		           AND entry.account_id = $3
 		           AND entry.currency = $4
-		    ), 0)::bigint`,
+		    ), 0)::bigint,
+		    GREATEST(COALESCE((
+		        SELECT SUM(CASE adjustment.direction WHEN 'CREDIT' THEN adjustment.settlement_minor ELSE -adjustment.settlement_minor END)
+		          FROM settlement_accounting.charge_adjustment AS adjustment
+		          JOIN settlement_accounting.customer_charge AS charge
+		            ON charge.tenant_id = adjustment.tenant_id AND charge.charge_id = adjustment.charge_id
+		         WHERE adjustment.tenant_id = $1
+		           AND adjustment.kind = 'FINAL_OUTCOME_RATE'
+		           AND adjustment.settlement_currency = $4
+		           AND charge.stage = 'CONFIRMED'
+		           AND charge.charge_direction = 'RECEIVABLE'
+		           AND charge.responsible_entity = $2
+		           AND charge.settlement_account_id = $3
+		           AND charge.settlement_currency = $4
+		    ), 0), 0)::bigint`,
 		tenant.String(),
 		scope.LegalEntity().String(),
 		scope.Account().String(),
 		scope.Currency().String(),
-	).Scan(&nets.Posted, &nets.Writeoff, &nets.Confirmed, &nets.Compensated)
+	).Scan(&nets.Posted, &nets.Writeoff, &nets.Confirmed, &nets.Compensated, &nets.FinalOutcomeCredited)
 	if err != nil {
 		return domain.CustomerDirectionNets{}, fmt.Errorf("customer direction nets: %w", err)
 	}

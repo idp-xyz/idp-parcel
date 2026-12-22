@@ -201,3 +201,50 @@ func TestRevokingADeliveryDoesNotReverseAChargeThatNeverAwaitedIt(t *testing.T) 
 	rig.revoke(t, delivered)
 	rig.mustCharge(t, "不等签收的项目撤销签收", "CONFIRMED", whole)
 }
+
+// Covers: 客户已照单付清之后撤销签收——冲减照记，差额成为客户可用余额，不因账面为负卡住整条链。
+func TestRevokingADeliveryTheCustomerAlreadyPaidForLeavesABalance(t *testing.T) {
+	rig := newFinalRateRig(t)
+	delivered := rig.reach(t, psdomain.EffectiveDeliveryOutcome)
+	mustWithinTX(t, rig.db.Transactor(), t.Context(), func(txCtx context.Context) error {
+		executor, err := rig.db.RequireExecutor(txCtx)
+		if err != nil {
+			return err
+		}
+		if _, err := executor.Exec(txCtx, `
+			INSERT INTO settlement_accounting.customer_statement
+			       (tenant_id, statement_number, account_id, period_ref, currency, total_minor, content_digest, lines, adjustment_lines, published_at, recorded_at)
+			SELECT tenant_id, 'SYN-STMT-1', settlement_account_id, 'SYN-PERIOD', settlement_currency, settlement_minor, 'digest',
+			       jsonb_build_array(jsonb_build_object('charge', charge_id, 'amount_minor', settlement_minor)), '[]'::jsonb, now(), now()
+			  FROM settlement_accounting.customer_charge WHERE stage = 'CONFIRMED'`); err != nil {
+			return err
+		}
+		_, err = executor.Exec(txCtx, `
+			INSERT INTO settlement_accounting.settlement_application
+			       (tenant_id, application_id, fact_id, currency, fact_minor, applied_minor, allocations, basis, applied_at, content_digest, recorded_at)
+			SELECT tenant_id, 'SYN-APP-1', 'SYN-RECEIPT-1', settlement_currency, settlement_minor, settlement_minor,
+			       jsonb_build_array(jsonb_build_object('mapping', 'm', 'targetKind', 'STATEMENT', 'target', 'SYN-STMT-1',
+			                                            'direction', 'DEBIT', 'amountMinor', settlement_minor)),
+			       'SYN-BASIS', now(), 'digest', now()
+			  FROM settlement_accounting.customer_charge WHERE stage = 'CONFIRMED'`)
+		return err
+	})
+	balances := func() (posted, unsettled int64) {
+		t.Helper()
+		querier, err := rig.db.ReadExecutor(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := querier.QueryRow(t.Context(), `SELECT posted_minor, unsettled_minor FROM settlement_accounting.operational_balance`).
+			Scan(&posted, &unsettled); err != nil {
+			t.Fatal(err)
+		}
+		return posted, unsettled
+	}
+	rig.revoke(t, delivered)
+	rig.mustCharge(t, "付清之后撤销签收", "CONFIRMED", nothing)
+	// 这里没有种收款事实，入账净额是「零减已核销再加冲减」：恰为零才说明冲减的那一段归进了余额。
+	if posted, unsettled := balances(); posted != 0 || unsettled != 0 {
+		t.Fatalf("余额 = %d/%d, want 0/0", posted, unsettled)
+	}
+}
