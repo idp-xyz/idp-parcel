@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import type { SupplierAgreementListResponseBody } from './api';
-import { supplierAgreementColumns, supplierAgreementRowsOf } from './supplier-agreement-rows';
+import { supplierAgreementRowsOf } from './supplier-agreement-rows';
 
 // 输入照后端 query_commercial_relations_test.go 里
 // TestSupplierAgreementsEndpointTranscribesContentOnlyWhenRegistered 钉住的两行：带正文（协议区间带结束、
@@ -38,29 +38,6 @@ const agreements: SupplierAgreementListResponseBody = {
     },
   ],
 };
-
-// 有效期一列摆正文里的那一个：委托运输能不能用这份协议认的是它。版本上的范围与区间收在技术详情里。
-test('目录与详情的列集：和谁签、哪张价格表、怎么收费、有效到什么时候、出了事怎么赔', () => {
-  deepEqual(
-    supplierAgreementColumns.map((column) => column.header),
-    [
-      '协议',
-      '供应商',
-      '签约主体',
-      '采购服务',
-      '协议状态',
-      '计价状态',
-      '截止时间',
-      '生效时间',
-      '适用范围',
-      '外部合同号',
-      '签署凭证',
-      '采购价格表',
-      '计费条件',
-      '责任与索赔条款',
-    ],
-  );
-});
 
 test('带正文的行逐键上列：正文「已登记」，协议区间带结束，登记时间单列', () => {
   const [full] = supplierAgreementRowsOf(agreements);

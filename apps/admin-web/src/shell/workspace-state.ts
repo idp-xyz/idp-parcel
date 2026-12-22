@@ -209,6 +209,23 @@ export function addressForTab(book: TabAddressBook, tabId: string | null): strin
   return (tabId !== null ? book.get(tabId) : undefined) ?? hashForTab(tabId);
 }
 
+/**
+ * 恢复时剔掉停在改道地址上的标签：一页并进别的页之后，它的旧地址由壳层改道过去（Layout 的 migrateHash），留着的标签点一下
+ * 地址就走了，自己永远点不亮。`moves` 答一个地址会不会改道，`addressOf` 给标签上次停的地址——同一个模块停在别的地址上
+ * （一张没填完的表单）照旧留着。地址是离开时才记的，正开着的那张没记过，以 `current`（地址栏）为准。
+ */
+export function dropMovedTabs(state: WorkspaceState, moves: (hash: string) => boolean, addressOf: (tabId: string) => string, current: string): WorkspaceState {
+  const tabs = state.tabs.filter((tab) => !moves(hashBelongsToTab(current, tab.id) ? current : addressOf(tab.id)));
+  if (tabs.length === state.tabs.length) return state;
+  return { ...state, tabs, activeTabId: tabs.some((tab) => tab.id === state.activeTabId) ? state.activeTabId : null };
+}
+
+/** 已关闭栈里同样不留首址会改道的：重开写的就是首址。没有要剔的原样返回，壳层靠这个认出「什么都没变」。 */
+export function forgetMovedClosedTabs(state: WorkspaceState, moves: (hash: string) => boolean): WorkspaceState {
+  const closedTabs = state.closedTabs.filter((tab) => !moves(hashForTab(tab.id)));
+  return closedTabs.length === state.closedTabs.length ? state : { ...state, closedTabs };
+}
+
 /** 一个完整 URL 的 hash 部分（首个 `#` 起）；没有就是空串。HashChangeEvent 的 oldURL 是完整 URL。 */
 export function hashOfUrl(url: string): string {
   const at = url.indexOf('#');

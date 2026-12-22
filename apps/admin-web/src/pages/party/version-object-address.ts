@@ -19,6 +19,12 @@ export function versionObjectOf(hash: string, moduleId: string): VersionObjectAd
   return objectId === null || version === null ? null : { objectId, version };
 }
 
+/** 只写到对象、没带版本的那个对象标识；带着版本、解不开或不是这个页名的答空串。「最近打开」与标签的首址只记到这一段。 */
+export function unversionedObjectOf(hash: string, moduleId: string): string {
+  const [first, second, third] = hash.replace(/^#\/?/, '').split('?')[0].split('/');
+  return first === moduleId && second && !third ? (decodeHashSegment(second) ?? '') : '';
+}
+
 /** 对象页地址；`query` 是要带上的查询串键值（商业规则页带册名），不带就没有。 */
 export function versionObjectHash(moduleId: string, objectId: string, version: string, query?: Record<string, string>): string {
   const base = `#/${moduleId}/${encodeURIComponent(objectId)}/${encodeURIComponent(version)}`;

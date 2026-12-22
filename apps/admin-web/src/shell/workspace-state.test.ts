@@ -35,6 +35,8 @@ import {
   tabForHash,
   tabIdFromHash,
   densityWord,
+  dropMovedTabs,
+  forgetMovedClosedTabs,
   themeWord,
   togglePinned,
   workspaceLocationLabel,
@@ -175,6 +177,35 @@ test('rememberTabAddress：工作台、词表外、空 hash、解码会抛的地
 test('记下的地址认回来仍是那张标签', () => {
   const book = rememberTabAddress(new Map(), '#/exception-cases?view=v1&q=%E5%BC%82', pageTitleById);
   equal(tabIdFromHash(addressForTab(book, 'exception-cases'), known), 'exception-cases');
+});
+
+// Covers: 一页并进别的页之后，旧列表那张标签不再恢复；同一模块停在表单上的、别的模块的照旧。活动标签被剔时落工作台。正开着的
+// 那张没离开过、没记过地址，按地址栏判，不然在表单上刷新一次，标签就丢了固定、挪到最后。
+test('dropMovedTabs：停在改道地址上的标签不恢复，停在别处的留着', () => {
+  const moves = (hash: string) => hash.split('?')[0] === '#/price-cards' && !hash.includes('tab=');
+  const state: WorkspaceState = {
+    ...initialWorkspaceState(),
+    tabs: [
+      { id: 'price-cards', name: '价卡目录' },
+      { id: 'price-cards/SYN-1', name: '价卡目录', subtitle: 'SYN-1' },
+      { id: 'exception-cases', name: '异常案件' },
+    ],
+    activeTabId: 'price-cards',
+  };
+  const kept = dropMovedTabs(state, moves, (id) => '#/' + id + '?q=SYN', '#/workbench');
+  deepEqual(kept.tabs.map((tab) => tab.id), ['price-cards/SYN-1', 'exception-cases']);
+  equal(kept.activeTabId, null);
+  equal(dropMovedTabs(state, moves, (id) => '#/' + id + '?tab=publish', '#/workbench'), state);
+  equal(dropMovedTabs(state, moves, (id) => '#/' + id, '#/price-cards?tab=publish'), state);
+});
+
+// Covers: 办完关掉的表单标签不留在「最近关闭」里——重开走首址，首址已经改道，开出来是一张点不亮的空壳。没有要剔的原样返回。
+test('forgetMovedClosedTabs：首址会改道的不进最近关闭', () => {
+  const moves = (hash: string) => hash === '#/price-cards';
+  const state = { ...initialWorkspaceState(), closedTabs: [{ id: 'price-cards', name: '价卡目录' }, { id: 'price-cards/SYN-1', name: '价卡目录', subtitle: 'SYN-1' }] };
+  const kept = forgetMovedClosedTabs(state, moves);
+  deepEqual(kept.closedTabs.map((tab) => tab.id), ['price-cards/SYN-1']);
+  equal(forgetMovedClosedTabs(kept, moves), kept);
 });
 
 test('hashOfUrl：取首个 # 起的部分，没有 # 是空串', () => {

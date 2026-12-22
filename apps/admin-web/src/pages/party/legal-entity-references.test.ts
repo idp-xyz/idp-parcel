@@ -190,14 +190,14 @@ test('referencedCount 四册都答到才有数', () => {
 
 // Covers: 点行去对象所在的页并带对象标识作检索词；三本政策册都落在商业规则页、按册定位；段首链接带公司标识。
 test('引用的去处带检索词', () => {
-  equal(referenceRowHash('supplier-agreement', 'SYN-SUPPLIER-TRUNK-CN-SG-01'), '#/supplier-agreements?q=SYN-SUPPLIER-TRUNK-CN-SG-01');
+  equal(referenceRowHash('supplier-agreement', 'SYN-SUPPLIER-TRUNK-CN-SG-01'), '#/supplier-workspace?q=SYN-SUPPLIER-TRUNK-CN-SG-01');
   equal(
     referenceRowHash('settlement-policy', 'SYN-SETTLEMENT-PREPAID-01'),
     '#/commercial-policies?register=SETTLEMENT_POLICY&q=SYN-SETTLEMENT-PREPAID-01',
   );
   equal(referenceRowHash('credit-policy', 'SYN-CREDIT-01'), '#/commercial-policies?register=CREDIT_POLICY&q=SYN-CREDIT-01');
   equal(referenceRowHash('rule-package', 'SYN-RULEPKG-01'), '#/commercial-policies?q=SYN-RULEPKG-01');
-  equal(referenceRegisterHash('supplier-agreement', SELF), '#/supplier-agreements?q=SYN-LE-01');
+  equal(referenceRegisterHash('supplier-agreement', SELF), '#/supplier-workspace?q=SYN-LE-01');
 });
 
 // Covers: 资料状态格——还没读到是占位；读不到或答的是别家公司显「—」；答到了词与色调取 legalEntityProfileStatusOf。

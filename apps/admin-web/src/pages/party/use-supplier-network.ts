@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { loaderKey, useAnswer } from '../../query/answers';
 import type { ApiResult } from '../catalogue-api';
 import { pricingAnswersDomain } from '../pricing/pricing-writes';
-import type { BusinessPartyListResponseBody } from './api';
+import type { BusinessPartyListResponseBody, SupplierAgreementRecord } from './api';
 import { partyAnswersDomain } from './party-writes';
+import type { PublicationDraftRecord } from './publication-draft-api';
 import { useCommercialNameDirectory } from './RefLink';
 import { supplyNetworkOf } from './supplier-network';
 import { everyLegalEntity, everyParty, everyRelationship } from './use-agreement-data';
@@ -21,9 +22,26 @@ function useLastAnswer<T>(answer: ApiResult<T> | null): { answer: ApiResult<T> |
   return { answer: last.current, stale };
 }
 
+const versionKey = (r: { objectId: string; version: string }) => r.objectId + '@' + r.version;
+const noStrays: ReadonlySet<string> = new Set();
+
+/**
+ * 哪几份已发布的协议还挂着同一版的审批稿。协议与审批稿先后答到，刚发布那一下协议已是新的、审批稿还是旧的，那时对上的不算数：
+ * 两本都答完再认，读着的时候沿用上一次认的。
+ */
+function useStrays(agreements: readonly SupplierAgreementRecord[] | null, drafts: readonly PublicationDraftRecord[] | null, reading: boolean): ReadonlySet<string> {
+  const last = useRef(noStrays);
+  last.current = useMemo(() => {
+    if (reading) return last.current;
+    const published = new Set(agreements?.map(versionKey));
+    return new Set(drafts?.map(versionKey).filter((key) => published.has(key)));
+  }, [agreements, drafts, reading]);
+  return last.current;
+}
+
 /**
  * 工作台要对着看的七本册。协议、公司主体、往来单位与合作关系缺一本就说不清谁和谁签了什么，任一本没读到整页不画；
- * 审批稿、价格表与渠道产品没读到时照画，由 supplier-network.ts 把那几格写成没核对。键与供应商协议页同一份，两页共用缓存。
+ * 审批稿、价格表与渠道产品没读到时照画，由 supplier-network.ts 把那几格写成没核对。键与签约表单、协议详情同一份，共用缓存。
  */
 export function useSupplierNetwork() {
   const [now, setNow] = useState(Date.now);
@@ -54,16 +72,19 @@ export function useSupplierNetwork() {
   const others = [held.pending, held.cards, held.channels];
   const body = <T,>(answer: ApiResult<T[]> | null): T[] | null => (answer?.kind === 'outcome' ? answer.body : null);
   const settled = others.every((q) => q.answer !== null);
+  const strays = useStrays(body(held.agreements.answer), body(held.pending.answer), agreements.pending || pending.pending);
 
   const network = useMemo(() => {
     const [a, e, p, r] = [body(held.agreements.answer), body(held.entities.answer), body(held.parties.answer), body(held.relations.answer)];
     // 三本旁册还没答时先不画：先画会把「没核对」闪成「缺」，人刚要看就变了。
     if (!a || !e || !p || !r || !settled) return null;
+    const published = new Set(a.map(versionKey));
+    const drafts = (body(held.pending.answer) ?? []).filter((d) => !published.has(versionKey(d)) || strays.has(versionKey(d)));
     return supplyNetworkOf(
-      { agreements: a, drafts: body(held.pending.answer) ?? [], directory: { entities: e, parties: p, relations: r }, cards: body(held.cards.answer), channels: body(held.channels.answer), scopes },
+      { agreements: a, drafts, directory: { entities: e, parties: p, relations: r }, cards: body(held.cards.answer), channels: body(held.channels.answer), scopes },
       now,
     );
-  }, [held.agreements.answer, held.entities.answer, held.parties.answer, held.relations.answer, held.pending.answer, held.cards.answer, held.channels.answer, scopes, settled, now]);
+  }, [held.agreements.answer, held.entities.answer, held.parties.answer, held.relations.answer, held.pending.answer, held.cards.answer, held.channels.answer, scopes, settled, strays, now]);
 
   // 合作关系表单要的是列表读口那一种答复。
   const partyList = useMemo((): ApiResult<BusinessPartyListResponseBody> | null => {

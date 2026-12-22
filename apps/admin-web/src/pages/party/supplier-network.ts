@@ -72,6 +72,8 @@ export interface SupplyAgreement {
   record: SupplierAgreementRecord;
   /** 在途审批稿；已发布的版本没有。 */
   draft?: PublicationDraftRecord;
+  /** 这一版已经发布，同一版的审批稿却还没办结。它挂着的时候，这份协议续签和变更都开不了。 */
+  stray?: PublicationDraftRecord;
   name: string;
   companyId: string;
   supplierId: string;
@@ -234,14 +236,16 @@ export function supplyNetworkOf(registers: SupplyRegisters, now: number): Supply
   const units = new Map<string, SupplyUnit>();
   for (const party of directory.parties) units.set(party.partyId, { partyId: party.partyId, name: party.partyName, short: shortName(party) ?? party.partyId, party, closed: stopped(party) });
 
-  // 发布之后审批稿有一小段时间还读得到，以已发布的那份为准。
-  const published = new Set(registers.agreements.map((r) => r.objectId + '@' + r.version));
-  const drafts = registers.drafts.filter((d) => !published.has(d.objectId + '@' + d.version));
+  // 同一版既已发布又有审批稿的，以已发布的那份为准，审批稿挂在它名下，不另成一行。
+  const versionKey = (r: { objectId: string; version: string }) => r.objectId + '@' + r.version;
+  const pending = new Map(registers.drafts.map((d) => [versionKey(d), d]));
+  const published = new Set(registers.agreements.map(versionKey));
+  const drafts = registers.drafts.filter((d) => !published.has(versionKey(d)));
   const versions = new Map<string, SupplierAgreementRecord[]>();
   for (const r of registers.agreements) versions.set(r.objectId, [...(versions.get(r.objectId) ?? []), r]);
   const later = (r: SupplierAgreementRecord) =>
     (versions.get(r.objectId) ?? []).filter((o) => Date.parse(agreementStart(o)) > Date.parse(agreementStart(r)) && agreementState(o, now) !== '已终止');
-  const node = (record: SupplierAgreementRecord, draft?: PublicationDraftRecord): SupplyAgreement => {
+  const node = (record: SupplierAgreementRecord, draft?: PublicationDraftRecord, stray?: PublicationDraftRecord): SupplyAgreement => {
     const following = draft ? [] : later(record);
     // 后续版本只有发布了才算接上；还在审批的不解除到期提醒。
     const renewed = following.some((o) => ['已生效', '待生效'].includes(agreementState(o, now)));
@@ -249,9 +253,10 @@ export function supplyNetworkOf(registers: SupplyRegisters, now: number): Supply
     const due = !draft && !renewed && agreementDue(record, now);
     const plans = planRefs(record);
     const head = {
-      key: record.objectId + '@' + record.version,
+      key: versionKey(record),
       record,
       draft,
+      stray,
       name: record.profile?.name || record.objectId,
       companyId: record.legalEntity ?? '',
       supplierId: record.supplier ?? '',
@@ -275,7 +280,7 @@ export function supplyNetworkOf(registers: SupplyRegisters, now: number): Supply
     ];
     return { ...head, steps };
   };
-  const agreements = [...registers.agreements.map((r) => node(r)), ...drafts.map((d) => node(draftAsRecord(d), d))];
+  const agreements = [...registers.agreements.map((r) => node(r, undefined, pending.get(versionKey(r)))), ...drafts.map((d) => node(draftAsRecord(d), d))];
   return { companies, units, agreements, cooperations, scopes: registers.scopes };
 }
 
@@ -341,7 +346,7 @@ export function recentCooperationStart(network: SupplyNetwork, supplierId: strin
 
 // ── 等人办的事 ──────────────────────────────────────────────
 
-export const supplyTasks = ['review', 'lapsed', 'due', 'cooperation', 'evidence', 'pricing', 'channel'] as const;
+export const supplyTasks = ['review', 'stray', 'lapsed', 'due', 'cooperation', 'evidence', 'pricing', 'channel'] as const;
 export type SupplyTask = (typeof supplyTasks)[number];
 export const isSupplyTask = (value: string): value is SupplyTask => (supplyTasks as readonly string[]).includes(value);
 
@@ -349,6 +354,8 @@ const stepMissing = (a: SupplyAgreement, key: ReadyStepKey) => a.steps.some((s) 
 const running = (a: SupplyAgreement) => !a.draft && !a.ended && !a.lapsed;
 
 export function agreementHasTask(network: SupplyNetwork, a: SupplyAgreement, task: SupplyTask): boolean {
+  // 结束了的旧版挂着审批稿，照样挡着后面那一版续签。
+  if (task === 'stray') return !!a.stray;
   if (a.ended) return false;
   if (task === 'review') return !!a.draft;
   if (task === 'lapsed') return a.lapsed;
@@ -359,6 +366,7 @@ export function agreementHasTask(network: SupplyNetwork, a: SupplyAgreement, tas
 
 const taskText: Record<SupplyTask, (count: number) => string> = {
   review: (n) => `${n} 份协议在走审批`,
+  stray: (n) => `${n} 份已发布的协议还有没办结的审批稿`,
   lapsed: (n) => `${n} 份协议已到期，还没续签`,
   due: (n) => `${n} 份协议即将到期`,
   cooperation: (n) => `${n} 段合作还没确认`,

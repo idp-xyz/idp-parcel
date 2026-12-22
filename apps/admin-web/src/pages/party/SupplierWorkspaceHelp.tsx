@@ -41,7 +41,7 @@ export function SupplierWorkspaceHelp({ view, mayWrite }: { view: SupplyView; ma
         ['打开详情', 'Enter'],
         ['全部展开', 'Shift + →'],
         ['全部收起', 'Shift + ←'],
-        ...(mayWrite ? ([['勾选协议', '空格']] as [string, string][]) : []),
+        ['勾选协议', '空格'],
         ...common,
       ],
     ],

@@ -27,3 +27,15 @@ export function useOwnAddressChange(onOwnAddressChange: () => void): void {
     return () => window.removeEventListener('hashchange', listener);
   }, [tabId]);
 }
+
+/**
+ * 读本页这张标签名下的地址，地址栏此刻归别的标签时答空串。挂载时也要这样读：页面分块到得晚，人可能已经切去别的标签，
+ * 藏着挂上来的页直接读 hash 会把别人的地址当成自己的。回到这张标签时地址再变一次，由 `useOwnAddressChange` 补读。
+ */
+export function useOwnHash(): () => string {
+  const tabId = useWorkspaceTabPanel()?.tabId;
+  return () => {
+    const { hash } = window.location;
+    return tabId === undefined || hashBelongsToTab(hash, tabId) ? hash : '';
+  };
+}

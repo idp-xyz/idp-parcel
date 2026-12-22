@@ -102,7 +102,8 @@ function nearestFirst(network: SupplyNetwork, able: ReadonlyMap<string, boolean>
 }
 
 export function coverageOf(network: SupplyNetwork, filter: CoverageFilter): Coverage {
-  const live = network.agreements.filter((a) => !a.ended && (!filter.companyId || a.companyId === filter.companyId));
+  // 找没办结的审批稿时，挂着稿的那一版结束了也占着格子，不然点了提醒，哪一格都没有它。
+  const live = network.agreements.filter((a) => (!a.ended || (filter.task === 'stray' && !!a.stray)) && (!filter.companyId || a.companyId === filter.companyId));
   const shown = new Set(visibleAgreements(network, { ...filter, ended: false }).map((a) => a.key));
   const segments = new Map<string, SupplyAgreement[]>();
   for (const a of live)

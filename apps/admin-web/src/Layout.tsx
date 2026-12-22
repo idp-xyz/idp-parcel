@@ -4,7 +4,7 @@ import { PanelRightClose, PanelRightOpen } from 'lucide-react';
 import { EditorGroup, Sidebar, useResize } from '@idpxyz/ui-workspace';
 import { useDensity } from '@idpxyz/ui-theme-runtime';
 import { Button, Tooltip } from '@idpxyz/ui-primitives';
-import { parcelNavigationSections, warehouseNavigationSections, sidebarIconMap, pageTitleById } from './navigation';
+import { parcelNavigationSections, warehouseNavigationSections, sidebarIconMap, pageTitleById, parentPageById } from './navigation';
 import {
   isWarehouseModule,
   isWarehouseWithdrawn,
@@ -38,6 +38,7 @@ import { isOpenCommandPaletteShortcut } from './shell/command-actions';
 import { useSessionPrincipal } from './shell/session';
 import { useBoundTenant } from './pages/use-operator-binding';
 import { migrateApprovalHash } from './pages/operator-access/approval-address';
+import { migrateSupplierAgreementsHash } from './pages/party/supplier-agreements-address';
 import { useNavigationStanding } from './pages/use-navigation-standing';
 import { sectionsOpenTo } from './navigation-access';
 import { refreshWorkQueuesOfPage, useWorkQueueBadges } from './pages/my-work/work-queue-store';
@@ -66,6 +67,8 @@ import {
   closeOthers,
   closeTab,
   closeToRight,
+  dropMovedTabs,
+  forgetMovedClosedTabs,
   hashOfUrl,
   loadWorkspaceState,
   nameObjectTab,
@@ -139,17 +142,24 @@ function applyHash(state: WorkspaceState, hash: string): WorkspaceState {
   return tab ? openTab(state, tab) : activateTab(state, null);
 }
 
-// 恢复收藏或在已打开的工作区跟随旧链接，都在分配标签之前迁移，避免多出「操作者与授予」标签和历史记录。
+// 恢复收藏或在已打开的工作区跟随旧链接，都在分配标签之前迁移，避免多出「操作者与授予」「供应商协议」标签和历史记录。
+const migrateHash = (hash: string) => migrateSupplierAgreementsHash(migrateApprovalHash(hash));
+const hashMoves = (hash: string) => migrateHash(hash) !== hash;
 function currentWorkspaceHash(): string {
-  const hash = migrateApprovalHash(window.location.hash);
+  const hash = migrateHash(window.location.hash);
   if (hash !== window.location.hash) window.history.replaceState(window.history.state, '', hash);
   return hash;
 }
 
-function workspaceFromStorageAndLocation(scope: string | null): WorkspaceState {
+/** 刷新之前这张标签停的地址，只带允许跨刷新的那几个查询参数。 */
+const addressBeforeReload = (memory: ViewMemory, id: string) => returnAddress(id, memory.read(id, 'address', '#/' + id, true).current);
+
+function workspaceFromStorageAndLocation(scope: string | null, memory: ViewMemory): WorkspaceState {
   const hash = guardReturnAddress(scope, currentWorkspaceHash());
   if (hash !== window.location.hash) window.history.replaceState(window.history.state, '', hash);
-  return applyHash(loadWorkspaceState(viewStorage('localStorage', scope), pageTitleById), hash);
+  const stored = loadWorkspaceState(viewStorage('localStorage', scope), pageTitleById);
+  const kept = dropMovedTabs(forgetMovedClosedTabs(stored, hashMoves), hashMoves, (id) => addressBeforeReload(memory, id), hash);
+  return applyHash(kept, hash);
 }
 
 // 模块 id 必须在导航词表内才记：未知 id 的地址上面已落回工作台，历史里若留下它，就成了一条查无出处的模块。
@@ -183,15 +193,12 @@ function Workspace({ scope }: { scope: string | null }) {
   const refdataNames = useRefdataCatalogue();
   const readRecentObjectsForPalette = useCallback(() => listRecentObjects(storage), [storage]);
   const [memory] = useState(() => new ViewMemory(viewStorage('sessionStorage', scope)));
-  const [workspace, setWorkspace] = useState(() => workspaceFromStorageAndLocation(scope));
+  const [workspace, setWorkspace] = useState(() => workspaceFromStorageAndLocation(scope, memory));
   // 事件回调（快捷键、EditorGroup 的各 on*）里读最新状态用 ref，不靠闭包——它们在同一帧里可能连着来两次。
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
   // 各标签上次停在的完整地址：hashchange 时按 oldURL 记下离开的那一格，回程时读。只在回程那一刻被读、不驱动渲染，放 ref。
-  const [restoredAddresses] = useState(() => new Map(workspace.tabs.map(({ id }) => {
-    const address = memory.read(id, 'address', '#/' + id, true).current;
-    return [id, returnAddress(id, address)];
-  })));
+  const [restoredAddresses] = useState(() => new Map(workspace.tabs.map(({ id }) => [id, addressBeforeReload(memory, id)])));
   const tabAddresses = useRef<TabAddressBook>(restoredAddresses);
   // 保活与新鲜期：哪些标签打开过（打开过才挂页面）、各标签被切走的时刻、每张标签第几次挂载（进 renderTab 的 key，加一即按
   // 新开页重挂）。这几样与换活动标签在同一个事件里改、同一次渲染生效——放到渲染之后再判，回来那一帧会先露出旧内容再换成
@@ -255,7 +262,7 @@ function Workspace({ scope }: { scope: string | null }) {
    */
   const applyWorkspace = (operation: (state: WorkspaceState) => WorkspaceState) => {
     const prev = workspaceRef.current;
-    const next = operation(prev);
+    const next = forgetMovedClosedTabs(operation(prev), hashMoves);
     if (next === prev) return;
     workspaceRef.current = next;
     setWorkspace(next);
@@ -513,7 +520,7 @@ function Workspace({ scope }: { scope: string | null }) {
           <Sidebar
             width={sidebarResize.size}
             onFileClick={setActive}
-            activeFile={activeModuleId}
+            activeFile={parentPageById[activeModuleId] ?? activeModuleId}
             navigationSections={activeNavigationSections}
             iconMap={sidebarIconMap}
           />

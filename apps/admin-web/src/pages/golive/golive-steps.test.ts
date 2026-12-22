@@ -77,14 +77,14 @@ test('第 5 步的判据按依赖排：合同之后是结算政策与客户服�
       ['客户服务规则已发布', 'commercial-policies', false],
       ['接单规则包已登记', 'commercial-policies', false],
       ['每个在用的客户账户都已登记接单依据', 'party-contracts', false],
-      ['至少一份供应商协议已发布', 'supplier-agreements', false],
+      ['至少一份供应商协议已发布', 'supplier-workspace', false],
       ['每个要出面单的服务产品版本都有产品渠道设置', 'channel-product-catalog', false],
       ['产品渠道设置中的每个渠道都有生效的账号使用授权', 'channel-product-catalog', false],
     ],
   );
 });
 
-test('登完规则包、还没给账户登接单依据时，第 5 步领去合同页，不先去供应商协议页', () => {
+test('登完规则包、还没给账户登接单依据时，第 5 步领去合同页，不先去供应商与采购', () => {
   const checks = stepNumbered(5).checks.map((check) => ({
     page: check.page,
     optional: check.optional,

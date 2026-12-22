@@ -475,7 +475,7 @@ export const registrationSnapshotHints: Record<SnapshotRegistrationKind, string>
       'kind 是发布类别码，共十个：SERVICE_PRODUCT、CUSTOMER_CONTRACT、SUPPLIER_AGREEMENT、ACCEPTANCE_RULE_PACKAGE、' +
       'PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY、PRICE_RULE、SETTLEMENT_POLICY、CREDIT_POLICY、AUTHORIZATION_RULE、' +
       'CUSTOMER_SERVICE_RULE。类别码与本台的页名、册名不是一一对应：前三类分别显示在服务产品、客户与合同、' +
-      '供应商协议三页；其余七类显示在「商业规则与策略」页对应的册里（PRICE_RULE 显示在商业价格政策册；' +
+      '供应商与采购三页；其余七类显示在「商业规则与策略」页对应的册里（PRICE_RULE 显示在商业价格政策册；' +
       'PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY 显示在接受前财务控制策略册，它与「接受前财务控制」册是两本，' +
       '后者列的是随客户合同发布的声明；CUSTOMER_SERVICE_RULE 显示在客户服务规则册）。本页不替你填写或检查 kind。' +
       'declarations 里的各项（如 AS_OF_POLICY、PRE_ACCEPTANCE_CONTROL、RULE_PACKAGE_BODY、PRICE_POLICY_BODY）不是 kind：' +

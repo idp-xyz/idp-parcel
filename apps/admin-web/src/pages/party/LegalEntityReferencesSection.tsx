@@ -239,7 +239,7 @@ export function LegalEntityReferencesSection({
       <Register
         title="供应商协议"
         kind="supplier-agreement"
-        moduleId="supplier-agreements"
+        moduleId="supplier-workspace"
         legalEntityId={legalEntityId}
         state={states.agreements}
         withInUse

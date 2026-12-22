@@ -24,9 +24,9 @@ test('同编号不同版本、不同编号的详情不共用页签或滚动快�
   equal(safeViewText(key + '.files.layout'), true);
 });
 
-test('审批稿全屏只允许返回原工作台，断开来源的地址仍按已发布协议处理', () => {
+test('审批稿全屏只允许返回点进来的那一页，断开来源的地址仍按已发布协议处理', () => {
   const item = { objectId: 'SYN-A', version: 'v2' };
-  for (const origin of ['supplier-agreements', 'pending-publications'] as const) {
+  for (const origin of ['supplier-workspace', 'pending-publications'] as const) {
     const hash = agreementDetailHash(item, 'files', origin);
     equal(reviewOrigin(hashQueryValue(hash, 'stage')), origin);
     equal(agreementSection(hashQueryValue(hash, 'section')), 'files');

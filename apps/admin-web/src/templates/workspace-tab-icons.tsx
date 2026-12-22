@@ -19,7 +19,7 @@ import { workspaceTabLabels, type WorkspaceTabId } from './workspace-tabs';
 
 /**
  * id → 图标。一签一图、互不重复：图标是给人扫一眼认签用的，两签同图比没图更误导。概要不用 FileText：它在同一张页上
- * 已是「更新公司资料」主动作与导航「供应商协议」的图，签上再用就撞义（评审钉 `faafb578d`）；AlignLeft 读作「几行摘要」。
+ * 已是「更新公司资料」主动作与「供应商协议」标签的图，签上再用就撞义（评审钉 `faafb578d`）；AlignLeft 读作「几行摘要」。
  */
 export const workspaceTabIcons: Record<WorkspaceTabId, LucideIcon> = {
   summary: AlignLeft,

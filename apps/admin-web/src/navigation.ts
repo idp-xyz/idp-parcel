@@ -130,7 +130,6 @@ export const parcelNavigationSections: NavigationSection[] = [
     items: [
       { id: 'supplier-workspace', label: '供应商与采购', icon: 'supplier-workspace' },
       { id: 'business-parties', label: '往来单位', icon: 'business-parties' },
-      { id: 'supplier-agreements', label: '供应商协议', icon: 'supplier-agreements' },
       { id: 'channel-product-catalog', label: '渠道产品', icon: 'channel-product-catalog' },
     ],
   },
@@ -389,6 +388,8 @@ export interface ModuleInfo {
    * 都补这一句；moduleInfoById 里每页都有，navigation.test.ts 钉着。
    */
   summary?: string;
+  /** 自己没有导航入口、从哪一页打开它：某一份的详情与填表各开各的标签，列表却在那一页上。 */
+  under?: string;
   /** 主责上下文（领域语言名 + 目录名）。给工具与就绪度用，不渲染到页面。 */
   owner: string;
   /** 场景出处，指向权威文档名，不复述其内容。给工具与就绪度用，不渲染到页面。 */
@@ -504,6 +505,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   'supplier-agreements': {
     title: '供应商协议',
     summary: '与承运商、代理等供应商签的协议及其版本。',
+    under: 'supplier-workspace',
     owner: '参与方与商业（party-commercial）',
     source: 'docs/domain/CONTEXT-MAP.md party-commercial → transport-fulfillment：供应商商业协议、采购价格与结算条件的版本生命周期',
   },
@@ -947,3 +949,8 @@ export const pageTitleById: Record<string, string> = {
     Object.entries(moduleInfoById).map(([id, info]) => [id, info.title]),
   ),
 };
+
+/** 没有导航入口的页 → 从哪一页打开它。左栏亮的是上级，命令面板也归到上级那一条。 */
+export const parentPageById: Record<string, string> = Object.fromEntries(
+  Object.entries(moduleInfoById).flatMap(([id, { under }]) => (under ? [[id, under]] : [])),
+);

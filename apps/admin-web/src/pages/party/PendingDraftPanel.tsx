@@ -1,5 +1,5 @@
 import { approvalLabel } from './pending-publications';
-import type { ReviewOrigin } from './agreement-detail-view';
+import { reviewBackLabel, type ReviewOrigin } from './agreement-detail-view';
 import { AgreementReview } from './AgreementReview';
 import { useState, useEffect } from 'react';
 import { releaseNotice } from './agreement-options';
@@ -208,7 +208,7 @@ export function PendingDraftPanel({
               </div>
               {standalone ? (
                 <Button variant="outline" size="sm" onClick={onClose}>
-                  返回列表
+                  {reviewBackLabel(origin)}
                 </Button>
               ) : (
                 <Button

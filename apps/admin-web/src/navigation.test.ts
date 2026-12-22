@@ -5,6 +5,7 @@ import {
   navigationSections,
   pageTitleById,
   parcelNavigationSections,
+  parentPageById,
   warehouseNavigationSections,
 } from './navigation';
 
@@ -67,9 +68,11 @@ test('试点治理与演示在国际小包设置组末尾；工作台组收下�
   );
 });
 
-test('导航里每个条目都在 moduleInfoById 或固定页名表里，没有查无出处的 id', () => {
+// Covers: 不在导航里的页要说清从哪一页打开，否则左栏没有一条亮着、命令面板也找不到它。
+test('导航里每个条目都在 moduleInfoById 或固定页名表里，没有查无出处的 id；不在导航里的页有一个在导航里的上级', () => {
   const navIds = navigationSections.flatMap((section) => section.items.map((item) => item.id));
   const registered = new Set([...Object.keys(moduleInfoById), 'workbench', 'shipment-request', 'template-preview']);
   for (const id of navIds) ok(registered.has(id), `${id} 查无出处`);
-  for (const id of Object.keys(moduleInfoById)) ok(navIds.includes(id), `${id} 登记了却不在导航里`);
+  for (const id of Object.keys(moduleInfoById)) ok(navIds.includes(parentPageById[id] ?? id), `${id} 登记了却不在导航里`);
+  for (const id of Object.keys(parentPageById)) ok(!navIds.includes(id), `${id} 自己就在导航里，不该再挂上级`);
 });

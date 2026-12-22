@@ -53,7 +53,7 @@ export function AgreementEditor({
   if (!source)
     return (
       <p className="m-4 type-body">
-        {(mode === 'revise' ? draft : published).answer ? '该版本不存在、已处理或无法读取，请返回列表刷新。' : '正在读取协议…'}
+        {(mode === 'revise' ? draft : published).answer ? '该版本不存在、已处理或无法读取，请返回供应商与采购刷新。' : '正在读取协议…'}
       </p>
     );
   const copy = mode === 'copy';

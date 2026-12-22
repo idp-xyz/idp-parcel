@@ -568,7 +568,7 @@ export function BusinessPartyPanelRelated({
           what="供应商协议"
           emptyNote="还没有以这家单位为供应商的协议。"
           retry={lists.agreements.retry}
-          moduleId="supplier-agreements"
+          moduleId="supplier-workspace"
           partyId={row.partyId}
           footnote="只发布了版本、还没登记正文的协议看不出供应商，所以不在此列。"
           renderRow={(agreement) => (

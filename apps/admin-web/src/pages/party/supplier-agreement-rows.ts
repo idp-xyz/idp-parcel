@@ -1,8 +1,7 @@
-// 供应商协议页的行转写：把 GET /commercial-supplier-agreements 的响应体转成列表模板的行与列
+// 协议详情的取值转写：把 GET /commercial-supplier-agreements 与版本读回里的一条记录转成页面要显示的字
 // （票 admin-write-faces/19）。抽出 .tsx 的理由与 policy-rows.ts 同一条：让它在 Node 里跑得起来；这里没有 React，
 // 只有形状与词表。
 
-import type { ListColumn } from '../../templates';
 import { formatInstant } from '../catalogue-view';
 import type { SupplierAgreementListResponseBody, SupplierAgreementRecord } from './api';
 import { commercialStatusLabels, labelOf } from './presentation';
@@ -24,36 +23,6 @@ export interface SupplierAgreementRow {
   /** 这一行对应的读口记录；「发新版本」要从它还原发布表单的草稿（票 party-commercial-uiux/14）。 */
   source: SupplierAgreementRecord;
 }
-
-function col(id: string, header: string, mono = false): ListColumn<SupplierAgreementRow> {
-  return {
-    id,
-    header,
-    className: mono ? 'font-mono type-body leading-4' : undefined,
-    render: (row) => row.values[id] ?? '—',
-  };
-}
-
-// 主列只留运营要看的：协议、供应商、我方公司主体、状态、采购价格表、怎么收费、有效期。有效期摆正文里的那一个：委托运输能不能
-// 用它认的是这个。版本自己的范围与区间、发布与登记时间是登记册逐列比对的项，运营日常不看，收进详情抽屉底部的「技术详情」（supplierAgreementTechnicalRows）。方向不上列：后端刻意不透，前端转写常量等于第二个口径。
-export const supplierAgreementColumns: ListColumn<SupplierAgreementRow>[] = [
-  col('identity', '协议', true),
-  col('supplier', '供应商', true),
-  col('legalEntity', '签约主体', true),
-  col('service','采购服务'),
-  col('status', '协议状态'),
-  col('pricing','计价状态'),
-  col('ends', '截止时间', true),
-  col('starts','生效时间'),
-  col('purchaseScope','适用范围'),
-  col('external','外部合同号'),
-  col('signingEvidence', '签署凭证'),
-  col('purchasePlan', '采购价格表', true),
-  // 收费发生条件决定货运完、海关放行时形成不形成供应商成本；没写的协议在这一格上就看得出来，不用等账务那边对不上再回头找。
-  col('chargeConditions', '计费条件'),
-
-  col('liability', '责任与索赔条款'),
-];
 
 /** 详情抽屉「技术详情」里的行：版本壳的范围与区间、两处时间与协议适用范围。 */
 export function supplierAgreementTechnicalRows(row: SupplierAgreementRow): { label: string; value: string }[] {

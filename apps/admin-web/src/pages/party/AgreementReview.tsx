@@ -5,7 +5,7 @@ import { DetailReadoutCard as Card, DetailReadoutGrid as Grid, DetailReadoutFiel
 import { StatusPill } from '../../components/StatusPill';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { AgreementHeader, useAgreementNavigation } from './AgreementHeader';
-import { agreementStartHash, agreementDetailHash, type AgreementSection, type ReviewOrigin } from './agreement-detail-view';
+import { agreementStartHash, agreementDetailHash, reviewBackLabel, type AgreementSection, type ReviewOrigin } from './agreement-detail-view';
 import { approvalLabel, draftFacts, draftTechnicalRows, canonicalDocumentText } from './pending-publications';
 import { Fact, FactStrip } from './detail-primitives';
 import { periodText } from './agreement-period';
@@ -98,6 +98,7 @@ export function AgreementReview({
         title={body?.profile?.name || '供应商协议'}
         contract={body?.profile?.contractNumber}
         {...{ onClose, open, standalone }}
+        backLabel={reviewBackLabel(origin)}
         status={<StatusPill code={draft.status} label={approvalLabel(draft)} />}
         actions={
           mayRevise ? (

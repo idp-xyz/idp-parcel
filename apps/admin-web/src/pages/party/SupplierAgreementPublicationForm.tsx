@@ -474,7 +474,7 @@ function AgreementForm({
               </div>
               <AgreementPeriodFields key={session.requestId} {...{ draft, patch, problems, locked }} />
               {draft.effectiveEndsAt ? (
-                <Field label="到期前提醒（天）" path="reminder" help="提前 0 至 365 天在协议列表提醒，0 表示关闭提醒。" problems={problems}>
+                <Field label="到期前提醒（天）" path="reminder" help="提前 0 至 365 天在供应商与采购里提醒，0 表示关闭提醒。" problems={problems}>
                   <Input
                     className="max-w-40"
                     type="number"

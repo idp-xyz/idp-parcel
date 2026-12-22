@@ -5,7 +5,6 @@ import type { SupplierAgreementRecord } from './api';
 import {
   agreementChoices,
   agreementDue,
-  agreementMatches,
   agreementFacts,
   agreementPricing,
   agreementState,
@@ -15,6 +14,7 @@ import {
   draftRecord,
   newProfile,
   revisedDraft,
+  versionToOpen,
   type AgreementDirectory,
 } from './agreement-management';
 import { supplierAgreementDraftFromRecord, supplierAgreementPayloadOf } from './supplier-agreement-form';
@@ -146,7 +146,20 @@ test('两条前后相接的已批准供应关系分别覆盖起点和当前', ()
 test('即将到期不从生效协议里扣除', () => {
   const expiring = { ...record, selectionEndsAt: '2026-03-03T00:00:00Z' };
   assert.equal(agreementState(expiring, now), '已生效');
-  for (const filter of ['已生效', '即将到期']) assert.ok(agreementMatches(agreementState(expiring, now), agreementDue(expiring, now), filter));
+  assert.equal(agreementDue(expiring, now), true);
+});
+
+// Covers: 「最近打开」只记得协议编号——在用的那一版优先于后来才生效的续签，都不在用时看最近发布的，别的协议不算。
+test('只说了编号时先看在用的那一版', () => {
+  const version = (v: string, more: Partial<SupplierAgreementRecord>) => ({ ...record, objectId: 'SYN-A1', version: v, ...more }) as SupplierAgreementRecord;
+  const current = version('v1', { publishedAt: '2026-01-01T00:00:00Z' });
+  const upcoming = version('v2', { publishedAt: '2026-02-20T00:00:00Z', effectiveStartsAt: '2027-01-01T00:00:00Z', agreementEffectiveStartsAt: '2027-01-01T00:00:00Z', effectiveEndsAt: undefined, agreementEffectiveEndsAt: undefined, selectionEndsAt: undefined });
+  assert.equal(agreementState(current, now), '已生效');
+  assert.equal(agreementState(upcoming, now), '待生效');
+  assert.equal(versionToOpen([upcoming, current], 'SYN-A1', now)?.version, 'v1');
+  const retired = [version('v1', { status: 'RETIRED' }), version('v2', { status: 'RETIRED', publishedAt: '2026-02-20T00:00:00Z' })];
+  assert.equal(versionToOpen(retired, 'SYN-A1', now)?.version, 'v2');
+  assert.equal(versionToOpen([current], 'SYN-A2', now), undefined);
 });
 test('原条款换序并省略零运费返还时，续签没有变化', () => {
   const t = {

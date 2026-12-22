@@ -58,7 +58,7 @@ export function AgreementActions({
   hasPending: boolean;
   latest: boolean;
   mayWrite: boolean;
-  /** 别的页摆这组动作时接过去：打开表单之前要记下办完回哪里。 */
+  /** 「供应商与采购」的右栏摆这组动作时接过去：那边还有一份没提交的，打开表单之前先问一句。 */
   onStart?: (action: 'copy' | 'renew' | 'amend') => void;
 }) {
   const [modal, show] = useState(false);

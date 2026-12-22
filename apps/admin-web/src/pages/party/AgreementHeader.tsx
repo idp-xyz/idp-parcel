@@ -3,7 +3,6 @@ import { FileText } from 'lucide-react';
 import { RecordDetailHeader } from '../../templates/RecordDetail';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { CopyAside, Fact, RefText } from './detail-primitives';
-import { keepSupplierAgreementsReturn } from './supplier-agreements-address';
 import type { VersionObjectAddress } from './version-object-address';
 import { agreementDetailHash, agreementDetailKey, agreementSection, type AgreementSection, type ReviewOrigin } from './agreement-detail-view';
 
@@ -19,7 +18,7 @@ export function useAgreementNavigation(
   const active = agreementSection(section ?? '') ?? agreementSection(saved) ?? 'summary';
   const change = (next: AgreementSection) => {
     save(next);
-    if (standalone) window.location.replace(keepSupplierAgreementsReturn(agreementDetailHash(record, next, review, compare)));
+    if (standalone) window.location.replace(agreementDetailHash(record, next, review, compare));
   };
   const open = () => {
     window.location.hash = agreementDetailHash(record, active, review, compare);
@@ -37,6 +36,7 @@ export function AgreementHeader({
   onClose,
   open,
   standalone,
+  backLabel,
 }: {
   record: VersionObjectAddress;
   title: string;
@@ -47,10 +47,11 @@ export function AgreementHeader({
   onClose: () => void;
   open: () => void;
   standalone: boolean;
+  backLabel?: string;
 }) {
   return (
     <RecordDetailHeader
-      {...(standalone ? { onBack: onClose } : { onOpen: open, onClose })}
+      {...(standalone ? { onBack: onClose, backLabel } : { onOpen: open, onClose })}
       mark={
         <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border border-idpxyz-border bg-idpxyz-editor text-idpxyz-accent">
           <FileText aria-hidden size={16} />

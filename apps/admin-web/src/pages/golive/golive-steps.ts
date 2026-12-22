@@ -1208,7 +1208,7 @@ const steps: GoLiveStep[] = [
     title: '产品与商业规则',
     goal: '定义对外销售的服务产品，以及受理委托所依据的合同、商业规则和出面单的渠道。',
     owner: '业务配置员',
-    pages: ['service-products', 'commercial-policies', 'party-contracts', 'supplier-agreements', 'channel-product-catalog'],
+    pages: ['service-products', 'commercial-policies', 'party-contracts', 'supplier-workspace', 'channel-product-catalog'],
     // 判据按依赖排：「去」指第一项没做到的那一页，排在前面的必须是后面那项登得出来的前提。接单规则包要选一份已发布的客户合同，
     // 所以合同排在规则包之前；倒过来，向导会先把人领到商业规则页去登一份登不出来的规则包。接单依据要列出接单必需的商业依据，结算
     // 政策、客户服务规则与接单规则包都在其中，所以它排在这几项之后；三项缺一，委托都接不下。渠道产品的服务方是供应商，账号使用
@@ -1236,7 +1236,7 @@ const steps: GoLiveStep[] = [
       resolutionKeyPerAccount,
       {
         label: '至少一份供应商协议已发布',
-        page: 'supplier-agreements',
+        page: 'supplier-workspace',
         judge: async () => fromAll([await agreementsInUse()] as const, ([agreements]) => inUseCountVerdict(agreements, '份')),
       },
       productChannelCheck,

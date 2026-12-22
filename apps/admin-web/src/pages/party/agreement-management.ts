@@ -116,8 +116,10 @@ export function agreementDue(r: SupplierAgreementRecord, now: number) {
   const days = r.profile?.reminderDays ?? 30;
   return !!end && days > 0 && agreementState(r, now) === '已生效' && Date.parse(end) - now <= days * 86400000;
 }
-export function agreementMatches(state: string, due: boolean, filter: string) {
-  return !filter || (filter === '即将到期' ? due : filter === state);
+/** 只说了编号时看哪一版：在用的优先，其次最近发布的。 */
+export function versionToOpen(records: readonly SupplierAgreementRecord[], objectId: string, now: number): SupplierAgreementRecord | undefined {
+  const versions = records.filter((r) => r.objectId === objectId).sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+  return versions.find((r) => agreementState(r, now) === '已生效') ?? versions[0];
 }
 export function agreementReadyToRenew(r: SupplierAgreementRecord, now: number) {
   return r.contentRegistered && ['已生效', '已到期'].includes(agreementState(r, now)) && !r.selectionEndsAt;

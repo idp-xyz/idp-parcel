@@ -92,7 +92,7 @@ export function visibleAgreements(network: SupplyNetwork, filter: TreeFilter): S
   const phrase = filter.phrase.trim().toLowerCase();
   return network.agreements.filter(
     (a) =>
-      (filter.ended || !a.ended) &&
+      (filter.ended || !a.ended || filter.task === 'stray') &&
       (!filter.companyId || a.companyId === filter.companyId) &&
       (!filter.task || agreementHasTask(network, a, filter.task)) &&
       (!phrase || agreementWords(network, a).includes(phrase)),

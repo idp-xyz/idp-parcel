@@ -1,14 +1,27 @@
-// 供应商协议页「地址 → 视图」的判读（票 commercial-registers-edit-containers/03）。纯函数、只引零依赖的 address-query，node:test 直接跑。
-// 两种视图由 hash 的 `?tab=` 定：缺省是目录工作台；`publish` 是「签订协议」登记视图。做法与服务产品页同一套。
+// 供应商协议的地址。协议的列表在「供应商与采购」，这个模块名下只剩两样：看某一份（对象地址，version-object-address.ts），和填表——
+// 签订、续签、变更、复制（`?tab=publish`）。纯函数、只引零依赖的 address-query，node:test 直接跑。
 
-import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
+import { ADDRESS_KEYWORD_PARAM, hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
 
-export const SUPPLIER_AGREEMENTS_VIEW_PARAM = 'tab';
+const formParam = 'tab';
+const formValue = 'publish';
 
-export type SupplierAgreementsView = 'catalogue' | 'publish';
+/** 填表那一页的地址；续签、复制与预填各自往上加键。 */
+export const supplierAgreementFormHash = `#/supplier-agreements?${formParam}=${formValue}`;
 
-export function supplierAgreementsViewOf(hash: string): SupplierAgreementsView {
-  return hashQueryValue(hash, SUPPLIER_AGREEMENTS_VIEW_PARAM) === 'publish' ? 'publish' : 'catalogue';
+export function isSupplierAgreementForm(hash: string): boolean {
+  return hashQueryValue(hash, formParam) === formValue;
+}
+
+/** 「供应商与采购」的地址；带上编号或名称就按它筛好。 */
+export function supplierWorkspaceHash(keyword = ''): string {
+  return hashWithQueryValue('#/supplier-workspace', ADDRESS_KEYWORD_PARAM, keyword);
+}
+
+/** 协议列表原来的地址改道到「供应商与采购」，只带检索词过去；别的筛选那边没有。填表与某一份协议的地址不动。 */
+export function migrateSupplierAgreementsHash(hash: string): string {
+  if (!/^#\/?supplier-agreements\/?$/.test(hash.split('?')[0]) || isSupplierAgreementForm(hash)) return hash;
+  return supplierWorkspaceHash(hashQueryValue(hash, ADDRESS_KEYWORD_PARAM));
 }
 
 /**
@@ -23,10 +36,6 @@ export const SUPPLIER_AGREEMENTS_ENTITY_PARAM = 'entity';
 export const SUPPLIER_AGREEMENTS_SERVICE_PARAM = 'service';
 /** 双方的合作从什么时候开始；协议默认不早于它生效。 */
 export const SUPPLIER_AGREEMENTS_NOT_BEFORE_PARAM = 'notBefore';
-/** 办完回哪张标签；不带就回本页目录。 */
-export const SUPPLIER_AGREEMENTS_BACK_PARAM = 'back';
-/** 本页的标签是为这一次办理临时开的，办完连标签一起关掉。 */
-export const SUPPLIER_AGREEMENTS_TEMPORARY_PARAM = 'temporary';
 /** 要逐份续签的几份，编号@版本，逗号隔开。 */
 export const SUPPLIER_AGREEMENTS_RENEWALS_PARAM = 'renewals';
 /** 续签到哪一天（含）：从有效期视图把条的右端拖到那里。 */
@@ -34,30 +43,9 @@ export const SUPPLIER_AGREEMENTS_UNTIL_PARAM = 'until';
 /** 那一天是什么时候定的，毫秒数；本机草稿比它旧的，截止日以这一次为准。 */
 export const SUPPLIER_AGREEMENTS_ASKED_PARAM = 'asked';
 
-const viewOnlyParams = [
-  'mode',
-  'from',
-  'version',
-  SUPPLIER_AGREEMENTS_SUPPLIER_PARAM,
-  SUPPLIER_AGREEMENTS_ENTITY_PARAM,
-  SUPPLIER_AGREEMENTS_SERVICE_PARAM,
-  SUPPLIER_AGREEMENTS_NOT_BEFORE_PARAM,
-  SUPPLIER_AGREEMENTS_BACK_PARAM,
-  SUPPLIER_AGREEMENTS_TEMPORARY_PARAM,
-  SUPPLIER_AGREEMENTS_RENEWALS_PARAM,
-  SUPPLIER_AGREEMENTS_UNTIL_PARAM,
-  SUPPLIER_AGREEMENTS_ASKED_PARAM,
-];
-
-/** 进出登记视图的地址：只改视图键，路径与检索词等别的键原样；回目录时键不写，带进来的供应商一并去掉，下次进来是空表单。 */
-export function supplierAgreementsViewHash(hash: string, view: SupplierAgreementsView): string {
-  const next = hashWithQueryValue(hash, SUPPLIER_AGREEMENTS_VIEW_PARAM, view === 'catalogue' ? '' : view);
-  return view === 'catalogue' ? viewOnlyParams.reduce((h, k) => hashWithQueryValue(h, k, ''), next) : next;
-}
-
 /** 给这家供应商签协议的地址。 */
 export function supplierAgreementForSupplierHash(partyId: string): string {
-  return hashWithQueryValue(supplierAgreementsViewHash('#/supplier-agreements', 'publish'), SUPPLIER_AGREEMENTS_SUPPLIER_PARAM, partyId);
+  return supplierAgreementDraftHash({ supplierId: partyId });
 }
 
 /** 地址上带着的供应商；没带或只有空白答空串。 */
@@ -82,22 +70,6 @@ export function supplierAgreementsNotBeforeOf(hash: string): string {
   return Number.isFinite(Date.parse(at)) ? at : '';
 }
 
-// 回程只认这一张标签：地址可能是别人发来的，不照着它把人送到任意一页。
-const returnTabs: readonly string[] = ['supplier-workspace'];
-
-export function supplierAgreementsReturnOf(hash: string): { tab: string; temporary: boolean } | null {
-  const tab = hashQueryValue(hash, SUPPLIER_AGREEMENTS_BACK_PARAM);
-  return returnTabs.includes(tab) ? { tab, temporary: hashQueryValue(hash, SUPPLIER_AGREEMENTS_TEMPORARY_PARAM) === '1' } : null;
-}
-
-export function withSupplierAgreementsReturn(hash: string, back: { tab: string; temporary: boolean } | null): string {
-  if (!back) return hash;
-  return hashWithQueryValue(hashWithQueryValue(hash, SUPPLIER_AGREEMENTS_BACK_PARAM, back.tab), SUPPLIER_AGREEMENTS_TEMPORARY_PARAM, back.temporary ? '1' : '');
-}
-
-/** 对象页自己改写地址（换页签、换版本）时把来处带上；当前地址没有来处就原样。 */
-export const keepSupplierAgreementsReturn = (next: string): string => withSupplierAgreementsReturn(next, supplierAgreementsReturnOf(window.location.hash));
-
 /** 起草一份协议的地址；双方与服务知道几格带几格。 */
 export function supplierAgreementDraftHash(known: { supplierId?: string; companyId?: string; service?: string }): string {
   const given: [string, string | undefined][] = [
@@ -105,7 +77,7 @@ export function supplierAgreementDraftHash(known: { supplierId?: string; company
     [SUPPLIER_AGREEMENTS_ENTITY_PARAM, known.companyId],
     [SUPPLIER_AGREEMENTS_SERVICE_PARAM, known.service],
   ];
-  return given.reduce((hash, [key, value]) => hashWithQueryValue(hash, key, value ?? ''), supplierAgreementsViewHash('#/supplier-agreements', 'publish'));
+  return given.reduce((hash, [key, value]) => hashWithQueryValue(hash, key, value ?? ''), supplierAgreementFormHash);
 }
 
 export interface RenewalItem {

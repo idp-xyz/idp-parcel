@@ -128,7 +128,7 @@ test('同一组查询恢复页码，换条件、改页大小或页码失效时�
 
 test('版本化的产品、合同和复合注册号类型可恢复，普通搜索仍不接受这些分隔符', () => {
   for (const key of ['ServiceProductVersionsWorkbench.selectedKey', 'CustomerContractsWorkbench.selectedKey',
-    'SupplierAgreementWorkbench.selectedKey', 'PolicyRegisters.PRICE.selectedKey']) {
+    'PolicyRegisters.PRICE.selectedKey']) {
     ok(viewValue(key, 'SYN-ITEM@v1'));
     ok(viewValue(key, 'SYN-ITEM@1'));
   }
@@ -164,12 +164,4 @@ test('浏览器存储满时保留先前保存的视图', () => {
     if (prop) Object.defineProperty(globalThis, 'window', prop);
     else Reflect.deleteProperty(globalThis, 'window');
   }
-});
-
-test('供应商协议筛选与排序随视图恢复，草稿和归档索引不混入筛选条件', () => {
-  const filters = { company: 'SYN', supplier: 'SYN-A', service: 'WAREHOUSING', state: '即将到期', pricing: '', from: '', to: '', evidence: '' };
-  ok(viewValue('supplier-agreements.filter', filters));
-  ok(viewValue('supplier-agreements.sort', {key:'updated',dir:-1}));
-  equal(viewValue('supplier-agreements.filter', {...filters,libraryIndex:'SYN'}), false);
-  equal(viewValue('supplier-agreements.filter', {...filters,service:['SYN']}), false);
 });

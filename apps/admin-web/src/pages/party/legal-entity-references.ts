@@ -156,7 +156,7 @@ const policyRegisterOf: Partial<Record<ReferenceRowKind, CommercialPolicyKind>> 
  */
 export function referenceRowHash(kind: ReferenceRowKind, objectId: string): string {
   const register = policyRegisterOf[kind];
-  if (register === undefined) return overviewSectionHash('supplier-agreements', objectId);
+  if (register === undefined) return overviewSectionHash('supplier-workspace', objectId);
   return hashWithQueryValue(policiesHash('#/commercial-policies', { tab: 'registers', register }), ADDRESS_KEYWORD_PARAM, objectId);
 }
 

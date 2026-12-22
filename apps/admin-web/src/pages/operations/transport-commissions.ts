@@ -357,7 +357,7 @@ export const agreementRevisionOutcomeLabels: Record<string, string> = {
   AGREEMENT_OBJECT_MISMATCH: '换成了另一份协议：换版只在同一份协议的版本之间换，换协议要另起委托',
   APPLIES_BEFORE_SUBMISSION: '起用时刻早于委托发出：改起用时刻',
   AGREEMENT_NOT_REGISTERED: '这份协议或这个版本不在本公司的协议册上',
-  AGREEMENT_NOT_EFFECTIVE: '起用时刻这一版协议还没生效或已经过期：去协议页发布，或改起用时刻',
+  AGREEMENT_NOT_EFFECTIVE: '起用时刻这一版协议还没生效或已经过期：到供应商与采购续签或发布新版，或改起用时刻',
   AGREEMENT_TERMINATED: '这一版协议已经终止',
   PROVIDER_MISMATCH: '这一版协议的供应商与委托的服务方不是同一家',
   INPUT_NOT_ACCEPTED: '内容不完整或不成立，没有受理',

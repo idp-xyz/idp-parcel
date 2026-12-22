@@ -20,7 +20,7 @@ export function chargeUnit(c: ChargeConditionPayload) {
   const unit = c.quantityForm ?? '';
   return !c.charged ? '不计费' : (billingUnits[unit] ?? unit);
 }
-export function chargeText(c: ChargeConditionPayload) {
+function chargeText(c: ChargeConditionPayload) {
   return (chargeEvents[c.reason] ?? c.reason) + ' · ' + chargeUnit(c);
 }
 export function chargeSummary(r: Pick<SupplierAgreementRecord, 'chargeConditions' | 'profile'>) {

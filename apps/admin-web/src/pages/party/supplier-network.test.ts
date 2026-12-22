@@ -17,7 +17,7 @@ import {
   supplyTaskList,
   type SupplyRegisters,
 } from './supplier-network';
-import { coverageMisses, coverageOf, coverageStep, firstFound, legServices, poolStep, segmentId, segmentOf, segmentPlace, segmentStanding, supplierPool, wholeServices, type CoverageFilter } from './supplier-coverage';
+import { cellsOf, coverageMisses, coverageOf, coverageStep, firstFound, legServices, poolStep, segmentId, segmentOf, segmentPlace, segmentStanding, supplierPool, wholeServices, type CoverageFilter } from './supplier-coverage';
 import {
   anyRowOpen,
   foldableKeys,
@@ -540,4 +540,29 @@ test('关系图：主体拉到供应商与反过来是同一件事；拉到协�
   deepEqual(drafting(company('C1'))?.action, { kind: 'draft', companyId: 'C1' });
   deepEqual(drafting(company('C3'))?.action, { kind: 'cooperate', companyId: 'C3' });
   equal(drafting({ kind: 'agreement', id: 'SYN-A1@v1', from: 'C1' }), null);
+});
+
+// Covers: 同一版既已发布又挂着审批稿时只列一行并提醒；续签稿不算；旧版结束了也照样提醒、照样筛得出来，因为它挡着后面那一版续签。
+test('已发布的协议还挂着同一版审批稿的，只列已发布那一行并进待办', () => {
+  const same = supplyNetworkOf(registers({ drafts: [draft('SYN-A1', 'S1', 'C1', { version: 'v1' })] }), now);
+  deepEqual(same.agreements.map((a) => [a.key, !!a.draft, a.stray?.version]), [['SYN-A1@v1', false, 'v1']]);
+  deepEqual(supplyTaskList(same, '').map((t) => t.text), ['1 份已发布的协议还有没办结的审批稿', '1 段合作还没确认']);
+
+  const next = supplyNetworkOf(registers({ drafts: [draft('SYN-A1', 'S1', 'C1')] }), now);
+  deepEqual(next.agreements.map((a) => [a.key, !!a.draft, a.stray]), [['SYN-A1@v1', false, undefined], ['SYN-A1@v2', true, undefined]]);
+  equal(supplyTaskList(next, '').some((t) => t.task === 'stray'), false);
+
+  const past = supplyNetworkOf(
+    registers({
+      agreements: [agreement('SYN-A1', 'S1', 'C1', { status: 'SUPERSEDED' }), agreement('SYN-A1', 'S1', 'C1', { version: 'v2' })],
+      drafts: [draft('SYN-A1', 'S1', 'C1', { version: 'v1' })],
+    }),
+    now,
+  );
+  equal(past.agreements[0].ended, true);
+  deepEqual(supplyTaskList(past, '').map((t) => t.task), ['stray', 'cooperation']);
+  deepEqual(treeRowsOf(past, { ...all, task: 'stray' }, ['company'], none, none).filter((r) => r.kind === 'agreement').map((r) => r.key), ['/company:C1/SYN-A1@v1']);
+  deepEqual(treeRowsOf(past, all, ['company'], none, none).filter((r) => r.kind === 'agreement').map((r) => r.key), ['/company:C1/SYN-A1@v2']);
+  const covered = (filter: CoverageFilter) => cellsOf(coverageOf(past, filter)).flatMap((c) => c.agreements.map((a) => a.key));
+  deepEqual([covered({ ...all, task: 'stray' }), covered(all)], [['SYN-A1@v1'], ['SYN-A1@v2']]);
 });

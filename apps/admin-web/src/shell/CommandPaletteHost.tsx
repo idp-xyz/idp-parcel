@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 import { CommandPalette } from './command-palette';
 import { useDensity, useTheme } from '@idpxyz/ui-theme-runtime';
 import type { NavigationStanding } from '../navigation-access';
-import { pageTitleById } from '../navigation';
+import { pageTitleById, parentPageById } from '../navigation';
 import { buildCommandActions, type RecentEntry } from './command-actions';
 
 // 命令面板宿主（票 admin-web-workspace-form/03 第 2 条）：把 @idpxyz/ui-workspace 的 CommandPalette 挂到壳层根下、
@@ -56,6 +56,7 @@ export function CommandPaletteHost({
       open
         ? buildCommandActions({
             pageTitleById,
+            parentPageById,
             standing,
             recentObjects: readRecent(),
             recentObjectHash,

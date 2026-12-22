@@ -2,6 +2,8 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type Mous
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { BadgeDollarSign, CalendarCheck, ChevronRight, FilePlus2, GripVertical, Handshake, Layers, MoreHorizontal, Plus, X } from 'lucide-react';
 import { StatusPill } from '../../components/StatusPill';
+import type { PageSelectionState } from '../../templates/list-selection';
+import { PageSelectAllCheckbox } from '../../templates/selection-checkbox';
 import { statusWordBadge } from './detail-primitives';
 import { CompanyLogoMark } from './CompanyLogoMark';
 import { endLabel, startLabel } from './agreement-period';
@@ -162,6 +164,8 @@ export interface SupplierTreeProps {
   reveal: number;
   selected: string | null;
   checked: ReadonlySet<string>;
+  /** 眼下列出的协议有几份、勾了没有，收起的分组里的也算。 */
+  listed: { count: number; state: PageSelectionState };
   mayWrite: boolean;
   drag: SupplyDrag;
   scroll: { ref: RefObject<HTMLDivElement | null>; style: object; onScroll: (event: React.UIEvent<HTMLDivElement>) => void };
@@ -170,6 +174,7 @@ export interface SupplierTreeProps {
   onPick: (row: TreeRow) => void;
   onToggle: (row: TreeRow) => void;
   onCheck: (key: string) => void;
+  onCheckAll: () => void;
   onMenu: (row: TreeRow, x: number, y: number) => void;
   onRenew: (a: SupplyAgreement) => void;
   onAction: (action: SupplyAction) => void;
@@ -209,7 +214,7 @@ function dragSourceOf(row: TreeRow, network: SupplyNetwork): { source: SupplyDra
 }
 
 export function SupplierTree(props: SupplierTreeProps) {
-  const { network, rows, now, current, reveal, scroll, treeRef, drag, scale } = props;
+  const { network, rows, now, current, reveal, scroll, treeRef, drag, scale, listed } = props;
   const id = useId();
   const virtual = useVirtualizer({
     count: rows.length,
@@ -247,7 +252,10 @@ export function SupplierTree(props: SupplierTreeProps) {
       >
         <div role="rowgroup" className="sw-head">
           <div role="row" aria-rowindex={1} className="sw-row sw-row-head">
-            <div role="columnheader" className="pl-6">
+            <div role="columnheader" className="flex items-center gap-2 pl-1">
+              <span className="inline-flex" title={listed.state === 'all' ? '取消勾选' : `勾选列出的 ${listed.count} 份协议`}>
+                <PageSelectAllCheckbox label={`勾选列出的 ${listed.count} 份协议`} state={listed.state} disabled={!listed.count} onToggle={props.onCheckAll} />
+              </span>
               名称
             </div>
             <div role="columnheader" data-col="service">
@@ -411,17 +419,14 @@ function Name({ row, network, dimensions, mayWrite, checked, onCheck, onAction, 
     const a = row.agreement;
     return (
       <>
-        {mayWrite ? (
-          <input
-            type="checkbox"
-            tabIndex={-1}
-            className="h-3.5 w-3.5 shrink-0"
-            checked={checked.has(a.key)}
-            disabled={!!a.draft}
-            aria-label={`选择 ${a.record.objectId} ${a.record.version}`}
-            onChange={() => onCheck(a.key)}
-          />
-        ) : null}
+        <input
+          type="checkbox"
+          tabIndex={-1}
+          className="h-3.5 w-3.5 shrink-0"
+          checked={checked.has(a.key)}
+          aria-label={`选择 ${a.record.objectId} ${a.record.version}`}
+          onChange={() => onCheck(a.key)}
+        />
         <Two
           first={a.name}
           title={a.name}

@@ -5,6 +5,7 @@ import {
   Building2,
   ClipboardList,
   FileSignature,
+  FileClock,
   FileText,
   Handshake,
   History,
@@ -72,7 +73,7 @@ export interface SideProps {
   /** 刚为眼前这一格办好合作的供应商。 */
   brought?: string;
   onStart: (action: 'copy' | 'renew' | 'amend', a: SupplyAgreement) => void;
-  /** 去供应商协议页的对象页，看完回这里。 */
+  /** 打开协议详情或审批稿，看完回这里。 */
   onOpenAgreement: (hash: string) => void;
 }
 
@@ -192,7 +193,7 @@ function AgreementSide({ data, network, a, mayWrite, onSelect, onClose, onAction
   const pendingIds = new Set(data.drafts.map((d) => d.objectId));
   const issue = a.draft ? '' : renewalIssue(r, data.agreements, pendingIds, data.now);
   const latest = !data.agreements.some((o) => o.objectId === r.objectId && o.version !== r.version && Date.parse(o.publishedAt) > Date.parse(r.publishedAt));
-  const open = (section: 'summary' | 'files' | 'pricing') => onOpenAgreement(agreementDetailHash(r, section, a.draft ? 'supplier-agreements' : undefined));
+  const open = (section: 'summary' | 'files' | 'pricing') => onOpenAgreement(agreementDetailHash(r, section, a.draft ? 'supplier-workspace' : undefined));
   const parties = { supplierId: a.supplierId, companyId: a.companyId };
   const button = (text: string, run: () => void) => (
     <Button size="sm" variant="outline" className={outline} onClick={run}>
@@ -240,7 +241,19 @@ function AgreementSide({ data, network, a, mayWrite, onSelect, onClose, onAction
         }
         onOpen={() => open('summary')}
         onClose={onClose}
-      />
+      >
+        {a.stray ? (
+          <p className="flex items-start gap-2 type-body leading-5 text-idpxyz-text">
+            <FileClock aria-hidden className={'mt-0.5 h-3.5 w-3.5 shrink-0 ' + statusToneText.warning} />
+            <span>
+              这一版已经发布，同一版的审批稿还没办结，办结前不能续签或变更。
+              <button type="button" className={linkClass} onClick={() => onOpenAgreement(agreementDetailHash(r, 'summary', 'supplier-workspace'))}>
+                查看审批稿
+              </button>
+            </span>
+          </p>
+        ) : null}
+      </Head>
       <Body id="agreement">
         <Card icon={Waypoints} title="从签约到付款" extra={ready.text}>
           <ol className="sw-chain">

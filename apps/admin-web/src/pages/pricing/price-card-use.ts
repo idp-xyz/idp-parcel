@@ -9,10 +9,10 @@ import { purchasePlanParts, type PlanUses } from '../party/purchase-plan-pin';
 /** 详情里那一句：哪几份在用协议约定了它、怎么约定的；一份都没有时提醒不会按它算成本。warn 为真时按提醒样式显示。 */
 export function priceCardUseLine(uses: PlanUses | 'unread' | null): { warn: boolean; text: string } {
   if (uses === null) return { warn: false, text: '正在查哪些供应商协议用着这张价卡…' };
-  if (uses === 'unread') return { warn: false, text: '没查到供应商协议；这张价卡有没有协议在用，请到供应商协议页核对。' };
+  if (uses === 'unread') return { warn: false, text: '没查到供应商协议；这张价卡有没有协议在用，请到供应商与采购核对。' };
   if (uses.uses.length === 0) {
     return uses.truncated
-      ? { warn: false, text: '在用的供应商协议不止一页，查到的这一页里没有约定它的；请到供应商协议页核对。' }
+      ? { warn: false, text: '在用的供应商协议不止一页，查到的这一页里没有约定它的；请到供应商与采购核对。' }
       : {
           warn: true,
           text: '没有在用的供应商协议约定这张价卡，不会按它算成本。要用它，给供应商协议发新版把它加进去；不用就不必处理。',

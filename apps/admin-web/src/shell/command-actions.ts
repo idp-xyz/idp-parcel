@@ -47,6 +47,11 @@ export interface ShellToggles {
 export interface BuildCommandActionsInput {
   /** 导航词表：id → 页名。工作台也在里面，所以它也是一条「打开 工作台」。 */
   pageTitleById: Record<string, string>;
+  /**
+   * 自己没有导航入口的页 → 从哪一页打开它。这种页不单列一条——模块首址上没有内容可看；它的名字并进上级那一条的关键词，
+   * 照旧名找的人找得到现在该去的那一页。
+   */
+  parentPageById?: Readonly<Record<string, string>>;
   standing?: NavigationStanding;
   /** 已读好的最近对象，最近的在前；只取前 RECENT_ACTIONS_LIMIT 条。 */
   recentObjects: RecentEntry[];
@@ -127,6 +132,7 @@ function assignLocationHash(hash: string): void {
 
 export function buildCommandActions({
   pageTitleById,
+  parentPageById = {},
   recentObjects,
   recentObjectHash,
   shellToggles,
@@ -135,12 +141,14 @@ export function buildCommandActions({
   standing,
 }: BuildCommandActionsInput): CommandPaletteAction[] {
   const available = (id: string) => !isWarehouseWithdrawn(id, warehouseOffered) && (!standing || mayOpenPage(id, standing));
-  const listedPages = Object.entries(pageTitleById).filter(([id]) => available(id));
+  const listedPages = Object.entries(pageTitleById).filter(([id]) => available(id) && !parentPageById[id]);
+  const namesUnder = (id: string) =>
+    Object.keys(parentPageById).flatMap((child) => (parentPageById[child] === id ? [child, pageTitleById[child] ?? ''] : []));
   const navigation: CommandPaletteAction[] = listedPages.map(([id, title]) => ({
     id: `${NAVIGATION_ACTION_ID_PREFIX}${id}`,
     label: openLabel(title),
     group: 'navigation',
-    keywords: keywordsOf(id, title),
+    keywords: keywordsOf(id, title, ...namesUnder(id)),
     run: () => navigate(moduleHash(id)),
   }));
 

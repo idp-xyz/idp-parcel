@@ -1,3 +1,4 @@
+import { agreementsBackLabel } from './agreement-detail-view';
 import { periodText } from './agreement-period';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle, ConfirmDialog } from '@idpxyz/ui-primitives';
@@ -296,7 +297,7 @@ export function PublicationDraftFlow({
             <a className="text-idpxyz-breadcrumb" href={pendingPublicationsHash(payload.objectId)}>
               查看审批进度 →
             </a>
-            {onPublished ? <Button onClick={onPublished}>{completionLabel ?? '返回协议列表'}</Button> : null}
+            {onPublished ? <Button onClick={onPublished}>{completionLabel ?? agreementsBackLabel}</Button> : null}
           </div>
         </div>
       );

@@ -561,7 +561,7 @@ export function PriceCardDetailPanel({
 /** 收尾预览里那一句：在用协议里锁定着这一版的有哪些。读不到时照实说读不到，不说成「没有」。 */
 function PinningAgreementsNote({ pinning, version }: { pinning: PinningAgreements | 'unread' | null; version: string }) {
   if (pinning === null) return <p className="mt-1 type-body text-idpxyz-textMuted">正在查哪些供应商协议锁定着这一版…</p>;
-  if (pinning === 'unread') return <p className="mt-1 type-body text-idpxyz-textMuted">没查到供应商协议，收尾前请自己到供应商协议页核一遍有没有锁定这一版的。</p>;
+  if (pinning === 'unread') return <p className="mt-1 type-body text-idpxyz-textMuted">没查到供应商协议，收尾前请自己到供应商与采购核一遍有没有锁定这一版的。</p>;
   if (pinning.agreements.length === 0) {
     return (
       <p className="mt-1 type-body text-idpxyz-breadcrumb">

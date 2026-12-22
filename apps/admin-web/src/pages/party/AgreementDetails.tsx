@@ -4,8 +4,7 @@ import { AgreementHeader, useAgreementNavigation } from './AgreementHeader';
 import { DetailReadoutCard as Card, DetailReadoutGrid as Grid, DetailReadoutField as Field } from '../../components/DetailReadout';
 import { StatusPill } from '../../components/StatusPill';
 import { Fact, FactStrip, CopyAside, RefText, Instant, statusWordBadge } from './detail-primitives';
-import { type AgreementSection, agreementDetailKey, agreementDetailHash } from './agreement-detail-view';
-import { keepSupplierAgreementsReturn } from './supplier-agreements-address';
+import { type AgreementSection, agreementDetailKey, agreementDetailHash, agreementsBackLabel } from './agreement-detail-view';
 import { planBrief, planRefs, chargeEvents, chargeUnit, pricingMode, chargeSummary } from './agreement-terms';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { agreementDue, agreementEnd, agreementStart, termination, billingReadiness, serviceNames } from './agreement-management';
@@ -28,7 +27,6 @@ export function AgreementDetails({
   onClose,
   onCloseOld,
   onSelect,
-  standalone = false,
   section,
   compare,
   pendingIds,
@@ -41,7 +39,6 @@ export function AgreementDetails({
   onClose: () => void;
   onCloseOld?: () => void;
   onSelect: (version: string) => void;
-  standalone?: boolean;
   section?: string;
   compare?: string;
   pendingIds: ReadonlySet<string>;
@@ -57,10 +54,10 @@ export function AgreementDetails({
     if (requested) setBase(requested);
   }, [requested, setBase]);
   const base = requested ?? savedBase;
-  const { key, active, change, open } = useAgreementNavigation(r, standalone, section, undefined, base);
+  const { key, active, change, open } = useAgreementNavigation(r, true, section, undefined, base);
   const select = (version: string) => {
     setBase(version);
-    if (standalone) window.location.replace(keepSupplierAgreementsReturn(agreementDetailHash(r, active, undefined, version)));
+    window.location.replace(agreementDetailHash(r, active, undefined, version));
   };
 
   const plans = planRefs(r);
@@ -220,7 +217,9 @@ export function AgreementDetails({
         record={r}
         title={title}
         contract={r.profile?.contractNumber}
-        {...{ standalone, open, onClose }}
+        {...{ open, onClose }}
+        standalone
+        backLabel={agreementsBackLabel}
         status={
           <>
             {statusWordBadge(v.status)}

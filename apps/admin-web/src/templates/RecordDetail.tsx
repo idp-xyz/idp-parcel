@@ -7,8 +7,10 @@ import { useTabScroll } from './workspace-view-state';
 import { WorkspaceTabLabel } from './workspace-tab-icons';
 import type { WorkspaceTabId } from './workspace-tabs';
 
-/** 右栏里的带关闭，看的东西有自己的对象页时再带「在新标签打开」；对象页里的只有返回。 */
-type Placement = { onOpen?: () => void; onClose: () => void; onBack?: never } | { onBack: () => void; onOpen?: never; onClose?: never };
+/** 右栏里的带关闭，看的东西有自己的对象页时再带「在新标签打开」；对象页里的只有返回，回的不是同名列表时用 backLabel 写明回哪一页。 */
+type Placement =
+  | { onOpen?: () => void; onClose: () => void; onBack?: never; backLabel?: never }
+  | { onBack: () => void; backLabel?: string; onOpen?: never; onClose?: never };
 
 export function RecordDetailHeader({
   mark,
@@ -20,6 +22,7 @@ export function RecordDetailHeader({
   onOpen,
   onClose,
   onBack,
+  backLabel = '返回列表',
 }: Placement & {
   mark: ReactNode;
   title: ReactNode;
@@ -59,7 +62,7 @@ export function RecordDetailHeader({
           ) : null}
           {onBack ? (
             <Button variant="outline" size="sm" className="type-body text-idpxyz-breadcrumb" onClick={onBack}>
-              返回列表
+              {backLabel}
             </Button>
           ) : null}
         </div>

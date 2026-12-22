@@ -79,6 +79,24 @@ test('导航条目的关键词含 id 与页名', () => {
   ok(inquiry.keywords.includes('委托查阅'));
 });
 
+// Covers: 列表并进别的页之后，旧页不再单列一条「打开」；照旧名、旧 id 搜，搜到的是现在该去的那一页。
+test('没有导航入口的页不单列，它的名字归到上级那一条', () => {
+  const written: string[] = [];
+  const actions = buildCommandActions({
+    pageTitleById: { ...pageTitleById, 'price-cards': '价卡目录' },
+    parentPageById: { 'price-cards': 'exception-cases' },
+    recentObjects: [],
+    recentObjectHash: stubHash,
+    shellToggles: { theme: 'light', toggleTheme() {}, density: 'comfortable', toggleDensity() {}, inspectorVisible: true, toggleInspector() {} },
+    navigate: (hash) => written.push(hash),
+  });
+  const found = (word: string) => actions.filter((a) => a.group === 'navigation' && a.keywords.some((k) => k.includes(word)));
+  deepEqual(found('价卡目录').map((a) => a.label), [openLabel('异常案件')]);
+  deepEqual(found('price-cards').map((a) => a.id), ['nav:exception-cases']);
+  found('价卡目录')[0].run();
+  deepEqual(written, ['#/exception-cases']);
+});
+
 // Covers: 最近对象 12 条 → recent 10 条（上限沿 myshop-web 前 10），取的是最前面的十条；run 写注入的 recentObjectHash 给的地址。
 test('最近对象超过上限只取前十，run 写对象地址', () => {
   const { actions, written } = build(recentEntries(12));

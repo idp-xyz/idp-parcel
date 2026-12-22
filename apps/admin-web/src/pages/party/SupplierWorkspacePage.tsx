@@ -32,9 +32,12 @@ import { primaryActionClass } from '../../components/primary-action';
 import { NoResults } from '../../components/states';
 import { statusToneText } from '../../components/status-tone';
 import { moduleInfoById } from '../../navigation';
+import { ADDRESS_KEYWORD_PARAM, hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
+import { downloadTextFile } from '../../templates/download-text-file';
+import { selectedOnPage, toggleAllOnPage, toggleSelected } from '../../templates/list-selection';
 import { StateSlot } from '../../templates/state-slot';
-import { useTabReturn } from '../../templates/tab-return-context';
 import { useAddressKeyword } from '../../templates/use-address-keyword';
+import { useOwnAddressChange, useOwnHash } from '../../templates/use-own-address-change';
 import { listRatioCap } from '../../templates/workbench';
 import { useTabScroll, useTabViewRef, useTabViewState } from '../../templates/workspace-view-state';
 import { catalogueViewState } from '../catalogue-view';
@@ -48,6 +51,7 @@ import type { PartyRelationshipRecord } from './api';
 import { businessPartyObjectHash, registerViewHash } from './business-parties-address';
 import { useCopyToClipboard } from './detail-primitives';
 import { objectHash as legalEntityHash } from './group-legal-entities-address';
+import { localDateOf } from './license-validity';
 import { partyRelationshipApprovalPrefill, type PartyRelationshipDraft } from './party-relationship-form';
 import { PartyRelationshipRegistrationForm } from './PartyRelationshipRegistrationForm';
 import { SupplyMenu, Key, type SupplyMenuEntry, type SupplyMenuState } from './SupplyMenu';
@@ -62,7 +66,6 @@ import {
   SUPPLIER_AGREEMENTS_NOT_BEFORE_PARAM,
   supplierAgreementDraftHash,
   withSupplierAgreementRenewals,
-  withSupplierAgreementsReturn,
   withSupplierAgreementUntil,
 } from './supplier-agreements-address';
 import {
@@ -84,6 +87,7 @@ import {
 } from './supplier-network';
 import { endedLineCount, timeRowAt, timeRowSpot, timeRowsOf, timeScaleOf, timeStep } from './supplier-timeline';
 import { graphStep, graphSubject, supplyGraphOf, type GraphNode } from './supplier-graph';
+import { supplyExportCsv, supplyExportFileName } from './supplier-export';
 import { cellsOf, coverageMisses, coverageOf, coverageStep, firstFound, poolStep, segmentId, segmentPlace, supplierPool } from './supplier-coverage';
 import {
   anyRowOpen,
@@ -105,7 +109,6 @@ import {
 import { hasUnsavedDraft, publicationGroup } from './unsaved-guard';
 import { useSupplierNetwork } from './use-supplier-network';
 import { useSupplyDrag } from './use-supply-drag';
-import { hashWithQueryValue } from '../../templates/address-query';
 
 const info = moduleInfoById['supplier-workspace'];
 const sideMinWidth = 400;
@@ -145,7 +148,6 @@ export function SupplierWorkspacePage() {
   const mayWrite = useMayWriteRegistry();
   const { addToast } = useToast();
   const copy = useCopyToClipboard();
-  const tabReturn = useTabReturn();
   const activeTab = useWorkspaceTabPanel()?.isActiveTab ?? true;
 
   // ── 视图 ──
@@ -164,6 +166,8 @@ export function SupplierWorkspacePage() {
   const [unit, setUnit] = useTabViewState<string | null>('supplier-workspace.unit', null, false);
   const [spot, setSpot] = useTabViewState<string | null>('supplier-workspace.spot', null, false);
   const [dot, setDot] = useTabViewState<string | null>('supplier-workspace.dot', null, false);
+  /** 别处带过来、已经接住的那个编号。 */
+  const [carried, setCarried] = useTabViewState('supplier-workspace.carried', '');
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const task: SupplyTask | '' = isSupplyTask(taskText) ? taskText : '';
   const dimensions = useMemo(() => treeDimensionsOf(levels), [levels]);
@@ -189,10 +193,22 @@ export function SupplierWorkspacePage() {
   const setPhrase = (next: string) => {
     if (!phrase && next) setClosed(new Set());
     setPhraseText(next);
+    setCarried('');
+  };
+  /** 人自己动了筛选或分组，地址里带来的编号就去掉：留着它，下回从别处再带同一个来，认不出是新的一次。 */
+  const dropCarried = () => {
+    if (!carried) return;
+    setCarried('');
+    window.history.replaceState(window.history.state, '', hashWithQueryValue(window.location.hash, ADDRESS_KEYWORD_PARAM, ''));
   };
   const setTask = (next: SupplyTask | '') => {
     if (next) setClosed(new Set());
     setTaskText(next);
+    dropCarried();
+  };
+  const pickCompany = (next: string) => {
+    setCompany(next);
+    dropCarried();
   };
   const changeLevels = (next: TreeDimension[]) => {
     setLevels(next.join(','));
@@ -204,6 +220,7 @@ export function SupplierWorkspacePage() {
     setPhraseText('');
     setTaskText('');
     setCompany('');
+    setCarried('');
   };
 
   // ── 右栏 ──
@@ -229,18 +246,44 @@ export function SupplierWorkspacePage() {
   };
   const select = (next: SupplySelection | null) => leaveCompose(() => setSelectedText(selectionText(next)));
 
-  /** 去供应商协议页办，办完回这里；那边原来没开着标签的，办完连标签一起关掉。 */
+  /**
+   * 从别的页带着编号过来：上一回留下的主体、待办与收起的分组会把要找的那几行挡住，都撤掉。同一个编号只撤一次——
+   * 切走再切回来地址里还是它，那时留着的筛选是人后来自己加的。
+   */
+  const [arriving, setArriving] = useState('');
+  const ownHash = useOwnHash();
+  const arrive = () => {
+    const word = hashQueryValue(ownHash(), ADDRESS_KEYWORD_PARAM);
+    if (!word || word === carried) return;
+    setCarried(word);
+    setArriving(word);
+    setCompany('');
+    setTaskText('');
+    setClosed(new Set());
+    if (!compose) setSelectedText(null);
+  };
+  useOwnAddressChange(arrive);
+  useLayoutEffect(arrive, []);
+  // 带来的编号只有已结束的协议对得上时，替人把那几份显示出来，不然看到的是「没有符合条件的」。
+  useEffect(() => {
+    if (!network || !arriving) return;
+    const found = (withEnded: boolean) => visibleAgreements(network, { companyId: '', task: '', phrase: arriving, ended: withEnded }).length > 0;
+    if (!found(false) && found(true)) setEnded(true);
+    setArriving('');
+  }, [network, arriving]);
+
+  /** 打开签约、续签或变更的表单，办完回这里。 */
   const openForm = (hash: string, onLeave?: () => void) => {
     const go = () => {
       onLeave?.();
-      window.location.hash = withSupplierAgreementsReturn(hash, { tab: 'supplier-workspace', temporary: !tabReturn.isOpen('supplier-agreements') });
+      window.location.hash = hash;
     };
     if (hasUnsavedDraft(publicationGroup('SUPPLIER_AGREEMENT')))
       setLeaving({ title: '另开一份协议？', message: '「供应商协议」里还有一份没提交的内容。草稿留在本浏览器标签页，下次从原来的入口打开可以接着填。', confirm: '另开一份', go });
     else go();
   };
   const openObject = (hash: string) => {
-    window.location.hash = withSupplierAgreementsReturn(hash, { tab: 'supplier-workspace', temporary: false });
+    window.location.hash = hash;
   };
   const start = (action: 'copy' | 'renew' | 'amend', a: SupplyAgreement) => (action === 'renew' ? renew([a]) : openForm(agreementStartHash(action, a.record)));
 
@@ -335,8 +378,10 @@ export function SupplierWorkspacePage() {
       return next;
     };
     setCurrent(row.key);
-    if (row.kind === 'group') setClosed(flip);
-    else setOpened(flip);
+    if (row.kind === 'group') {
+      setClosed(flip);
+      dropCarried();
+    } else setOpened(flip);
   };
   const unfolded = anyRowOpen(rows);
   // 一次展开或收起很多行，光标那一行会被挤到别处，换一个数让树把它滚回眼前。
@@ -351,6 +396,7 @@ export function SupplierWorkspacePage() {
     if (!network) return;
     setClosed(new Set(foldableKeys(network, dimensions).groups));
     setOpened(new Set());
+    dropCarried();
     setCurrent(outermostKey(rows, current));
     setReveal((n) => n + 1);
   };
@@ -382,14 +428,14 @@ export function SupplierWorkspacePage() {
     if (next.kind === 'supplier') setUnit(next.id);
     select(next);
   };
-  const check = (key: string) =>
-    setChecked((previous) => {
-      const next = new Set(previous);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
+  const check = (key: string) => setChecked((previous) => toggleSelected(previous, key));
+  const listedKeys = visible.map((a) => a.key);
   const chosen = network?.agreements.filter((a) => checked.has(a.key)) ?? [];
   const renewable = chosen.filter((a) => !issueOf(a)).length;
+  const exportChosen = () => {
+    if (!network) return;
+    downloadTextFile(supplyExportFileName(localDateOf(new Date())), supplyExportCsv(chosen, { network, cards: data.cards, now, renewalIssueOf: issueOf }), 'text/csv;charset=utf-8');
+  };
 
   // ── 菜单 ──
   const [menu, setMenu] = useState<SupplyMenuState | null>(null);
@@ -416,7 +462,7 @@ export function SupplierWorkspacePage() {
         {
           icon: SquareArrowOutUpRight,
           label: a.draft ? '查看审批稿' : '打开完整协议',
-          run: () => openObject(agreementDetailHash(a.record, 'summary', a.draft ? 'supplier-agreements' : undefined)),
+          run: () => openObject(agreementDetailHash(a.record, 'summary', a.draft ? 'supplier-workspace' : undefined)),
         },
       ];
       // 没登记过条款的老协议没有东西可续、可抄（同协议详情）。
@@ -627,7 +673,7 @@ export function SupplierWorkspacePage() {
       return done(() => (rowSelection(row) ? pick(row) : row.kind === 'vacancy' || row.kind === 'bare' ? openRowTask(row) : toggle(row)));
     }
     if (event.key === ' ') {
-      if (row?.kind === 'agreement' && mayWrite && !row.agreement.draft) done(() => check(row.agreement.key));
+      if (row?.kind === 'agreement') done(() => check(row.agreement.key));
       else if (row) event.preventDefault();
       return;
     }
@@ -691,7 +737,15 @@ export function SupplierWorkspacePage() {
   });
   const endedToggle = endedCount ? (
     <label className="inline-flex items-center gap-1.5 whitespace-nowrap text-idpxyz-breadcrumb">
-      <input type="checkbox" className="h-3.5 w-3.5" checked={ended} onChange={(e) => setEnded(e.target.checked)} />
+      <input
+        type="checkbox"
+        className="h-3.5 w-3.5"
+        checked={ended}
+        onChange={(e) => {
+          setEnded(e.target.checked);
+          dropCarried();
+        }}
+      />
       显示已结束的 {endedCount} 份
     </label>
   ) : null;
@@ -729,7 +783,7 @@ export function SupplierWorkspacePage() {
         <h1 className="type-title font-semibold text-idpxyz-textBright">{info.title}</h1>
         {tabs.length ? (
           <div role="group" aria-label="签约主体" className="flex flex-wrap gap-0.5 rounded-md border border-idpxyz-border p-0.5 type-body">
-            <button type="button" className="sw-company" aria-pressed={!company} onClick={() => setCompany('')}>
+            <button type="button" className="sw-company" aria-pressed={!company} onClick={() => pickCompany('')}>
               全部主体
             </button>
             {tabs.map((c) => (
@@ -741,14 +795,14 @@ export function SupplierWorkspacePage() {
                 aria-pressed={company === c.entityId}
                 data-company={c.entityId}
                 data-drop={tabDrop(c.entityId)}
-                onClick={() => setCompany(c.entityId)}
+                onClick={() => pickCompany(c.entityId)}
               >
                 {c.short}
               </button>
             ))}
           </div>
         ) : network && network.companies.length > maxCompanyTabs ? (
-          <select aria-label="签约主体" className="h-8 max-w-56 rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 type-body" value={company} onChange={(e) => setCompany(e.target.value)}>
+          <select aria-label="签约主体" className="h-8 max-w-56 rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 type-body" value={company} onChange={(e) => pickCompany(e.target.value)}>
             <option value="">全部主体</option>
             {network.companies.map((c) => (
               <option key={c.entityId} value={c.entityId}>
@@ -949,6 +1003,7 @@ export function SupplierWorkspacePage() {
               ) : (
                 <SupplierTree
                   {...{ network, rows, dimensions, scale, now, current, reveal, checked, mayWrite, drag }}
+                  listed={{ count: listedKeys.length, state: selectedOnPage(checked, listedKeys) }}
                   treeRef={stageRef}
                   selected={compose ? null : selectionText(selection)}
                   scroll={treeScroll}
@@ -956,6 +1011,7 @@ export function SupplierWorkspacePage() {
                   onPick={pick}
                   onToggle={toggle}
                   onCheck={check}
+                  onCheckAll={() => setChecked((previous) => toggleAllOnPage(previous, listedKeys))}
                   onMenu={(row, x, y) => {
                     setCurrent(row.key);
                     openMenu(rowSelection(row), row.companyId, x, y);
@@ -966,10 +1022,15 @@ export function SupplierWorkspacePage() {
                 />
               )}
               {chosen.length && view === 'tree' ? (
-                <div role="toolbar" aria-label="已选协议" className="absolute bottom-4 left-1/2 z-10 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-idpxyz-accent bg-idpxyz-bg py-1.5 pl-4 pr-2 type-body shadow-xl">
+                <div role="toolbar" aria-label="已选协议" className="absolute inset-x-4 bottom-4 z-10 mx-auto flex w-fit flex-wrap items-center gap-2 rounded-lg border border-idpxyz-accent bg-idpxyz-bg py-1.5 pl-4 pr-2 type-body shadow-xl">
                   <span className="whitespace-nowrap font-medium text-idpxyz-textBright">已选 {chosen.length} 份</span>
-                  <Button size="sm" variant="default" className={primaryActionClass} disabled={!renewable} title={renewable ? '按到期先后逐份续签' : issueOf(chosen[0])} onClick={() => renew(chosen)}>
-                    {renewable === chosen.length || !renewable ? '一起续签' : `续签其中 ${renewable} 份`}
+                  {mayWrite ? (
+                    <Button size="sm" variant="default" className={primaryActionClass} disabled={!renewable} title={renewable ? '按到期先后逐份续签' : issueOf(chosen[0])} onClick={() => renew(chosen)}>
+                      {renewable === chosen.length || !renewable ? '一起续签' : `续签其中 ${renewable} 份`}
+                    </Button>
+                  ) : null}
+                  <Button size="sm" variant="outline" className="type-body text-idpxyz-breadcrumb" title="到期、续签、价格表与计费条件，一份协议一行" onClick={exportChosen}>
+                    导出
                   </Button>
                   <Button size="sm" variant="outline" className="type-body text-idpxyz-breadcrumb" onClick={() => copy('协议编号', [...new Set(chosen.map((a) => a.record.objectId))].join('、'))}>
                     复制编号

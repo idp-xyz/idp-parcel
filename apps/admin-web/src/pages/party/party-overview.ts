@@ -156,13 +156,13 @@ export function countText(state: OverviewSectionState<unknown>): string {
 
 /**
  * 全景各段「去「…」」按钮的去处（票 party-commercial-uiux/07）：带上这个参与方的标识作检索词，目标页筛到与它有关的那几行——
- * 法人册、供应商协议册、结算政策册的检索都覆盖参与方标识。货主客户账户那一段例外：它的册在客户与合同页的第二个签上，
+ * 法人册、供应商与采购、结算政策册的检索都覆盖参与方标识。货主客户账户那一段例外：它的册在客户与合同页的第二个签上，
  * 检索词会先筛默认的合同签、把它筛空，所以只到页、不带词。
  */
 export function overviewSectionHash(moduleId: string, partyId: string): string {
   switch (moduleId) {
     case 'group-legal-entities':
-    case 'supplier-agreements':
+    case 'supplier-workspace':
       return hashWithQueryValue(`#/${moduleId}`, ADDRESS_KEYWORD_PARAM, partyId);
     case 'commercial-policies':
       return hashWithQueryValue(
