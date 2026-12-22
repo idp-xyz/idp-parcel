@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -425,6 +426,7 @@ func (outcome ReweighDifferenceOutcome) String() string {
 }
 
 // ReweighDifferenceCommand 用新评价的两格金额对一笔已确认费用结算差额。调整标识由评价标识派生，同一份评价重投是同一笔。
+// 一份评价按费用项目对几笔费用结差额时，Ordinal 是这笔费用排第几，从 1 数起，第二笔起标识带上它；不给即 1。
 type ReweighDifferenceCommand struct {
 	TenantID           domain.TenantID
 	ChargeID           string
@@ -434,6 +436,14 @@ type ReweighDifferenceCommand struct {
 	SettlementCurrency string
 	SettlementMinor    int64
 	Conversion         string
+	Ordinal            int
+}
+
+func (command ReweighDifferenceCommand) adjustmentID() string {
+	if command.Ordinal <= 1 {
+		return "REWEIGH-" + command.Evaluation
+	}
+	return "REWEIGH-" + command.Evaluation + "-" + strconv.Itoa(command.Ordinal)
 }
 
 // SettleReweigh 只经本用例写调整册。差额怎么算归领域的 SettleReweighDifference，这里只编排：读费用、锁客户作用域、
@@ -442,48 +452,87 @@ func (handler *RecordChargeAdjustmentHandler) SettleReweigh(
 	ctx context.Context,
 	command ReweighDifferenceCommand,
 ) (ReweighDifferenceOutcome, error) {
+	_, difference, stopped, err := handler.reweighDifference(ctx, command)
+	if err != nil || stopped != ReweighDifferenceOutcomeInvalid {
+		return stopped, err
+	}
+	if !difference.Needed {
+		return ReweighDifferenceNone, nil
+	}
+	return handler.recordReweigh(ctx, command, difference)
+}
+
+// ReweighFits 只问不写：这笔差额落下去会不会把费用让成负数。会就答 ReweighDifferenceExceedsCharge，不会答
+// ReweighDifferenceNone，读不动或指名有错照 SettleReweigh 的那几格答。几笔费用要一起结清、又不许结到一半停下时，先逐笔问过再写。
+func (handler *RecordChargeAdjustmentHandler) ReweighFits(
+	ctx context.Context,
+	command ReweighDifferenceCommand,
+) (ReweighDifferenceOutcome, error) {
+	net, difference, stopped, err := handler.reweighDifference(ctx, command)
+	if err != nil || stopped != ReweighDifferenceOutcomeInvalid {
+		return stopped, err
+	}
+	if difference.Needed && net+difference.Direction.Signed(difference.SettlementMinor) < 0 {
+		return ReweighDifferenceExceedsCharge, nil
+	}
+	return ReweighDifferenceNone, nil
+}
+
+// reweighDifference 锁住客户作用域、读既有调整、算差额，并交回费用连同全部调整的净额。停在半路时交回停在哪一格，
+// 算得出是 ReweighDifferenceOutcomeInvalid。
+func (handler *RecordChargeAdjustmentHandler) reweighDifference(
+	ctx context.Context,
+	command ReweighDifferenceCommand,
+) (int64, domain.ReweighDifference, ReweighDifferenceOutcome, error) {
+	none := domain.ReweighDifference{}
 	chargeID, err := domain.NewCustomerChargeID(command.ChargeID)
 	if err != nil {
-		return ReweighDifferenceNotAccepted, nil
+		return 0, none, ReweighDifferenceNotAccepted, nil
 	}
 	charge, found, err := handler.deps.Charges.FindByID(ctx, command.TenantID, chargeID)
 	if err != nil {
-		return ReweighDifferenceUndecided, nil
+		return 0, none, ReweighDifferenceUndecided, nil
 	}
 	if !found || charge.Stage() != domain.ChargeConfirmed {
-		return ReweighDifferenceNotAccepted, nil
+		return 0, none, ReweighDifferenceNotAccepted, nil
 	}
-	chargeCurrency, _ := charge.SettlementAmount()
+	chargeCurrency, net := charge.SettlementAmount()
 	if command.SettlementCurrency != chargeCurrency.String() {
-		return ReweighDifferenceNotAccepted, nil
+		return 0, none, ReweighDifferenceNotAccepted, nil
 	}
 	// 读既有调整之前先锁：差额是照读到的净额算的，不排队的话另一笔计价纠错落在读与写之间，差额就算错了。
 	if _, _, err := handler.lockCustomerScope(ctx, command.TenantID, charge); errors.Is(err, errCustomerScopeLockUnavailable) {
-		return ReweighDifferenceUndecided, nil
+		return 0, none, ReweighDifferenceUndecided, nil
 	} else if err != nil {
-		return ReweighDifferenceOutcomeInvalid, err
+		return 0, none, ReweighDifferenceOutcomeInvalid, err
 	}
 	recorded, err := handler.deps.Adjustments.ListByCharge(ctx, command.TenantID, chargeID)
 	if err != nil {
-		return ReweighDifferenceUndecided, nil
+		return 0, none, ReweighDifferenceUndecided, nil
 	}
 	adjustments := make([]domain.ChargeAdjustment, 0, len(recorded))
 	for _, record := range recorded {
 		adjustments = append(adjustments, record.Adjustment)
+		_, minor := record.Adjustment.SettlementAmount()
+		net += signedAdjustment(record.Adjustment.Direction(), minor)
 	}
-	difference := domain.SettleReweighDifference(charge, adjustments, domain.ReweighEvaluation{
+	return net, domain.SettleReweighDifference(charge, adjustments, domain.ReweighEvaluation{
 		OriginalCurrency:   command.OriginalCurrency,
 		OriginalMinor:      command.OriginalMinor,
 		SettlementCurrency: command.SettlementCurrency,
 		SettlementMinor:    command.SettlementMinor,
 		Conversion:         command.Conversion,
-	})
-	if !difference.Needed {
-		return ReweighDifferenceNone, nil
-	}
+	}), ReweighDifferenceOutcomeInvalid, nil
+}
+
+func (handler *RecordChargeAdjustmentHandler) recordReweigh(
+	ctx context.Context,
+	command ReweighDifferenceCommand,
+	difference domain.ReweighDifference,
+) (ReweighDifferenceOutcome, error) {
 	result, err := handler.Handle(ctx, RecordChargeAdjustmentCommand{
 		TenantID:           command.TenantID,
-		AdjustmentID:       "REWEIGH-" + command.Evaluation,
+		AdjustmentID:       command.adjustmentID(),
 		ChargeID:           command.ChargeID,
 		Kind:               domain.PricingCorrection,
 		Direction:          difference.Direction,

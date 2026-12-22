@@ -89,8 +89,8 @@ func loadSell(t *testing.T, view saports.SellEvaluationView, tenant, id string) 
 
 func chargeCodes(adoption saports.SellEvaluationAdoption) []string {
 	var codes []string
-	for _, code := range adoption.ChargeCodes {
-		codes = append(codes, code.String())
+	for _, line := range adoption.ChargeLines {
+		codes = append(codes, line.Code.String())
 	}
 	return codes
 }
@@ -111,6 +111,9 @@ func TestACompletedSellEvaluationCarriesItsRequestReferenceAndEveryChargeCode(t 
 	}
 	if codes := chargeCodes(adoption); len(codes) != 2 || codes[0] != "BASE_FREIGHT" || codes[1] != "REMOTE_AREA_SURCHARGE" {
 		t.Fatalf("费用代码 = %v，want 按行序 BASE_FREIGHT、REMOTE_AREA_SURCHARGE", codes)
+	}
+	if adoption.ChargeLines[0].Amount != "100" || adoption.ChargeLines[1].Amount != "5" {
+		t.Fatalf("行金额 = %+v，want 100 与 5", adoption.ChargeLines)
 	}
 	if adoption.SettlementCurrency.String() != "CNY" || adoption.SettlementMinor != 10500 || adoption.OriginalMinor != 10500 {
 		t.Fatalf("金额 = %s %d / %d，want CNY 10500", adoption.SettlementCurrency, adoption.SettlementMinor, adoption.OriginalMinor)
@@ -135,7 +138,7 @@ func TestAnUndeclaredAmountPrecisionIsAnOutcomeThatKeepsTheReference(t *testing.
 	if err != nil || !found {
 		t.Fatalf("load: found=%v err=%v", found, err)
 	}
-	if adoption.Outcome != saports.SellEvaluationAmountUndeclared || adoption.Request.String() != "SELLREQ-SYN-3" || len(adoption.ChargeCodes) != 2 {
+	if adoption.Outcome != saports.SellEvaluationAmountUndeclared || adoption.Request.String() != "SELLREQ-SYN-3" || len(adoption.ChargeLines) != 2 {
 		t.Fatalf("结果 = %s 回指 = %q 代码 = %v", adoption.Outcome, adoption.Request, chargeCodes(adoption))
 	}
 	if adoption.SettlementMinor != 0 || adoption.OriginalMinor != 0 || adoption.SettlementCurrency.String() != "" {
@@ -152,7 +155,7 @@ func TestTheSellViewBoundaries(t *testing.T) {
 	view := newSellAdapter(t, pending, buy)
 
 	adoption, found, err := loadSell(t, view, "tenant-1", "eval-sell-4")
-	if err != nil || !found || adoption.Outcome != saports.SellEvaluationPending || adoption.Request.String() != "SELLREQ-SYN-4" || len(adoption.ChargeCodes) != 0 {
+	if err != nil || !found || adoption.Outcome != saports.SellEvaluationPending || adoption.Request.String() != "SELLREQ-SYN-4" || len(adoption.ChargeLines) != 0 {
 		t.Fatalf("分区落空：结果 = %s 代码 = %v found=%v err=%v", adoption.Outcome, chargeCodes(adoption), found, err)
 	}
 	if _, _, err := loadSell(t, view, "tenant-1", "eval-buy-4"); !errors.Is(err, saports.ErrNotASellEvaluation) {

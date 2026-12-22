@@ -348,13 +348,15 @@ func (reader *ParcelDirectFacts) ParcelsOfCharge(
 ) ([]domain.ParcelReference, error) {
 	return reader.parcels(ctx,
 		`SELECT parcel_id FROM (
-		     SELECT parcel_id
-		       FROM settlement_accounting.sell_evaluation_request
-		      WHERE tenant_id = $1 AND customer_charge_id = $2
+		     SELECT request.parcel_id
+		       FROM settlement_accounting.sell_request_charge AS formed
+		       JOIN settlement_accounting.sell_evaluation_request AS request USING (tenant_id, request_id)
+		      WHERE tenant_id = $1 AND formed.charge_id = $2
 		     UNION
-		     SELECT unnest(member_ids)
-		       FROM settlement_accounting.shipment_sell_evaluation_request
-		      WHERE tenant_id = $1 AND customer_charge_id = $2
+		     SELECT unnest(request.member_ids)
+		       FROM settlement_accounting.shipment_sell_request_charge AS formed
+		       JOIN settlement_accounting.shipment_sell_evaluation_request AS request USING (tenant_id, request_id)
+		      WHERE tenant_id = $1 AND formed.charge_id = $2
 		 ) AS touched
 		 ORDER BY parcel_id`,
 		tenant.String(), charge.String())
@@ -549,17 +551,21 @@ func occurrenceAmounts(ctx context.Context, querier directAmountQuery, query, te
 	return amounts, rows.Err()
 }
 
-// 直接记在这一件上的客户费用（逐件评价的请求）；confirmed 为真时只取已确认行。
+// 直接记在这一件上的客户费用（逐件评价的请求）；confirmed 为真时只取已确认行。重新称重后只结差额的，前后两代请求指着同一笔费用，
+// 只算一次。
 const customerAmountSQL = `
-SELECT charge.charge_id,
+SELECT DISTINCT charge.charge_id,
        charge.settlement_currency,
        charge.settlement_minor,
        CASE WHEN $3::boolean THEN COALESCE(charge.confirmed_at, charge.formed_at)
             ELSE COALESCE(charge.source_occurred_at, charge.formed_at) END
   FROM settlement_accounting.sell_evaluation_request AS request
+  JOIN settlement_accounting.sell_request_charge AS formed
+    ON formed.tenant_id = request.tenant_id
+   AND formed.request_id = request.request_id
   JOIN settlement_accounting.customer_charge AS charge
-    ON charge.tenant_id = request.tenant_id
-   AND charge.charge_id = request.customer_charge_id
+    ON charge.tenant_id = formed.tenant_id
+   AND charge.charge_id = formed.charge_id
  WHERE request.tenant_id = $1
    AND request.parcel_id = $2
    AND request.state = 'FORMED'
@@ -581,9 +587,12 @@ SELECT charge.charge_id,
        charge.fee_item,
        request.member_ids
   FROM settlement_accounting.shipment_sell_evaluation_request AS request
+  JOIN settlement_accounting.shipment_sell_request_charge AS formed
+    ON formed.tenant_id = request.tenant_id
+   AND formed.request_id = request.request_id
   JOIN settlement_accounting.customer_charge AS charge
-    ON charge.tenant_id = request.tenant_id
-   AND charge.charge_id = request.customer_charge_id
+    ON charge.tenant_id = formed.tenant_id
+   AND charge.charge_id = formed.charge_id
  WHERE request.tenant_id = $1
    AND request.member_ids @> ARRAY[$2]::text[]
    AND request.state = 'FORMED'
@@ -595,13 +604,17 @@ SELECT charge.charge_id,
    )
    AND ($3::boolean IS FALSE OR charge.stage = 'CONFIRMED')`
 
-// 各件客户费用所依的评价（逐件请求），按重分摊取计价重量用。
+// 各件客户费用所依的评价（逐件请求），按重分摊取计价重量用。重新称重后几笔费用可以依着不同代的评价：已确认的只结差额、仍指着旧的，
+// 新出现的项目依着新的。同一计费时点只取最晚形成的那笔所依的，重量以最近一次为准。
 const chargeEvaluationsSQL = `
-SELECT DISTINCT request.parcel_id, charge.evaluation_ref
+SELECT DISTINCT ON (request.parcel_id, request.billing_moment) request.parcel_id, charge.evaluation_ref
   FROM settlement_accounting.sell_evaluation_request AS request
+  JOIN settlement_accounting.sell_request_charge AS formed
+    ON formed.tenant_id = request.tenant_id
+   AND formed.request_id = request.request_id
   JOIN settlement_accounting.customer_charge AS charge
-    ON charge.tenant_id = request.tenant_id
-   AND charge.charge_id = request.customer_charge_id
+    ON charge.tenant_id = formed.tenant_id
+   AND charge.charge_id = formed.charge_id
  WHERE request.tenant_id = $1
    AND request.parcel_id = ANY($2::text[])
    AND request.state = 'FORMED'
@@ -611,7 +624,8 @@ SELECT DISTINCT request.parcel_id, charge.evaluation_ref
          WHERE superseded.tenant_id = charge.tenant_id
            AND superseded.charge_id = charge.charge_id
    )
-   AND ($3::boolean IS FALSE OR charge.stage = 'CONFIRMED')`
+   AND ($3::boolean IS FALSE OR charge.stage = 'CONFIRMED')
+ ORDER BY request.parcel_id, request.billing_moment, charge.formed_at DESC, charge.charge_id`
 
 // holderUnitsCTE 是曾经装过这件包裹（$2）的集运单元，逐层往上找套着它的袋。只用来缩小范围，装没装由按时刻展开答。
 // 实物认成哪件包裹看收寄记录上的关联；这里只拿它找候选，不替节点作业判身份。

@@ -428,3 +428,34 @@ func TestLedgerBookKeepsSeveralLayouts(t *testing.T) {
 		t.Error("没登过的版式也取到了")
 	}
 }
+
+// Covers: 一份评价分成两笔费用，各自只记自己费用代码的收入科目；计价纠错同样只看自己的代码；新评价里不再收这个项目的，按上一份的
+// 构成冲回；点的代码两份评价里都没有时退回看全部。
+func TestChargesSplitFromOneEvaluationPostOnlyTheirOwnCodes(t *testing.T) {
+	split := composeForTest(t, ledgerBookForTest(t, nil),
+		domain.ChargeVoucherSource("C1", "2026-12-09", "SYN-CUST", "CNY", 9000, "EV-1", "FREIGHT"),
+		domain.ChargeVoucherSource("C1-2", "2026-12-09", "SYN-CUST", "CNY", 1000, "EV-1", "FUEL", "DUTY"))
+	expectVouchers(t, split, "借 1122 10000 SYN-CUST; 贷 600101 9000; 贷 600102 1000")
+	corrected := composeForTest(t, ledgerBookForTest(t, nil),
+		domain.AdjustmentVoucherSource("A1", "2026-12-10", "SYN-CUST", "CNY", 500, "EV-2", "EV-1", "FUEL"))
+	expectVouchers(t, corrected, "借 1122 500 SYN-CUST; 贷 600102 500")
+	dropped := composeForTest(t, ledgerBookForTest(t, nil),
+		domain.AdjustmentVoucherSource("A2", "2026-12-10", "SYN-CUST", "CNY", -70, "EV-1", "EV-3", "DUTY"))
+	expectVouchers(t, dropped, "借 1122 -70 SYN-CUST; 贷 224105 -70 SYN-CUST")
+	zeroed := voucherInputsForTest()
+	zeroed.Compositions["EV-ZERO"] = []domain.ChargeAmount{{Code: "FREIGHT", Amount: "95"}, {Code: "FUEL", Amount: "0"}}
+	period, err := domain.NewAccountingPeriod("2026-12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 差额与两份评价之差对不上（换过币种），新评价里这个代码又是零：按上一份的构成冲。
+	waived, err := domain.ComposeVouchers(ledgerBookForTest(t, nil), period, "2026-12-31", zeroed, []domain.VoucherSource{
+		domain.AdjustmentVoucherSource("A3", "2026-12-10", "SYN-CUST", "CNY", -720, "EV-ZERO", "EV-1", "FUEL")}, 1, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectVouchers(t, waived, "借 1122 -720 SYN-CUST; 贷 600102 -720")
+	unrelated := composeForTest(t, ledgerBookForTest(t, nil),
+		domain.ChargeVoucherSource("C2", "2026-12-09", "SYN-CUST", "CNY", 10000, "EV-1", "STORAGE"))
+	expectVouchers(t, unrelated, "借 1122 10000 SYN-CUST; 贷 600101 9000; 贷 600102 1000")
+}

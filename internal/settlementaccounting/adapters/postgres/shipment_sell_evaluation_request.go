@@ -142,6 +142,9 @@ func (registry *ShipmentSellEvaluationRequests) RecordConclusion(
 		return none, fmt.Errorf("record shipment sell evaluation request conclusion: %w", err)
 	}
 	if tag.RowsAffected() == 1 {
+		if err := insertFurtherCharges(ctx, executor, shipmentFurtherCharges, key.TenantID.String(), key.Request.String(), conclusion.FurtherCharges()); err != nil {
+			return none, err
+		}
 		return ports.SellEvaluationRequestConcluded, nil
 	}
 	stored, found, err := registry.FindByID(ctx, key)
@@ -151,7 +154,7 @@ func (registry *ShipmentSellEvaluationRequests) RecordConclusion(
 	if !found {
 		return none, fmt.Errorf("record shipment sell evaluation request conclusion: request %s is not in the register", key.Request)
 	}
-	if conclusion.Same(stored.State, stored.FormedCharge, stored.StopCause) {
+	if conclusion.Same(stored.State, stored.FormedCharge, stored.StopCause, stored.FurtherCharges...) {
 		return ports.SellEvaluationRequestConclusionReplayed, nil
 	}
 	return ports.SellEvaluationRequestConcludedOtherwise, nil
@@ -198,6 +201,11 @@ func (registry *ShipmentSellEvaluationRequests) findOne(
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, false, nil
 	}
+	if err != nil {
+		return none, false, fmt.Errorf("find shipment sell evaluation request: %w", err)
+	}
+	record.FurtherCharges, err = loadFurtherCharges(
+		ctx, querier, shipmentFurtherCharges, record.Key.TenantID.String(), record.Key.Request.String())
 	if err != nil {
 		return none, false, fmt.Errorf("find shipment sell evaluation request: %w", err)
 	}

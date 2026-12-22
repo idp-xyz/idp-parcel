@@ -447,18 +447,26 @@ type codeShare struct {
 }
 
 // splitByCharges 把一笔金额拆到费用代码。有上一份评价时先试逐代码之差：两份之差正好等于这笔调整，就照差额记，涨的与跌的各归各的
-// 代码；对不上（取整、改过币种）就按新评价的构成摊。
+// 代码；对不上（取整、改过币种）就按新评价的构成摊。腿上点了费用代码的只看这几个；新评价里没有或合起来为零的（这个项目不再收），
+// 按上一份的构成摊；两份里都没有的，说明这笔费用不是照归类拆出来的，退回看全部。
 func splitByCharges(leg postingLeg, currency string, inputs VoucherInputs) ([]codeShare, bool) {
 	weights, ok := codeWeights(inputs.Compositions[leg.evaluation])
 	if !ok {
 		return nil, false
 	}
+	before, known := codeWeights(inputs.Compositions[leg.prior])
+	if own, ownBefore := onlyCodes(weights, leg.codes), onlyCodes(before, leg.codes); len(own) > 0 || len(ownBefore) > 0 {
+		weights, before = own, ownBefore
+	}
 	if leg.prior != "" {
-		if before, known := codeWeights(inputs.Compositions[leg.prior]); known {
+		if known {
 			if shares, exact := exactDifference(weights, before, leg.minor, currency, inputs.Scale); exact {
 				return shares, true
 			}
 		}
+	}
+	if len(leg.codes) > 0 && sumsToZero(weights) {
+		weights = before
 	}
 	codes := make([]string, 0, len(weights))
 	for code := range weights {
@@ -480,6 +488,24 @@ func splitByCharges(leg postingLeg, currency string, inputs VoucherInputs) ([]co
 		}
 	}
 	return shares, true
+}
+
+func sumsToZero(weights map[string]*big.Rat) bool {
+	sum := new(big.Rat)
+	for _, weight := range weights {
+		sum.Add(sum, weight)
+	}
+	return sum.Sign() == 0
+}
+
+func onlyCodes(weights map[string]*big.Rat, codes []string) map[string]*big.Rat {
+	own := map[string]*big.Rat{}
+	for _, code := range codes {
+		if weights[code] != nil {
+			own[code] = weights[code]
+		}
+	}
+	return own
 }
 
 func codeWeights(amounts []ChargeAmount) (map[string]*big.Rat, bool) {

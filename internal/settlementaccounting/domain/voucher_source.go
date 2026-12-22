@@ -54,6 +54,8 @@ type postingLeg struct {
 	evaluation  string
 	prior       string
 	feeItem     string
+	// codes 是这条腿只该看的费用代码：一份评价分成几笔费用时各看各的。空即看评价的全部。
+	codes []string
 }
 
 // VoucherSource 是一条来源。Blocked 是读事实那一侧就知道出不了凭证的原因，空即没有。
@@ -92,21 +94,24 @@ func (source VoucherSource) Evaluations() []string {
 	return evaluations
 }
 
-// ChargeVoucherSource 是一笔已确认的客户费用：借应收，贷收入，收入按评价的费用行拆到各费用代码的科目。
-func ChargeVoucherSource(charge, date, party, currency string, minor int64, evaluation string) VoucherSource {
+// ChargeVoucherSource 是一笔已确认的客户费用：借应收，贷收入，收入按评价的费用行拆到各费用代码的科目。codes 是归入这笔费用所属
+// 项目的费用代码，拆的时候只看它们。
+func ChargeVoucherSource(charge, date, party, currency string, minor int64, evaluation string, codes ...string) VoucherSource {
 	return VoucherSource{
 		Kind: SourceCustomerCharge, Reference: charge, Date: date, Party: party, Side: PartyCustomer, Currency: currency, Minor: minor,
 		legs: []postingLeg{
 			{debit: true, minor: minor, role: PostingReceivable},
-			{minor: minor, side: LedgerSideIncome, evaluation: evaluation},
+			{minor: minor, side: LedgerSideIncome, evaluation: evaluation, codes: codes},
 		},
 	}
 }
 
 // AdjustmentVoucherSource 是一笔费用调整，minor 带符号：调增为正。计价纠错按新旧两份评价逐代码之差拆，prior 是它更正的那一份；
 // 让利没有新评价，按原费用的构成拆，prior 留空。
-func AdjustmentVoucherSource(adjustment, date, party, currency string, minor int64, evaluation, prior string) VoucherSource {
-	source := ChargeVoucherSource(adjustment, date, party, currency, minor, evaluation)
+func AdjustmentVoucherSource(
+	adjustment, date, party, currency string, minor int64, evaluation, prior string, codes ...string,
+) VoucherSource {
+	source := ChargeVoucherSource(adjustment, date, party, currency, minor, evaluation, codes...)
 	source.Kind = SourceChargeAdjustment
 	source.legs[1].prior = prior
 	return source

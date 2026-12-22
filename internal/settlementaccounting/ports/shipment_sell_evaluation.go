@@ -42,6 +42,16 @@ type ShipmentSellEvaluationRequestRecord struct {
 	State        domain.SellEvaluationRequestState
 	FormedCharge domain.CustomerChargeID
 	StopCause    domain.EvaluationStopCause
+	// FurtherCharges 是头一笔以外的各笔费用，按费用项目各一笔。
+	FurtherCharges []domain.CustomerChargeID
+}
+
+// FormedCharges 是这份请求形成的全部费用，头一笔在前；没有形成时为空。
+func (record ShipmentSellEvaluationRequestRecord) FormedCharges() []domain.CustomerChargeID {
+	if record.FormedCharge.String() == "" {
+		return nil
+	}
+	return append([]domain.CustomerChargeID{record.FormedCharge}, record.FurtherCharges...)
 }
 
 // ShipmentSellEvaluationRequestRegistry 是委托级请求的登记面。写入代数与包裹那一路同一套。

@@ -71,8 +71,9 @@ func (outcome SellEvaluationOutcome) String() string {
 // Request 是评价回指的请求标识，照 SELL 请求身份读；评价没有回指时是零值。它是不是真的一份 SELL 请求，由 SELL 请求册
 // 按标识回答——计价对 BUY、SELL 两种请求共用一列回指（票 sell-customer-charge/03），读口这一层不认前缀、不猜。
 //
-// ChargeCodes 是评价全部费用行的计价费用代码，按行序、不去重；只有已完成的评价（含金额未声明那一格）才有费用行。
-// 映到哪个费用项目归费用项目映射册（ADR-0190 决定五），读口只照抄代码。
+// ChargeLines 是评价全部费用行的计价费用代码与金额，按行序、不去重；只有已完成的评价（含金额未声明那一格）才有费用行。
+// 映到哪个费用项目归费用项目映射册（ADR-0190 决定五），读口只照抄；行金额只用来把合计按费用项目拆开，
+// 不是另一套应收。
 //
 // PendingCause 只在`待判断`时在场，口径同 BuyEvaluationAdoption.PendingCause。
 type SellEvaluationAdoption struct {
@@ -80,7 +81,7 @@ type SellEvaluationAdoption struct {
 	Outcome            SellEvaluationOutcome
 	PendingCause       domain.EvaluationStopCause
 	Request            domain.SellEvaluationRequestID
-	ChargeCodes        []domain.PricingChargeCode
+	ChargeLines        []domain.SellChargeLine
 	OriginalCurrency   domain.CurrencyCode
 	OriginalMinor      int64
 	SettlementCurrency domain.CurrencyCode

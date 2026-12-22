@@ -162,6 +162,11 @@ func (request ShipmentSellEvaluationRequest) EstimatedCustomerChargeID() Custome
 	return CustomerChargeID{requiredValue{value: shipmentCustomerChargePrefix + "-" + request.id.String()}}
 }
 
+// EstimatedCustomerChargeIDAt 是第 ordinal 个费用项目那一笔的标识，编法与包裹那一路相同。
+func (request ShipmentSellEvaluationRequest) EstimatedCustomerChargeIDAt(ordinal int) CustomerChargeID {
+	return numberedChargeID(request.EstimatedCustomerChargeID(), ordinal)
+}
+
 // SameQuestion 比的是这一问的内容。代次与标识不在里面：同一问的下一代问的还是这些。
 func (request ShipmentSellEvaluationRequest) SameQuestion(other ShipmentSellEvaluationRequest) bool {
 	if request.naturalKey != other.naturalKey || request.account != other.account ||

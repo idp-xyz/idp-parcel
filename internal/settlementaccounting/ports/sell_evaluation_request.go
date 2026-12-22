@@ -18,7 +18,8 @@ type SellEvaluationRequestKey struct {
 // 随记录往返，也是信封的发生时刻。
 //
 // State、FormedCharge 与 StopCause 是册上的结论格：登记只收`已提交`、不带费用标识与停因；改记其余各格归记结论的那一口。
-// 读口原样交回，按包裹找当前有效的预估客户费用看的就是状态与费用标识这一对——FormedCharge 只在`已形成`时非空；
+// 读口原样交回，按包裹找当前有效的预估客户费用看的就是状态与费用标识这一对——FormedCharge 只在`已形成`时非空，
+// 是头一笔；一次计价分属几个费用项目时，其余各笔在 FurtherCharges，要全部费用就用 FormedCharges；
 // StopCause 只在停下的各格非零（ADR-0229 决定三）。
 type SellEvaluationRequestRecord struct {
 	Key          SellEvaluationRequestKey
@@ -28,7 +29,16 @@ type SellEvaluationRequestRecord struct {
 	FormedCharge domain.CustomerChargeID
 	StopCause    domain.EvaluationStopCause
 	// SourceStops 是问到过的每一个销售价格来源各自的停因。空即这份请求只带一个范围，停因就是 StopCause。
-	SourceStops []domain.SellPriceSourceStop
+	SourceStops    []domain.SellPriceSourceStop
+	FurtherCharges []domain.CustomerChargeID
+}
+
+// FormedCharges 是这份请求形成的全部费用，头一笔在前；没有形成时为空。
+func (record SellEvaluationRequestRecord) FormedCharges() []domain.CustomerChargeID {
+	if record.FormedCharge.String() == "" {
+		return nil
+	}
+	return append([]domain.CustomerChargeID{record.FormedCharge}, record.FurtherCharges...)
 }
 
 // SellEvaluationRequestRegistry 是 SELL 评价请求的登记面。Save 的写入代数与 BUY 那本同一条（ADR-0031），所以共用

@@ -36,12 +36,14 @@ func (reader *ParcelFreight) LoadParcelFreight(
 	}
 	rows, err := querier.Query(ctx,
 		`WITH named AS (
-		     SELECT request.customer_charge_id AS charge_id, 1 AS members
+		     SELECT formed.charge_id, 1 AS members
 		       FROM settlement_accounting.sell_evaluation_request AS request
+		       JOIN settlement_accounting.sell_request_charge AS formed USING (tenant_id, request_id)
 		      WHERE request.tenant_id = $1 AND request.parcel_id = $2 AND request.state = 'FORMED'
 		     UNION
-		     SELECT request.customer_charge_id, cardinality(request.member_ids)
+		     SELECT formed.charge_id, cardinality(request.member_ids)
 		       FROM settlement_accounting.shipment_sell_evaluation_request AS request
+		       JOIN settlement_accounting.shipment_sell_request_charge AS formed USING (tenant_id, request_id)
 		      WHERE request.tenant_id = $1 AND request.member_ids @> ARRAY[$2]::text[] AND request.state = 'FORMED')
 		 SELECT charge.charge_id, charge.fee_item, charge.settlement_currency, charge.stage = 'CONFIRMED', named.members,
 		        (charge.settlement_minor + COALESCE((

@@ -13,8 +13,8 @@ import (
 )
 
 // 钉 ADR-0190 决定五的形成编排外层（票 sell-customer-charge/04）：SELL·客户费用评价已记录之后，按评价回指读回 SELL
-// 请求，全部费用行经映射册映到同一个费用项目才形成，费用标识由请求派生，请求册记`已形成`与费用标识；映不全、映到
-// 多个、金额未声明记`待判断`（AT-SA-174），不可计价与冲突照记，评价失败记`未形成`，停下的各格都连同停因记
+// 请求，费用行经映射册按费用项目各形成一笔，费用标识由请求派生，请求册记`已形成`与费用标识；映不全、金额未声明
+// 记`待判断`（AT-SA-174），不可计价与冲突照记，评价失败记`未形成`，停下的各格都连同停因记
 // （ADR-0229）；没有回指的评价零写入，回指不在册上与币种对不上是矛盾、上抛；重放不多形成。依赖全是替身，金额断言
 // 只看它是否原样出自评价。夹具全是合成串。
 
@@ -84,6 +84,7 @@ func (double *sellRequestRegisterDouble) RecordConclusion(
 	record := double.records[index]
 	record.State = conclusion.State()
 	record.FormedCharge, _ = conclusion.FormedCharge()
+	record.FurtherCharges = conclusion.FurtherCharges()
 	record.StopCause, _ = conclusion.StopCause()
 	double.records[index] = record
 	return ports.SellEvaluationRequestConcluded, nil
@@ -200,9 +201,9 @@ func newEstimatedChargeFixture(t *testing.T, items map[string]string) *estimated
 			Evaluation: mustAccountValue(t, domain.NewSellEvaluationReference, sellEvaluationID),
 			Outcome:    ports.SellEvaluationCompleted,
 			Request:    request.ID(),
-			ChargeCodes: []domain.PricingChargeCode{
-				mustAccountValue(t, domain.NewPricingChargeCode, "BASE_FREIGHT"),
-				mustAccountValue(t, domain.NewPricingChargeCode, "REMOTE_AREA_SURCHARGE"),
+			ChargeLines: []domain.SellChargeLine{
+				{Code: mustAccountValue(t, domain.NewPricingChargeCode, "BASE_FREIGHT"), Amount: "100"},
+				{Code: mustAccountValue(t, domain.NewPricingChargeCode, "REMOTE_AREA_SURCHARGE"), Amount: "20"},
 			},
 			OriginalCurrency:   cny,
 			OriginalMinor:      12000,
@@ -283,7 +284,7 @@ func TestEveryChargeLineMappingToOneFeeItemFormsTheEstimatedCustomerCharge(t *te
 	fixture := newEstimatedChargeFixture(t, map[string]string{
 		"BASE_FREIGHT": "SYN-FEE-FREIGHT", "REMOTE_AREA_SURCHARGE": "SYN-FEE-FREIGHT",
 	})
-	fixture.adoption.ChargeCodes = append(fixture.adoption.ChargeCodes, fixture.adoption.ChargeCodes[0])
+	fixture.adoption.ChargeLines = append(fixture.adoption.ChargeLines, fixture.adoption.ChargeLines[0])
 
 	result, err := fixture.handle(t)
 	if err != nil || result.Outcome() != application.EstimatedCustomerChargeConcluded || result.State() != domain.SellRequestFormed {
@@ -385,15 +386,6 @@ func TestAChargeLineWithoutAMappingLeavesTheRequestPendingJudgment(t *testing.T)
 	fixture.assertPendingWithoutCharge(t, result, err, domain.StopFeeItemMappingIncomplete)
 }
 
-// Covers: AT-SA-174——全部费用行映到多于一个费用项目，记`待判断`，不挑其中一个。
-func TestChargeLinesMappingToTwoFeeItemsLeaveTheRequestPendingJudgment(t *testing.T) {
-	fixture := newEstimatedChargeFixture(t, map[string]string{
-		"BASE_FREIGHT": "SYN-FEE-FREIGHT", "REMOTE_AREA_SURCHARGE": "SYN-FEE-REMOTE",
-	})
-	result, err := fixture.handle(t)
-	fixture.assertPendingWithoutCharge(t, result, err, domain.StopFeeItemMappingIncomplete)
-}
-
 // Covers: 映射册上这一租户一行都没登（租户取值缺席）同样是`待判断`；评价没有费用行也映不到一个项目。
 func TestAnUnregisteredMappingOrNoChargeLinesLeaveTheRequestPendingJudgment(t *testing.T) {
 	fixture := newEstimatedChargeFixture(t, nil)
@@ -401,7 +393,7 @@ func TestAnUnregisteredMappingOrNoChargeLinesLeaveTheRequestPendingJudgment(t *t
 	fixture.assertPendingWithoutCharge(t, result, err, domain.StopFeeItemMappingIncomplete)
 
 	empty := newEstimatedChargeFixture(t, map[string]string{"BASE_FREIGHT": "SYN-FEE-FREIGHT"})
-	empty.adoption.ChargeCodes = nil
+	empty.adoption.ChargeLines = nil
 	result, err = empty.handle(t)
 	empty.assertPendingWithoutCharge(t, result, err, domain.StopFeeItemMappingIncomplete)
 }
@@ -443,7 +435,7 @@ func TestPendingUnratableConflictAndFailedEvaluationsAreRecordedWithTheirStopCau
 	} {
 		fixture := newEstimatedChargeFixture(t, map[string]string{"BASE_FREIGHT": "SYN-FEE-FREIGHT"})
 		fixture.adoption.Outcome = outcome
-		fixture.adoption.ChargeCodes = nil
+		fixture.adoption.ChargeLines = nil
 		result, err := fixture.handle(t)
 		if err != nil || result.Outcome() != application.EstimatedCustomerChargeConcluded || result.State() != want.state {
 			t.Fatalf("%s：结果 = %s / %s err = %v，want 记 %s", outcome, result.Outcome(), result.State(), err, want.state)
@@ -559,7 +551,7 @@ func TestAPendingEvaluationIsRecordedWithTheCauseTheViewClassified(t *testing.T)
 		fixture := newEstimatedChargeFixture(t, map[string]string{"BASE_FREIGHT": "SYN-FEE-FREIGHT"})
 		fixture.adoption.Outcome = ports.SellEvaluationPending
 		fixture.adoption.PendingCause = given
-		fixture.adoption.ChargeCodes = nil
+		fixture.adoption.ChargeLines = nil
 		if _, err := fixture.handle(t); err != nil {
 			t.Fatalf("%s：%v", given, err)
 		}

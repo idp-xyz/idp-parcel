@@ -249,6 +249,9 @@ func (registry *SellEvaluationRequests) RecordConclusion(
 		if err := insertSellPriceSourceStops(ctx, executor, key.TenantID.String(), key.Request.String(), conclusion.SourceStops()); err != nil {
 			return none, err
 		}
+		if err := insertFurtherCharges(ctx, executor, parcelFurtherCharges, key.TenantID.String(), key.Request.String(), conclusion.FurtherCharges()); err != nil {
+			return none, err
+		}
 		return ports.SellEvaluationRequestConcluded, nil
 	}
 
@@ -259,7 +262,7 @@ func (registry *SellEvaluationRequests) RecordConclusion(
 	if !found {
 		return none, fmt.Errorf("record sell evaluation request conclusion: request %s is not in the register", key.Request)
 	}
-	if conclusion.Same(stored.State, stored.FormedCharge, stored.StopCause) && sameSellPriceSourceStops(stored.SourceStops, conclusion.SourceStops()) {
+	if conclusion.Same(stored.State, stored.FormedCharge, stored.StopCause, stored.FurtherCharges...) && sameSellPriceSourceStops(stored.SourceStops, conclusion.SourceStops()) {
 		return ports.SellEvaluationRequestConclusionReplayed, nil
 	}
 	return ports.SellEvaluationRequestConcludedOtherwise, nil
@@ -361,7 +364,58 @@ func (registry *SellEvaluationRequests) findOne(
 	if err != nil {
 		return ports.SellEvaluationRequestRecord{}, false, fmt.Errorf("find sell evaluation request: %w", err)
 	}
+	record.FurtherCharges, err = loadFurtherCharges(ctx, querier, parcelFurtherCharges, tenant.String(), columns.requestID)
+	if err != nil {
+		return ports.SellEvaluationRequestRecord{}, false, fmt.Errorf("find sell evaluation request: %w", err)
+	}
 	return record, true, nil
+}
+
+// parcelFurtherCharges 与 shipmentFurtherCharges 是两本请求册各自登「头一笔以外的费用」的表。
+const (
+	parcelFurtherCharges   = "settlement_accounting.sell_evaluation_request_further_charge"
+	shipmentFurtherCharges = "settlement_accounting.shipment_sell_evaluation_request_further_charge"
+)
+
+// insertFurtherCharges 登下头一笔以外的各笔费用，序号从 2 起。
+func insertFurtherCharges(
+	ctx context.Context,
+	executor bentopg.Executor,
+	table, tenant, requestID string,
+	charges []domain.CustomerChargeID,
+) error {
+	for index, charge := range charges {
+		if _, err := executor.Exec(ctx,
+			`INSERT INTO `+table+` (tenant_id, request_id, ordinal, customer_charge_id) VALUES ($1, $2, $3, $4)`,
+			tenant, requestID, index+2, charge.String(),
+		); err != nil {
+			return fmt.Errorf("save further charges of the request: %w", err)
+		}
+	}
+	return nil
+}
+
+func loadFurtherCharges(ctx context.Context, querier bentopg.Querier, table, tenant, requestID string) ([]domain.CustomerChargeID, error) {
+	rows, err := querier.Query(ctx,
+		`SELECT customer_charge_id FROM `+table+` WHERE tenant_id = $1 AND request_id = $2 ORDER BY ordinal`,
+		tenant, requestID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var charges []domain.CustomerChargeID
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			return nil, err
+		}
+		charge, err := domain.NewCustomerChargeID(value)
+		if err != nil {
+			return nil, err
+		}
+		charges = append(charges, charge)
+	}
+	return charges, rows.Err()
 }
 
 func insertSellPriceSourceStops(

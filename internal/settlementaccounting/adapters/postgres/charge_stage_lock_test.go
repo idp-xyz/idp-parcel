@@ -233,7 +233,7 @@ func newStageLockFixture(t *testing.T) *stageLockFixture {
 		Evaluation:         saValue(t, domain.NewSellEvaluationReference, "SYN-EVAL-SELL-2"),
 		Outcome:            ports.SellEvaluationCompleted,
 		Request:            nextRequest.ID(),
-		ChargeCodes:        []domain.PricingChargeCode{saValue(t, domain.NewPricingChargeCode, "BASE_FREIGHT")},
+		ChargeLines:        []domain.SellChargeLine{{Code: saValue(t, domain.NewPricingChargeCode, "BASE_FREIGHT"), Amount: "120"}},
 		OriginalCurrency:   saValue(t, domain.NewCurrencyCode, "XTS"),
 		OriginalMinor:      15000,
 		SettlementCurrency: saValue(t, domain.NewCurrencyCode, "XTS"),

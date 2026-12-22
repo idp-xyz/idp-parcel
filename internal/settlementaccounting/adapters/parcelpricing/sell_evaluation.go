@@ -73,7 +73,11 @@ func (adapter *SellEvaluationAdapter) LoadSellEvaluation(
 		if err != nil {
 			return saports.SellEvaluationAdoption{}, false, fmt.Errorf("%w: charge line %s: %v", ErrUntranslatableAnswer, line.ID(), err)
 		}
-		adoption.ChargeCodes = append(adoption.ChargeCodes, code)
+		amount := line.Amount().Amount().String()
+		if line.Effect() == ppdomain.ChargeEffectDeduct {
+			amount = "-" + amount
+		}
+		adoption.ChargeLines = append(adoption.ChargeLines, sadomain.SellChargeLine{Code: code, Amount: amount})
 	}
 	if outcome != saports.SellEvaluationCompleted {
 		return adoption, true, nil

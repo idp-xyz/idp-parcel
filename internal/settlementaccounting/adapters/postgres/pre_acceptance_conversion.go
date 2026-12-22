@@ -41,10 +41,11 @@ func (book *PreAcceptanceConversions) ParcelOfCharge(
 	}
 	var parcel string
 	err = querier.QueryRow(ctx,
-		`SELECT parcel_id
-		   FROM settlement_accounting.sell_evaluation_request
+		`SELECT request.parcel_id
+		   FROM settlement_accounting.sell_request_charge AS formed
+		   JOIN settlement_accounting.sell_evaluation_request AS request USING (tenant_id, request_id)
 		  WHERE tenant_id = $1
-		    AND customer_charge_id = $2`,
+		    AND formed.charge_id = $2`,
 		tenant.String(),
 		charge.String(),
 	).Scan(&parcel)

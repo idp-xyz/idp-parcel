@@ -118,7 +118,8 @@ func NewConfirmChargeOnBasisHandler(deps ConfirmChargeOnBasisDeps) (*ConfirmChar
 	return &ConfirmChargeOnBasisHandler{deps: deps}, nil
 }
 
-// OnParcel 按包裹找当前那份 SELL 请求形成的费用，再走 OnCharge。只认当前一代：前几代停在待判断、没有费用。先取包裹确认
+// OnParcel 按包裹找当前那份 SELL 请求形成的费用，逐笔走 OnCharge：一次计价分属几个费用项目就有几笔，各按自己项目登的确认条件
+// 判。任一笔要重投，整件重投；都不用重投时交回头一笔的结果。只认当前一代：前几代停在待判断、没有费用。先取包裹确认
 // 锁再读请求：形成那一头若正持锁，这里等它提交，读到的就是形成之后的请求。
 func (handler *ConfirmChargeOnBasisHandler) OnParcel(
 	ctx context.Context,
@@ -136,7 +137,17 @@ func (handler *ConfirmChargeOnBasisHandler) OnParcel(
 	if !found || record.FormedCharge.String() == "" {
 		return ConfirmOnBasisResult{outcome: ConfirmOnBasisNoFormedCharge}, nil
 	}
-	return handler.OnCharge(ctx, tenant, record.FormedCharge, basis)
+	var first ConfirmOnBasisResult
+	for index, charge := range record.FormedCharges() {
+		result, err := handler.OnCharge(ctx, tenant, charge, basis)
+		if err != nil || result.Retryable() {
+			return result, err
+		}
+		if index == 0 {
+			first = result
+		}
+	}
+	return first, nil
 }
 
 // OnCharge 记依据 → 问确认时点 → 调确认。费用已确认的照样记依据（重放无害），确认编排自己答已确认。

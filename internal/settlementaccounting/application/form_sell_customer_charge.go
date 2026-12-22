@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
@@ -75,12 +76,14 @@ func (reason SellChargeUndecidedReason) String() string {
 	}
 }
 
-// FormSellCustomerChargeCommand 指名费用身份和费用项目。金额不在命令上。SourceOccurredAt 是来源事实的发生时点，
+// FormSellCustomerChargeCommand 指名费用身份和费用项目。金额不在命令上：FeeItemOf（计价费用代码归入哪个费用项目）给了，就从读回
+// 的评价里取归到这个项目的那一份，不给就取整额。SourceOccurredAt 是来源事实的发生时点，
 // 归属日形态为来源发生时取它（ADR-0269 决定三）；包裹计费时点那一路是 SELL 请求上的计价基准时点。
 type FormSellCustomerChargeCommand struct {
 	TenantID         domain.TenantID
 	Charge           string
 	FeeItem          string
+	FeeItemOf        map[string]domain.FeeItemReference
 	Evaluation       string
 	FormedAt         time.Time
 	SourceOccurredAt time.Time
@@ -158,14 +161,23 @@ func (handler *FormSellCustomerChargeHandler) Handle(
 	default:
 		return SellChargeResult{outcome: SellChargeNotAccepted}, nil
 	}
+	portion := domain.FeeItemPortion{FeeItem: feeItem, OriginalMinor: adoption.OriginalMinor, SettlementMinor: adoption.SettlementMinor}
+	if command.FeeItemOf != nil {
+		portions, _ := domain.SplitByFeeItem(adoption.ChargeLines, command.FeeItemOf, adoption.OriginalMinor, adoption.SettlementMinor)
+		index := slices.IndexFunc(portions, func(candidate domain.FeeItemPortion) bool { return candidate.FeeItem == feeItem })
+		if index < 0 {
+			return SellChargeResult{outcome: SellChargeNotAccepted}, nil
+		}
+		portion = portions[index]
+	}
 	charge, err := domain.FormCustomerCharge(domain.CustomerChargeSpec{
 		ID:                 chargeID,
 		FeeItem:            feeItem,
 		Evaluation:         adoption.Evaluation,
 		OriginalCurrency:   adoption.OriginalCurrency,
-		OriginalMinor:      adoption.OriginalMinor,
+		OriginalMinor:      portion.OriginalMinor,
 		SettlementCurrency: adoption.SettlementCurrency,
-		SettlementMinor:    adoption.SettlementMinor,
+		SettlementMinor:    portion.SettlementMinor,
 		Conversion:         adoption.Conversion,
 		Stage:              domain.ChargeEstimated,
 		FormedAt:           command.FormedAt,

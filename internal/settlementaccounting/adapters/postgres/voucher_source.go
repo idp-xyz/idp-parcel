@@ -42,10 +42,15 @@ func inVoucherWindow(day, at string) string {
 	return `(` + day + ` IS NULL OR ` + day + ` <= $4::date) AND NOT (COALESCE(` + day + `, ` + bookDay(at) + `) < $5::date AND ` + at + ` < $6)`
 }
 
+// chargeCodesOfFeeItem 是归入这笔费用所属项目的各计价费用代码。一份评价按费用项目各形成一笔费用，拆收入科目时只看属于自己的费用行。
+const chargeCodesOfFeeItem = `ARRAY(
+           SELECT mapping.pricing_charge_code FROM settlement_accounting.fee_item_mapping AS mapping
+            WHERE mapping.tenant_id = charge.tenant_id AND mapping.fee_item = charge.fee_item)`
+
 // 没有归属日的费用也取：它归不进任何一期，要列出来让人去补归属日规则，不能无声地漏掉。
 var chargeVoucherSQL = `
 SELECT charge.charge_id, COALESCE(charge.attribution_date::text, ''), charge.counterparty_ref, charge.settlement_currency,
-       charge.settlement_minor, charge.evaluation_ref
+       charge.settlement_minor, charge.evaluation_ref, ` + chargeCodesOfFeeItem + `
   FROM settlement_accounting.customer_charge AS charge
  WHERE charge.tenant_id = $1 AND charge.stage = 'CONFIRMED' AND charge.charge_direction = 'RECEIVABLE'
    AND charge.responsible_entity = $2
@@ -64,7 +69,8 @@ SELECT adjustment.adjustment_id, ` + bookDay("adjustment.formed_at") + `::text, 
             WHERE earlier.tenant_id = adjustment.tenant_id AND earlier.charge_id = adjustment.charge_id
               AND earlier.kind = 'PRICING_CORRECTION'
               AND (earlier.formed_at, earlier.adjustment_id) < (adjustment.formed_at, adjustment.adjustment_id)
-            ORDER BY earlier.formed_at DESC, earlier.adjustment_id DESC LIMIT 1), charge.evaluation_ref) ELSE '' END
+            ORDER BY earlier.formed_at DESC, earlier.adjustment_id DESC LIMIT 1), charge.evaluation_ref) ELSE '' END,
+       ` + chargeCodesOfFeeItem + `
   FROM settlement_accounting.charge_adjustment AS adjustment
   JOIN settlement_accounting.customer_charge AS charge
     ON charge.tenant_id = adjustment.tenant_id AND charge.charge_id = adjustment.charge_id
@@ -290,19 +296,21 @@ func voucherSourceSteps(kind domain.VoucherKind) []voucherSourceStep {
 func scanChargeSource(rows pgx.Rows) (domain.VoucherSource, error) {
 	var charge, date, party, currency, evaluation string
 	var minor int64
-	if err := rows.Scan(&charge, &date, &party, &currency, &minor, &evaluation); err != nil {
+	var codes []string
+	if err := rows.Scan(&charge, &date, &party, &currency, &minor, &evaluation, &codes); err != nil {
 		return domain.VoucherSource{}, err
 	}
-	return domain.ChargeVoucherSource(charge, date, party, currency, minor, evaluation), nil
+	return domain.ChargeVoucherSource(charge, date, party, currency, minor, evaluation, codes...), nil
 }
 
 func scanAdjustmentSource(rows pgx.Rows) (domain.VoucherSource, error) {
 	var adjustment, date, party, currency, evaluation, prior string
 	var minor int64
-	if err := rows.Scan(&adjustment, &date, &party, &currency, &minor, &evaluation, &prior); err != nil {
+	var codes []string
+	if err := rows.Scan(&adjustment, &date, &party, &currency, &minor, &evaluation, &prior, &codes); err != nil {
 		return domain.VoucherSource{}, err
 	}
-	return domain.AdjustmentVoucherSource(adjustment, date, party, currency, minor, evaluation, prior), nil
+	return domain.AdjustmentVoucherSource(adjustment, date, party, currency, minor, evaluation, prior, codes...), nil
 }
 
 func scanCompensationSource(superseded bool) func(pgx.Rows) (domain.VoucherSource, error) {

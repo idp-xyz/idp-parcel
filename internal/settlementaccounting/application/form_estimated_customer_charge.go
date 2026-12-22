@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
@@ -101,7 +103,7 @@ type FormEstimatedCustomerChargeCommand struct {
 	Evaluation ports.SellEvaluationAdoption
 }
 
-// EstimatedCustomerChargeResult 是本编排的结果。State 在`已记结论`与`早有结论`两格有意义，Charge 只在`已形成`时有。
+// EstimatedCustomerChargeResult 是本编排的结果。State 在`已记结论`与`早有结论`两格有意义，Charge 只在`已形成`时有，是头一笔。
 // 未决时 cause 带着依赖原样答出的错误：原因枚举只说停在哪个依赖上，外键违例、空键这类重投不自愈的错误要靠原文才看得出。
 type EstimatedCustomerChargeResult struct {
 	outcome   EstimatedCustomerChargeOutcome
@@ -160,7 +162,7 @@ type FormEstimatedCustomerChargeDeps struct {
 }
 
 // FormEstimatedCustomerChargeHandler 是 ADR-0190 决定五的形成编排外层：SELL·客户费用评价已记录之后，按评价回指读回
-// SELL 请求，经费用项目映射册把全部费用行映到同一个费用项目，以请求派生的费用标识调形成编排，再在请求册上记结论。
+// SELL 请求，经费用项目映射册把费用行按费用项目拆开，逐个项目以请求派生的费用标识调形成编排，再在请求册上记结论。
 // 费用行与请求改记在调用方的同一事务里：外键要求费用先落，任一步失败整笔回滚。
 type FormEstimatedCustomerChargeHandler struct {
 	deps             FormEstimatedCustomerChargeDeps
@@ -201,11 +203,14 @@ func NewFormEstimatedCustomerChargeHandler(deps FormEstimatedCustomerChargeDeps)
 	return &FormEstimatedCustomerChargeHandler{deps: deps}, nil
 }
 
-// Handle 读请求 → 看评价结果 → 映费用项目 → 形成 → 记结论。
+// Handle 读请求 → 看评价结果 → 按费用项目拆开 → 逐份形成或结差额 → 记结论。
+//
+// 费用行分属几个费用项目就各形成一笔费用，合计与评价分毫不差：确认条件、归属日与分摊规则都按费用项目登，混成一笔就不知道照哪一项
+// 办。链上已有费用的，按项目对项目办，见 planCharges。
 //
 // 请求已不是`已提交`就什么都不做：一份请求只下一次结论，重放在这里落定，不再碰费用库。各种评价结果的去向（停因记在
 // 结论上，ADR-0229 决定三）：
-//   - 待判断、金额未声明（卡没声明金额取整，租户取值缺席）、费用行映不全或映到多个费用项目（AT-SA-174）——一律记
+//   - 待判断、金额未声明（卡没声明金额取整，租户取值缺席）、费用行映不全或某个费用项目合起来是负数（AT-SA-174）——一律记
 //     `待判断`，各带各的停因，不建占位费用，入账不重投。卡与映射是租户取值，补登之后由「参数已登记」按停因另起下一代。
 //   - 不可计价、冲突——照记那一格（AT-SA-175：不形成任何费用行，不转待判断反复重试）。
 //   - 失败——记`未形成`，停因是评价失败。评价不可变，重投也不会变。
@@ -262,102 +267,146 @@ func (handler *FormEstimatedCustomerChargeHandler) Handle(
 		return EstimatedCustomerChargeResult{}, fmt.Errorf("%w: request %s wants %s, evaluation %s carries %s",
 			ErrSellEvaluationCurrencyMismatch, adoption.Request, record.Request.SettlementCurrency(), adoption.Evaluation, adoption.SettlementCurrency)
 	}
-	supersede, settled, result, err := handler.reweighPreviousCharge(ctx, command, record)
+	earlier, settled, result, err := handler.earlierCharges(ctx, command, record)
 	if err != nil || settled {
 		return result, err
 	}
-	feeItem, mapped, err := handler.singleFeeItem(ctx, command.TenantID, adoption.ChargeCodes)
-	if err != nil {
-		return undecidedEstimatedCharge(FeeItemMappingViewUnavailable, err), nil
+	var (
+		portions  []domain.FeeItemPortion
+		feeItemOf map[string]domain.FeeItemReference
+	)
+	if adoption.SettlementMinor == 0 && slices.ContainsFunc(earlier, confirmedCharge) {
+		// 复核为零而已有确认过的费用：不看费用行，已确认的各笔都结到零，未确认的被替代而没有后继。
+		if len(earlier) == 1 {
+			portions = []domain.FeeItemPortion{{FeeItem: earlier[0].FeeItem(), OriginalMinor: adoption.OriginalMinor}}
+		}
+	} else {
+		var divided bool
+		portions, feeItemOf, divided, err = handler.divideByFeeItem(ctx, command.TenantID, adoption)
+		if err != nil {
+			return undecidedEstimatedCharge(FeeItemMappingViewUnavailable, err), nil
+		}
+		if !divided {
+			return handler.stop(ctx, key, domain.StopFeeItemMappingIncomplete, adoption.SourceTrail)
+		}
 	}
-	if !mapped {
-		return handler.stop(ctx, key, domain.StopFeeItemMappingIncomplete, adoption.SourceTrail)
+	plan := planCharges(earlier, portions, record.Request.EstimatedCustomerChargeIDAt)
+	if result, stopped, err := handler.settleConfirmed(ctx, command, plan.settle); err != nil || stopped {
+		return result, err
 	}
-
-	charge := record.Request.EstimatedCustomerChargeID()
-	formed, err := handler.deps.Charges.Handle(ctx, FormSellCustomerChargeCommand{
-		TenantID:   command.TenantID,
-		Charge:     charge.String(),
-		FeeItem:    feeItem.String(),
-		Evaluation: adoption.Evaluation.String(),
-		FormedAt:   handler.deps.Clock.Now(),
-		// 计价基准时点就是这件包裹的责任起点或终局的生效时点（ADR-0190 决定二），即这笔费用的来源发生时点。
-		SourceOccurredAt: record.Request.PricingBasisAt(),
-	})
+	usedScope, err := usedSellPriceScope(adoption.PricingScope)
 	if err != nil {
 		return EstimatedCustomerChargeResult{}, err
 	}
-	switch formed.Outcome() {
-	case SellChargeFormed, SellChargeAlreadyFormed:
-		// 已形成那一格也跟进：费用行早已在册而请求仍是`已提交`时才走到这里，那一笔的事实与依据有没有落不知道，跟进同键重放
-		// 无害。
-		usedScope, err := usedSellPriceScope(adoption.PricingScope)
+	for _, formation := range plan.form {
+		zero, undecided, err := handler.formPortion(ctx, command, formation.charge, formation.portion.FeeItem, feeItemOf, record.Request.PricingBasisAt())
 		if err != nil {
 			return EstimatedCustomerChargeResult{}, err
 		}
-		if err := handler.deps.FollowUp.AfterEstimatedChargeFormed(ctx, command.TenantID, record.Request, charge, usedScope); err != nil {
+		if undecided != nil {
+			return *undecided, nil
+		}
+		if zero {
+			// 复核结果整体取代预估，复核为零就按零收：链上仍未确认的费用同样被替代、不再确认，只是没有新预估可指为后继。
+			// 不记的话那些旧预估仍能按旧金额确认。它们的行锁在 earlierCharges 里已取到，同一事务内。
+			for _, charge := range earlier {
+				if err := handler.deps.Supersessions.SaveSupersessionWithoutSuccessor(
+					ctx, command.TenantID, charge.ID(), handler.deps.Clock.Now()); err != nil {
+					return EstimatedCustomerChargeResult{}, err
+				}
+			}
+			return handler.concludeAndNotice(ctx, command.TenantID, record.Request.Parcel(), key, domain.NewZeroTotalSellEvaluationRequestConclusion())
+		}
+		// 已形成那一格也跟进：费用行早已在册而请求仍是`已提交`时才走到这里，那一笔的事实与依据有没有落不知道，跟进同键重放
+		// 无害。
+		if err := handler.deps.FollowUp.AfterEstimatedChargeFormed(ctx, command.TenantID, record.Request, formation.charge, usedScope); err != nil {
 			if errors.Is(err, ErrConfirmationFollowUpUnavailable) {
 				return undecidedEstimatedCharge(ConfirmationFollowUpUndecided, err), nil
 			}
 			return EstimatedCustomerChargeResult{}, err
 		}
-		if supersede.String() != "" {
-			if err := handler.deps.Supersessions.SaveSupersession(ctx, command.TenantID, supersede, charge, handler.deps.Clock.Now()); err != nil {
+		if formation.replaces.String() != "" {
+			if err := handler.deps.Supersessions.SaveSupersession(
+				ctx, command.TenantID, formation.replaces, formation.charge, handler.deps.Clock.Now()); err != nil {
 				return EstimatedCustomerChargeResult{}, err
 			}
 		}
-		conclusion, err := domain.NewFormedSellEvaluationRequestConclusion(charge)
-		if err != nil {
+	}
+	for _, charge := range plan.dropped {
+		if err := handler.deps.Supersessions.SaveSupersessionWithoutSuccessor(ctx, command.TenantID, charge, handler.deps.Clock.Now()); err != nil {
 			return EstimatedCustomerChargeResult{}, err
 		}
-		return handler.concludeAndNotice(ctx, command.TenantID, record.Request.Parcel(), key, conclusion)
+	}
+	conclusion, err := domain.NewFormedSellEvaluationRequestConclusion(plan.live[0], plan.live[1:]...)
+	if err != nil {
+		return EstimatedCustomerChargeResult{}, err
+	}
+	if len(plan.form) == 0 && len(plan.dropped) == 0 {
+		// 只结了差额：调整落下时已重算过，不必再按包裹选料。
+		return handler.conclude(ctx, key, conclusion)
+	}
+	return handler.concludeAndNotice(ctx, command.TenantID, record.Request.Parcel(), key, conclusion)
+}
+
+// formPortion 形成归到一个费用项目的那一笔预估。合计为零时第一个返回值为真；答不出时第二个非空，调用方照答。
+func (handler *FormEstimatedCustomerChargeHandler) formPortion(
+	ctx context.Context,
+	command FormEstimatedCustomerChargeCommand,
+	charge domain.CustomerChargeID,
+	feeItem domain.FeeItemReference,
+	feeItemOf map[string]domain.FeeItemReference,
+	occurredAt time.Time,
+) (bool, *EstimatedCustomerChargeResult, error) {
+	formed, err := handler.deps.Charges.Handle(ctx, FormSellCustomerChargeCommand{
+		TenantID:   command.TenantID,
+		Charge:     charge.String(),
+		FeeItem:    feeItem.String(),
+		FeeItemOf:  feeItemOf,
+		Evaluation: command.Evaluation.Evaluation.String(),
+		FormedAt:   handler.deps.Clock.Now(),
+		// 计价基准时点就是责任起点或终局的生效时点（ADR-0190 决定二），即这笔费用的来源发生时点。
+		SourceOccurredAt: occurredAt,
+	})
+	if err != nil {
+		return false, nil, err
+	}
+	switch formed.Outcome() {
+	case SellChargeFormed, SellChargeAlreadyFormed:
+		return false, nil, nil
 	case SellChargeZeroTotal:
-		// 复核结果整体取代预估，复核为零就按零收：链上前一笔仍未确认的费用同样被替代、不再确认，只是没有新预估可指为后继。
-		// 不记的话那笔旧预估仍能按旧金额确认。前一笔的行锁在 reweighPreviousCharge 里已取到，同一事务内。
-		if supersede.String() != "" {
-			if err := handler.deps.Supersessions.SaveSupersessionWithoutSuccessor(
-				ctx, command.TenantID, supersede, handler.deps.Clock.Now()); err != nil {
-				return EstimatedCustomerChargeResult{}, err
-			}
-		}
-		return handler.concludeAndNotice(ctx, command.TenantID, record.Request.Parcel(), key, domain.NewZeroTotalSellEvaluationRequestConclusion())
+		return true, nil, nil
 	case SellChargeUndecided:
-		return undecidedEstimatedCharge(SellChargeFormationUndecided, fmt.Errorf("sell charge formation: %s", formed.UndecidedReason())), nil
+		undecided := undecidedEstimatedCharge(SellChargeFormationUndecided, fmt.Errorf("sell charge formation: %s", formed.UndecidedReason()))
+		return false, &undecided, nil
 	default:
-		return EstimatedCustomerChargeResult{}, fmt.Errorf("%w: %s", ErrUnexpectedSellChargeFormation, formed.Outcome())
+		return false, nil, fmt.Errorf("%w: %s", ErrUnexpectedSellChargeFormation, formed.Outcome())
 	}
 }
 
-// singleFeeItem 把全部费用代码经映射册映到费用项目（ADR-0190 决定五，产品策略「一份评价映一个费用项目」）：每个代码都
-// 有映射、且映到的是同一个费用项目，才交回它。任一代码没登记、映到多于一个项目、或评价没有费用行，第二个返回值为假
-// ——拿价格代码当费用项目、或挑其中一个项目，都是在替租户登映射。
-func (handler *FormEstimatedCustomerChargeHandler) singleFeeItem(
+// divideByFeeItem 把全部费用代码经映射册映到费用项目，再把评价按项目拆开，每个项目一份。任一代码没登记、没有费用行，或拆不开
+// （见 domain.SplitByFeeItem），第三个返回值为假——拿价格代码当费用项目，是在替租户登映射。
+func (handler *FormEstimatedCustomerChargeHandler) divideByFeeItem(
 	ctx context.Context,
 	tenant domain.TenantID,
-	codes []domain.PricingChargeCode,
-) (domain.FeeItemReference, bool, error) {
-	var (
-		chosen domain.FeeItemReference
-		seen   = map[string]bool{}
-	)
-	for _, code := range codes {
-		if seen[code.String()] {
+	adoption ports.SellEvaluationAdoption,
+) ([]domain.FeeItemPortion, map[string]domain.FeeItemReference, bool, error) {
+	itemOf := map[string]domain.FeeItemReference{}
+	for _, line := range adoption.ChargeLines {
+		code := line.Code.String()
+		if _, asked := itemOf[code]; asked {
 			continue
 		}
-		seen[code.String()] = true
-		mapping, found, err := handler.deps.Mappings.FindFeeItemMapping(ctx, tenant, code)
+		mapping, found, err := handler.deps.Mappings.FindFeeItemMapping(ctx, tenant, line.Code)
 		if err != nil {
-			return domain.FeeItemReference{}, false, err
+			return nil, nil, false, err
 		}
 		if !found {
-			return domain.FeeItemReference{}, false, nil
+			return nil, nil, false, nil
 		}
-		if chosen.String() != "" && chosen.String() != mapping.FeeItem().String() {
-			return domain.FeeItemReference{}, false, nil
-		}
-		chosen = mapping.FeeItem()
+		itemOf[code] = mapping.FeeItem()
 	}
-	return chosen, chosen.String() != "", nil
+	portions, divided := domain.SplitByFeeItem(adoption.ChargeLines, itemOf, adoption.OriginalMinor, adoption.SettlementMinor)
+	return portions, itemOf, divided, nil
 }
 
 // pendingJudgmentCauseOf 取读口分出的那一格待判断；读口没分（零值）或交来的不是待判断的一格，落笼统那一格（理由在
@@ -493,39 +542,33 @@ func (handler *FormEstimatedCustomerChargeHandler) formShipmentCharge(
 		return EstimatedCustomerChargeResult{}, fmt.Errorf("%w: request %s wants %s, evaluation %s carries %s",
 			ErrSellEvaluationCurrencyMismatch, adoption.Request, record.Request.SettlementCurrency(), adoption.Evaluation, adoption.SettlementCurrency)
 	}
-	feeItem, mapped, err := handler.singleFeeItem(ctx, command.TenantID, adoption.ChargeCodes)
+	portions, feeItemOf, divided, err := handler.divideByFeeItem(ctx, command.TenantID, adoption)
 	if err != nil {
 		return undecidedEstimatedCharge(FeeItemMappingViewUnavailable, err), nil
 	}
-	if !mapped {
+	if !divided {
 		return handler.concludeShipment(ctx, key, domain.StopFeeItemMappingIncomplete)
 	}
-	charge := record.Request.EstimatedCustomerChargeID()
-	formed, err := handler.deps.Charges.Handle(ctx, FormSellCustomerChargeCommand{
-		TenantID:         command.TenantID,
-		Charge:           charge.String(),
-		FeeItem:          feeItem.String(),
-		Evaluation:       adoption.Evaluation.String(),
-		FormedAt:         handler.deps.Clock.Now(),
-		SourceOccurredAt: record.Request.PricingBasisAt(),
-	})
-	if err != nil {
-		return EstimatedCustomerChargeResult{}, err
-	}
-	switch formed.Outcome() {
-	case SellChargeFormed, SellChargeAlreadyFormed:
-		conclusion, err := domain.NewFormedSellEvaluationRequestConclusion(charge)
+	charges := make([]domain.CustomerChargeID, 0, len(portions))
+	for index, portion := range portions {
+		charge := record.Request.EstimatedCustomerChargeIDAt(index + 1)
+		zero, undecided, err := handler.formPortion(ctx, command, charge, portion.FeeItem, feeItemOf, record.Request.PricingBasisAt())
 		if err != nil {
 			return EstimatedCustomerChargeResult{}, err
 		}
-		return handler.recordShipmentConclusion(ctx, key, conclusion)
-	case SellChargeZeroTotal:
-		return handler.recordShipmentConclusion(ctx, key, domain.NewZeroTotalSellEvaluationRequestConclusion())
-	case SellChargeUndecided:
-		return undecidedEstimatedCharge(SellChargeFormationUndecided, fmt.Errorf("sell charge formation: %s", formed.UndecidedReason())), nil
-	default:
-		return EstimatedCustomerChargeResult{}, fmt.Errorf("%w: %s", ErrUnexpectedSellChargeFormation, formed.Outcome())
+		if undecided != nil {
+			return *undecided, nil
+		}
+		if zero {
+			return handler.recordShipmentConclusion(ctx, key, domain.NewZeroTotalSellEvaluationRequestConclusion())
+		}
+		charges = append(charges, charge)
 	}
+	conclusion, err := domain.NewFormedSellEvaluationRequestConclusion(charges[0], charges[1:]...)
+	if err != nil {
+		return EstimatedCustomerChargeResult{}, err
+	}
+	return handler.recordShipmentConclusion(ctx, key, conclusion)
 }
 
 func (handler *FormEstimatedCustomerChargeHandler) concludeShipment(

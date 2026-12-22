@@ -3,6 +3,8 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"time"
 )
 
@@ -198,7 +200,7 @@ func (request SellEvaluationRequest) Previous() (SellEvaluationRequestID, bool) 
 func (request SellEvaluationRequest) ResumeBasis() ResumeBasis { return request.resumeBasis }
 
 // SellEvaluationRequestState 是请求册上的状态格（ADR-0190 决定五）。登记时是`已提交`；评价回来之后由形成那一半改记
-// 其余各格之一：形成了预估客户费用是`已形成`，映不全或映到多个费用项目是`待判断`（AT-SA-174），评价不可计价或
+// 其余各格之一：形成了预估客户费用是`已形成`，映不全是`待判断`（AT-SA-174），评价不可计价或
 // 适用冲突各记一格；计价没形成评价、或形成的是一份失败的评价，记`未形成`（ADR-0229 决定三）；评价已完成而合计为零
 // 记`负向结束（零额）`（ADR-0306 决定二）。停下的各格（`待判断`、`不可计价`、`冲突`、`未形成`）都带停因，状态是停因的
 // 粗分；`已提交`、`已形成`与`负向结束（零额）`不带。状态留在册上，入账不重投之后仍可查。
@@ -273,14 +275,26 @@ func SellEvaluationRequestStateFromName(name string) (SellEvaluationRequestState
 // 结尾，让全仓标识前缀门禁替它守唯一：费用标识与各上下文铸造的标识在日志与工单里混看，撞名的代价一样。
 const estimatedCustomerChargePrefix = "SELLCC"
 
-// EstimatedCustomerChargeID 是这份请求至多形成的那一笔预估客户费用的标识（ADR-0190 决定五「费用标识由 SELL 请求
-// 标识确定性派生，同一请求至多一笔预估客户费用」）：类别段 `SELLCC`、一道横线、请求标识原文。
+// EstimatedCustomerChargeID 是这份请求的评价形成的头一笔预估客户费用的标识：类别段 `SELLCC`、一道横线、请求标识原文。
+// 评价按费用项目各形成一笔，其余各笔见 EstimatedCustomerChargeIDAt。
 //
 // 派生而不铸造：同一封评价已记录信封重投、或两拍并发，算出的都是同一个标识，费用库主键（租户、费用标识）当场挡住
-// 第二笔，不必另立一张「请求 → 费用」对照表。拼接而不取指纹：请求标识由本上下文铸造、长度有界，拼出来仍有界，
+// 重复的一笔。拼接而不取指纹：请求标识由本上下文铸造、长度有界，拼出来仍有界，
 // 读的人从费用标识一眼看得出它出自哪份请求。
 func (request SellEvaluationRequest) EstimatedCustomerChargeID() CustomerChargeID {
 	return CustomerChargeID{requiredValue{value: estimatedCustomerChargePrefix + "-" + request.id.String()}}
+}
+
+// EstimatedCustomerChargeIDAt 是第 ordinal 个费用项目那一笔的标识，从 1 数起；头一笔不带尾号，其余接一道横线与序号。
+func (request SellEvaluationRequest) EstimatedCustomerChargeIDAt(ordinal int) CustomerChargeID {
+	return numberedChargeID(request.EstimatedCustomerChargeID(), ordinal)
+}
+
+func numberedChargeID(first CustomerChargeID, ordinal int) CustomerChargeID {
+	if ordinal <= 1 {
+		return first
+	}
+	return CustomerChargeID{requiredValue{value: first.String() + "-" + strconv.Itoa(ordinal)}}
 }
 
 // sellRequestStateOf 是停因到 SELL 请求册状态格的粗分：各种`待判断`（评价待判断及其细分、卡没声明金额取整、映射不全）
@@ -312,12 +326,13 @@ func SellRequestStateOf(cause EvaluationStopCause) SellEvaluationRequestState {
 	return sellRequestStateOf(cause)
 }
 
-// SellEvaluationRequestConclusion 是给一份请求下的结论：`已形成`连同那笔预估客户费用的标识，`负向结束（零额）`，或停下
+// SellEvaluationRequestConclusion 是给一份请求下的结论：`已形成`连同按费用项目各一笔的客户费用标识，`负向结束（零额）`，或停下
 // 连同停因。停下时状态格由停因推出，不另收——分开收就能写出「不可计价却记着映射不全」。库上的 CHECK 守同一组配对。
 // `已提交`不是结论：那是登记时的起点，结论不会把请求改回去。
 type SellEvaluationRequestConclusion struct {
 	state       SellEvaluationRequestState
 	charge      CustomerChargeID
+	further     []CustomerChargeID
 	cause       EvaluationStopCause
 	stoppedAt   time.Time
 	sourceStops []SellPriceSourceStop
@@ -341,12 +356,16 @@ func NewSellPriceSourceStop(scope EstimatePricingScope, cause EvaluationStopCaus
 func (stop SellPriceSourceStop) Scope() EstimatePricingScope { return stop.scope }
 func (stop SellPriceSourceStop) Cause() EvaluationStopCause  { return stop.cause }
 
-// NewFormedSellEvaluationRequestConclusion 是`已形成`那一格，必须带费用标识。
-func NewFormedSellEvaluationRequestConclusion(charge CustomerChargeID) (SellEvaluationRequestConclusion, error) {
-	if !charge.valid() {
-		return SellEvaluationRequestConclusion{}, fmt.Errorf("%w: a formed conclusion needs its charge", ErrInvalidSellEvaluationRequest)
+// NewFormedSellEvaluationRequestConclusion 是`已形成`那一格，必须带费用标识；一次计价分属几个费用项目时有几笔，各不相同。
+func NewFormedSellEvaluationRequestConclusion(charge CustomerChargeID, further ...CustomerChargeID) (SellEvaluationRequestConclusion, error) {
+	seen := map[CustomerChargeID]bool{}
+	for _, formed := range append([]CustomerChargeID{charge}, further...) {
+		if !formed.valid() || seen[formed] {
+			return SellEvaluationRequestConclusion{}, fmt.Errorf("%w: a formed conclusion needs its charges, each once", ErrInvalidSellEvaluationRequest)
+		}
+		seen[formed] = true
 	}
-	return SellEvaluationRequestConclusion{state: SellRequestFormed, charge: charge}, nil
+	return SellEvaluationRequestConclusion{state: SellRequestFormed, charge: charge, further: slices.Clone(further)}, nil
 }
 
 // NewZeroTotalSellEvaluationRequestConclusion 是`负向结束（零额）`那一格（ADR-0306 决定二）：不带费用标识，也不带停因。
@@ -375,9 +394,14 @@ func (conclusion SellEvaluationRequestConclusion) State() SellEvaluationRequestS
 	return conclusion.state
 }
 
-// FormedCharge 交回`已形成`时的费用标识；其余各格第二个返回值为假。
+// FormedCharge 交回`已形成`时的头一笔费用标识；其余各格第二个返回值为假。
 func (conclusion SellEvaluationRequestConclusion) FormedCharge() (CustomerChargeID, bool) {
 	return conclusion.charge, conclusion.state.RecordsFormedCharge()
+}
+
+// FurtherCharges 交回`已形成`时头一笔以外的各笔费用，按记下的次序。只有一个费用项目时为空。
+func (conclusion SellEvaluationRequestConclusion) FurtherCharges() []CustomerChargeID {
+	return slices.Clone(conclusion.further)
 }
 
 // StopCause 交回停下时的停因；`已形成`与`负向结束（零额）`第二个返回值为假。
@@ -404,6 +428,8 @@ func (conclusion SellEvaluationRequestConclusion) Same(
 	state SellEvaluationRequestState,
 	charge CustomerChargeID,
 	cause EvaluationStopCause,
+	further ...CustomerChargeID,
 ) bool {
-	return conclusion.state == state && conclusion.charge.String() == charge.String() && conclusion.cause == cause
+	return conclusion.state == state && conclusion.charge.String() == charge.String() && conclusion.cause == cause &&
+		slices.Equal(conclusion.further, further)
 }

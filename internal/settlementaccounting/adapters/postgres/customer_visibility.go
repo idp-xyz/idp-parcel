@@ -41,11 +41,13 @@ const visibleUnconfirmedChargesSQL = `(
 	  FROM (SELECT charge_id, settlement_account_id AS account_id
 	          FROM settlement_accounting.charge_confirmation_fact WHERE tenant_id = $1
 	         UNION ALL
-	        SELECT customer_charge_id, account_id
-	          FROM settlement_accounting.sell_evaluation_request WHERE tenant_id = $1 AND customer_charge_id IS NOT NULL
+	        SELECT formed.charge_id, request.account_id
+	          FROM settlement_accounting.sell_request_charge AS formed
+	          JOIN settlement_accounting.sell_evaluation_request AS request USING (tenant_id, request_id) WHERE tenant_id = $1
 	         UNION ALL
-	        SELECT customer_charge_id, account_id
-	          FROM settlement_accounting.shipment_sell_evaluation_request WHERE tenant_id = $1 AND customer_charge_id IS NOT NULL
+	        SELECT formed.charge_id, request.account_id
+	          FROM settlement_accounting.shipment_sell_request_charge AS formed
+	          JOIN settlement_accounting.shipment_sell_evaluation_request AS request USING (tenant_id, request_id) WHERE tenant_id = $1
 	         UNION ALL
 	        SELECT charge_id, account_id
 	          FROM settlement_accounting.warehouse_charge_request WHERE tenant_id = $1 AND charge_id IS NOT NULL) AS source

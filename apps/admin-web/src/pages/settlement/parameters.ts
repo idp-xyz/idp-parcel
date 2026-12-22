@@ -474,7 +474,7 @@ export const stallCauseLabels: Record<string, string> = {
   PARCEL_HAS_NO_COMMERCIAL_RESOLUTION: '运单没有归到客户账户',
   OCCURRENCE_REASON_NOT_REGISTERED: '这种发生原因还没登供应商成本触发',
   FEE_ITEM_NOT_REGISTERED: '费用项目还没登',
-  FEE_ITEM_MAPPING_INCOMPLETE: '有计价费用代码还没映射到费用项目',
+  FEE_ITEM_MAPPING_INCOMPLETE: '有计价费用代码还没映射到费用项目，或折扣单独归了一个项目',
   REWEIGH_ADJUSTMENT_NOT_ADOPTED: '实测差异调整还没采用',
   REWEIGH_ADJUSTMENT_EXCEEDS_CHARGE: '实测差异退还超过了费用本身',
   PRICE_CARD_NOT_CONFIGURED: '没有可用的价卡',
