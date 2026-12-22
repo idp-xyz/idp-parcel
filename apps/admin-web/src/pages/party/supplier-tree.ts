@@ -99,7 +99,7 @@ export function visibleAgreements(network: SupplyNetwork, filter: TreeFilter): S
   );
 }
 
-function visibleVacancies(network: SupplyNetwork, filter: TreeFilter): Vacancy[] {
+export function visibleVacancies(network: SupplyNetwork, filter: TreeFilter): Vacancy[] {
   if (filter.task && filter.task !== 'cooperation') return [];
   const phrase = filter.phrase.trim().toLowerCase();
   return [...network.cooperations.values()].flatMap((cooperation) => {

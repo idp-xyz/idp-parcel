@@ -1,12 +1,13 @@
 import { FileText } from 'lucide-react';
 import { Key } from './SupplyMenu';
 
-export type SupplyView = 'tree' | 'coverage' | 'time';
+export type SupplyView = 'tree' | 'coverage' | 'time' | 'graph';
 
 const drags: Record<SupplyView, string[]> = {
   tree: ['供应商放到另一家签约主体：还没合作的建立合作，已经合作的起草协议', '协议放到另一家签约主体：照它的条款起草一份', '签约主体放到另一家签约主体：建立内部合作', '层级标签左右拖：换分组次序'],
   coverage: ['供应商放进一格：已经合作的起草这项服务的协议，还没合作的先建立合作', '协议放到同一行的另一家主体：照它的条款起草一份', '拖起供应商时，它登记过的服务那几行会亮出来'],
   time: ['条的右端向右拖：续签到停下的那天，会停在月末，或正好续满一年、两年的那天', '新版接着原来的截止日；原协议已经到期的，从今天起', '还在审批、已有新版或长期有效的协议，右端拖不动'],
+  graph: ['供应商和签约主体之间拉一条线：还没合作的建立合作，已经合作的起草协议，从哪一头拉都行', '供应商或签约主体拉到协议一列：起草协议', '协议拉到另一家签约主体：照它的条款起草一份', '虚线框是链条断着的那一环，点一下就去办'],
 };
 
 /** 快捷键与拖动说明。只说眼前这个视图的，别的视图里的键在这里按不出来。 */
@@ -27,7 +28,7 @@ export function SupplierWorkspaceHelp({ view, mayWrite }: { view: SupplyView; ma
     </section>
   );
   const common: [string, string][] = [
-    ['切换层级、服务覆盖、有效期', '1 2 3'],
+    ['切换四个视图', '1 2 3 4'],
     ['筛选', '/'],
     [mayWrite ? '关闭右栏，取消拖动' : '关闭右栏', 'Esc'],
   ];
@@ -46,6 +47,7 @@ export function SupplierWorkspaceHelp({ view, mayWrite }: { view: SupplyView; ma
     ],
     coverage: ['在服务覆盖里', [['在格子间移动', '↑ ↓ ← →'], ['查看协议和可承接的供应商', 'Enter'], ['在供应商名单和格子间切换', 'Tab'], ...common]],
     time: ['在有效期里', [['上下移动', '↑ ↓'], ['看同一份协议的前后各版', '← →'], ['打开详情', 'Enter'], ...common]],
+    graph: ['在关系图里', [['在同一列里移动', '↑ ↓'], ['沿着连线换列', '← →'], ['打开详情，亮起整条链路', 'Enter'], ...common]],
   };
   return (
     <div className="space-y-5">
@@ -55,7 +57,7 @@ export function SupplierWorkspaceHelp({ view, mayWrite }: { view: SupplyView; ma
       </h2>
       {table(...keys[view])}
       {mayWrite
-        ? table(view === 'coverage' ? '对光标所在的一格' : '对光标所在的一行', [
+        ? table({ tree: '对光标所在的一行', coverage: '对光标所在的一格', time: '对光标所在的一行', graph: '对光标所在的一处' }[view], [
             ['续签协议', 'R'],
             ['起草协议', 'N'],
             ['建立合作', 'C'],

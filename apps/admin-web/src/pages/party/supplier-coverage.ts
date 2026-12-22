@@ -73,7 +73,7 @@ const inForce = (a: SupplyAgreement) => a.state === '已生效';
 const rank = (a: SupplyAgreement) => (inForce(a) ? 0 : a.draft ? 2 : a.lapsed ? 3 : 1);
 const byStanding = (a: SupplyAgreement, b: SupplyAgreement) => rank(a) - rank(b) || byEnd(a, b);
 const collator = new Intl.Collator('zh-CN', { numeric: true });
-const byName = (network: SupplyNetwork) => (a: string, b: string) => collator.compare(unitName(network, a), unitName(network, b));
+export const byName = (network: SupplyNetwork) => (a: string, b: string) => collator.compare(unitName(network, a), unitName(network, b));
 
 /** 哪些供应商可承接哪项服务：资料上登记了的，和已经有协议在用的（值为真）。停用的不算。 */
 function ableSuppliers(network: SupplyNetwork): Map<string, Map<string, boolean>> {

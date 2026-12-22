@@ -3,11 +3,11 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { ChevronRight, Clock, MoreHorizontal, Plus, UserPlus } from 'lucide-react';
 import { StatusPill } from '../../components/StatusPill';
 import { statusToneText } from '../../components/status-tone';
-import { endLabel, periodText, startLabel } from './agreement-period';
+import { periodText } from './agreement-period';
 import { partyServiceCategoryHints } from './presentation';
 import { PartyServiceIcon } from './party-role-visuals';
 import type { Coverage, CoverageCell, CoverageColumn, CoverageRow, PoolUnit } from './supplier-coverage';
-import { readinessOf, serviceName, unitName, type SupplyAgreement, type SupplyDragSource, type SupplyNetwork } from './supplier-network';
+import { readinessOf, serviceName, unitName, untilText, type SupplyAgreement, type SupplyDragSource, type SupplyNetwork } from './supplier-network';
 import { selectionText, treeGroupLabel, type SupplySelection } from './supplier-tree';
 import { UnitMark } from './SupplierTree';
 import type { SupplyDrag } from './use-supply-drag';
@@ -15,7 +15,6 @@ import type { SupplyDrag } from './use-supply-drag';
 const unitHeight = 50;
 /** 一格最多摆几张，多的收成「还有几份」：几十家末端供应商摊开，下面几个环节就都看不见了。 */
 const cellLimit = 4;
-const day = (at?: string) => endLabel(at).slice(0, 10);
 
 export interface SupplierCoverageProps {
   network: SupplyNetwork;
@@ -272,16 +271,6 @@ const Cell = memo(function Cell({ id, cell, closed, current, mark, drop, lifted,
     </div>
   );
 });
-
-/** 卡片第二行：到哪天为止，不是正常在用的再说一句。日期在前——格子窄的时候截掉的是后面那几个字，前面的图标和提示还说着。 */
-function untilText(a: SupplyAgreement): string {
-  const end = a.endsAt ? '至 ' + day(a.endsAt) : '长期有效';
-  if (a.draft) return a.state + ' · ' + end;
-  if (a.lapsed) return day(a.endsAt) + ' 已到期';
-  if (a.due) return end + ' 即将到期';
-  if (a.state === '待生效') return startLabel(a.startsAt).slice(0, 10) + ' 起生效';
-  return a.state === '已生效' ? end : a.state + ' · ' + end;
-}
 
 function Card({ a, named, mark, lifted, cell, network, mayWrite, hands }: { a: SupplyAgreement; named: boolean; mark: string | null; lifted: boolean; cell: string; network: SupplyNetwork; mayWrite: boolean; hands: Hands }) {
   const self: SupplySelection = { kind: 'agreement', id: a.key };

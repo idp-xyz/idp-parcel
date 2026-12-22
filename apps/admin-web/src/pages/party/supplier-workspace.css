@@ -353,7 +353,8 @@
   flex: none;
 }
 .sw-unit[data-draggable],
-.sw-card[data-draggable] {
+.sw-card[data-draggable],
+.sw-node[data-draggable] {
   cursor: grab;
   user-select: none;
 }
@@ -618,7 +619,7 @@ body:not(.sw-dragging) .sw-cell:not([data-idle]):hover {
   .sw-card-menu {
     opacity: 0;
   }
-  .sw-card:hover .sw-card-menu {
+  body:not(.sw-dragging) :is(.sw-card, .sw-node):hover > .sw-card-menu {
     opacity: 1;
   }
 }
@@ -915,6 +916,291 @@ button.sw-bar:hover {
   }
 }
 
+/* 关系图：四列点，和连着它们的线。列从哪起、多宽由页面按宽度算好放进变量，点只认自己在第几列。 */
+.sw-graph-scroll {
+  background: var(--idpxyz-editor);
+}
+.sw-graph {
+  --sw-company: var(--idpxyz-statusBar);
+  min-width: 100%;
+  font-size: 13px;
+  outline: none;
+}
+/* 深色主题的状态栏是蓝的，主体垫上它就和选中的链分不开。 */
+.dark .sw-graph {
+  --sw-company: color-mix(in srgb, var(--idpxyz-textBright) 20%, var(--idpxyz-editor));
+}
+.sw-graph-head {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  height: 32px;
+  background: var(--idpxyz-editor);
+  color: var(--idpxyz-breadcrumb);
+  font-size: 12px;
+  line-height: 32px;
+}
+.sw-graph-head > span {
+  position: absolute;
+  left: calc(16px + var(--sw-x));
+  white-space: nowrap;
+}
+.sw-graph [data-column='0'] {
+  --sw-x: var(--sw-x0);
+  --sw-w: var(--sw-w0);
+}
+.sw-graph [data-column='1'] {
+  --sw-x: var(--sw-x1);
+  --sw-w: var(--sw-w1);
+}
+.sw-graph [data-column='2'] {
+  --sw-x: var(--sw-x2);
+  --sw-w: var(--sw-w2);
+}
+.sw-graph [data-column='3'] {
+  --sw-x: var(--sw-x3);
+  --sw-w: var(--sw-w3);
+}
+.sw-canvas {
+  position: relative;
+  margin-left: 16px;
+}
+.sw-wires,
+.sw-rubber {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.sw-wires path,
+.sw-rubber path {
+  fill: none;
+  stroke-width: 1.5;
+}
+.sw-wires-all > path {
+  stroke: color-mix(in srgb, var(--idpxyz-breadcrumb) 42%, var(--idpxyz-editor));
+}
+.sw-wires-all > path[data-tone='warn'] {
+  stroke: color-mix(in srgb, var(--ds-status-warning-fg) 72%, var(--idpxyz-editor));
+}
+.sw-wires path[data-tone] {
+  stroke-dasharray: 5 4;
+}
+.sw-wires path[data-tone='past'] {
+  stroke-dasharray: 0 5;
+  stroke-linecap: round;
+}
+.sw-wires-lit > path,
+.sw-rubber > path {
+  stroke: var(--idpxyz-accent);
+  stroke-width: 2;
+}
+/* 线太细点不准，另铺一条看不见的宽线接指针。 */
+.sw-wires-touch > path {
+  cursor: pointer;
+  pointer-events: stroke;
+  stroke: transparent;
+  stroke-width: 11;
+}
+/* 盖在点和落区上面，滚动时仍从列头底下过去。 */
+.sw-rubber {
+  z-index: 2;
+}
+.sw-rubber > path {
+  stroke-linecap: round;
+}
+.sw-wire-swatch {
+  display: inline-block;
+  width: 22px;
+  border-top: 2px dashed color-mix(in srgb, var(--idpxyz-breadcrumb) 60%, var(--idpxyz-bg));
+}
+.sw-wire-swatch[data-tone='warn'] {
+  border-color: color-mix(in srgb, var(--ds-status-warning-fg) 72%, var(--idpxyz-bg));
+}
+.sw-wire-swatch[data-tone='past'] {
+  border-top-style: dotted;
+}
+.sw-node {
+  position: absolute;
+  z-index: 1;
+  left: var(--sw-x);
+  display: flex;
+  width: var(--sw-w);
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--idpxyz-border);
+  border-radius: 8px;
+  background: var(--idpxyz-bg);
+  padding: 0 9px;
+  color: var(--idpxyz-breadcrumb);
+  cursor: pointer;
+  transition: opacity 0.15s;
+  user-select: none;
+}
+.sw-node-mark {
+  flex: none;
+}
+.sw-node[data-column='3'] {
+  border-radius: 6px;
+}
+.sw-node[data-open] {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--idpxyz-breadcrumb) 45%, var(--idpxyz-border));
+}
+.sw-node[data-kind='todo'],
+.sw-node[data-past] {
+  background: none;
+}
+.sw-node[data-kind='todo']:not([data-idle]) {
+  color: var(--idpxyz-accent);
+}
+.sw-node[data-kind='todo'] .sw-node-note {
+  color: var(--idpxyz-breadcrumb);
+}
+.sw-node[data-idle] {
+  cursor: default;
+}
+/* 主体停在窗口里的那一段路。它盖着一整列，指针要从它身上穿过去。 */
+.sw-rail {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  width: var(--sw-w0);
+  pointer-events: none;
+}
+.sw-rail > .sw-node {
+  position: relative;
+  left: auto;
+  border-color: transparent;
+  background: var(--sw-company);
+  color: white;
+  pointer-events: auto;
+}
+.sw-rail .sw-node-note {
+  opacity: 0.82;
+}
+.sw-node:not([data-idle]):hover,
+.sw-node[data-lit] {
+  border-color: var(--idpxyz-accent);
+}
+.sw-node[aria-selected='true'] {
+  background: var(--idpxyz-activeItem);
+  box-shadow: 0 0 0 1px var(--idpxyz-accent);
+}
+.sw-rail > .sw-node[aria-selected='true'] {
+  background: var(--sw-company);
+  box-shadow: 0 0 0 2px var(--idpxyz-editor), 0 0 0 4px var(--idpxyz-accent);
+}
+/* 选中一处，别的链退到后面，字还认得出。 */
+.sw-graph[data-focused] .sw-wires-all {
+  opacity: 0.4;
+}
+.sw-graph[data-focused] .sw-node:not([data-lit], :hover) {
+  opacity: 0.4;
+}
+.sw-graph:focus-visible .sw-node[data-current] {
+  outline: 2px solid var(--idpxyz-accent);
+  outline-offset: 2px;
+}
+.sw-node > .sw-card-menu {
+  top: 50%;
+  height: 24px;
+  width: 24px;
+  margin-top: -12px;
+}
+.sw-rail .sw-card-menu {
+  background: color-mix(in srgb, white 18%, var(--sw-company));
+  color: white;
+}
+/* 能从这里拉出线去的接点。 */
+.sw-port {
+  position: absolute;
+  top: 50%;
+  height: 11px;
+  width: 11px;
+  border: 2px solid var(--idpxyz-accent);
+  border-radius: 50%;
+  margin-top: -5.5px;
+  background: var(--idpxyz-bg);
+  opacity: 0;
+}
+.sw-port[data-side='left'] {
+  left: -6px;
+}
+.sw-port[data-side='right'] {
+  right: -6px;
+}
+@media (hover: hover) {
+  body:not(.sw-dragging) .sw-node:hover > .sw-port {
+    opacity: 1;
+  }
+}
+.sw-node[data-pulled] > .sw-port,
+.sw-node[data-drop^='go'] > .sw-port,
+.sw-node[data-drop^='first'] > .sw-port {
+  opacity: 1;
+}
+.sw-node[data-pulled] {
+  border-color: var(--idpxyz-accent);
+}
+/* 拉着线的时候只让能接的两头显出来。 */
+.sw-graph[data-pulling] .sw-node:not([data-company], [data-partner], [data-pulled]),
+.sw-graph:is([data-pulling='supplier'], [data-pulling='agreement']) .sw-node[data-partner]:not([data-pulled]) {
+  opacity: 0.4;
+}
+.sw-apart {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 30px;
+  border-top: 1px dashed var(--idpxyz-border);
+  padding-left: var(--sw-x1);
+  color: var(--idpxyz-breadcrumb);
+  font-size: 12px;
+  line-height: 30px;
+}
+/* 拉着供应商或主体时，协议一整列都是落点。 */
+.sw-drafting {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--sw-x2) - 8px);
+  width: calc(var(--sw-w2) + 16px);
+  border: 1px dashed var(--idpxyz-accent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--idpxyz-editor) 70%, transparent);
+  text-align: center;
+}
+.sw-drafting > span {
+  position: sticky;
+  top: 45%;
+  display: inline-block;
+  max-width: calc(100% - 20px);
+  border-radius: 6px;
+  margin-top: 40px;
+  background: var(--idpxyz-bg);
+  padding: 5px 12px;
+  color: var(--idpxyz-accent);
+  font-size: 12px;
+  line-height: 18px;
+}
+.sw-drafting[data-drop~='over']:not([data-drop~='no']) {
+  border-style: solid;
+  background: color-mix(in srgb, var(--idpxyz-activeItem) 82%, transparent);
+}
+/* 已经压在上面了，提示卡说得更具体。 */
+.sw-drafting[data-drop~='over'] > span {
+  visibility: hidden;
+}
+/* 列窄了先省主体的标志，名字要认得全。 */
+@container sw-list (max-width: 1000px) {
+  .sw-rail .sw-node-mark {
+    display: none;
+  }
+}
+
 /* 拖动中：能放的描边，正压着的整家主体上色，放不了的退下去。 */
 body.sw-dragging,
 body.sw-dragging * {
@@ -925,7 +1211,7 @@ body.sw-pulling * {
   cursor: ew-resize !important;
 }
 /* 拖着的时候，路过的卡片与行不跟着亮，也不冒出「更多」。 */
-body.sw-dragging :is(.sw-card, .sw-unit, .sw-time-body) {
+body.sw-dragging :is(.sw-card, .sw-unit, .sw-time-body, .sw-wires-touch > path, .sw-node:not([data-company], [data-partner])) {
   pointer-events: none;
 }
 [data-drop='no'],
@@ -956,6 +1242,14 @@ body.sw-dragging :is(.sw-card, .sw-unit, .sw-time-body) {
 }
 .sw-cell[data-drop~='no'] {
   opacity: 0.45;
+}
+.sw-node[data-drop^='go'],
+.sw-node[data-drop^='first'] {
+  outline: 1px dashed var(--idpxyz-accent);
+  outline-offset: 2px;
+}
+.sw-node[data-drop~='over']:not([data-drop~='no']) {
+  outline: 2px solid var(--idpxyz-accent);
 }
 .sw-ghost {
   position: fixed;
@@ -1085,7 +1379,8 @@ button.sw-list-item:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sw-tree * {
+  .sw-tree *,
+  .sw-node {
     transition: none;
   }
 }

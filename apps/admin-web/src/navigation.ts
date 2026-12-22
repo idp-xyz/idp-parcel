@@ -497,7 +497,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   'supplier-workspace': {
     title: '供应商与采购',
-    summary: '哪家公司主体向哪些供应商买什么：合作关系、协议与价格表摆在一张层级表里，差什么、快到期的一眼看到，拖动就能建立合作、起草协议。',
+    summary: '哪家公司主体向哪些供应商买什么：合作关系、协议与价格表放在一页上，按层级、服务覆盖、有效期、关系图四种看法看，差什么、快到期的一眼看到，拖动就能建立合作、起草协议、续签。',
     owner: '参与方与商业（party-commercial）',
     source: 'dox/contexts/party-commercial.md 参与方关系、供应商协议与渠道产品',
   },

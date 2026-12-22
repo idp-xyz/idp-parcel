@@ -10,6 +10,7 @@ import {
   cooperationBetween,
   draftIssue,
   dropVerdict,
+  placeVerdict,
   readinessOf,
   recentCooperationStart,
   supplyNetworkOf,
@@ -512,4 +513,31 @@ test('格子间用方向键走，到边停住；格子编号拆得回主体和�
   deepEqual(selectionOf('segment:C1/WAREHOUSING'), { kind: 'segment', id: 'C1/WAREHOUSING' });
   const pool = supplierPool(supplyNetworkOf(registers(), now), wide);
   deepEqual([poolStep(pool, null, 'ArrowDown'), poolStep(pool, 'S1', 'ArrowDown'), poolStep(pool, 'S3', 'ArrowDown'), poolStep(pool, 'S3', 'Home'), poolStep([], null, 'ArrowDown')], ['S1', 'S2', 'S3', 'S1', null]);
+});
+
+test('关系图：主体拉到供应商与反过来是同一件事；拉到协议一列是起草，还不能签的先办前一步', () => {
+  const base = registers();
+  base.directory.relations.push(relation('S1', 'P2'));
+  base.directory.parties.push(party('S4'), party('S5', { deactivatedAt: since }));
+  base.directory.entities.push(entity('C3', 'P3'));
+  base.directory.parties.push(party('P3'));
+  const network = supplyNetworkOf(base, now);
+  const supplier = (id: string) => ({ kind: 'supplier', id, from: '' }) as const;
+  const company = (id: string) => ({ kind: 'company', id, from: id }) as const;
+  for (const id of ['S1', 'S2', 'S3', 'S4']) deepEqual(placeVerdict(network, company('C2'), { companyId: '', supplierId: id }), placeVerdict(network, supplier(id), { companyId: 'C2' }));
+  deepEqual(placeVerdict(network, company('C2'), { companyId: '', supplierId: 'S4' })?.action, { kind: 'cooperate', supplierId: 'S4', companyId: 'C2' });
+  equal(placeVerdict(network, supplier('S1'), { companyId: '', supplierId: 'S2' }), null);
+  equal(placeVerdict(network, { kind: 'agreement', id: 'SYN-A1@v1', from: 'C1' }, { companyId: '', supplierId: 'S2' }), null);
+
+  const drafting = (source: Parameters<typeof placeVerdict>[1], companyId = '') => placeVerdict(network, source, { companyId, drafting: true });
+  // 只有一家能签就填上，有两家留给表单选；筛着一家时按那家。
+  deepEqual(drafting(supplier('S2')), { tone: 'go', text: '为 P1 合成单位 起草 S2 合成单位 的协议', action: { kind: 'draft', supplierId: 'S2', companyId: 'C1' } });
+  deepEqual(drafting(supplier('S1'))?.action, { kind: 'draft', supplierId: 'S1' });
+  deepEqual(drafting(supplier('S1'), 'C2')?.action, { kind: 'draft', supplierId: 'S1', companyId: 'C2' });
+  deepEqual(drafting(supplier('S3'))?.action, { kind: 'confirm', supplierId: 'S3', companyId: 'C1' });
+  deepEqual(drafting(supplier('S4'))?.action, { kind: 'cooperate', supplierId: 'S4' });
+  equal(drafting(supplier('S5'))?.tone, 'no');
+  deepEqual(drafting(company('C1'))?.action, { kind: 'draft', companyId: 'C1' });
+  deepEqual(drafting(company('C3'))?.action, { kind: 'cooperate', companyId: 'C3' });
+  equal(drafting({ kind: 'agreement', id: 'SYN-A1@v1', from: 'C1' }), null);
 });

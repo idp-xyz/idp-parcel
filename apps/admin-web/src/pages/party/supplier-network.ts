@@ -134,7 +134,7 @@ const cooperationGaps: Record<Exclude<CooperationState, 'EFFECTIVE'>, [string, s
   NONE: ['还没有合作关系', '没有合作关系'],
 };
 
-function cooperationStep(cooperation: Cooperation): ReadyStep {
+export function cooperationStep(cooperation: Cooperation): ReadyStep {
   const { state, relationship } = cooperation;
   if (state === 'EFFECTIVE')
     return { key: 'cooperation', label: '合作关系', state: 'ready', text: startLabel(relationship!.effectiveStartsAt).slice(0, 10) + ' 起合作' };
@@ -288,6 +288,16 @@ export function readinessOf(steps: readonly ReadyStep[]): { state: 'ready' | 'mi
 }
 
 export const agreementStateWord = (a: Pick<SupplyAgreement, 'state' | 'due'>) => (a.due ? '即将到期' : a.state);
+/** 小卡片第二行：到哪天为止，不是正常在用的再说一句。日期在前——卡片窄的时候截掉的是后面那几个字，前面的图标和提示还说着。 */
+export function untilText(a: Pick<SupplyAgreement, 'state' | 'due' | 'lapsed' | 'draft' | 'startsAt' | 'endsAt'>): string {
+  const day = (at?: string) => endLabel(at).slice(0, 10);
+  const end = a.endsAt ? '至 ' + day(a.endsAt) : '长期有效';
+  if (a.draft) return a.state + ' · ' + end;
+  if (a.lapsed) return day(a.endsAt) + ' 已到期';
+  if (a.due) return end + ' 即将到期';
+  if (a.state === '待生效') return startLabel(a.startsAt).slice(0, 10) + ' 起生效';
+  return a.state === '已生效' ? end : a.state + ' · ' + end;
+}
 /** 离截止还有几天，今天算一天；长期有效的没有。 */
 export const daysLeft = (a: Pick<SupplyAgreement, 'endsAt'>, now: number) => (a.endsAt ? Math.ceil((Date.parse(a.endsAt) - now) / 86400000) : null);
 export const companyById = (network: SupplyNetwork, companyId: string) => network.companies.find((c) => c.entityId === companyId);
@@ -383,13 +393,17 @@ export type SupplyDragSource =
 export interface SupplyPlace {
   companyId: string;
   service?: string;
+  /** 关系图里的一家供应商。 */
+  supplierId?: string;
+  /** 关系图里协议那一列，companyId 是正筛着的主体，没筛是空串。 */
+  drafting?: boolean;
 }
 
-/** 带 service 的是冲着某个环节去的：起草时先勾上这项服务，合作办完回到那一格接着办。 */
+/** 带 service 的是冲着某个环节去的：起草时先勾上这项服务，合作办完回到那一格接着办。没说齐双方的，缺的那一方在表单里选。 */
 export type SupplyAction =
-  | { kind: 'cooperate'; supplierId: string; companyId: string; service?: string }
+  | { kind: 'cooperate'; supplierId?: string; companyId?: string; service?: string }
   | { kind: 'confirm'; supplierId: string; companyId: string; service?: string }
-  | { kind: 'draft'; supplierId: string; companyId: string; service?: string }
+  | { kind: 'draft'; supplierId?: string; companyId?: string; service?: string }
   | { kind: 'copy'; key: string; companyId: string };
 
 export interface DropVerdict {
@@ -438,6 +452,41 @@ export function dropVerdict(network: SupplyNetwork, source: SupplyDragSource, co
   return agreement || service
     ? { tone: 'first', text: `${supplier} 还没和 ${company.short} 合作，先建立合作`, action: { kind: 'cooperate', ...parties } }
     : { tone: 'go', text: `建立合作：${supplier} → ${company.short}`, action: { kind: 'cooperate', ...parties } };
+}
+
+/** 放到协议那一列会怎样。主体没筛定时，这家供应商只和一家主体能签就替人填上，不止一家留给表单选。 */
+function draftVerdict(network: SupplyNetwork, source: SupplyDragSource, companyId: string): DropVerdict | null {
+  if (source.kind === 'agreement') return null;
+  if (source.kind === 'company') {
+    const company = companyById(network, source.id);
+    if (!company) return null;
+    if (company.closed) return { tone: 'no', text: `${company.short} ${company.closed}` };
+    return draftIssue(network, { companyId: source.id })
+      ? { tone: 'first', text: `${company.short} 还没有能签约的供应商，先建立合作`, action: { kind: 'cooperate', companyId: source.id } }
+      : { tone: 'go', text: `为 ${company.short} 起草协议`, action: { kind: 'draft', companyId: source.id } };
+  }
+  const supplierId = source.id;
+  const supplier = unitName(network, supplierId);
+  const buyers = network.companies.filter((c) => !companyId || c.entityId === companyId);
+  const able = buyers.filter((c) => mayDraft(network, supplierId, c));
+  if (able.length)
+    return {
+      tone: 'go',
+      text: able.length > 1 ? `起草 ${supplier} 的协议` : `为 ${able[0].short} 起草 ${supplier} 的协议`,
+      action: { kind: 'draft', supplierId, ...(able.length > 1 ? {} : { companyId: able[0].entityId }) },
+    };
+  const waiting = buyers.find((c) => !c.closed && cooperationBetween(network, supplierId, c.entityId).state === 'CANDIDATE');
+  if (waiting) return { tone: 'first', text: `和 ${waiting.short} 的合作还没确认，先去确认`, action: { kind: 'confirm', supplierId, companyId: waiting.entityId } };
+  const issue = cooperateIssue(network, { supplierId, companyId: companyId || undefined });
+  if (issue) return { tone: 'no', text: issue };
+  return { tone: 'first', text: `${supplier} 还没有合作关系，先建立合作`, action: { kind: 'cooperate', supplierId, ...(companyId ? { companyId } : {}) } };
+}
+
+/** 一次拖放的结论，各视图的落点都从这里问。主体拉到供应商与供应商拉到主体是同一件事；别的拉到供应商身上多半是路过，不出声。 */
+export function placeVerdict(network: SupplyNetwork, source: SupplyDragSource, place: SupplyPlace): DropVerdict | null {
+  if (place.drafting) return draftVerdict(network, source, place.companyId);
+  if (place.supplierId === undefined) return dropVerdict(network, source, place.companyId, place.service);
+  return source.kind === 'company' ? dropVerdict(network, { kind: 'supplier', id: place.supplierId, from: '' }, source.id) : null;
 }
 
 // ── 检索 ────────────────────────────────────────────────────

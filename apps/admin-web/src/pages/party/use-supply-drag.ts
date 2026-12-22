@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
-import { dropVerdict, type DropVerdict, type SupplyAction, type SupplyDragSource, type SupplyNetwork, type SupplyPlace } from './supplier-network';
+import { placeVerdict, type DropVerdict, type SupplyAction, type SupplyDragSource, type SupplyNetwork, type SupplyPlace } from './supplier-network';
 
 const threshold = 6;
 const edge = 40;
@@ -67,11 +67,19 @@ export interface SupplyDragView {
   label: string;
   over: SupplyPlace | null;
 }
-const placeKey = (place: SupplyPlace | null) => (place ? place.companyId + (place.service === undefined ? '' : '\u0000' + place.service) : '');
+const placeKey = (place: SupplyPlace | null) => (place ? JSON.stringify(place) : '');
+
+function placeUnder(x: number, y: number): SupplyPlace | null {
+  const at = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-company],[data-partner],[data-drafting]')?.dataset;
+  if (at?.partner) return { companyId: '', supplierId: at.partner };
+  if (at?.drafting !== undefined) return { companyId: at.drafting, drafting: true };
+  return at?.company ? { companyId: at.company, service: at.service } : null;
+}
 
 /**
  * 把供应商、协议或主体拖到一家签约主体上。落点认 DOM 上的 `data-company`：层级里每一行、页头的主体签都带着它，服务覆盖的格子另带
- * `data-service`。触屏上拖动要留给滚动，同样的几件事在每行的「更多」和右栏里都有。
+ * `data-service`；关系图里另有供应商（`data-partner`）与协议那一列（`data-drafting`）。触屏上拖动要留给滚动，同样的几件事在每行的
+ * 「更多」和右栏里都有。
  */
 export function useSupplyDrag({
   network,
@@ -98,7 +106,7 @@ export function useSupplyDrag({
       if (!network || !source || !place) return null;
       const key = placeKey(place);
       let verdict = known.get(key);
-      if (verdict === undefined) known.set(key, (verdict = dropVerdict(network, source, place.companyId, place.service)));
+      if (verdict === undefined) known.set(key, (verdict = placeVerdict(network, source, place)));
       return verdict;
     };
   }, [network, source]);
@@ -120,9 +128,7 @@ export function useSupplyDrag({
     let over: SupplyPlace | null = null;
     let frame = 0;
     const find = () => {
-      const { x, y } = pointer.current;
-      const at = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-company]')?.dataset;
-      const found = at?.company ? { companyId: at.company, service: at.service } : null;
+      const found = placeUnder(pointer.current.x, pointer.current.y);
       if (placeKey(found) === placeKey(over)) return;
       over = found;
       setView({ source: next, label, over });
@@ -139,6 +145,7 @@ export function useSupplyDrag({
       scrollRef.current!.scrollBy(right, down);
       find();
     };
+    pointer.current = { x: event.clientX, y: event.clientY };
     stop.current = trackDrag(event, {
       start: () => {
         setView({ source: next, label, over: null });
@@ -161,6 +168,6 @@ export function useSupplyDrag({
       },
     });
   };
-  return { view, verdictAt, ghostRef, start };
+  return { view, verdictAt, ghostRef, pointer, start };
 }
 export type SupplyDrag = ReturnType<typeof useSupplyDrag>;
