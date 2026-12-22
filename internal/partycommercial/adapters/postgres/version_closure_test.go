@@ -677,3 +677,41 @@ func (fixture cutFixture) savePricePolicy(t *testing.T, version domain.Commercia
 		return err
 	})
 }
+
+// 读过后继到按下确认之间，后继可能已终止。两个收尾入口都应按锁内重读的事实判断。
+func TestSupplierTerminationAlsoStopsSuccessorClosureAndScopeSelection(t *testing.T) {
+	f := newCutFixture(t)
+	ctx := t.Context()
+	v1 := cutVersion(t, domain.SupplierAgreementObject, "agreement-a", "v1", cutRowPredecessorStart)
+	v2 := cutVersion(t, domain.SupplierAgreementObject, "agreement-a", "v2", cutRowSuccessorStart)
+	v3 := cutVersion(t, domain.SupplierAgreementObject, "agreement-a", "v3", cutRowSuccessorStart)
+	for _, v := range []domain.CommercialVersion{v1, v2, v3} {
+		f.saveAgreement(t, v)
+	}
+	load := func() *domain.CommercialRegistry {
+		r, err := f.publications.LoadForScope(ctx, v1.Tenant(), v1.Scope())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	before := load().ViewRevision(v1.Tenant(), v1.Scope())
+	mustWithinPublicationTransaction(t, f.transactor, ctx, func(ctx context.Context) error {
+		ok, err := f.publications.TerminateSupplierAgreement(ctx, ports.SupplierTermination{Tenant: v1.Tenant(), ObjectID: v1.ObjectID().String(), Version: "v2", Actor: "SYN", Reason: "SYN-END"}, cutRowRegisteredAt)
+		if !ok && err == nil {
+			t.Fatal("未终止")
+		}
+		return err
+	})
+	view := load()
+	count := func(at time.Time) int { return len(view.EffectiveVersionsAt(v1.Tenant(), v1.Scope(), v1.Kind(), at)) }
+	if view.ViewRevision(v1.Tenant(), v1.Scope()) == before || count(cutRowAfter) != 3 || count(cutRowRegisteredAt) != 2 {
+		t.Fatal("终止时点没有进入选用区间与视图修订")
+	}
+	if r := f.cut(t, cutCommand(t, v1, "v2", "SYN-CUT")); r.Outcome() != application.VersionClosureNotAccepted {
+		t.Fatal("已终止后继仍可截止旧版")
+	}
+	if r := f.retire(t, retireCommand(t, v3, "v2", "SYN-RETIRE")); r.Outcome() != application.VersionClosureNotAccepted {
+		t.Fatal("已终止后继仍可退役旧版")
+	}
+}

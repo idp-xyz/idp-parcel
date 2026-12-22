@@ -62,7 +62,7 @@ func (repository *CommercialPublications) LoadForScope(
 	}
 
 	rows, err := querier.Query(ctx,
-		`SELECT version.snapshot, product.form, correction.items,
+		`SELECT version.snapshot, product.form, correction.items, termination.occurred_at,
 		        price.direction, price.plan_ref, price.plan_direction, price.binding_conversion,
 		        price.policy_scope_ref, price.effective_starts_at, price.effective_ends_at,
 		        settlement.method, settlement.legal_entity_ref, settlement.counterparty_ref,
@@ -76,7 +76,10 @@ func (repository *CommercialPublications) LoadForScope(
 		        COALESCE(control_declaration.requirement = 'NOT_APPLICABLE', false),
 		        `+retirementColumns+`
 		   FROM party_commercial.commercial_version AS version
-		   LEFT JOIN party_commercial.service_product_form AS product
+		   LEFT JOIN party_commercial.supplier_agreement_event AS termination
+           ON version.object_kind=3 AND termination.tenant_id=version.tenant_id AND termination.object_id=version.object_id
+          AND termination.version_label=version.version_label AND termination.action='TERMINATED'
+       LEFT JOIN party_commercial.service_product_form AS product
 		          ON product.tenant_id     = version.tenant_id
 		         AND product.object_kind   = version.object_kind
 		         AND product.object_id     = version.object_id
@@ -173,8 +176,9 @@ func (repository *CommercialPublications) LoadForScope(
 		var controlBindings []byte
 		var controlNotRequired bool
 		var retirement scannedRetirement
+		var endedAt *time.Time
 		if err := rows.Scan(append([]any{
-			&raw, &rawForm, &rawCorrections,
+			&raw, &rawForm, &rawCorrections, &endedAt,
 			&price.direction, &price.planRef, &price.planDirection, &price.conversion,
 			&price.scope, &price.startsAt, &price.endsAt,
 			&settlement.method, &settlement.legalEntity, &settlement.counterparty,
@@ -197,6 +201,11 @@ func (repository *CommercialPublications) LoadForScope(
 		}
 		if _, err := registry.Register(version); err != nil {
 			return nil, fmt.Errorf("load publication registry: %w", err)
+		}
+		if endedAt != nil {
+			if err := registry.RegisterSupplierEnd(version, *endedAt); err != nil {
+				return nil, fmt.Errorf("恢复协议终止: %w", err)
+			}
 		}
 		// 退役先于各正文施加（ADR-0233）：下面各正文的重建只认`已生效`的壳，已退役那一版的正文因此不进整册，自带区间的
 		// 政策正文随壳落选。退役立不起来是坏数据，整册上抛，不按未退役放它参选。

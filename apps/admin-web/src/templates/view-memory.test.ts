@@ -162,3 +162,11 @@ test('浏览器存储满时保留先前保存的视图', () => {
     else Reflect.deleteProperty(globalThis, 'window');
   }
 });
+
+test('供应商协议筛选与排序随视图恢复，草稿和归档索引不混入筛选条件', () => {
+  const filters = { company: 'SYN', supplier: 'SYN-A', service: 'WAREHOUSING', state: '即将到期', pricing: '', from: '', to: '', evidence: '' };
+  ok(viewValue('supplier-agreements.filter', filters));
+  ok(viewValue('supplier-agreements.sort', {key:'updated',dir:-1}));
+  equal(viewValue('supplier-agreements.filter', {...filters,libraryIndex:'SYN'}), false);
+  equal(viewValue('supplier-agreements.filter', {...filters,service:['SYN']}), false);
+});

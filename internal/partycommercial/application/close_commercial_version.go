@@ -194,9 +194,19 @@ func (handler *CloseCommercialVersionHandler) lockAndLoad(
 	ctx context.Context,
 	target VersionClosureTarget,
 ) (*domain.CommercialRegistry, bool, error) {
-	found, err := handler.registry.LockVersionForClosure(ctx, target.Tenant, target.Kind, target.ObjectID, target.Version)
-	if err != nil || !found {
-		return nil, found, err
+	// 供应商协议允许单独终止。按固定顺序锁两版，避免退役与后继终止交错，也避免反向操作死锁。
+	labels := []domain.CommercialVersionLabel{target.Version}
+	if target.Kind == domain.SupplierAgreementObject && target.Successor != target.Version {
+		labels = append(labels, target.Successor)
+		if labels[0].String() > labels[1].String() {
+			labels[0], labels[1] = labels[1], labels[0]
+		}
+	}
+	for _, label := range labels {
+		found, err := handler.registry.LockVersionForClosure(ctx, target.Tenant, target.Kind, target.ObjectID, label)
+		if err != nil || !found && label == target.Version {
+			return nil, false, err
+		}
 	}
 	registry, err := handler.registry.LoadForScope(ctx, target.Tenant, target.Scope)
 	if err != nil {

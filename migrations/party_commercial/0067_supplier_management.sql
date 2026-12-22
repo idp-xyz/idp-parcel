@@ -5,9 +5,40 @@ INSERT INTO document_numbering.master_kind(kind,space,prefix,width) VALUES
 
 ALTER TABLE party_commercial.commercial_scope_name ADD COLUMN registered_by text;
 INSERT INTO document_numbering.master_code(tenant_id,space,code,kind,registered_at)
-SELECT tenant_id,'COMMERCIAL_SCOPE',scope_ref,'COMMERCIAL_SCOPE',statement_timestamp()
-FROM party_commercial.commercial_scope_name ON CONFLICT DO NOTHING;
-CREATE TRIGGER track_agreement_code AFTER INSERT ON party_commercial.commercial_scope_name
+SELECT tenant_id,'COMMERCIAL_SCOPE',ref,'COMMERCIAL_SCOPE',statement_timestamp()
+FROM (
+ SELECT tenant_id,scope_ref AS ref FROM party_commercial.commercial_scope_name
+ UNION
+ SELECT tenant_id,scope_ref AS ref FROM party_commercial.commercial_version
+ UNION
+ SELECT tenant_id,scope_ref AS ref FROM party_commercial.publication_draft
+ UNION
+ SELECT tenant_id,agreement_scope_ref AS ref FROM party_commercial.supplier_agreement
+ UNION
+ SELECT tenant_id,policy_scope_ref AS ref FROM party_commercial.commercial_price_policy
+ UNION
+ SELECT tenant_id,pricing_scope_ref AS ref FROM party_commercial.customer_contract_sell_price_source
+ UNION
+ SELECT tenant_id,scope_ref AS ref FROM party_commercial.customer_service_rule
+ UNION
+ SELECT tenant_id,scope_ref AS ref FROM party_commercial.acceptance_rule_package
+) AS scopes ON CONFLICT DO NOTHING;
+-- 业务可先引用范围再补名称。批文、审批稿及正文中单独声明的范围同样占用编号。
+CREATE TRIGGER track_commercial_scope AFTER INSERT ON party_commercial.commercial_scope_name
+ FOR EACH ROW EXECUTE FUNCTION document_numbering.record_master_code('COMMERCIAL_SCOPE','scope_ref');
+CREATE TRIGGER track_commercial_scope AFTER INSERT ON party_commercial.commercial_version
+ FOR EACH ROW EXECUTE FUNCTION document_numbering.record_master_code('COMMERCIAL_SCOPE','scope_ref');
+CREATE TRIGGER track_commercial_scope AFTER INSERT OR UPDATE OF scope_ref ON party_commercial.publication_draft
+ FOR EACH ROW EXECUTE FUNCTION document_numbering.record_master_code('COMMERCIAL_SCOPE','scope_ref');
+CREATE TRIGGER track_commercial_scope AFTER INSERT ON party_commercial.supplier_agreement
+ FOR EACH ROW EXECUTE FUNCTION document_numbering.record_master_code('COMMERCIAL_SCOPE','agreement_scope_ref');
+CREATE TRIGGER track_commercial_scope AFTER INSERT ON party_commercial.commercial_price_policy
+ FOR EACH ROW EXECUTE FUNCTION document_numbering.record_master_code('COMMERCIAL_SCOPE','policy_scope_ref');
+CREATE TRIGGER track_commercial_scope AFTER INSERT ON party_commercial.customer_contract_sell_price_source
+ FOR EACH ROW EXECUTE FUNCTION document_numbering.record_master_code('COMMERCIAL_SCOPE','pricing_scope_ref');
+CREATE TRIGGER track_commercial_scope AFTER INSERT ON party_commercial.customer_service_rule
+ FOR EACH ROW EXECUTE FUNCTION document_numbering.record_master_code('COMMERCIAL_SCOPE','scope_ref');
+CREATE TRIGGER track_commercial_scope AFTER INSERT ON party_commercial.acceptance_rule_package
  FOR EACH ROW EXECUTE FUNCTION document_numbering.record_master_code('COMMERCIAL_SCOPE','scope_ref');
 
 ALTER TABLE party_commercial.supplier_agreement ADD COLUMN profile jsonb;

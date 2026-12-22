@@ -1201,7 +1201,8 @@ var supplierAgreementListed = `WITH listed AS (
                ` + catalogueClosureColumns + `,
                content.supplier_party_id, content.legal_entity_ref, content.purchase_plan_ref,
                (SELECT jsonb_agg(jsonb_build_object('at',occurred_at,'action',action,'actor',actor,'reason',coalesce(reason,'')) ORDER BY sequence)
-                  FROM party_commercial.supplier_agreement_event ev WHERE ev.tenant_id=version.tenant_id AND ev.object_id=version.object_id AND ev.version_label=version.version_label) AS events,
+                  FROM party_commercial.supplier_agreement_event ev WHERE ev.tenant_id=version.tenant_id AND ev.object_id=version.object_id AND ev.version_label=version.version_label
+                    AND (ev.action='TERMINATED' OR draft.published_at IS NOT NULL)) AS events,
                content.profile, COALESCE(draft.submitter_ref,'') AS submitter_ref, draft.submitted_at,
                COALESCE(draft.approver_ref,'') AS approver_ref,draft.approved_at,COALESCE(draft.publisher_ref,'') AS publisher_ref,
                concat_ws(' ',content.profile->>'name',content.profile->>'contractNumber',supplier_name.party_name,
@@ -1228,6 +1229,9 @@ var supplierAgreementListed = `WITH listed AS (
                 AND content.object_id     = version.object_id
                 AND content.version_label = version.version_label
           LEFT JOIN party_commercial.publication_draft draft ON draft.tenant_id=version.tenant_id AND draft.object_kind=version.object_kind AND draft.object_id=version.object_id AND draft.version_label=version.version_label
+                AND draft.published_at IS NOT NULL AND draft.content_digest=version.content_digest
+                AND draft.scope_ref=version.scope_ref AND draft.effective_starts_at=version.effective_starts_at
+                AND draft.effective_ends_at IS NOT DISTINCT FROM version.effective_ends_at
           LEFT JOIN LATERAL (SELECT party_name FROM party_commercial.business_party_registration
             WHERE tenant_id=version.tenant_id AND party_id=content.supplier_party_id ORDER BY revision DESC LIMIT 1) supplier_name ON true
           LEFT JOIN LATERAL (SELECT snapshot FROM party_commercial.business_party_profile_revision

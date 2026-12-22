@@ -127,7 +127,7 @@
 - 内容摘要由本上下文按对象类别算出，只在同一规范化版本内可比。批文自报的摘要与算出的不等，那一项未受理。
 - 批准是与录入分立的操作者动作，两者身份都来自操作者信封。未配置有效规则时拒绝批准。在线旧版沿用业务配置管理，新版须有商业发布审批，另按规则核对双人和数据查看。批准时取本租户生效版并留存版本号，规则变动不改已批准结果，发布仍须业务配置管理。
 - 批准与发布都绑定调用方看到的那份载体：内容摘要或版本壳摘要变了就答已变更，不批不发。供应商协议可按同一审批职责和两份摘要退回，须写原因。原编号和版本保留，修改重提后才可再批。操作记录按次追加，含提交、退回、批准、发布与提前终止。
-- 新版发布不自动收尾旧版，两版重叠也不阻发布；重叠处解析答适用冲突，直到显式收尾。供应商协议可由业务配置管理员按版本和依据即时终止。终止时刻起不再支持新采购，历史委托和账单依据保留。
+- 新版发布不自动收尾旧版，两版重叠也不阻发布；重叠处解析答适用冲突，直到显式收尾。供应商协议可由业务配置管理员按版本和依据即时终止。终止时刻起不再支持新采购或新的版本收尾，整册解析按锚点排除。已登记的收尾可重放，历史委托和账单依据保留。
 - 签署证据只挂在客户合同与供应商协议的版本旁，不进正文。没登记要求时发布不设这道门，读口答未配置。登记了这一类要有证据而这一版还没有，发布不入册，载体留在已批准。更正只追加，不改原条。协议资料可引用协议原件、补充协议和报价单，保存文件名、校验值与档案索引。原件留在受限档案库。资料引用不满足独立签署证据要求。
 - 收尾两种：后继晚于旧版起点，旧版截止在后继起点；同起点重发，旧版退役。都要指名后继，且后继接得住旧版此后的那一段。收尾不改写既有快照，不改指既有委托。服务形态与产品渠道设置登在版本上，发新版本不带过去；收尾服务产品时后继没登同一种形态、或接手那一刻没有生效的渠道设置，管理台说清截止之后这个产品选不中，提醒不拦，服务端不判这件事。
 
@@ -182,7 +182,7 @@
 | 产品与渠道 | `/commercial-service-products` `/commercial-service-product-form-registrations` `/commercial-channel-products`（及 `/{channelProductId}/revisions`） `/commercial-channel-product-registrations` `/commercial-product-channel-mappings`（及 `/{mappingId}/revisions`） `/commercial-product-channel-mapping-registrations` `/commercial-channel-account-uses` `/commercial-channel-account-use-registrations` `/commercial-channel-account-use-revocations` |
 | 给人看的名册（范围叫法、服务产品名称；不进发布摘要，同内容再登答已登记、换叫法不覆盖） | `/commercial-scope-names` `/commercial-scope-name-registrations` `/commercial-service-product-display-name-registrations`（两个登记口挂登记册配置写） |
 | 待批准发布 | 引用格的候选（随产品发布的参考配置，产品模板不列）`/commercial-reference-configurations`；产品模板（给某一类服务产品起草接单规则包的起点：只带引哪一版提交条件、适用的校验组与时点语义，提交条件与「必要资料」组成对出现；带出后发布的仍是租户自己的那一版，登记依据不留模板）`/commercial-product-templates` `/commercial-publication-vocabularies` `/commercial-publication-previews` `/commercial-publication-drafts` `/commercial-open-publication-drafts` `/commercial-publication-draft-readbacks/{kind}/{objectId}/{version}` `/commercial-publication-draft-approvals` `/commercial-publication-draft-publications` |
-| 受控发布与收尾 | `/commercial-publications` `/commercial-version-successor-cuts` `/commercial-version-retirements` |
+| 受控发布与收尾 | `/commercial-publications` `/commercial-version-successor-cuts` `/commercial-version-retirements` `/commercial-supplier-agreement-terminations` |
 | 签署证据 | `/commercial-signing-evidence-registrations` `/commercial-signing-evidence-requirement-registrations` `/commercial-signing-evidences/{kind}/{objectId}/{version}` |
 | 报价发出 | `/commercial-quotation-send-registrations` `/commercial-quotation-reply-registrations` `/commercial-quotation-void-registrations` `/commercial-quotation-publication-requirement-registrations` `/commercial-quotation-sends` `/commercial-quotation-sends/{quotationId}` `/commercial-quotation-sends/{quotationId}/workbook` |
 | 商业版本读口 | `/commercial-version-readbacks/{kind}/{objectId}/{version}` `/commercial-version-numbering/{kind}/{objectId}` `/commercial-customer-contracts` `/commercial-supplier-agreements` `/commercial-policies` |

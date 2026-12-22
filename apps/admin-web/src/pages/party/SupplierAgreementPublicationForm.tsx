@@ -104,6 +104,7 @@ function AgreementForm({
   const rules = useMasterRules(!initial.objectId);
   const rule = rules.answer?.kind === 'outcome' ? rules.answer.body.rules.find((r) => r.kind === 'SUPPLIER_AGREEMENT') : undefined;
   const draft = { ...session.draft, objectId: automatic ? session.assigned || rule?.next || '' : session.draft.objectId };
+  const [reading, setReading] = useState(false);
   const [issue, setIssue] = useState('');
   const [attempt, setAttempt] = useState(false);
   const profile = draft.profile ?? newProfile();
@@ -194,6 +195,7 @@ function AgreementForm({
     <PublicationDraftFlow
       kind="SUPPLIER_AGREEMENT"
       title="新增供应商协议"
+      awaitingFile={reading}
       fixedVersion={fixed}
       beforeSubmit={beforeSubmit}
       onSubmitted={local.clear}
@@ -250,6 +252,7 @@ function AgreementForm({
             variant="ghost"
             onClick={() => {
               if (window.confirm('清除本标签页保存的草稿并重置表单？')) {
+                setReading(false);
                 local.discard();
                 setAuto(!initial.objectId);
                 setAttempt(false);
@@ -472,7 +475,14 @@ function AgreementForm({
               onChange={(liability) => patch({ liability })}
             />
             <div data-field-path="documents">
-              <AgreementDocuments documents={profile.documents ?? []} locked={locked} onChange={(documents) => update({ documents })} />
+              <AgreementDocuments
+                key={session.requestId}
+                documents={profile.documents ?? []}
+                locked={locked}
+                onChange={local.updateDocuments}
+                reading={reading}
+                onReading={setReading}
+              />
               {problems.documents ? <span className="type-body text-idpxyz-danger">{problems.documents[0]}</span> : null}
             </div>
             {source && payload.supplierAgreement ? (
@@ -483,6 +493,8 @@ function AgreementForm({
                   ...payload.supplierAgreement,
                   effectiveEndsAt: payload.effectiveEndsAt,
                   agreementScope: draft.scope,
+                  agreementEffectiveStartsAt: payload.effectiveStartsAt,
+                  agreementEffectiveEndsAt: payload.effectiveEndsAt,
                   additionalPurchasePlans: payload.supplierAgreement.additionalPurchasePlans,
                   liability: payload.supplierAgreement.liability,
                   chargeConditions: payload.supplierAgreement.chargeConditions,

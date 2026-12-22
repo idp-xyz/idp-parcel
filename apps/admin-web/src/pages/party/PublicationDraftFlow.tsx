@@ -75,6 +75,7 @@ const pendingPageTitle = pageTitleById['pending-publications'];
  */
 export interface PublicationDraftFlowProps {
   /** 发布轴的对象类别（`CommercialObjectKind` 原词），也是壳上 `kind` 的取值；标题旁显示。 */
+  awaitingFile?: boolean;
   onPreviewCheck?:()=>boolean;
   beforeSubmit?: () => Promise<boolean>;
   fixedVersion?: string;
@@ -115,7 +116,7 @@ export interface PublicationFormContext {
 export function PublicationDraftFlow({
   kind,
   title,
-  assemblePayload, onPreviewCheck,beforeSubmit, fixedVersion, onSubmitted, draftActions,
+  assemblePayload, awaitingFile, onPreviewCheck,beforeSubmit, fixedVersion, onSubmitted, draftActions,
   localProblems = {},
   fieldPaths,
   children,
@@ -239,7 +240,7 @@ export function PublicationDraftFlow({
   const bodySummary = previewed && action !== null ? publicationBodySummary(payload, currentDisplayTimeZone(), names) : [];
   // 录入区只管预览与存为待批准；批准与发布各有自己的按钮区（票 party-commercial-uiux/19）。
   const recordAction = action === 'preview' || action === 'submit' ? action : null;
-  const actionDisabled = busy !== null || (recordAction === 'preview' && hasLocalProblems);
+  const actionDisabled = awaitingFile || busy !== null || (recordAction === 'preview' && hasLocalProblems);
   // 批准或发布答`已变更`：旧摘要再送也是同一个答案，按钮收回，下面另摆续办。
   const changed = changedDecisionOf(flow, key);
   const decision = decisionPanelOf(step, changed);
