@@ -222,8 +222,9 @@ func TestEveryConfirmationEntryTakesTheChargeRowLock(t *testing.T) {
 			Bases:      &basisRecorderDouble{},
 			Moments: newMomentHandler(t, momentViewRef{
 				&settlementMomentViewDouble{found: true, moment: domain.SettlementMomentConfirm}}),
-			Confirm: confirm,
-			Clock:   confirmClock{at: chargeConfirmedAt},
+			Confirm:   confirm,
+			Clock:     confirmClock{at: chargeConfirmedAt},
+			Confirmed: &finalSettlementDouble{}, Finals: &finalSettlementDouble{},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -247,7 +248,7 @@ func TestEveryConfirmationEntryTakesTheChargeRowLock(t *testing.T) {
 	t.Run("形成后的跟进确认", func(t *testing.T) {
 		fixture := newFollowUpFixture(t)
 		fixture.finals.found = true
-		fixture.finals.basis = finalBasis(t).Reference
+		fixture.finals.basis = finalBasis(t)
 		if err := fixture.followUp.AfterEstimatedChargeFormed(t.Context(), tenant, followUpRequest(t), charge,
 			domain.EstimatePricingScope{}); err != nil {
 			t.Fatal(err)

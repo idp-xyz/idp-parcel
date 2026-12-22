@@ -99,22 +99,10 @@ func newWarehouseChargeConsumer(sources dispatchSources) (*warehouseChargeConsum
 	if err != nil {
 		return nil, err
 	}
-	adjustments, err := sapostgres.NewChargeAdjustments(sources.db)
+	reweigh, err := chargeAdjustmentHandler(sources.db, sources.clock)
 	if err != nil {
 		return nil, err
 	}
-	postings, err := sapostgres.NewCustomerReceiptPostings(sources.db)
-	if err != nil {
-		return nil, err
-	}
-	raised, err := operationalPositionRaisedHandoff(sources.db)
-	if err != nil {
-		return nil, err
-	}
-	reweigh := settlementapp.NewRecordChargeAdjustmentHandler(settlementapp.RecordChargeAdjustmentDeps{
-		Charges: customerCharges, Adjustments: adjustments, Clock: sources.clock, Balances: postings, Books: postings,
-		PositionRaised: raised,
-	})
 	handler := settlementapp.NewWarehouseChargeHandler(
 		store, pricing, accounts, mappings, customerCharges, conditions, conditions,
 		momentHandler, supersessions, charges, sources.clock,

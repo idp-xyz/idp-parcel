@@ -169,9 +169,20 @@ type ConfirmChargeDeps struct {
 	ChargeLock ports.ChargeStageLock
 }
 
+// FinalOutcomeSettlement 把一笔已确认费用调到它当前终局该收的数，由 RecordChargeAdjustmentHandler 满足（调整册只有它写）。
+type FinalOutcomeSettlement interface {
+	SettleFinalOutcome(ctx context.Context, tenant domain.TenantID, charge domain.CustomerChargeID) error
+}
+
 type ConfirmChargeHandler struct {
 	deps   ConfirmChargeDeps
 	direct DirectOperatingNotifier
+	finals FinalOutcomeSettlement
+}
+
+// SettleFinalOutcomes 装上确认同笔按终局计收。生产装配必须装上：不装，退运与丢失的费用会按全额确认。
+func (handler *ConfirmChargeHandler) SettleFinalOutcomes(finals FinalOutcomeSettlement) {
+	handler.finals = finals
 }
 
 // NewConfirmChargeHandler 在装配时核齐依赖：缺件在这里报，不等到确认那一刻才撞空指针。
@@ -323,11 +334,16 @@ func (handler *ConfirmChargeHandler) finishConfirm(
 	tenant domain.TenantID,
 	result ConfirmChargeResult,
 ) (ConfirmChargeResult, error) {
-	if handler.direct == nil || (result.outcome != ChargeConfirmedOutcome && result.outcome != ChargeAlreadyConfirmedOutcome) {
+	charge, ok := result.Charge()
+	if !ok || (result.outcome != ChargeConfirmedOutcome && result.outcome != ChargeAlreadyConfirmedOutcome) {
 		return result, nil
 	}
-	charge, ok := result.Charge()
-	if !ok {
+	if handler.finals != nil {
+		if err := handler.finals.SettleFinalOutcome(ctx, tenant, charge.ID()); err != nil {
+			return ConfirmChargeResult{}, err
+		}
+	}
+	if handler.direct == nil {
 		return result, nil
 	}
 	if err := handler.direct.AfterCharge(ctx, tenant, charge.ID()); err != nil {

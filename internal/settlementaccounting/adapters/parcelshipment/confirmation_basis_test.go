@@ -17,15 +17,33 @@ import (
 
 type chargeConfirmerDouble struct {
 	parcels []string
-	bases   []saapplication.ConfirmationBasis
+	bases   []sadomain.FinalOutcomeBasis
+	without []string
 	err     error
+}
+
+func (double *chargeConfirmerDouble) OnParcelWithoutFinal(_ context.Context, _ sadomain.TenantID, parcel sadomain.ParcelReference) error {
+	double.without = append(double.without, parcel.String())
+	return double.err
+}
+
+// FindCurrentFinal 交回已终局的那一份：这些用例里每件包裹至多一份。
+func (double *finalOutcomesDouble) FindCurrentFinal(
+	_ context.Context, _ psdomain.TenantID, parcel psdomain.DeclaredParcelID,
+) (psports.FinalOutcomeRecord, bool, error) {
+	for key, record := range double.records {
+		if key.Parcel == parcel && record.Finalized {
+			return record, true, nil
+		}
+	}
+	return psports.FinalOutcomeRecord{}, false, nil
 }
 
 func (double *chargeConfirmerDouble) OnParcel(
 	_ context.Context,
 	_ sadomain.TenantID,
 	parcel sadomain.ParcelReference,
-	basis saapplication.ConfirmationBasis,
+	basis sadomain.FinalOutcomeBasis,
 ) (saapplication.ConfirmOnBasisResult, error) {
 	double.parcels = append(double.parcels, parcel.String())
 	double.bases = append(double.bases, basis)
@@ -33,7 +51,7 @@ func (double *chargeConfirmerDouble) OnParcel(
 }
 
 // Covers: AT-SA-218（ADR-0336 决定二）——已终局的有效交付交给确认那一口：包裹照信封，种类是内置的 EFFECTIVE_DELIVERY_FINALIZED，引用
-// 是带前缀的终局采用键；不采用的终局与别的责任结果种类入账、不问确认。
+// 是带前缀的终局采用键；没签收的终局照样交，种类是它自己；不采用的与面单服务的入账、不问确认。
 func TestAFinalizedEffectiveDeliveryIsHandedToConfirmation(t *testing.T) {
 	key := finalKey(t, psdomain.EffectiveDeliveryOutcome)
 	confirmer := &chargeConfirmerDouble{}
@@ -55,10 +73,10 @@ func TestAFinalizedEffectiveDeliveryIsHandedToConfirmation(t *testing.T) {
 		t.Fatalf("依据 = %s / %s", basis.Kind, basis.Reference)
 	}
 
-	returnedKey := finalKey(t, psdomain.ReturnCompletedOutcome)
+	label := finalKey(t, psdomain.LabelServiceOutcome)
 	refused := finalKey(t, psdomain.EffectiveDeliveryOutcome)
 	for name, records := range map[string]map[psports.FinalAdoptionKey]psports.FinalOutcomeRecord{
-		"退运完成": {returnedKey: finalizedRecord(t, returnedKey)},
+		"面单服务": {label: finalizedRecord(t, label)},
 		"不采用":  {refused: {Key: refused, RefusalBasis: must(t, psdomain.NewCheckReason, "FINAL_RULE_NOT_SATISFIED/SYN"), AdoptedAt: adoptionRecordedAt}},
 	} {
 		quiet := &chargeConfirmerDouble{}
@@ -74,6 +92,31 @@ func TestAFinalizedEffectiveDeliveryIsHandedToConfirmation(t *testing.T) {
 		if len(quiet.parcels) != 0 {
 			t.Fatalf("%s 问了确认", name)
 		}
+	}
+}
+
+// Covers: 没签收就到了终局的也交给确认，种类是它自己；签收撤销那一封照此刻的终局办——没有了就收回，另有一份就按那一份。
+func TestAnUndeliveredFinalAndARevocationFollowTheCurrentFinal(t *testing.T) {
+	delivered := finalKey(t, psdomain.EffectiveDeliveryOutcome)
+	lost := finalKey(t, psdomain.ParcelLostOutcome)
+	confirmer := &chargeConfirmerDouble{}
+	source := &finalOutcomesDouble{records: map[psports.FinalAdoptionKey]psports.FinalOutcomeRecord{lost: finalizedRecord(t, lost)}}
+	handler, err := adapter.NewConfirmOnFinalOutcomeAdapter(source, confirmer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := handler.HandleFormedFinalOutcome(t.Context(), formedFinalOf(lost)); err != nil {
+		t.Fatal(err)
+	}
+	if err := handler.HandleRevokedFinalOutcome(t.Context(), formedFinalOf(delivered)); err != nil {
+		t.Fatal(err)
+	}
+	if len(confirmer.bases) != 2 || confirmer.bases[0].Kind.String() != "PARCEL_LOST" || confirmer.bases[1] != confirmer.bases[0] {
+		t.Fatalf("交给确认的依据 = %v", confirmer.bases)
+	}
+	source.records = nil
+	if err := handler.HandleRevokedFinalOutcome(t.Context(), formedFinalOf(delivered)); err != nil || len(confirmer.without) != 1 {
+		t.Fatalf("没有终局 = %v err = %v，要收回一次", confirmer.without, err)
 	}
 }
 
@@ -150,41 +193,41 @@ func (double currentFinalsDouble) FindCurrentFinal(
 	return double.record, double.found, double.err
 }
 
-// Covers: AT-SA-219（ADR-0336 决定二）——费用形成那一头按包裹读当前终局：已终局的有效交付交回同形的依据引用，其余答没有。
-func TestTheEffectiveDeliveryFinalViewOnlyAnswersAFinalizedEffectiveDelivery(t *testing.T) {
+// Covers: AT-SA-219（ADR-0336 决定二）——费用形成那一头按包裹读当前终局：交回同形的依据引用，没有终局与面单服务答没有。
+func TestTheParcelFinalViewAnswersTheCurrentFinal(t *testing.T) {
 	tenant := must(t, sadomain.NewTenantID, "SYN-TENANT-1")
 	parcel := must(t, sadomain.NewParcelReference, "SYN-PARCEL-1")
 	key := finalKey(t, psdomain.EffectiveDeliveryOutcome)
 
-	view, err := adapter.NewEffectiveDeliveryFinalAdapter(currentFinalsDouble{record: finalizedRecord(t, key), found: true})
+	view, err := adapter.NewParcelFinalAdapter(currentFinalsDouble{record: finalizedRecord(t, key), found: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	basis, found, err := view.FindEffectiveDeliveryFinal(t.Context(), tenant, parcel)
-	if err != nil || !found || basis.String() != "final-outcome/SYN-PARCEL-1/EFFECTIVE_DELIVERY/SYN-OUTCOME-V1" {
-		t.Fatalf("有效交付 = %s %v err %v", basis, found, err)
+	basis, found, err := view.FindParcelFinal(t.Context(), tenant, parcel)
+	if err != nil || !found || basis.Reference.String() != "final-outcome/SYN-PARCEL-1/EFFECTIVE_DELIVERY/SYN-OUTCOME-V1" {
+		t.Fatalf("有效交付 = %s %v err %v", basis.Reference, found, err)
 	}
 
-	returnedKey := finalKey(t, psdomain.ReturnCompletedOutcome)
+	returnedKey := finalKey(t, psdomain.LabelServiceOutcome)
 	for name, source := range map[string]currentFinalsDouble{
 		"没有终局": {},
-		"退运完成": {record: finalizedRecord(t, returnedKey), found: true},
+		"面单服务": {record: finalizedRecord(t, returnedKey), found: true},
 	} {
-		view, err := adapter.NewEffectiveDeliveryFinalAdapter(source)
+		view, err := adapter.NewParcelFinalAdapter(source)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, found, err := view.FindEffectiveDeliveryFinal(t.Context(), tenant, parcel); err != nil || found {
+		if _, found, err := view.FindParcelFinal(t.Context(), tenant, parcel); err != nil || found {
 			t.Fatalf("%s = %v err %v，want 没有", name, found, err)
 		}
 	}
 
 	broken := errors.New("synthetic final store down")
-	view, err = adapter.NewEffectiveDeliveryFinalAdapter(currentFinalsDouble{err: broken})
+	view, err = adapter.NewParcelFinalAdapter(currentFinalsDouble{err: broken})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := view.FindEffectiveDeliveryFinal(t.Context(), tenant, parcel); !errors.Is(err, broken) {
+	if _, _, err := view.FindParcelFinal(t.Context(), tenant, parcel); !errors.Is(err, broken) {
 		t.Fatalf("读口故障 err = %v", err)
 	}
 }

@@ -213,7 +213,12 @@ func effectiveDeliveryFinalRecord(t *testing.T, key psports.FinalAdoptionKey) ps
 	if err != nil {
 		t.Fatalf("责任结果：%v", err)
 	}
-	finalVersion, _ := psdomain.NewFinalOutcomeVersionID("SYN-FIN-1")
+	// 终局版本在租户内唯一：同一件先后两种终局各起一个。
+	version := "SYN-FIN-1"
+	if key.Kind != psdomain.EffectiveDeliveryOutcome {
+		version = "SYN-FIN-" + key.Kind.String()
+	}
+	finalVersion, _ := psdomain.NewFinalOutcomeVersionID(version)
 	finalKind, _ := psdomain.NewFinalKindReference("SYN-DELIVERED")
 	rule, _ := psdomain.NewFinalRuleVersionReference("SYN-FINAL-RULE-V1")
 	final, err := psdomain.FormParcelFinalOutcome(psdomain.ParcelFinalOutcomeSpec{

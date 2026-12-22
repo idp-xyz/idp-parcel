@@ -40,6 +40,7 @@ var settlementParameterRegisters = []struct{ register, table, order string }{
 	{"buy-evaluation-trigger", "buy_evaluation_trigger", "occurrence_reason, revision"},
 	{"reweigh-adjustment-adoption", "reweigh_adjustment_adoption", "account_id"},
 	{"charge-confirmation-condition", "charge_confirmation_condition", "fee_item"},
+	{"final-outcome-charge-rate", "final_outcome_charge_rate", "fee_item, outcome_kind, revision"},
 	{"charge-attribution", "charge_attribution", "fee_item"},
 	{"settlement-moment", "settlement_moment", "moment"},
 	{"statement-arrangement", "statement_arrangement", "account_id, revision"},

@@ -95,6 +95,7 @@ type registrar struct {
 	sellTriggers     *application.RegisterSellEvaluationTriggerHandler
 	moments          *application.RegisterSettlementMomentHandler
 	conditions       *application.RegisterChargeConfirmationConditionHandler
+	finalRates       *application.RegisterFinalOutcomeChargeRateHandler
 	cycles           *application.RegisterStatementCycleHandler
 	adoptions        *application.RegisterPreAcceptanceEstimateAdoptionHandler
 	sellMoments      *application.RegisterSellBillingMomentAdoptionHandler
@@ -389,6 +390,10 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 	if err != nil {
 		return none, fmt.Errorf("构造确认条件登记：%w", err)
 	}
+	finalRateHandler, err := application.NewRegisterFinalOutcomeChargeRateHandler(conditionStore, feeItemStore, systemClock{})
+	if err != nil {
+		return none, fmt.Errorf("构造终局计收比例登记：%w", err)
+	}
 	cycleStore, err := sapostgres.NewStatementCycles(db)
 	if err != nil {
 		return none, fmt.Errorf("构造对账周期册：%w", err)
@@ -511,6 +516,7 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 		sellTriggers:     sellTriggerHandler,
 		moments:          momentHandler,
 		conditions:       conditionHandler,
+		finalRates:       finalRateHandler,
 		cycles:           cycleHandler,
 		adoptions:        adoptionHandler,
 		sellMoments:      sellMomentHandler,

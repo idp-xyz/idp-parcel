@@ -43,12 +43,6 @@ func (outcome ConfirmOnBasisOutcome) String() string {
 	}
 }
 
-// ConfirmationBasis 是到达的一份确认依据：种类与指得回它的引用。
-type ConfirmationBasis struct {
-	Kind      domain.ConfirmationBasisKind
-	Reference domain.ConfirmationBasisReference
-}
-
 type ConfirmOnBasisResult struct {
 	outcome      ConfirmOnBasisOutcome
 	charge       domain.CustomerChargeID
@@ -99,10 +93,13 @@ type ConfirmChargeOnBasisDeps struct {
 	Serializer ports.ParcelConfirmationSerializer
 	Requests   ports.SellEvaluationRequestView
 	Charges    ports.CustomerChargeStore
-	Bases      ports.ConfirmationBasisRecorder
-	Moments    *AdmitSettlementMomentHandler
-	Confirm    *ConfirmChargeHandler
-	Clock      ports.Clock
+	Bases      ports.FinalOutcomeBasisRegister
+	// Confirmed 与 Finals 给终局失效、改版那一路：已确认的费用逐笔换依据、补差额。
+	Confirmed ports.ParcelConfirmedCharges
+	Finals    FinalOutcomeSettlement
+	Moments   *AdmitSettlementMomentHandler
+	Confirm   *ConfirmChargeHandler
+	Clock     ports.Clock
 }
 
 // ConfirmChargeOnBasisHandler 见文件头注。调用方给环境事务：依据行、确认后的费用行与确认信封同笔落下。
@@ -112,7 +109,7 @@ type ConfirmChargeOnBasisHandler struct {
 
 func NewConfirmChargeOnBasisHandler(deps ConfirmChargeOnBasisDeps) (*ConfirmChargeOnBasisHandler, error) {
 	if deps.Serializer == nil || deps.Requests == nil || deps.Charges == nil || deps.Bases == nil || deps.Moments == nil || deps.Confirm == nil ||
-		deps.Clock == nil {
+		deps.Confirmed == nil || deps.Finals == nil || deps.Clock == nil {
 		return nil, fmt.Errorf("%w: confirm charge on basis", ErrNilDependency)
 	}
 	return &ConfirmChargeOnBasisHandler{deps: deps}, nil
@@ -121,13 +118,18 @@ func NewConfirmChargeOnBasisHandler(deps ConfirmChargeOnBasisDeps) (*ConfirmChar
 // OnParcel 按包裹找当前那份 SELL 请求形成的费用，逐笔走 OnCharge：一次计价分属几个费用项目就有几笔，各按自己项目登的确认条件
 // 判。任一笔要重投，整件重投；都不用重投时交回头一笔的结果。只认当前一代：前几代停在待判断、没有费用。先取包裹确认
 // 锁再读请求：形成那一头若正持锁，这里等它提交，读到的就是形成之后的请求。
+//
+// 已确认的费用不分哪一代，先一并换依据、按终局补差额：最新一代请求可能还停着，已确认的那笔在前几代上。
 func (handler *ConfirmChargeOnBasisHandler) OnParcel(
 	ctx context.Context,
 	tenant domain.TenantID,
 	parcel domain.ParcelReference,
-	basis ConfirmationBasis,
+	basis domain.FinalOutcomeBasis,
 ) (ConfirmOnBasisResult, error) {
 	if err := handler.deps.Serializer.SerializeParcelConfirmation(ctx, tenant, parcel); err != nil {
+		return ConfirmOnBasisResult{outcome: ConfirmOnBasisUndecided, cause: err}, nil
+	}
+	if err := handler.followFinal(ctx, tenant, parcel, &basis); err != nil {
 		return ConfirmOnBasisResult{outcome: ConfirmOnBasisUndecided, cause: err}, nil
 	}
 	record, found, err := handler.deps.Requests.FindCurrentByParcel(ctx, tenant, parcel)
@@ -150,12 +152,71 @@ func (handler *ConfirmChargeOnBasisHandler) OnParcel(
 	return first, nil
 }
 
+// OnParcelWithoutFinal 是包裹此刻没有终局（签收撤销了）那一格：每笔费用上的终局依据都收回，已确认的退到零，没确认的回到等依据。
+func (handler *ConfirmChargeOnBasisHandler) OnParcelWithoutFinal(
+	ctx context.Context,
+	tenant domain.TenantID,
+	parcel domain.ParcelReference,
+) error {
+	if err := handler.deps.Serializer.SerializeParcelConfirmation(ctx, tenant, parcel); err != nil {
+		return err
+	}
+	if err := handler.followFinal(ctx, tenant, parcel, nil); err != nil {
+		return err
+	}
+	record, found, err := handler.deps.Requests.FindCurrentByParcel(ctx, tenant, parcel)
+	if err != nil || !found {
+		return err
+	}
+	for _, charge := range record.FormedCharges() {
+		if err := handler.replaceBasis(ctx, tenant, charge, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// followFinal 让这件包裹名下已确认的费用跟到当前终局：换依据，再补差额。
+func (handler *ConfirmChargeOnBasisHandler) followFinal(
+	ctx context.Context,
+	tenant domain.TenantID,
+	parcel domain.ParcelReference,
+	current *domain.FinalOutcomeBasis,
+) error {
+	charges, err := handler.deps.Confirmed.ListConfirmedChargesOfParcel(ctx, tenant, parcel)
+	if err != nil {
+		return err
+	}
+	for _, charge := range charges {
+		if err := handler.replaceBasis(ctx, tenant, charge, current); err != nil {
+			return err
+		}
+		if err := handler.deps.Finals.SettleFinalOutcome(ctx, tenant, charge); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (handler *ConfirmChargeOnBasisHandler) replaceBasis(
+	ctx context.Context,
+	tenant domain.TenantID,
+	charge domain.CustomerChargeID,
+	current *domain.FinalOutcomeBasis,
+) error {
+	stored, found, err := handler.deps.Charges.FindByID(ctx, tenant, charge)
+	if err != nil || !found {
+		return err
+	}
+	return handler.deps.Bases.ReplaceFinalOutcomeBasis(ctx, tenant, charge, stored.FeeItem(), current, handler.deps.Clock.Now())
+}
+
 // OnCharge 记依据 → 问确认时点 → 调确认。费用已确认的照样记依据（重放无害），确认编排自己答已确认。
 func (handler *ConfirmChargeOnBasisHandler) OnCharge(
 	ctx context.Context,
 	tenant domain.TenantID,
 	charge domain.CustomerChargeID,
-	basis ConfirmationBasis,
+	basis domain.FinalOutcomeBasis,
 ) (ConfirmOnBasisResult, error) {
 	stored, found, err := handler.deps.Charges.FindByID(ctx, tenant, charge)
 	if err != nil {
@@ -165,8 +226,8 @@ func (handler *ConfirmChargeOnBasisHandler) OnCharge(
 	if !found {
 		return ConfirmOnBasisResult{outcome: ConfirmOnBasisNoFormedCharge, charge: charge}, nil
 	}
-	if _, err := handler.deps.Bases.RecordConfirmationBasis(
-		ctx, tenant, charge, stored.FeeItem(), basis.Kind, basis.Reference, handler.deps.Clock.Now()); err != nil {
+	if err := handler.deps.Bases.ReplaceFinalOutcomeBasis(
+		ctx, tenant, charge, stored.FeeItem(), &basis, handler.deps.Clock.Now()); err != nil {
 		return ConfirmOnBasisResult{outcome: ConfirmOnBasisUndecided, charge: charge,
 			cause: fmt.Errorf("confirmation basis register: %w", err)}, nil
 	}

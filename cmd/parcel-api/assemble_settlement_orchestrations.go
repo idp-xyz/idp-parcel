@@ -234,16 +234,18 @@ func buildSettlementOrchestrations(db *bentopg.DB, issuer *docnumber.Assigner) (
 	if err != nil {
 		return none, err
 	}
+	adjust := saapplication.NewRecordChargeAdjustmentHandler(saapplication.RecordChargeAdjustmentDeps{
+		Charges: charges, Adjustments: adjustments, Clock: clock, Balances: adjustmentPostings, Books: adjustmentPostings,
+		PositionRaised: adjustmentRaised, FinalOutcomes: conditions,
+	})
+	confirm.SettleFinalOutcomes(adjust)
 	return settlementOrchestrations{
 		transactor: db.Transactor(),
 		moments:    moments,
 		confirm:    confirm,
 		cutoff:     cutoff,
 		costAdjust: costAdjust, costAdjustments: costAdjustments,
-		adjust: saapplication.NewRecordChargeAdjustmentHandler(saapplication.RecordChargeAdjustmentDeps{
-			Charges: charges, Adjustments: adjustments, Clock: clock, Balances: adjustmentPostings, Books: adjustmentPostings,
-			PositionRaised: adjustmentRaised,
-		}),
+		adjust: adjust,
 		allocate: saapplication.NewAllocateCostsHandler(saapplication.AllocateCostsDeps{
 			Allocations: allocations, Results: results, Rules: rules, Downstream: operatingHandoff, Clock: clock,
 		}),

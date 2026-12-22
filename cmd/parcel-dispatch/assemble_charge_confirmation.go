@@ -78,6 +78,11 @@ func chargeConfirmationOnBasis(
 		return nil, fmt.Errorf("parcel-dispatch: direct operating results: %w", err)
 	}
 	confirm.NoticeDirectOperating(direct)
+	adjust, err := chargeAdjustmentHandler(db, clock)
+	if err != nil {
+		return nil, err
+	}
+	confirm.SettleFinalOutcomes(adjust)
 	momentStore, err := sapostgres.NewSettlementMoments(db)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: settlement moments: %w", err)
@@ -96,6 +101,7 @@ func chargeConfirmationOnBasis(
 	}
 	handler, err := saapplication.NewConfirmChargeOnBasisHandler(saapplication.ConfirmChargeOnBasisDeps{
 		Serializer: locks, Requests: requests, Charges: charges, Bases: conditions, Moments: moments, Confirm: confirm, Clock: clock,
+		Confirmed: requests, Finals: adjust,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: confirm charge on basis: %w", err)
@@ -159,9 +165,9 @@ func formedChargeConfirmationFollowUp(
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: final outcomes for confirmation basis: %w", err)
 	}
-	effectiveFinals, err := saparcelshipment.NewEffectiveDeliveryFinalAdapter(finals)
+	parcelFinals, err := saparcelshipment.NewParcelFinalAdapter(finals)
 	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: effective delivery final view: %w", err)
+		return nil, fmt.Errorf("parcel-dispatch: parcel final view: %w", err)
 	}
 	confirmation, err := chargeConfirmationOnBasis(db, outboxStore, clock)
 	if err != nil {
@@ -172,7 +178,7 @@ func formedChargeConfirmationFollowUp(
 		return nil, fmt.Errorf("parcel-dispatch: parcel confirmation locks: %w", err)
 	}
 	followUp, err := saapplication.NewFormedChargeConfirmationFollowUp(saapplication.FormedChargeConfirmationDeps{
-		Serializer: locks, Accounts: accounts, Facts: facts, Finals: effectiveFinals, Confirmation: confirmation, Clock: clock,
+		Serializer: locks, Accounts: accounts, Facts: facts, Finals: parcelFinals, Confirmation: confirmation, Clock: clock,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: formed charge confirmation follow-up: %w", err)
@@ -188,6 +194,68 @@ func confirmationBasisOnFinalOutcomeConsumer(
 	inboxStore *inbox.Store,
 	clock systemClock,
 ) (dispatch.Consumer, error) {
+	processing, err := confirmOnFinalOutcome(db, outboxStore, clock)
+	if err != nil {
+		return nil, err
+	}
+	consumer, err := sainbox.NewConfirmationBasisOnFinalOutcomeConsumer(db.Transactor(), inboxStore, processing)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: confirmation basis on final outcome consumer: %w", err)
+	}
+	return consumer, nil
+}
+
+// chargesOnFinalOutcomeRevocationConsumer 接终局失效：收回依据，已确认的费用冲回。处理方与终局形成那一路是同一只。
+func chargesOnFinalOutcomeRevocationConsumer(
+	db *bentopg.DB,
+	outboxStore *outbox.Store,
+	inboxStore *inbox.Store,
+	clock systemClock,
+) (dispatch.Consumer, error) {
+	processing, err := confirmOnFinalOutcome(db, outboxStore, clock)
+	if err != nil {
+		return nil, err
+	}
+	consumer, err := sainbox.NewFinalOutcomeRevokedConsumer(db.Transactor(), inboxStore, processing)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: charges on final outcome revocation consumer: %w", err)
+	}
+	return consumer, nil
+}
+
+// chargeAdjustmentHandler 装调整登记的唯一创建用例：复磅差额、按终局计收与仓储更正都经它写调整册。
+func chargeAdjustmentHandler(db *bentopg.DB, clock systemClock) (*saapplication.RecordChargeAdjustmentHandler, error) {
+	charges, err := sapostgres.NewCustomerCharges(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: customer charges for adjustments: %w", err)
+	}
+	adjustments, err := sapostgres.NewChargeAdjustments(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: charge adjustments: %w", err)
+	}
+	postings, err := sapostgres.NewCustomerReceiptPostings(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: customer receipt postings for adjustments: %w", err)
+	}
+	conditions, err := sapostgres.NewChargeConfirmationConditions(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: final outcome standings: %w", err)
+	}
+	raised, err := operationalPositionRaisedHandoff(db)
+	if err != nil {
+		return nil, err
+	}
+	return saapplication.NewRecordChargeAdjustmentHandler(saapplication.RecordChargeAdjustmentDeps{
+		Charges: charges, Adjustments: adjustments, Clock: clock, Balances: postings, Books: postings,
+		PositionRaised: raised, FinalOutcomes: conditions,
+	}), nil
+}
+
+func confirmOnFinalOutcome(
+	db *bentopg.DB,
+	outboxStore *outbox.Store,
+	clock systemClock,
+) (*saparcelshipment.ConfirmOnFinalOutcomeAdapter, error) {
 	confirmation, err := chargeConfirmationOnBasis(db, outboxStore, clock)
 	if err != nil {
 		return nil, err
@@ -204,10 +272,5 @@ func confirmationBasisOnFinalOutcomeConsumer(
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: direct operating after final outcome: %w", err)
 	}
-	processing.WithDirectOperating(direct)
-	consumer, err := sainbox.NewConfirmationBasisOnFinalOutcomeConsumer(db.Transactor(), inboxStore, processing)
-	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: confirmation basis on final outcome consumer: %w", err)
-	}
-	return consumer, nil
+	return processing.WithDirectOperating(direct), nil
 }

@@ -578,6 +578,7 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   // 已确认费用上的调整种类（纠错必引新评价，让利必引有效授权）与方向（借项加收、贷项减收）。
   PRICING_CORRECTION: muted('计价纠错'),
   COMMERCIAL_CONCESSION: muted('商业让利'),
+  FINAL_OUTCOME_RATE: muted('按包裹结局计收'),
   DEBIT: muted('借项'),
   CREDIT: muted('贷项'),
   // 要记差额调整却停下的两个原因（domain.EvaluationStopCause）：这一户没采用「实测差异自动调整」；差额贷项会把费用连同既有调整让成负数。

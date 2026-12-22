@@ -69,7 +69,8 @@ var _ ports.ConfirmationConditionView = (*ChargeConfirmationConditions)(nil)
 //
 // 三种答案分得开：目录无行是 found=false（实例半边未配置，编排停在未决）；配了而
 // 要求的依据没到是`未满足`带缺口；依据到了才是`已满足`带依据。到达的若是另一种依据，
-// 不顶替要求的那种——那样的`已满足`是拿一份不相干的证据放行。
+// 不顶替要求的那种——那样的`已满足`是拿一份不相干的证据放行。只有一处例外由租户自己登：要等签收、包裹却没签收就到了终局，
+// 登过这种终局的计收比例的按那份终局放行。
 func (repository *ChargeConfirmationConditions) LoadConfirmationCondition(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -104,12 +105,16 @@ func (repository *ChargeConfirmationConditions) LoadConfirmationCondition(
 		  WHERE tenant_id = $1
 		    AND charge_id = $2
 		    AND fee_item = $3
-		    AND basis_kind = $4`,
+		    AND basis_kind = $4
+		    AND withdrawn_at IS NULL`,
 		tenant.String(),
 		charge.String(),
 		feeItem.String(),
 		requiredKind,
 	).Scan(&basisRef)
+	if errors.Is(err, pgx.ErrNoRows) && requiredKind == domain.EffectiveDeliveryFinalizedBasis().String() {
+		return repository.undeliveredCondition(ctx, tenant, charge, feeItem)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.ConfirmationCondition{
 			Met: false,

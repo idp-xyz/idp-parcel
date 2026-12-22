@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,20 +21,41 @@ type basisRecorderDouble struct {
 	err      error
 }
 
-func (double *basisRecorderDouble) RecordConfirmationBasis(
+func (double *basisRecorderDouble) ReplaceFinalOutcomeBasis(
 	_ context.Context,
 	_ domain.TenantID,
 	charge domain.CustomerChargeID,
 	feeItem domain.FeeItemReference,
-	kind domain.ConfirmationBasisKind,
-	basis domain.ConfirmationBasisReference,
+	current *domain.FinalOutcomeBasis,
 	_ time.Time,
-) (ports.CatalogueRegistrationEffect, error) {
+) error {
 	if double.err != nil {
-		return 0, double.err
+		return double.err
 	}
-	double.recorded = append(double.recorded, charge.String()+"|"+feeItem.String()+"|"+kind.String()+"|"+basis.String())
-	return ports.CatalogueRegistered, nil
+	basis := "收回"
+	if current != nil {
+		basis = current.Kind.String() + "|" + current.Reference.String()
+	}
+	double.recorded = append(double.recorded, charge.String()+"|"+feeItem.String()+"|"+basis)
+	return nil
+}
+
+// finalSettlementDouble 同时答「这件包裹名下已确认的费用」与「按终局计收」，记下被结过的费用。
+type finalSettlementDouble struct {
+	confirmed []domain.CustomerChargeID
+	settled   []string
+	err       error
+}
+
+func (double *finalSettlementDouble) ListConfirmedChargesOfParcel(
+	context.Context, domain.TenantID, domain.ParcelReference,
+) ([]domain.CustomerChargeID, error) {
+	return double.confirmed, double.err
+}
+
+func (double *finalSettlementDouble) SettleFinalOutcome(_ context.Context, _ domain.TenantID, charge domain.CustomerChargeID) error {
+	double.settled = append(double.settled, charge.String())
+	return double.err
 }
 
 type parcelRequestDouble struct {
@@ -60,6 +82,7 @@ type confirmOnBasisFixture struct {
 	bases    *basisRecorderDouble
 	requests *parcelRequestDouble
 	moment   *settlementMomentViewDouble
+	finals   *finalSettlementDouble
 	handler  *application.ConfirmChargeOnBasisHandler
 }
 
@@ -71,6 +94,7 @@ func newConfirmOnBasisFixture(t *testing.T, momentRegistered bool) *confirmOnBas
 		bases:    &basisRecorderDouble{},
 		requests: &parcelRequestDouble{},
 		moment:   &settlementMomentViewDouble{found: momentRegistered, moment: domain.SettlementMomentConfirm},
+		finals:   &finalSettlementDouble{},
 	}
 	handler, err := application.NewConfirmChargeOnBasisHandler(application.ConfirmChargeOnBasisDeps{
 		Serializer: fixture.locks,
@@ -80,6 +104,8 @@ func newConfirmOnBasisFixture(t *testing.T, momentRegistered bool) *confirmOnBas
 		Moments:    newMomentHandler(t, momentViewRef{fixture.moment}),
 		Confirm:    fixture.confirm.handler,
 		Clock:      confirmClock{at: chargeConfirmedAt},
+		Confirmed:  fixture.finals,
+		Finals:     fixture.finals,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -95,9 +121,9 @@ func (ref momentViewRef) LoadSettlementMoment(ctx context.Context, tenant domain
 	return ref.view.LoadSettlementMoment(ctx, tenant, moment)
 }
 
-func finalBasis(t *testing.T) application.ConfirmationBasis {
+func finalBasis(t *testing.T) domain.FinalOutcomeBasis {
 	t.Helper()
-	return application.ConfirmationBasis{
+	return domain.FinalOutcomeBasis{
 		Kind:      domain.EffectiveDeliveryFinalizedBasis(),
 		Reference: billValue(t, domain.NewConfirmationBasisReference, "final-outcome/SYN-PARCEL-1/EFFECTIVE_DELIVERY/DRV-1"),
 	}
@@ -232,14 +258,14 @@ func (double *factRegisterDouble) SaveChargeConfirmationFacts(
 }
 
 type effectiveFinalDouble struct {
-	basis domain.ConfirmationBasisReference
+	basis domain.FinalOutcomeBasis
 	found bool
 	err   error
 }
 
-func (double effectiveFinalDouble) FindEffectiveDeliveryFinal(
+func (double effectiveFinalDouble) FindParcelFinal(
 	context.Context, domain.TenantID, domain.ParcelReference,
-) (domain.ConfirmationBasisReference, bool, error) {
+) (domain.FinalOutcomeBasis, bool, error) {
 	return double.basis, double.found, double.err
 }
 
@@ -320,8 +346,8 @@ func (ref accountsRef) FindByID(ctx context.Context, tenant domain.TenantID, id 
 
 type finalsRef struct{ double *effectiveFinalDouble }
 
-func (ref finalsRef) FindEffectiveDeliveryFinal(ctx context.Context, tenant domain.TenantID, parcel domain.ParcelReference) (domain.ConfirmationBasisReference, bool, error) {
-	return ref.double.FindEffectiveDeliveryFinal(ctx, tenant, parcel)
+func (ref finalsRef) FindParcelFinal(ctx context.Context, tenant domain.TenantID, parcel domain.ParcelReference) (domain.FinalOutcomeBasis, bool, error) {
+	return ref.double.FindParcelFinal(ctx, tenant, parcel)
 }
 
 // Covers: AT-SA-217（ADR-0336 决定一）——七项事实逐格出自请求与它指名的那一户：法人、相对方、方向取账户的固定属性，合同依据取账户
@@ -371,7 +397,7 @@ func TestThePrimaryChargingScopeIsTheScopeTheEvaluationUsed(t *testing.T) {
 func TestAChargeFormedAfterTheFinalOutcomeIsConfirmedOnFormation(t *testing.T) {
 	fixture := newFollowUpFixture(t)
 	fixture.finals.found = true
-	fixture.finals.basis = finalBasis(t).Reference
+	fixture.finals.basis = finalBasis(t)
 
 	if err := fixture.followUp.AfterEstimatedChargeFormed(t.Context(), confirmCommand(t).TenantID, followUpRequest(t),
 		billValue(t, domain.NewCustomerChargeID, "charge-1"), domain.EstimatePricingScope{}); err != nil {
@@ -401,7 +427,7 @@ func TestFollowUpFailuresAreReturned(t *testing.T) {
 		"事实册":  func(f *followUpFixture) { f.facts.err = errors.New("synthetic down") },
 		"终局读口": func(f *followUpFixture) { f.finals.err = errors.New("synthetic down") },
 		"确认依赖": func(f *followUpFixture) {
-			f.finals.found, f.finals.basis = true, finalBasis(t).Reference
+			f.finals.found, f.finals.basis = true, finalBasis(t)
 			f.basis.bases.err = errors.New("synthetic down")
 		},
 	} {
@@ -466,5 +492,25 @@ func TestAConfirmationWhoseHandoffFailedIsRetryable(t *testing.T) {
 		result.Confirmation().ConfirmationHandoffReference() == "" || !result.Retryable() {
 		t.Fatalf("结果 = %s 交接引用 %q 重投 %v err %v", result.Outcome(),
 			result.Confirmation().ConfirmationHandoffReference(), result.Retryable(), err)
+	}
+}
+
+// Covers: 签收撤销——没有当前终局时，名下已确认的费用（不论哪一代）收回依据并按终局重结，最新一代没确认的也收回依据；不调确认。
+func TestAParcelWithoutAFinalWithdrawsItsBasesAndResettles(t *testing.T) {
+	fixture := newConfirmOnBasisFixture(t, true)
+	earlier := billValue(t, domain.NewCustomerChargeID, "charge-1")
+	fixture.finals.confirmed = []domain.CustomerChargeID{earlier}
+	if err := fixture.handler.OnParcelWithoutFinal(t.Context(), confirmCommand(t).TenantID,
+		billValue(t, domain.NewParcelReference, "SYN-PARCEL-1")); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixture.bases.recorded) != 1 || !strings.HasSuffix(fixture.bases.recorded[0], "|收回") ||
+		len(fixture.finals.settled) != 1 || fixture.confirm.store.saves != 0 {
+		t.Fatalf("依据 = %v 重结 = %v 确认 = %d", fixture.bases.recorded, fixture.finals.settled, fixture.confirm.store.saves)
+	}
+	fixture.finals.err = errors.New("synthetic down")
+	if err := fixture.handler.OnParcelWithoutFinal(t.Context(), confirmCommand(t).TenantID,
+		billValue(t, domain.NewParcelReference, "SYN-PARCEL-1")); err == nil {
+		t.Fatal("读写不动没有交回错误，冲回会丢")
 	}
 }

@@ -18,10 +18,10 @@ function payloadOf(built: GuidedBuildResult): Record<string, unknown> {
 }
 
 describe('结算参数册表', () => {
-  it('二十本册各在一组，册名不重', () => {
+  it('二十一本册各在一组，册名不重', () => {
     const ids = parameterRegisters.map((register) => register.id);
-    assert.equal(ids.length, 20);
-    assert.equal(new Set(ids).size, 20);
+    assert.equal(ids.length, 21);
+    assert.equal(new Set(ids).size, 21);
     const grouped = (['accounts', 'billing', 'confirmation', 'payable-audit', 'operating'] as const).flatMap((group) =>
       registersOfGroup(group).map((register) => register.id),
     );
@@ -36,6 +36,15 @@ describe('结算参数册表', () => {
         else assert.equal(values[field.path], '', `${register.id}.${field.path}`);
       }
     }
+  });
+
+  it('未签收收费比例：零是不收，与没填不是一回事', () => {
+    const register = registerOf('final-outcome-charge-rate');
+    const filled = { feeItem: 'SYN-FEE-FREIGHT', outcome: 'PARCEL_LOST', rateBps: '0', basis: 'SYN-CLAUSE-08' };
+    assert.deepEqual(payloadOf(buildGuidedPayload(register.form, filled)), { ...filled, rateBps: 0 });
+    assert.equal(buildGuidedPayload(register.form, { ...filled, rateBps: '' }).ok, false);
+    assert.equal(parameterCellText('rate_bps', '0'), '不收');
+    assert.equal(parameterCellText('rate_bps', '5000'), '50%');
   });
 
   it('计费时点的载荷与受控批量口同形', () => {

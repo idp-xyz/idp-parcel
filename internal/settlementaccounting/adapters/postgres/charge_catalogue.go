@@ -111,7 +111,8 @@ const (
 		           FROM settlement_accounting.charge_confirmation_basis AS b
 		          WHERE b.tenant_id = c.tenant_id
 		            AND b.charge_id = c.charge_id
-		            AND b.fee_item = c.fee_item),
+		            AND b.fee_item = c.fee_item
+		            AND b.withdrawn_at IS NULL),
 		        (SELECT superseded_by_charge_id
 		           FROM settlement_accounting.customer_charge_supersession
 		          WHERE tenant_id = c.tenant_id AND charge_id = c.charge_id),

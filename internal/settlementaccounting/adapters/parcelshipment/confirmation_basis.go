@@ -27,27 +27,27 @@ type CurrentFinalOutcomeSource interface {
 	) (psports.FinalOutcomeRecord, bool, error)
 }
 
-// EffectiveDeliveryFinalAdapter 实现 saports.EffectiveDeliveryFinalView：费用在终局之后才形成时，形成那一笔经它回读 PS
-// 当前终局（ADR-0336 决定二）。只认已终局的「有效交付」，理由同 RequestOnFinalOutcomeAdapter。
-type EffectiveDeliveryFinalAdapter struct {
+// ParcelFinalAdapter 实现 saports.ParcelFinalView：按包裹取回 PS 当前终局，译成确认依据。终局信封那一头与费用形成那一头读的是同一份，
+// 所以两头先后到、信封晚到或重投，费用跟的都是此刻的终局。
+type ParcelFinalAdapter struct {
 	finals CurrentFinalOutcomeSource
 }
 
-var _ saports.EffectiveDeliveryFinalView = (*EffectiveDeliveryFinalAdapter)(nil)
+var _ saports.ParcelFinalView = (*ParcelFinalAdapter)(nil)
 
-func NewEffectiveDeliveryFinalAdapter(finals CurrentFinalOutcomeSource) (*EffectiveDeliveryFinalAdapter, error) {
+func NewParcelFinalAdapter(finals CurrentFinalOutcomeSource) (*ParcelFinalAdapter, error) {
 	if finals == nil {
 		return nil, fmt.Errorf("settlement accounting parcelshipment adapter: current final outcome source is nil")
 	}
-	return &EffectiveDeliveryFinalAdapter{finals: finals}, nil
+	return &ParcelFinalAdapter{finals: finals}, nil
 }
 
-func (adapter *EffectiveDeliveryFinalAdapter) FindEffectiveDeliveryFinal(
+func (adapter *ParcelFinalAdapter) FindParcelFinal(
 	ctx context.Context,
 	tenant sadomain.TenantID,
 	parcel sadomain.ParcelReference,
-) (sadomain.ConfirmationBasisReference, bool, error) {
-	none := sadomain.ConfirmationBasisReference{}
+) (sadomain.FinalOutcomeBasis, bool, error) {
+	none := sadomain.FinalOutcomeBasis{}
 	psTenant, err := psdomain.NewTenantID(tenant.String())
 	if err != nil {
 		return none, false, fmt.Errorf("%w: tenant: %v", ErrUntranslatableAnswer, err)
@@ -60,10 +60,10 @@ func (adapter *EffectiveDeliveryFinalAdapter) FindEffectiveDeliveryFinal(
 	if err != nil {
 		return none, false, err
 	}
-	if !found || !record.Finalized || record.Key.Kind != psdomain.EffectiveDeliveryOutcome {
+	if !found || !record.Finalized || record.Key.Kind.IsLabelService() {
 		return none, false, nil
 	}
-	basis, err := effectiveDeliveryBasisOf(record.Key)
+	basis, err := finalBasisOf(record.Key)
 	if err != nil {
 		return none, false, err
 	}
@@ -76,15 +76,23 @@ type ChargeConfirmer interface {
 		ctx context.Context,
 		tenant sadomain.TenantID,
 		parcel sadomain.ParcelReference,
-		basis saapplication.ConfirmationBasis,
+		basis sadomain.FinalOutcomeBasis,
 	) (saapplication.ConfirmOnBasisResult, error)
+	OnParcelWithoutFinal(ctx context.Context, tenant sadomain.TenantID, parcel sadomain.ParcelReference) error
 }
 
-// ConfirmOnFinalOutcomeAdapter 是终局信封那一路的真实处理方（sainbox.NewConfirmationBasisOnFinalOutcomeConsumer 装出的消费门）：按信封四维
-// 回读终局记录，已终局的有效交付给这件包裹已形成的客户费用记确认依据并按时点确认。费用还没形成的什么都不记，那一拍由
-// 形成那一笔补上。
+// ParcelFinalSource 是终局信封那一路要的两种读法：按键认这封信说的那一份，按包裹取此刻的终局。
+type ParcelFinalSource interface {
+	FinalOutcomeSource
+	CurrentFinalOutcomeSource
+}
+
+// ConfirmOnFinalOutcomeAdapter 是终局信封那一路的真实处理方（sainbox.NewConfirmationBasisOnFinalOutcomeConsumer 装出的消费门）：信封说哪件包裹的终局
+// 变了，费用照这件包裹此刻的终局办——有终局的换上那份依据并按时点确认，没有的（签收撤销了）收回依据、已确认的冲回。费用还没形成的
+// 什么都不记，那一拍由形成那一笔补上。
 type ConfirmOnFinalOutcomeAdapter struct {
 	finals    FinalOutcomeSource
+	current   *ParcelFinalAdapter
 	confirmer ChargeConfirmer
 	direct    FinalOutcomeOperatingNotifier
 }
@@ -103,14 +111,18 @@ func (adapter *ConfirmOnFinalOutcomeAdapter) WithDirectOperating(direct FinalOut
 
 var _ sainbox.FormedFinalOutcomeHandler = (*ConfirmOnFinalOutcomeAdapter)(nil)
 
-func NewConfirmOnFinalOutcomeAdapter(finals FinalOutcomeSource, confirmer ChargeConfirmer) (*ConfirmOnFinalOutcomeAdapter, error) {
+func NewConfirmOnFinalOutcomeAdapter(finals ParcelFinalSource, confirmer ChargeConfirmer) (*ConfirmOnFinalOutcomeAdapter, error) {
 	if finals == nil {
 		return nil, fmt.Errorf("settlement accounting parcelshipment adapter: final outcome source is nil")
 	}
 	if confirmer == nil {
 		return nil, fmt.Errorf("settlement accounting parcelshipment adapter: charge confirmer is nil")
 	}
-	return &ConfirmOnFinalOutcomeAdapter{finals: finals, confirmer: confirmer}, nil
+	current, err := NewParcelFinalAdapter(finals)
+	if err != nil {
+		return nil, err
+	}
+	return &ConfirmOnFinalOutcomeAdapter{finals: finals, current: current, confirmer: confirmer}, nil
 }
 
 func (adapter *ConfirmOnFinalOutcomeAdapter) HandleFormedFinalOutcome(
@@ -136,41 +148,56 @@ func (adapter *ConfirmOnFinalOutcomeAdapter) HandleFormedFinalOutcome(
 	if !record.Finalized {
 		return nil
 	}
-	if record.Key.Kind == psdomain.EffectiveDeliveryOutcome {
-		if err := adapter.confirmOnEffectiveDelivery(ctx, key); err != nil {
-			return err
-		}
+	return adapter.followCurrentFinal(ctx, key.TenantID, key.Parcel)
+}
+
+// HandleRevokedFinalOutcome 接终局失效那一封。失效的是哪一份不用问：照此刻的终局办，失效之后又重新签收了的按新的那份。
+func (adapter *ConfirmOnFinalOutcomeAdapter) HandleRevokedFinalOutcome(
+	ctx context.Context,
+	revoked sainbox.FormedFinalOutcome,
+) error {
+	key, err := finalAdoptionKeyOf(revoked)
+	if err != nil {
+		return err
 	}
-	if adapter.direct == nil {
-		return nil
-	}
-	tenant, err := sadomain.NewTenantID(key.TenantID.String())
+	return adapter.followCurrentFinal(ctx, key.TenantID, key.Parcel)
+}
+
+func (adapter *ConfirmOnFinalOutcomeAdapter) followCurrentFinal(
+	ctx context.Context,
+	psTenant psdomain.TenantID,
+	psParcel psdomain.DeclaredParcelID,
+) error {
+	tenant, err := sadomain.NewTenantID(psTenant.String())
 	if err != nil {
 		return fmt.Errorf("%w: tenant: %v", ErrUntranslatableAnswer, err)
 	}
-	parcel, err := sadomain.NewParcelReference(key.Parcel.String())
+	parcel, err := sadomain.NewParcelReference(psParcel.String())
 	if err != nil {
 		return fmt.Errorf("%w: parcel: %v", ErrUntranslatableAnswer, err)
+	}
+	basis, found, err := adapter.current.FindParcelFinal(ctx, tenant, parcel)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrFinalOutcomeNotVisible, err)
+	}
+	if found {
+		err = adapter.confirm(ctx, tenant, parcel, basis)
+	} else {
+		err = adapter.confirmer.OnParcelWithoutFinal(ctx, tenant, parcel)
+	}
+	if err != nil || adapter.direct == nil {
+		return err
 	}
 	return adapter.direct.AfterParcel(ctx, tenant, parcel)
 }
 
-func (adapter *ConfirmOnFinalOutcomeAdapter) confirmOnEffectiveDelivery(ctx context.Context, key psports.FinalAdoptionKey) error {
-	basis, err := effectiveDeliveryBasisOf(key)
-	if err != nil {
-		return err
-	}
-	tenant, err := sadomain.NewTenantID(key.TenantID.String())
-	if err != nil {
-		return fmt.Errorf("%w: tenant: %v", ErrUntranslatableAnswer, err)
-	}
-	parcel, err := sadomain.NewParcelReference(key.Parcel.String())
-	if err != nil {
-		return fmt.Errorf("%w: parcel: %v", ErrUntranslatableAnswer, err)
-	}
-	result, err := adapter.confirmer.OnParcel(ctx, tenant, parcel, saapplication.ConfirmationBasis{
-		Kind: sadomain.EffectiveDeliveryFinalizedBasis(), Reference: basis,
-	})
+func (adapter *ConfirmOnFinalOutcomeAdapter) confirm(
+	ctx context.Context,
+	tenant sadomain.TenantID,
+	parcel sadomain.ParcelReference,
+	basis sadomain.FinalOutcomeBasis,
+) error {
+	result, err := adapter.confirmer.OnParcel(ctx, tenant, parcel, basis)
 	if err != nil {
 		return err
 	}
@@ -184,13 +211,20 @@ func (adapter *ConfirmOnFinalOutcomeAdapter) confirmOnEffectiveDelivery(ctx cont
 	return nil
 }
 
-// effectiveDeliveryBasisOf 把终局采用键译成确认依据引用。写法与 SELL 请求的来源事实引用同形（parcelMomentCommand），
-// 两处指的都是同一份终局采用。
-func effectiveDeliveryBasisOf(key psports.FinalAdoptionKey) (sadomain.ConfirmationBasisReference, error) {
-	basis, err := sadomain.NewConfirmationBasisReference(
+// finalBasisOf 把终局采用键译成确认依据。引用的写法与 SELL 请求的来源事实引用同形（parcelMomentCommand），两处指的都是同一份终局采用。
+func finalBasisOf(key psports.FinalAdoptionKey) (sadomain.FinalOutcomeBasis, error) {
+	none := sadomain.FinalOutcomeBasis{}
+	kind := sadomain.EffectiveDeliveryFinalizedBasis()
+	if key.Kind != psdomain.EffectiveDeliveryOutcome {
+		var err error
+		if kind, err = sadomain.UndeliveredFinalBasis(key.Kind.String()); err != nil {
+			return none, fmt.Errorf("%w: confirmation basis: %v", ErrUntranslatableAnswer, err)
+		}
+	}
+	reference, err := sadomain.NewConfirmationBasisReference(
 		"final-outcome/" + key.Parcel.String() + "/" + key.Kind.String() + "/" + key.Version.String())
 	if err != nil {
-		return sadomain.ConfirmationBasisReference{}, fmt.Errorf("%w: confirmation basis: %v", ErrUntranslatableAnswer, err)
+		return none, fmt.Errorf("%w: confirmation basis: %v", ErrUntranslatableAnswer, err)
 	}
-	return basis, nil
+	return sadomain.FinalOutcomeBasis{Kind: kind, Reference: reference}, nil
 }

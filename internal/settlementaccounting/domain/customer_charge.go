@@ -376,8 +376,8 @@ func (charge CustomerCharge) Confirm(
 	return confirmed, nil
 }
 
-// AdjustmentKind 是普通客户费用调整的封闭二值（UC-SA-002 硬句：本用例只对普通费用
-// 形成计价纠错或商业让利调整；赔付、索赔退款、追偿与供应商贷项各归其唯一创建用例，
+// AdjustmentKind 是普通客户费用调整的封闭集合（UC-SA-002 硬句：本用例只对普通费用
+// 形成计价纠错、商业让利与按终局计收三种调整，末一种只由系统按登记的比例记；赔付、索赔退款、追偿与供应商贷项各归其唯一创建用例，
 // 在这里没有格——AT-SA-056 的「拒绝无语义调整」靠这个封闭集合落地）。
 type AdjustmentKind uint8
 
@@ -385,10 +385,12 @@ const (
 	AdjustmentKindInvalid AdjustmentKind = iota
 	PricingCorrection
 	CommercialConcession
+	// FinalOutcomeRateAdjustment 把已确认费用调到它当前终局该收的那几成：退运、终止、丢失按租户登的比例，签收撤销退到零。
+	FinalOutcomeRateAdjustment
 )
 
 func (kind AdjustmentKind) valid() bool {
-	return kind == PricingCorrection || kind == CommercialConcession
+	return kind == PricingCorrection || kind == CommercialConcession || kind == FinalOutcomeRateAdjustment
 }
 
 func (kind AdjustmentKind) String() string {
@@ -397,6 +399,8 @@ func (kind AdjustmentKind) String() string {
 		return "PRICING_CORRECTION"
 	case CommercialConcession:
 		return "COMMERCIAL_CONCESSION"
+	case FinalOutcomeRateAdjustment:
+		return "FINAL_OUTCOME_RATE"
 	default:
 		return ""
 	}
@@ -464,6 +468,7 @@ type ChargeAdjustmentSpec struct {
 	Direction          AdjustmentDirection
 	Evaluation         SellEvaluationReference
 	Authorization      CommercialAuthorizationReference
+	FinalOutcome       FinalOutcomeStanding
 	OriginalCurrency   CurrencyCode
 	OriginalMinor      int64
 	SettlementCurrency CurrencyCode
@@ -483,6 +488,7 @@ type ChargeAdjustment struct {
 	direction          AdjustmentDirection
 	evaluation         SellEvaluationReference
 	authorization      CommercialAuthorizationReference
+	finalOutcome       FinalOutcomeStanding
 	originalCurrency   CurrencyCode
 	originalMinor      int64
 	settlementCurrency CurrencyCode
@@ -491,7 +497,7 @@ type ChargeAdjustment struct {
 	formedAt           time.Time
 }
 
-// FormChargeAdjustment 形成一笔调整。种类封闭二值、方向必备——「人工提交『冲销』
+// FormChargeAdjustment 形成一笔调整。种类封闭、方向必备——「人工提交『冲销』
 // 但未说明语义」在种类这一格就被拒（AT-SA-056）。依据按种类各占一格且有此无彼：
 // 纠错必挂新评价、让利必挂商业授权，填错格与两格齐填同样拒收。跨币种必备换算依据、
 // 同币种两额必须相等，两道门与 FormCustomerCharge 一字不差。
@@ -509,11 +515,15 @@ func FormChargeAdjustment(spec ChargeAdjustmentSpec) (ChargeAdjustment, error) {
 	}
 	switch spec.Kind {
 	case PricingCorrection:
-		if !spec.Evaluation.valid() || spec.Authorization.valid() {
+		if !spec.Evaluation.valid() || spec.Authorization.valid() || spec.FinalOutcome.Basis.valid() {
 			return ChargeAdjustment{}, ErrInvalidAdjustment
 		}
 	case CommercialConcession:
-		if !spec.Authorization.valid() || spec.Evaluation.valid() {
+		if !spec.Authorization.valid() || spec.Evaluation.valid() || spec.FinalOutcome.Basis.valid() {
+			return ChargeAdjustment{}, ErrInvalidAdjustment
+		}
+	case FinalOutcomeRateAdjustment:
+		if !spec.FinalOutcome.Basis.valid() || spec.FinalOutcome.RateBps < 0 || spec.Evaluation.valid() || spec.Authorization.valid() {
 			return ChargeAdjustment{}, ErrInvalidAdjustment
 		}
 	}
@@ -532,6 +542,7 @@ func FormChargeAdjustment(spec ChargeAdjustmentSpec) (ChargeAdjustment, error) {
 		direction:          spec.Direction,
 		evaluation:         spec.Evaluation,
 		authorization:      spec.Authorization,
+		finalOutcome:       spec.FinalOutcome,
 		originalCurrency:   spec.OriginalCurrency,
 		originalMinor:      spec.OriginalMinor,
 		settlementCurrency: spec.SettlementCurrency,
@@ -565,6 +576,11 @@ func (adjustment ChargeAdjustment) Evaluation() (SellEvaluationReference, bool) 
 // Authorization 只在商业让利类上给出。
 func (adjustment ChargeAdjustment) Authorization() (CommercialAuthorizationReference, bool) {
 	return adjustment.authorization, adjustment.kind == CommercialConcession
+}
+
+// FinalOutcome 只在按终局计收类上给出：据哪份终局、按几成。
+func (adjustment ChargeAdjustment) FinalOutcome() (FinalOutcomeStanding, bool) {
+	return adjustment.finalOutcome, adjustment.kind == FinalOutcomeRateAdjustment
 }
 
 func (adjustment ChargeAdjustment) OriginalAmount() (CurrencyCode, int64) {

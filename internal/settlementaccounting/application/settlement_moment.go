@@ -125,6 +125,38 @@ func (handler *RegisterChargeConfirmationConditionHandler) RegisterChargeConfirm
 	return handler.conditions.SaveConfirmationCondition(ctx, tenant, feeItem, kind, handler.clock.Now())
 }
 
+// RegisterFinalOutcomeChargeRateHandler 登一版「没有签收的终局按几成收」。收几成是租户取值，本口不预选；改比例只管之后到的终局。
+type RegisterFinalOutcomeChargeRateHandler struct {
+	rates     ports.FinalOutcomeChargeRateRegister
+	catalogue ports.FeeItemCatalogue
+	clock     ports.Clock
+}
+
+func NewRegisterFinalOutcomeChargeRateHandler(
+	rates ports.FinalOutcomeChargeRateRegister,
+	catalogue ports.FeeItemCatalogue,
+	clock ports.Clock,
+) (*RegisterFinalOutcomeChargeRateHandler, error) {
+	if rates == nil || catalogue == nil || clock == nil {
+		return nil, fmt.Errorf("%w: final outcome charge rate register", ErrNilDependency)
+	}
+	return &RegisterFinalOutcomeChargeRateHandler{rates: rates, catalogue: catalogue, clock: clock}, nil
+}
+
+func (handler *RegisterFinalOutcomeChargeRateHandler) RegisterFinalOutcomeChargeRate(
+	ctx context.Context,
+	tenant domain.TenantID,
+	rate domain.FinalOutcomeChargeRate,
+) (ports.CatalogueRegistrationEffect, error) {
+	if tenant.String() == "" {
+		return 0, fmt.Errorf("%w: final outcome charge rate", domain.ErrBlankValue)
+	}
+	if err := requireCatalogued(ctx, handler.catalogue, tenant, rate.FeeItem()); err != nil {
+		return 0, err
+	}
+	return handler.rates.SaveFinalOutcomeChargeRate(ctx, tenant, rate, handler.clock.Now())
+}
+
 // RegisterStatementCycleHandler 登一户的对账周期（ADR-0339 决定三）。切法与截止日是租户取值，本口不预选；落库时刻不是载荷的一格。
 type RegisterStatementCycleHandler struct {
 	cycles ports.StatementCycleRegister

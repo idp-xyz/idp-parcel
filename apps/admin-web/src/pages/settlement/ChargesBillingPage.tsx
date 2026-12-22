@@ -88,6 +88,17 @@ function customerCell(row: CustomerChargeRecord, names: PartyNames) {
   return <TwoLine primary={ref.primary} secondary={ref.secondary} />;
 }
 
+/** 要等签收、包裹却没签收就结束了的预估费用：指明去哪补。比例登没登这一页不知道，所以两步都说。 */
+function undeliveredGapText(row: CustomerChargeRecord): string | undefined {
+  if (row.stage !== 'ESTIMATED' || row.requiredBasisKind !== 'EFFECTIVE_DELIVERY_FINALIZED') return undefined;
+  const ended = row.confirmationBases.find((basis) => undeliveredEndings.has(basis.basisKind));
+  return ended
+    ? `包裹没有签收，已按「${labelFor(ended.basisKind)}」结束：在结算参数「未签收收费比例」登了这个费用项目的比例之后，点「确认」`
+    : undefined;
+}
+
+const undeliveredEndings = new Set(['RETURN_COMPLETED', 'SERVICE_TERMINATED', 'PARCEL_LOST', 'REGULATORY_DISPOSITION_EXECUTED']);
+
 /** 技术详情里的行：标识、依据、评价、账户、合同、范围一类排查与对账才要的字。 */
 function customerChargeTechnicalRows(row: CustomerChargeRecord) {
   return technicalRows([
@@ -97,6 +108,7 @@ function customerChargeTechnicalRows(row: CustomerChargeRecord) {
     { label: '来源事实', value: row.sourceFact },
     { label: '确认依据', value: row.confirmationBasis },
     { label: '要求依据', value: row.requiredBasisKind ? labelFor(row.requiredBasisKind) : '未配置确认条件' },
+    { label: '还差什么', value: undeliveredGapText(row) },
     {
       label: '已到依据',
       value: row.confirmationBases

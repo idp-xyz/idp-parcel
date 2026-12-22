@@ -79,7 +79,7 @@ func TestTheConfirmationOnBasisInTheProductionAssemblyWaitsForTheChargeRowLock(t
 		outcome saapplication.ConfirmOnBasisOutcome
 		err     error
 	}
-	basis := saapplication.ConfirmationBasis{
+	basis := sadomain.FinalOutcomeBasis{
 		Kind:      sadomain.EffectiveDeliveryFinalizedBasis(),
 		Reference: saValue(t, sadomain.NewConfirmationBasisReference, "final-outcome/SYN-PARCEL-01/EFFECTIVE_DELIVERY/SYN-OUTCOME-V1"),
 	}

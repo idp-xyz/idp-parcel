@@ -2770,22 +2770,10 @@ func formEstimatedCustomerChargeOnSellEvaluationConsumer(
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: reweigh adjustment adoptions: %w", err)
 	}
-	adjustments, err := sapostgres.NewChargeAdjustments(db)
-	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: charge adjustments: %w", err)
-	}
-	postings, err := sapostgres.NewCustomerReceiptPostings(db)
-	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: customer receipt postings for reweigh: %w", err)
-	}
-	reweighRaised, err := operationalPositionRaisedHandoff(db)
+	reweigh, err := chargeAdjustmentHandler(db, clock)
 	if err != nil {
 		return nil, err
 	}
-	reweigh := saapplication.NewRecordChargeAdjustmentHandler(saapplication.RecordChargeAdjustmentDeps{
-		Charges: charges, Adjustments: adjustments, Clock: clock, Balances: postings, Books: postings,
-		PositionRaised: reweighRaised,
-	})
 	parcelLocks, err := sapostgres.NewParcelConfirmationLocks(db)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: parcel confirmation locks for formation: %w", err)

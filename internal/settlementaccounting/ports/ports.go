@@ -580,6 +580,43 @@ type ConfirmationBasisRecorder interface {
 	) (CatalogueRegistrationEffect, error)
 }
 
+// FinalOutcomeBasisRegister 让一笔费用上的终局依据跟着包裹的当前终局走：换上 current 那一份，别的终局依据一律收回；current 为空即
+// 终局失效、全部收回。收回的行留着。
+type FinalOutcomeBasisRegister interface {
+	ReplaceFinalOutcomeBasis(
+		ctx context.Context,
+		tenant domain.TenantID,
+		charge domain.CustomerChargeID,
+		feeItem domain.FeeItemReference,
+		current *domain.FinalOutcomeBasis,
+		at time.Time,
+	) error
+}
+
+// FinalOutcomeStandingView 答一笔费用此刻按哪份终局、按几成收：签收全额，没有签收的终局按租户登的比例，失效了是零。没到过终局，或
+// 那种终局的比例还没登，答 false。比例取终局依据记下那一刻在用的一版；当时还没登的取头一版——之后再改不动已经结过的费用。
+type FinalOutcomeStandingView interface {
+	LoadFinalOutcomeStanding(
+		ctx context.Context,
+		tenant domain.TenantID,
+		charge domain.CustomerChargeID,
+		feeItem domain.FeeItemReference,
+	) (domain.FinalOutcomeStanding, bool, error)
+}
+
+// FinalOutcomeChargeRateRegister 登一版计收比例。与在用的一版相同即重放，不同追加一版。
+type FinalOutcomeChargeRateRegister interface {
+	SaveFinalOutcomeChargeRate(
+		ctx context.Context, tenant domain.TenantID, rate domain.FinalOutcomeChargeRate, at time.Time,
+	) (CatalogueRegistrationEffect, error)
+}
+
+// ParcelConfirmedCharges 列一件包裹名下已确认、没被替代的客户费用，不论出自哪一代请求。终局失效要冲回的是它们；最新一代请求可能还停着，
+// 只看它会漏。
+type ParcelConfirmedCharges interface {
+	ListConfirmedChargesOfParcel(ctx context.Context, tenant domain.TenantID, parcel domain.ParcelReference) ([]domain.CustomerChargeID, error)
+}
+
 // ParcelConfirmationSerializer 让同一件包裹上「记确认依据」的两头排队：终局到达那一头读费用之前、费用形成那一头读终局之前
 // 都先取它，锁到各自事务结束（ADR-0336 决定二）。费用形成那一头读代次链之前也先取它：同一件包裹各代的形成排成一列，
 // 后到的一代读到的是先到那一代提交之后的链。
@@ -587,14 +624,14 @@ type ParcelConfirmationSerializer interface {
 	SerializeParcelConfirmation(ctx context.Context, tenant domain.TenantID, parcel domain.ParcelReference) error
 }
 
-// EffectiveDeliveryFinalView 问一件包裹此刻有没有已终局的「有效交付」。有就交回指得回那一份终局采用的依据引用；终局
-// 不是有效交付、未终局或没有终局都答 false。
-type EffectiveDeliveryFinalView interface {
-	FindEffectiveDeliveryFinal(
+// ParcelFinalView 问一件包裹此刻的终局，译成确认依据。没有终局、终局已失效，或是面单渠道服务那两种（没有「货没送到」这回事）
+// 都答 false。
+type ParcelFinalView interface {
+	FindParcelFinal(
 		ctx context.Context,
 		tenant domain.TenantID,
 		parcel domain.ParcelReference,
-	) (domain.ConfirmationBasisReference, bool, error)
+	) (domain.FinalOutcomeBasis, bool, error)
 }
 
 // ConfirmationConditionView 取该费用类型的确认条件核对结果。found=false 表示确认

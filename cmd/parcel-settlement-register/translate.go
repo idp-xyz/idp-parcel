@@ -40,6 +40,7 @@ const (
 	commandSellEvaluationTrigger       = "sell-evaluation-trigger"
 	commandSettlementMoment            = "settlement-moment"
 	commandChargeConfirmationCondition = "charge-confirmation-condition"
+	commandFinalOutcomeChargeRate      = "final-outcome-charge-rate"
 	commandStatementCycle              = "statement-cycle"
 	commandPreAcceptanceEstimate       = "pre-acceptance-estimate-adoption"
 	commandSellBillingMomentAdoption   = "sell-billing-moment-adoption"
@@ -85,6 +86,7 @@ var allCommands = []string{
 	commandEvaluationResume,
 	commandExpectedCostSupplier,
 	commandReweighAdjustmentAdoption,
+	commandFinalOutcomeChargeRate,
 	commandOperatingBasisAdoption,
 	commandOperatingConversion,
 	commandAllocationFeeItemRule,
@@ -414,6 +416,19 @@ func commandFor(command string, raw []byte) (dispatchFunc, error) {
 				return "", 0, err
 			}
 			message, code := catalogueAnswer(commandChargeConfirmationCondition, effect, feeItem.String())
+			return message, code, nil
+		}, nil
+	case commandFinalOutcomeChargeRate:
+		tenant, rate, err := registrationjson.FinalOutcomeChargeRateFromJSON(raw)
+		if err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context, registrar registrar) (string, int, error) {
+			effect, err := registrar.finalRates.RegisterFinalOutcomeChargeRate(ctx, tenant, rate)
+			if err != nil {
+				return "", 0, err
+			}
+			message, code := catalogueAnswer(commandFinalOutcomeChargeRate, effect, rate.FeeItem().String()+"/"+rate.Outcome().String())
 			return message, code, nil
 		}, nil
 	case commandStatementCycle:

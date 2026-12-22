@@ -150,6 +150,8 @@ type RecordChargeAdjustmentDeps struct {
 	Books    ports.CustomerReceiptBooks
 	// PositionRaised 理由同 MapExternalFundsDeps 那一格：往下调的调整让可用余额变多时同事务交信。可空。
 	PositionRaised ports.OperationalPositionRaisedHandoff
+	// FinalOutcomes 答这笔费用此刻按哪份终局、按几成收。生产装配必给：计价纠错落下之后要把按终局计收的差额一并重算。
+	FinalOutcomes ports.FinalOutcomeStandingView
 }
 
 type RecordChargeAdjustmentHandler struct {
@@ -231,7 +233,13 @@ func (handler *RecordChargeAdjustmentHandler) Handle(
 		return handler.registerUndecided(command.AdjustmentID), nil
 	}
 	net := chargeMinor + signedAdjustment(adjustment.Direction(), adjustmentMinor)
+	adjustments := make([]domain.ChargeAdjustment, 0, len(recorded)+1)
 	for _, record := range recorded {
+		adjustments = append(adjustments, record.Adjustment)
+		if adjustment.Kind() == domain.PricingCorrection && record.Adjustment.Kind() == domain.FinalOutcomeRateAdjustment {
+			// 纠错改的是计收基数，按终局计收的那一笔随后照新基数重算，不拿旧的那一笔来拒它。
+			continue
+		}
 		_, minor := record.Adjustment.SettlementAmount()
 		net += signedAdjustment(record.Adjustment.Direction(), minor)
 	}
@@ -255,6 +263,11 @@ func (handler *RecordChargeAdjustmentHandler) Handle(
 		}
 		return replayOrConflict(existing.Adjustment, adjustment), nil
 	}
+	if adjustment.Kind() == domain.PricingCorrection {
+		if _, err := handler.settleFinalOutcome(ctx, command.TenantID, charge, append(adjustments, adjustment)); err != nil {
+			return RecordChargeAdjustmentResult{}, err
+		}
+	}
 	if recompute {
 		// 重算失败（账不平、余额没推进）作错误交回：装配点整笔回滚，调整与余额同生同灭。
 		if _, err := recomputeCustomerScope(ctx, command.TenantID, scope, handler.deps.Balances, handler.deps.Books, handler.deps.Clock,
@@ -267,6 +280,91 @@ func (handler *RecordChargeAdjustmentHandler) Handle(
 		adjustment:    adjustment,
 		hasAdjustment: true,
 	}, nil
+}
+
+// SettleFinalOutcome 把一笔已确认费用调到它当前终局该收的数：读此刻的终局与比例，算差额，有差额才记一笔。没到过终局、比例还没登、
+// 费用还没确认的都不动。由确认编排与终局变动那一路调用，人工登记口没有这一种。返回错误即调用方整笔回滚。
+func (handler *RecordChargeAdjustmentHandler) SettleFinalOutcome(
+	ctx context.Context,
+	tenant domain.TenantID,
+	chargeID domain.CustomerChargeID,
+) error {
+	charge, found, err := handler.deps.Charges.FindByID(ctx, tenant, chargeID)
+	if err != nil {
+		return fmt.Errorf("settle final outcome: %w", err)
+	}
+	if !found || charge.Stage() != domain.ChargeConfirmed {
+		return nil
+	}
+	scope, recompute, err := handler.lockCustomerScope(ctx, tenant, charge)
+	if err != nil {
+		return fmt.Errorf("settle final outcome: %w", err)
+	}
+	recorded, err := handler.deps.Adjustments.ListByCharge(ctx, tenant, chargeID)
+	if err != nil {
+		return fmt.Errorf("settle final outcome: %w", err)
+	}
+	adjustments := make([]domain.ChargeAdjustment, 0, len(recorded))
+	for _, record := range recorded {
+		adjustments = append(adjustments, record.Adjustment)
+	}
+	settled, err := handler.settleFinalOutcome(ctx, tenant, charge, adjustments)
+	if err != nil || !settled || !recompute {
+		return err
+	}
+	if _, err := recomputeCustomerScope(ctx, tenant, scope, handler.deps.Balances, handler.deps.Books, handler.deps.Clock,
+		handler.deps.PositionRaised); err != nil {
+		return fmt.Errorf("settle final outcome: recompute: %w", err)
+	}
+	return nil
+}
+
+// settleFinalOutcome 在调用方已锁住客户作用域时算差额并落一笔，答有没有落。标识由费用与这是第几笔派生。
+func (handler *RecordChargeAdjustmentHandler) settleFinalOutcome(
+	ctx context.Context,
+	tenant domain.TenantID,
+	charge domain.CustomerCharge,
+	adjustments []domain.ChargeAdjustment,
+) (bool, error) {
+	if handler.deps.FinalOutcomes == nil {
+		return false, nil
+	}
+	standing, found, err := handler.deps.FinalOutcomes.LoadFinalOutcomeStanding(ctx, tenant, charge.ID(), charge.FeeItem())
+	if err != nil {
+		return false, fmt.Errorf("settle final outcome: %w", err)
+	}
+	if !found {
+		return false, nil
+	}
+	difference, err := domain.SettleFinalOutcome(charge, adjustments, standing.RateBps)
+	if err != nil || difference == 0 {
+		return false, err
+	}
+	ordinal := 1
+	for _, adjustment := range adjustments {
+		if adjustment.Kind() == domain.FinalOutcomeRateAdjustment {
+			ordinal++
+		}
+	}
+	id, err := domain.NewChargeAdjustmentID("FINAL-" + charge.ID().String() + "-" + strconv.Itoa(ordinal))
+	if err != nil {
+		return false, err
+	}
+	now := handler.deps.Clock.Now()
+	adjustment, err := domain.FormFinalOutcomeAdjustment(id, charge, standing, difference, now.UTC().Truncate(time.Microsecond))
+	if err != nil {
+		return false, fmt.Errorf("settle final outcome: %w", err)
+	}
+	saved, err := handler.deps.Adjustments.Save(ctx, ports.ChargeAdjustmentRecord{
+		Key: ports.ChargeAdjustmentKey{TenantID: tenant, Adjustment: id}, Adjustment: adjustment, RecordedAt: now,
+	})
+	if err != nil {
+		return false, fmt.Errorf("settle final outcome: %w", err)
+	}
+	if saved != ports.ChargeAdjustmentSaved {
+		return false, fmt.Errorf("settle final outcome: adjustment %s was already recorded", id)
+	}
+	return true, nil
 }
 
 // errCustomerScopeLockUnavailable 说明客户作用域的锁没取到。它是依赖读写不动，不是提交有错。
@@ -478,7 +576,7 @@ func (handler *RecordChargeAdjustmentHandler) ReweighFits(
 	return ReweighDifferenceNone, nil
 }
 
-// reweighDifference 锁住客户作用域、读既有调整、算差额，并交回费用连同全部调整的净额。停在半路时交回停在哪一格，
+// reweighDifference 锁住客户作用域、读既有调整、算差额，并交回费用连同全部调整的净额（不含按终局计收：它随纠错重算）。停在半路时交回停在哪一格，
 // 算得出是 ReweighDifferenceOutcomeInvalid。
 func (handler *RecordChargeAdjustmentHandler) reweighDifference(
 	ctx context.Context,
@@ -513,6 +611,9 @@ func (handler *RecordChargeAdjustmentHandler) reweighDifference(
 	adjustments := make([]domain.ChargeAdjustment, 0, len(recorded))
 	for _, record := range recorded {
 		adjustments = append(adjustments, record.Adjustment)
+		if record.Adjustment.Kind() == domain.FinalOutcomeRateAdjustment {
+			continue
+		}
 		_, minor := record.Adjustment.SettlementAmount()
 		net += signedAdjustment(record.Adjustment.Direction(), minor)
 	}

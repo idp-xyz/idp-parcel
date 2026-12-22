@@ -35,7 +35,7 @@ var (
 
 const chargeAdjustmentColumns = `charge_id, kind, direction, evaluation_ref, authorization_ref,
 	        original_currency, original_minor, settlement_currency, settlement_minor,
-	        conversion_ref, formed_at, recorded_at`
+	        conversion_ref, formed_at, recorded_at, final_outcome_ref, final_outcome_rate_bps`
 
 func (repository *ChargeAdjustments) FindByKey(
 	ctx context.Context,
@@ -150,7 +150,7 @@ func (repository *ChargeAdjustments) ListUnbilledForCutoff(
 	rows, err := querier.Query(ctx,
 		`SELECT a.adjustment_id, a.charge_id, a.kind, a.direction, a.evaluation_ref, a.authorization_ref,
 		        a.original_currency, a.original_minor, a.settlement_currency, a.settlement_minor,
-		        a.conversion_ref, a.formed_at, a.recorded_at
+		        a.conversion_ref, a.formed_at, a.recorded_at, a.final_outcome_ref, a.final_outcome_rate_bps
 		   FROM settlement_accounting.charge_adjustment AS a
 		   JOIN settlement_accounting.customer_charge AS c
 		     ON c.tenant_id = a.tenant_id AND c.charge_id = a.charge_id
@@ -222,6 +222,11 @@ func (repository *ChargeAdjustments) Save(
 	evaluation, hasEvaluation := adjustment.Evaluation()
 	authorization, hasAuthorization := adjustment.Authorization()
 	conversion, hasConversion := adjustment.Conversion()
+	finalOutcome, hasFinalOutcome := adjustment.FinalOutcome()
+	var finalRate *int
+	if hasFinalOutcome {
+		finalRate = &finalOutcome.RateBps
+	}
 	originalCurrency, originalMinor := adjustment.OriginalAmount()
 	settlementCurrency, settlementMinor := adjustment.SettlementAmount()
 
@@ -229,8 +234,9 @@ func (repository *ChargeAdjustments) Save(
 		`INSERT INTO settlement_accounting.charge_adjustment
 			(tenant_id, adjustment_id, charge_id, kind, direction,
 			 evaluation_ref, authorization_ref, original_currency, original_minor,
-			 settlement_currency, settlement_minor, conversion_ref, formed_at, recorded_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+			 settlement_currency, settlement_minor, conversion_ref, formed_at, recorded_at,
+			 final_outcome_ref, final_outcome_rate_bps)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 		 ON CONFLICT DO NOTHING`,
 		record.Key.TenantID.String(),
 		record.Key.Adjustment.String(),
@@ -246,6 +252,8 @@ func (repository *ChargeAdjustments) Save(
 		optionalRef(conversion, hasConversion),
 		adjustment.FormedAt().UTC(),
 		record.RecordedAt.UTC(),
+		optionalRef(finalOutcome.Basis, hasFinalOutcome),
+		finalRate,
 	)
 	if err != nil {
 		return ports.ChargeAdjustmentSaveOutcomeInvalid, fmt.Errorf("save charge adjustment: %w", err)
@@ -270,13 +278,15 @@ type adjustmentRow struct {
 	conversion         *string
 	formedAt           time.Time
 	recordedAt         time.Time
+	finalOutcome       *string
+	finalRate          *int
 }
 
 func (row *adjustmentRow) scanTargets() []any {
 	return []any{
 		&row.charge, &row.kindName, &row.directionName, &row.evaluation, &row.authorization,
 		&row.originalCurrency, &row.originalMinor, &row.settlementCurrency, &row.settlementMinor,
-		&row.conversion, &row.formedAt, &row.recordedAt,
+		&row.conversion, &row.formedAt, &row.recordedAt, &row.finalOutcome, &row.finalRate,
 	}
 }
 
@@ -315,6 +325,12 @@ func rebuildChargeAdjustment(
 			return domain.ChargeAdjustment{}, err
 		}
 	}
+	if row.finalOutcome != nil && row.finalRate != nil {
+		spec.FinalOutcome.RateBps = *row.finalRate
+		if spec.FinalOutcome.Basis, err = domain.NewConfirmationBasisReference(*row.finalOutcome); err != nil {
+			return domain.ChargeAdjustment{}, err
+		}
+	}
 	if row.conversion != nil {
 		if spec.Conversion, err = domain.NewConversionStepReference(*row.conversion); err != nil {
 			return domain.ChargeAdjustment{}, err
@@ -337,6 +353,8 @@ func adjustmentKindFrom(raw string) (domain.AdjustmentKind, error) {
 		return domain.PricingCorrection, nil
 	case domain.CommercialConcession.String():
 		return domain.CommercialConcession, nil
+	case domain.FinalOutcomeRateAdjustment.String():
+		return domain.FinalOutcomeRateAdjustment, nil
 	default:
 		return 0, fmt.Errorf("unknown charge adjustment kind %q", raw)
 	}

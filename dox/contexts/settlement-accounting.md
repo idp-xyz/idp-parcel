@@ -47,8 +47,8 @@
 | 轴 | 取值 |
 |---|---|
 | 费用阶段 | `ESTIMATED` `PROVISIONAL` `CONFIRMED` |
-| 收付方向；调整类型 / 方向 | `RECEIVABLE` `PAYABLE`；`PRICING_CORRECTION` `COMMERCIAL_CONCESSION`；`DEBIT` `CREDIT` |
-| 包裹计费时点；确认依据（内置） | `NETWORK_INTAKE_ADOPTED` `EFFECTIVE_DELIVERY_FINALIZED`；`EFFECTIVE_DELIVERY_FINALIZED` |
+| 收付方向；调整类型 / 方向 | `RECEIVABLE` `PAYABLE`；`PRICING_CORRECTION` `COMMERCIAL_CONCESSION` `FINAL_OUTCOME_RATE`；`DEBIT` `CREDIT` |
+| 包裹计费时点；确认依据（内置） | `NETWORK_INTAKE_ADOPTED` `EFFECTIVE_DELIVERY_FINALIZED`；`EFFECTIVE_DELIVERY_FINALIZED`，没签收的终局 `RETURN_COMPLETED` `SERVICE_TERMINATED` `PARCEL_LOST` `REGULATORY_DISPOSITION_EXECUTED` |
 | 归属日形态；对账周期切法 | `SOURCE_OCCURRED` `CHARGE_CONFIRMED`；`DAILY` `WEEKLY` `MONTHLY` |
 | 争议处置 | `ACCEPTED` `PARTIALLY_ACCEPTED` `REJECTED` `PENDING_REVIEW` |
 | 匹配分类 | `MATCHED` `QUANTITY_VARIANCE` `PRICE_VARIANCE` `NO_MATCHING_OCCURRENCE` `DUPLICATE_BILLING` |
@@ -157,7 +157,7 @@
 
 **调整、分摊与经营结果**
 
-- 普通客户费用的调整只有计价纠错与商业让利两类；纠错必须引用新评价，商业让利必须引用有效授权。调整只挂在已确认费用上，结算币种与费用相同，贷项不得把费用连同既有调整让成负数；落下即重算客户作用域的已确认未结。同一调整标识同内容重投交回原来那一笔，内容不同答冲突。调整登记、对账单作废、后到费用纳入、调整纳入是四种分开授予的运营决定，时刻一律由服务端给；作废必带依据、只成立一次；一笔后到费用、一笔调整各只纳入后续账期一次；撤回只对调整纳入成立（已撤回的不算，那笔调整可再纳），后到费用的纳入不撤；已在任一有效对账单上出过账的费用不是后到费用；纳回原账期、原账单已作废都不受理。
+- 普通客户费用的调整只有计价纠错、商业让利与按终局计收三类；纠错必须引用新评价，商业让利必须引用有效授权。按终局计收只由系统记，跟着包裹的当前终局走：签收收全额，签收撤销退到零，没签收的终局按租户登的「费用项目 × 终局种类」比例收，没登就停在`未配置`——要等签收的费用保持预估，已确认的不动。比例打在原费用加计价纠错上，让利不随它缩放、至多收到零；终局换了或纠错落下只补差额；比例取终局到达时在用的一版。计费时点选「有效交付已终局」的账户，没签收就不形成费用。调整只挂在已确认费用上，结算币种与费用相同，贷项不得把费用连同既有调整让成负数；落下即重算客户作用域的已确认未结。同一调整标识同内容重投交回原来那一笔，内容不同答冲突。调整登记、对账单作废、后到费用纳入、调整纳入是四种分开授予的运营决定，时刻一律由服务端给；作废必带依据、只成立一次；一笔后到费用、一笔调整各只纳入后续账期一次；撤回只对调整纳入成立（已撤回的不算，那笔调整可再纳），后到费用的纳入不撤；已在任一有效对账单上出过账的费用不是后到费用；纳回原账期、原账单已作废都不受理。
 - 共享金额按它的本公司费用项目找分摊规则版本（`allocation-fee-item-rule`），那一版的分法另登（`allocation-form`）；任一处没登答未配置，不默认按重、不均摊。按重取各件客户计费评价上的计价重量（单位要一致），按件每件一份，按收入取各件直接记在它上面的客户费用；同摊有一件取不到权重整笔分不出，不当零。已分摊金额与未分摊余额之和等于来源金额；尾差按最大余数分配，余数相同按目标标识升序；没有正权重时整笔未分摊。
 - 经营结果按口径成对采用组成：预估口径用客户预估费用与供应商预期成本，已确认口径用客户运营应收、审核应付与贷项，已结算口径只用核销分配。审核应付与贷项逐笔各按方向计入一次，笔数不限；同一笔不计两次，贷项不独自在场。
 - 直接成本对面单渠道与网络服务的包裹派生预估与已确认两种口径，在预估费用、预期成本形成或纠错、人工登记的预期成本登下或撤下、报关费现况变了、费用确认、审核应付形成、包裹终局之后选料，再调既有的派生与重派生；判据改过之后由运维 `direct-operating-rederive` 点名租户记一份重算请求；随发布改了直接成本判据的版本，在迁移里给每一户存有答案（毛利行或答不出的那一行）的租户记一份整户重算请求。毛利是直接毛利，不含租户自营作业的成本。采用哪一种口径是一户一行的租户取值，两个布尔都要给出且至少采用一种；没登记，读口答未配置、不派生。供应商金额所依的发生项按它发生那一刻展开集运单元（实物认成哪件包裹由节点作业答）；落到不止一件的供应商金额与按票计的客户费用是共享金额，按费用项目登的分摊规则分到各件，组成项留分摊结果、分法与这一件的权重，份额变了分摊换版本。形态读不到、共享金额分不出（没登规则或分法、登为不分摊、缺权重、单元里有认不出的实物）、网络服务包裹还没终局、网络服务包裹走过的某一段（问运输履约的有效参与，经集运单元走的按单元进段那一刻装着哪几件算）没采用运输委托也没声明本公司自营、这一件还没离段，或这一件在采用了委托的段上的运费还没有确定的答复（形成了发生项、协议声明不计费、运营判发生项不成立都是答复；还挂在未形成册上与离段之后还没算到的不是；明确终止离段、离段时本册还不记登记时刻的，系统不会再去算，要等关段）——只看这一件，别的货还在不在段上、段关没关都不看，自营的段离了就算、载有它的某一版有效发生项已发起采购评价却没有当前预期成本，所在申报单元已全部放行而报关费没落定（没写由谁报关，或协议没有在用版本、几版冲突、没声明，又没人工登一笔 `CUSTOMS_FEE`；查验、仓储这类服务费不算报关费），或（已确认口径）有当前预期成本却还没有一笔审核应付，答成本不全，不出毛利。缺一侧答判不出，不把缺的当零；走过的每一段都声明了本公司自营的网络服务包裹没有供应商一侧，毛利就是客户一侧。答不出的那一行带原因，缺的是报关费时点名那个申报单元，经营核算页指去清关单的报关批次；缺的是段时点名那几段与各缺哪一样，经营核算页上段号打得开那一段（指定委托、声明本公司自营与关段都在段上），并说登记下一次交接或签收、关段或不用处理；预期成本还没形成时点名停着的发生项、实际履约的连同它计的段，经营核算页指去结算参数的待处理。币种不同时按本位币换算：本位币与每种外币用哪条汇率参考序列是一户的租户取值（`operating-conversion`，一户一种本位币，同一格登不同内容算冲突），登了之后各笔照它那一刻的在用汇率折成本位币——预估口径取业务发生的时刻，已确认口径取认下的时刻（费用确认、应付审核、贷项开出）——四舍五入到本位币最小单位、逢半远离零，组成项留原币金额与所用汇率序列版本，汇率更正不改已出的毛利。登了换算、费用项目的分摊规则或分法，同笔只记下这一户的重算请求（一户一份，再登一次从头重来），由派发进程按包裹标识分批重算、游标随每一批提交，按发生项找包裹时同样展开集运单元，单元本身不得答案；没走完时读口带上请求时刻与已重算件数，经营核算页提示毛利可能还是旧口径。段的采用、解除、自营声明及其解除、关段成立、参与被明确终止、交接更正，与派发那一拍对一件离了段的货答了运费（形成、不计费或未形成），同笔按段记一份重算请求（一段一行，不拨回整户请求），派发进程在同一拍里先把走过那几段的包裹重算完、再推进整户请求。没登换算的户币种不同答待判断，某种外币没登序列或那一刻没有在用汇率也答待判断，不拿别的时刻的汇率顶。已确认口径把这一件上的审核应付与贷项逐笔相加：基础运费、承运商事后的调整、分段通过的各段各是一笔，落在哪一期账单上不看。按包裹的直接成本结果不占对账单账期，键上的账期是产品词 `DIRECT`，同一包裹同一口径一行。答不出时撤下同一范围同一口径上已有的毛利行。已结算口径不由此触发。读口不重算。
@@ -182,12 +182,12 @@
 | 结算参数登记（登记册配置写） | `/settlement-parameter-registrations`：一次点名一本册（`kind` 取离线口的子命令名；只开在线口的 `ledger-account` 会计科目、`charge-code-ledger-account` 费用代码的科目、`ledger-book` 账套设置三本除外），载荷与离线口同一份、走同一个用例，租户取登录身份；停着的计费的运营续办 `/settlement-evaluation-resumes`，载荷同离线口 `evaluation-resume` |
 | 只读 | `/settlement-parameters`（各参数册登了什么，连同因缺参数停着的计费） `/settlement-fee-items`（费用项目目录上每个编码的最新名称，各页据此显示） `/settlement-charges` `/settlement-statements` `/settlement-disputed-statements` `/settlement-statement-lines` `/settlement-pre-acceptance-estimates` `/settlement-funds-applications` `/settlement-operating-results` `/settlement-supplier-bill-lines` `/settlement-supplier-bill-numbering` `/settlement-audited-payables` `/settlement-supplier-cost-adjustments` `/settlement-claim-compensation`（一项索赔该赔多少，可带货损照它重算） `/settlement-claim-compensations` `/settlement-recovery-amount`（一项追偿该要多少，可带币种与货损照它重算） `/settlement-ledger-books` `/settlement-voucher-preview` `/settlement-voucher-batches` `/settlement-vouchers` `/settlement-voucher-sources` `/settlement-voucher-file`（下载导入文件） |
 
-事件消费（`cmd/parcel-dispatch`）：发生项（运输的、报关的）已形成发起 BUY 评价并处理失效；报关费现况变了重选那一批各件的直接成本；评价已记录形成预估客户费用与供应商预期成本；实测变化为已有销售评价与载有该包裹的收费发生项上的采购评价另起下一代，集运单元上的实测为拉着那只袋子的发生项另起采购评价；评价未形成记停因；参数已登记触发续办；有效交付已终局记确认依据；到点截单；税费付款核对的采用；追偿对方的定论记成认可金额；接受前控制的施加与释放；包裹取消已记录放掉这件的占用份额；旁拍里先重算按段记下的、再按游标分批推进整户的直接成本毛利重算请求。
+事件消费（`cmd/parcel-dispatch`）：发生项（运输的、报关的）已形成发起 BUY 评价并处理失效；报关费现况变了重选那一批各件的直接成本；评价已记录形成预估客户费用与供应商预期成本；实测变化为已有销售评价与载有该包裹的收费发生项上的采购评价另起下一代，集运单元上的实测为拉着那只袋子的发生项另起采购评价；评价未形成记停因；参数已登记触发续办；包裹终局（签收与没签收的）记确认依据并按终局计收，终局失效收回依据、冲回已确认费用；到点截单；税费付款核对的采用；追偿对方的定论记成认可金额；接受前控制的施加与释放；包裹取消已记录放掉这件的占用份额；旁拍里先重算按段记下的、再按游标分批推进整户的直接成本毛利重算请求。
 
 离线口 `cmd/parcel-settlement-register`（数据库网络内手跑，不监听端口），子命令（账户与对账、评价与费用、审核与金额规则三组里，除 `sell-evaluation-trigger` `charge-confirmation-facts` `accounting-connector` `amount-grammar` `periodic-fee` 外都另有在线登记口）：
 
 - 资金：`external-funds-fact` `external-funds-fact-correction` `funds-mapping` `funds-application` `funds-application-reversal`。五个都另有在线口，进同一只编排。账户与对账：`settlement-account` `statement-arrangement` `statement-cycle` `charge-attribution` `settlement-moment`。
-- 评价与费用：`sell-billing-moment-adoption` `shipment-billing-moment-adoption` `pre-acceptance-estimate-adoption` `fee-item`（费用项目目录：编码与名称） `fee-item-mapping` `buy-evaluation-trigger` `sell-evaluation-trigger` `charge-confirmation-facts` `charge-confirmation-condition` `reweigh-adjustment-adoption`（结算账户采用「实测差异自动调整」）。
+- 评价与费用：`sell-billing-moment-adoption` `shipment-billing-moment-adoption` `pre-acceptance-estimate-adoption` `fee-item`（费用项目目录：编码与名称） `fee-item-mapping` `buy-evaluation-trigger` `sell-evaluation-trigger` `charge-confirmation-facts` `charge-confirmation-condition` `final-outcome-charge-rate`（没签收的终局收几成，追加版本） `reweigh-adjustment-adoption`（结算账户采用「实测差异自动调整」）。
 - 审核与金额规则：`supplier-audit-authority` `supplier-payable-account` `audit-escalation-ceiling` `accounting-connector` `amount-grammar`（代垫回收的免赔、比例与限额）`allocation-fee-item-rule`（共享金额的费用项目选哪一版分摊规则）`allocation-form` `periodic-fee` `operating-basis-adoption`（一户采用预估、已确认，或两者；不插默认行）`operating-conversion`（本位币与每种外币的汇率序列）。
 - 运维：`evaluation-resume`（运营续办）`expected-cost-supplier-backfill`（给还没记供应商的预期成本补上）`direct-operating-rederive`（判据改过之后点名租户记一份直接成本毛利的重算请求，派发进程分批重算存量）。
 

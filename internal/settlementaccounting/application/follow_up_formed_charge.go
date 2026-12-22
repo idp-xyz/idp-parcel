@@ -1,5 +1,5 @@
 // follow_up_formed_charge.go 是包裹计费时点那一路预估客户费用形成之后、同一笔里要做的两件事（ADR-0336 决定一、二）：
-// 把七项确认事实登上确认事实册；这件包裹若已终局为有效交付，补记那份确认依据并按时点确认。
+// 把七项确认事实登上确认事实册；这件包裹若已终局，补记那份确认依据并按时点确认。
 package application
 
 import (
@@ -37,7 +37,7 @@ type FormedChargeConfirmationDeps struct {
 	Serializer   ports.ParcelConfirmationSerializer
 	Accounts     ports.SettlementAccountByIDView
 	Facts        ports.ChargeConfirmationFactRegister
-	Finals       ports.EffectiveDeliveryFinalView
+	Finals       ports.ParcelFinalView
 	Confirmation *ConfirmChargeOnBasisHandler
 	Clock        ports.Clock
 }
@@ -87,21 +87,19 @@ func (followUp *FormedChargeConfirmationFollowUp) AfterEstimatedChargeFormed(
 		return fmt.Errorf("%w: %w", ErrConfirmationFollowUpUnavailable, err)
 	}
 
-	basis, finalized, err := followUp.deps.Finals.FindEffectiveDeliveryFinal(ctx, tenant, request.Parcel())
+	basis, finalized, err := followUp.deps.Finals.FindParcelFinal(ctx, tenant, request.Parcel())
 	if err != nil {
-		return fmt.Errorf("%w: effective delivery final: %w", ErrConfirmationFollowUpUnavailable, err)
+		return fmt.Errorf("%w: parcel final: %w", ErrConfirmationFollowUpUnavailable, err)
 	}
 	if !finalized {
 		return nil
 	}
-	result, err := followUp.deps.Confirmation.OnCharge(ctx, tenant, charge, ConfirmationBasis{
-		Kind: domain.EffectiveDeliveryFinalizedBasis(), Reference: basis,
-	})
+	result, err := followUp.deps.Confirmation.OnCharge(ctx, tenant, charge, basis)
 	if err != nil {
 		return err
 	}
 	if result.Retryable() {
-		return fmt.Errorf("%w: confirm on effective delivery final: %s: %w", ErrConfirmationFollowUpUnavailable,
+		return fmt.Errorf("%w: confirm on parcel final: %s: %w", ErrConfirmationFollowUpUnavailable,
 			result.Outcome(), undecidedCauseOf(result))
 	}
 	return nil

@@ -35,6 +35,7 @@ type settlementParameterRegistrar struct {
 	arrangements     *application.RegisterStatementArrangementHandler
 	moments          *application.RegisterSettlementMomentHandler
 	conditions       *application.RegisterChargeConfirmationConditionHandler
+	finalRates       *application.RegisterFinalOutcomeChargeRateHandler
 	cycles           *application.RegisterStatementCycleHandler
 	adoptions        *application.RegisterPreAcceptanceEstimateAdoptionHandler
 	sellMoments      *application.RegisterSellBillingMomentAdoptionHandler
@@ -163,6 +164,10 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 	conditionHandler, err := application.NewRegisterChargeConfirmationConditionHandler(conditionStore, feeItemStore, clock)
 	if err != nil {
 		return fail("确认条件登记", err)
+	}
+	finalRateHandler, err := application.NewRegisterFinalOutcomeChargeRateHandler(conditionStore, feeItemStore, clock)
+	if err != nil {
+		return fail("终局计收比例登记", err)
 	}
 	cycleStore, err := sapostgres.NewStatementCycles(db)
 	if err != nil {
@@ -300,6 +305,7 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 		arrangements:     arrangementHandler,
 		moments:          momentHandler,
 		conditions:       conditionHandler,
+		finalRates:       finalRateHandler,
 		cycles:           cycleHandler,
 		adoptions:        adoptionHandler,
 		sellMoments:      sellMomentHandler,
@@ -623,6 +629,18 @@ func parameterStepFor(kind string, raw []byte) (parameterStep, error) {
 				return settlementhttp.ParameterAnswer{}, err
 			}
 			return catalogueOutcome(effect, feeItem.String())
+		}, nil
+	case "final-outcome-charge-rate":
+		tenant, rate, err := registrationjson.FinalOutcomeChargeRateFromJSON(raw)
+		if err != nil {
+			return nil, rejected(err)
+		}
+		return func(ctx context.Context, r *settlementParameterRegistrar) (settlementhttp.ParameterAnswer, error) {
+			effect, err := r.finalRates.RegisterFinalOutcomeChargeRate(ctx, tenant, rate)
+			if err != nil {
+				return settlementhttp.ParameterAnswer{}, err
+			}
+			return catalogueOutcome(effect, rate.FeeItem().String()+"/"+rate.Outcome().String())
 		}, nil
 	case "statement-cycle":
 		tenant, cycle, err := registrationjson.StatementCycleFromJSON(raw)

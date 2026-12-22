@@ -77,6 +77,10 @@ export const parameterValueLabels: Record<string, string> = {
   CANCELLATION: '取消',
   FAILED_ATTEMPT: '派送未成',
   WAREHOUSE_WORK_OCCURRED: '仓内作业发生',
+  RETURN_COMPLETED: '退件完成',
+  SERVICE_TERMINATED: '服务终止',
+  PARCEL_LOST: '包裹丢失',
+  REGULATORY_DISPOSITION_EXECUTED: '监管处置已执行',
   SOURCE_OCCURRED: '按发生日',
   CHARGE_CONFIRMED: '按确认日',
   CONFIRM: '确认费用',
@@ -279,6 +283,28 @@ export const parameterRegisters: readonly ParameterRegister[] = [
       { field: 'required_basis_kind', label: '要等的事' },
     ],
     form: { fields: [feeItem, select('basisKind', '要等的事', ['EFFECTIVE_DELIVERY_FINALIZED', 'WAREHOUSE_WORK_OCCURRED'])] },
+  },
+  {
+    id: 'final-outcome-charge-rate',
+    label: '未签收收费比例',
+    group: 'confirmation',
+    purpose:
+      '包裹没签收就结束了（退件、终止、丢失、监管处置），这个费用项目按原费用收几成。没登的停着等登记，不会默认收或不收；改比例追加一版，只管之后结束的包裹。',
+    columns: [
+      { field: 'fee_item', label: '费用项目' },
+      { field: 'outcome_kind', label: '怎么结束的' },
+      { field: 'revision', label: '第几版' },
+      { field: 'rate_bps', label: '收几成' },
+      { field: 'basis', label: '依据' },
+    ],
+    form: {
+      fields: [
+        feeItem,
+        select('outcome', '怎么结束的', ['RETURN_COMPLETED', 'SERVICE_TERMINATED', 'PARCEL_LOST', 'REGULATORY_DISPOSITION_EXECUTED']),
+        { path: 'rateBps', label: '收费比例（万分比）', kind: 'integer', required: true, allowZero: true, hint: '0 是不收，10000 是全收，15000 是另加五成' },
+        text('basis', '依据', { hint: '合同条款或价目说明的编号' }),
+      ],
+    },
   },
   {
     id: 'charge-attribution',
@@ -512,6 +538,7 @@ export function parameterCellText(field: string, value: string | undefined, row:
   if (field === 'ceiling_minor') return formatMoney(value, row.currency ?? '');
   if (field === 'closing_weekday') return weekdayWords[Number(value)] ?? value;
   if (field === 'closing_month_day') return value === '0' ? '月末' : `${value} 号`;
+  if (field === 'rate_bps') return Number(value) === 0 ? '不收' : `${Number(value) / 100}%`;
   if (field === 'cutoff_minute') return minuteOfDayText(value);
   return parameterValueLabels[value] ?? value;
 }

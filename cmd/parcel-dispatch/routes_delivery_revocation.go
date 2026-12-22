@@ -18,7 +18,7 @@ import (
 	vetf "go.idp.xyz/idp-parcel/internal/visibilityexception/adapters/transportfulfillment"
 )
 
-// 签收撤销 → 先 VE 投影（妥投退出当前有效集），再 PS 令依据它的终局失效；终局失效 → VE 投影（对客退回未终局）。
+// 签收撤销 → 先 VE 投影（妥投退出当前有效集），再 PS 令依据它的终局失效；终局失效 → VE 投影（对客退回未终局），再 SA 冲回费用。
 // 两封信分别与各自的形成信封同一条队，失效不会赶在形成前面。
 func init() {
 	registerRoutes(func(sources dispatchSources) ([]routeLeg, error) {
@@ -31,6 +31,10 @@ func init() {
 			return nil, err
 		}
 		finalProjection, err := deriveFinalOutcomeRevocationConsumer(sources.db, sources.inbox, sources.projectionDerive)
+		if err != nil {
+			return nil, err
+		}
+		charges, err := chargesOnFinalOutcomeRevocationConsumer(sources.db, sources.outbox, sources.inbox, sources.clock)
 		if err != nil {
 			return nil, err
 		}
@@ -47,6 +51,10 @@ func init() {
 			{
 				event: veinbox.FinalOutcomeRevokedEventType, position: positionProjection, consumer: finalProjection,
 				sentinels: veFinalOutcomeUndecidedSentinels, label: "final outcome revocation projection",
+			},
+			{
+				event: veinbox.FinalOutcomeRevokedEventType, position: positionBilling, consumer: charges,
+				sentinels: confirmationBasisOnFinalOutcomeUndecidedSentinels, label: "charges on final outcome revocation",
 			},
 		}, nil
 	})
