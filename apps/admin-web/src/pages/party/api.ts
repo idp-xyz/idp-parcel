@@ -614,6 +614,21 @@ export interface BusinessPartyProfileRevisionListResponseBody {
   revisions: BusinessPartyProfileRevisionRecord[];
 }
 
+/** 通讯录的一行：一家单位此刻生效的那一版资料里的名称与联系人，不带开票资料与收款账户。 */
+export interface BusinessPartyContactRecord {
+  partyId: string;
+  /** 抄自资料的哪一版。 */
+  profileRevision: number;
+  names?: LocalizedPartyNameRecord[];
+  contacts: LegalEntityContactRecord[];
+}
+
+export interface BusinessPartyContactListResponseBody {
+  outcome: string;
+  parties: BusinessPartyContactRecord[];
+  page: CataloguePage;
+}
+
 export interface LegalEntityProfileRevisionListResponseBody {
   outcome: string;
   legalEntityId: string;
@@ -1137,6 +1152,16 @@ export function listBusinessPartyProfileRevisions(
   );
 }
 
+// 跨单位找联系人用：一行一家往来单位，公司主体所在的单位不在里面（它的联系人登在公司主体上）。
+export function listBusinessPartyContacts(
+  conditions: CatalogueConditions = {},
+  after: string | null = null,
+): Promise<ApiResult<BusinessPartyContactListResponseBody>> {
+  return exchangeMasterData<BusinessPartyContactListResponseBody>(
+    catalogueRequestPath('/commercial-business-party-contacts', conditions, after),
+  );
+}
+
 // 时点走查询串 at（RFC 3339）：问的是同一个资源在那一刻的样子，不是另一个资源。
 export function resolveLegalEntityProfile(
   legalEntityId: string,
@@ -1524,7 +1549,7 @@ export const legalEntityProfileOutcomeLabels: Record<string, string> = {
 export const businessPartyProfileOutcomeLabels: Record<string, string> = {
   REGISTERED: '已登记：新的一版从它的生效时间起取代上一版。',
   ALREADY_REGISTERED: '已登记过同样的资料，原版本不变。',
-  CONTENT_CONFLICT: '内容冲突：这个版本号已登记过不同的资料。资料版本不能覆盖，要改请用下一个版本号。',
+  CONTENT_CONFLICT: '没有保存：这家单位的资料刚登了新的一版。请先取消，再打开重新改，免得盖掉那一版改的内容。',
   NOT_ACCEPTED: '未受理：登记册没有接受这一版，原因见下。没有写入任何内容。',
 };
 
@@ -1562,7 +1587,7 @@ export const channelAccountUseOutcomeLabels: Record<string, string> = {
 // 载荷与受控 CLI end-party-relationships 的批文逐字同形（服务端 registrationjson.PartyRelationshipEndingBatchDocument），
 // 去掉整批的 tenantId：租户取操作者认证结果，载荷里带了即拒。
 
-/** 关系详情上开的两种结束。路径名与服务端端点表同一行；不并进 CommercialRegistrationKind——那是登记签各册的封闭集。 */
+/** 一段关系的两种结束。路径名与服务端端点表同一行；不并进 CommercialRegistrationKind——那是登记签各册的封闭集。 */
 export const partyRelationshipEndingEndpoints = {
   revocation: '/commercial-party-relationship-revocations',
   expiration: '/commercial-party-relationship-expirations',
@@ -1582,11 +1607,11 @@ export function endPartyRelationship(
  * 修订；重放与冲突照身份族；`NOT_FOUND` 在这里说的是关系不在册。
  */
 export const partyRelationshipEndingOutcomeLabels: Record<string, string> = {
-  ENDED: '已结束（终止是修订链上新的一笔，原修订不被改写）',
-  ALREADY_REGISTERED: '同一笔结束重放（册上这段关系就是这样结束的，没有再写）',
-  CONTENT_CONFLICT: '内容冲突（这段关系已在这一修订以别的方式、时刻或依据结束；一段关系只结束一次）',
-  NOT_ACCEPTED: '受理门拒绝（关系不在已生效、修订错位、终点未到或结束时刻晚于此刻等，一个字节没写；原因随答复交回）',
-  NOT_FOUND: '册上没有这一段关系',
+  ENDED: '已结束，以前的登记都保留',
+  ALREADY_REGISTERED: '已经这样结束过了，没有再写',
+  CONTENT_CONFLICT: '它已经以别的时间或依据结束了，一段只能结束一次',
+  NOT_ACCEPTED: '没有结束成：时间晚于现在、早于登记时间，或它刚被别人改过。核对时间，或刷新后再试',
+  NOT_FOUND: '查不到这一段',
 };
 
 // ——旧版收尾的两口（票 party-commercial-uiux/16，ADR-0233）。同一对象换版后旧版只经显式收尾离开新的选择：后继晚于旧版起点的

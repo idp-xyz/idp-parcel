@@ -33,7 +33,26 @@ export function channelProductCatalogListOf(view: ChannelProductCatalogView): Ch
   return isChannelProductCatalogRegisterView(view) ? registerViews[view] : view;
 }
 
-/** 写回地址：只改这一个键，路径与检索词等别的键原样；缺省的渠道产品册不写。 */
+const holderParam = 'holder';
+const companyParam = 'company';
+
+/** 写回地址：路径与检索词等别的键原样；缺省的渠道产品册不写。带过来的持有方只跟着登记授权那一张，换视图就不带了。 */
 export function channelProductCatalogViewHash(hash: string, view: ChannelProductCatalogView): string {
-  return hashWithQueryValue(hash, CHANNEL_PRODUCT_CATALOG_VIEW_PARAM, view === 'products' ? '' : view);
+  const bare = [holderParam, companyParam].reduce((next, key) => hashWithQueryValue(next, key, ''), hash);
+  return hashWithQueryValue(bare, CHANNEL_PRODUCT_CATALOG_VIEW_PARAM, view === 'products' ? '' : view);
+}
+
+/** 从往来单位带过来登授权：用谁的账号、给我们哪家公司用。两格都是往来单位编码，授权记的就是它。 */
+export interface ChannelAccountUseStart {
+  holder: string;
+  company: string;
+}
+
+export function channelAccountUseHash(holder: string, company = ''): string {
+  return hashWithQueryValue(hashWithQueryValue(channelProductCatalogViewHash('#/channel-product-catalog', 'register-account-use'), holderParam, holder), companyParam, company);
+}
+
+export function channelAccountUseStartOf(hash: string): ChannelAccountUseStart | null {
+  const holder = hashQueryValue(hash, holderParam);
+  return holder !== '' && channelProductCatalogViewOf(hash) === 'register-account-use' ? { holder, company: hashQueryValue(hash, companyParam) } : null;
 }

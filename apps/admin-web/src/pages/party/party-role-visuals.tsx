@@ -8,7 +8,7 @@ import { labelOf, partyRoleLabels, partyServiceCategoryLabels, type PartyRoleCod
 //
 // 色用 Tailwind 调色板的中间档配同色的淡底：浅色与深色主题下都分得出。主题色令牌在 tailwind.config.js 里是裸变量，没有
 // 透明度变体，调不出淡底，所以只有我方公司（实底）与「都不是」（中性底）用主题色。
-export const partyTileVisuals: Record<PartyTileKind, { icon: LucideIcon; tile: string; dot: string }> = {
+const partyTileVisuals: Record<PartyTileKind, { icon: LucideIcon; tile: string; dot: string }> = {
   OURS: { icon: Building2, tile: 'bg-idpxyz-accent text-white', dot: 'bg-idpxyz-accent' },
   CUSTOMER: { icon: Users, tile: 'bg-sky-500/15 text-sky-600', dot: 'bg-sky-500' },
   SUPPLIER: { icon: Truck, tile: 'bg-teal-500/15 text-teal-600', dot: 'bg-teal-500' },

@@ -8,7 +8,7 @@ import type { ApiResult } from '../catalogue-api';
 import { listCustomerAccounts, type BusinessPartyListResponseBody, type BusinessPartyRecord } from './api';
 import { deactivationLiveRelationshipsNote } from './business-party-panel-first-screen';
 import { panelLinkClass } from './BusinessPartyPanelParts';
-import { IdentityDeactivationForm } from './IdentityDeactivationForm';
+import { focusDeactivationBasis, IdentityDeactivationForm } from './IdentityDeactivationForm';
 import {
   deactivationLeftoversOf,
   leftoverCountText,
@@ -48,7 +48,7 @@ export function BusinessPartyDeactivationDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl" className="max-h-[85vh] overflow-y-auto">
+      <DialogContent size="xl" className="max-h-[85vh] overflow-y-auto" onOpenAutoFocus={focusDeactivationBasis}>
         <DialogHeader className="items-start">
           <div>
             <DialogTitle>停用往来单位 {row.partyName}</DialogTitle>

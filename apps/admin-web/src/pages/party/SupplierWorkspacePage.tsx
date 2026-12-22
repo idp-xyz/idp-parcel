@@ -1162,7 +1162,7 @@ function ComposeSide({
           <X aria-hidden className="h-4 w-4" />
         </Button>
       </div>
-      <div {...scroll} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+      <div {...scroll} className="min-h-0 flex-1 overflow-y-auto px-5 pt-4">
         <PartyRelationshipRegistrationForm
           prefill={confirming ? partyRelationshipApprovalPrefill(confirming, currentDisplayTimeZone()) : undefined}
           preset={preset}

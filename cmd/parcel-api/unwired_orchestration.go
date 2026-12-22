@@ -1659,6 +1659,15 @@ func (unwiredBusinessPartyProfileRevisions) ListBusinessPartyProfileRevisions(
 	return nil, errOrchestrationNotWired
 }
 
+// unwiredBusinessPartyContactBook 是往来单位通讯录读口的占位，分法同 unwiredBusinessPartyProfileRevisions。
+type unwiredBusinessPartyContactBook struct{}
+
+func (unwiredBusinessPartyContactBook) ListBusinessPartyContacts(
+	context.Context, commercialdomain.TenantID, int, cataloguepage.Query,
+) (cataloguepage.Result[commercialports.BusinessPartyContactRow], error) {
+	return cataloguepage.Result[commercialports.BusinessPartyContactRow]{}, errOrchestrationNotWired
+}
+
 // unwiredRegistrationNumberTypeReferences 是注册号类型参考配置读口的占位。生产装配交入的是装配时读好的那一份，不是商业目录
 // 适配器；占位答稳定错误，「越过了 Intake」才观察得到是 NO_ANSWER_FORMED 而不是一张空表。
 type unwiredRegistrationNumberTypeReferences struct{}

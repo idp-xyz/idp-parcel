@@ -15,14 +15,15 @@ import { PartyRelationshipGraph } from './PartyRelationshipGraph';
 import { relationshipGraphOf, type RelationshipGraphLimits } from './party-relationship-graph';
 import { partyRelationshipsComplete } from './party-relationships-of';
 import { CompanyLogoMark } from './CompanyLogoMark';
+import { CompanyWork } from './PartyPanelCards';
 import { PartyTile, partyRoleTileKind } from './party-role-visuals';
 import { labelOf, partyRoleLabels } from './presentation';
 import { usePartyRelationships } from './use-party-relationships';
 
-// 「我方公司」一册的右栏（票 business-party-relationship-graph/02 立；外框与两张汇总自票 business-party-redesign/04）：以选中的
-// 那家我方公司为中心。头区与往来单位右栏同一种排法——图标块、名称与状态、类型标签，右端是去处与关闭，下面一行事实；正文通栏
-// 三段，段头是带底色的窄带（BusinessPartyPanelParts.tsx 的 PanelBand）：关系图，再按「谁对它担任角色」「它对谁担任角色」
-// 各一张按角色的汇总，每行点了去合作关系视图看这家公司的这一类关系。
+// 选中一家我方公司时的右栏（票 business-party-relationship-graph/02 立；外框与两张汇总自票 business-party-redesign/04）：以选中的
+// 那家我方公司为中心。头区与往来单位右栏同一种排法——图标块、名称与状态、类型标签，右端是去处与关闭，下面一行事实；正文先是和它
+// 合作的单位还有哪些事要办，再是通栏三段，段头是带底色的窄带（BusinessPartyPanelParts.tsx 的 PanelBand）：关系图，再按「谁对它
+// 担任角色」「它对谁担任角色」各一张按角色的汇总，每行点了左边只列这家公司的这一类关系。
 //
 // 图与汇总画的是这家公司名下的关系，栏里按它筛着读（票 business-party-redesign/09，party-relationships-of.ts）：不从合作关系册
 // 的第一页里挑，册再大也读得全。段头上「几段在用」是读口在这家公司那一行上答的数。
@@ -31,7 +32,7 @@ import { usePartyRelationships } from './use-party-relationships';
 // 十来个客户也逐家摆出。
 const networkLimits: RelationshipGraphLimits = { role: 8, column: 12 };
 
-/** 按角色的汇总：一个角色一行——图标块、角色与一句小字、段数，点了去合作关系视图看这家公司的这一类关系。 */
+/** 按角色的汇总：一个角色一行——图标块、角色与一句小字、段数，点了左边只列这家公司的这一类关系。 */
 function RoleSummary({
   icon,
   title,
@@ -56,7 +57,7 @@ function RoleSummary({
             <li key={count.role} className="border-b border-idpxyz-border last:border-b-0">
               <button
                 type="button"
-                title="在「合作关系」里看这家公司的这一类关系"
+                title="左边只列这一类，已结束的也列"
                 onClick={() => onPick(count.role)}
                 className="flex w-full items-center gap-2.5 px-6 py-2.5 text-left hover:bg-idpxyz-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-idpxyz-accent"
               >
@@ -83,7 +84,7 @@ export function OurCompanyNetworkPanel({
   tileKindOf,
   onClose,
   onShowRelationships,
-  onShowInRoster,
+  onOpenUnit,
 }: {
   row: OurCompanyNetworkRow;
   /** 这家公司在往来单位读口上的那一行，头区的状态取它；这一视图的行就是从那一问来的，读到之前是 null，状态先不摆。 */
@@ -93,10 +94,10 @@ export function OurCompanyNetworkPanel({
   /** 关系图上各家单位的图标块按它自己的类型取，与名录的行同一份；页面认不得的交 null，由图按这段关系里的角色画。 */
   tileKindOf?: (partyId: string) => PartyTileKind | null;
   onClose: () => void;
-  /** 去合作关系视图看这家公司名下的关系；给了角色就连角色一起带上。 */
+  /** 左边只列这家公司名下的关系；给了角色就只列那一类，「~」开头是它对别家担任的（party-network.ts 的 roleOrder）。 */
   onShowRelationships: (role?: string) => void;
-  /** 去单位名录，选中这一家。 */
-  onShowInRoster: () => void;
+  /** 把它当一家往来单位看：联系人、登记记录与关联。 */
+  onOpenUnit: () => void;
 }) {
   const name = row.partyName;
   // 这家公司名下的合作关系：没答成时图画不出来，原处说明是怎么回事，不拿一张空图冒充「没有关系」。
@@ -150,8 +151,8 @@ export function OurCompanyNetworkPanel({
                 ))}
               </DropdownMenu>
             ) : null}
-            <Button size="sm" variant="outline" className={actionClass} onClick={onShowInRoster}>
-              在单位名录里看
+            <Button size="sm" variant="outline" className={actionClass} title="它的联系人、登记记录和关联" onClick={onOpenUnit}>
+              看单位详情
             </Button>
             <Button className="text-idpxyz-breadcrumb" variant="ghost" size="icon" onClick={onClose} aria-label="关闭详情" title="关闭（Esc）">
               <X className="h-4 w-4" aria-hidden="true" />
@@ -177,10 +178,11 @@ export function OurCompanyNetworkPanel({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
+        <CompanyWork companyId={row.partyId} />
         <section className="border-b border-idpxyz-border">
           <PanelBand icon={Link2} title="关系图" count={ourCompanyLiveText(row)}>
             <button type="button" className={panelLinkClass} onClick={() => onShowRelationships()}>
-              在「合作关系」里看全部
+              左边只看这一家
             </button>
           </PanelBand>
           {relationshipState.kind !== 'answered' ? (
@@ -191,7 +193,7 @@ export function OurCompanyNetworkPanel({
             <>
               {complete ? null : (
                 <p className="border-b border-idpxyz-border px-6 py-2.5 type-body leading-5 text-idpxyz-breadcrumb">
-                  关系图只显示已加载的记录。请在「合作关系」中查看全部记录。
+                  合作太多，图上只画了一部分。点「左边只看这一家」看全部。
                 </p>
               )}
               <div className="overflow-x-auto px-6 pb-[18px] pt-4">
@@ -221,7 +223,7 @@ export function OurCompanyNetworkPanel({
               title="它对别的单位担任的角色"
               counts={row.directory ? row.fromIt : roleCountsBySide(relationshipState.rows).fromIt}
               emptyNote="它还没有对谁担任角色。"
-              onPick={onShowRelationships}
+              onPick={(role) => onShowRelationships('~' + role)}
             />
           </>
         ) : null}

@@ -38,6 +38,7 @@ type commercialCatalogueWiring struct {
 	legalEntityProfiles        commercialhttp.LegalEntityProfileRevisionHistoryReader
 	legalEntityProfileResolver commercialhttp.LegalEntityProfileResolver
 	businessPartyProfiles      commercialhttp.BusinessPartyProfileHistoryReader
+	businessPartyContacts      commercialhttp.BusinessPartyContactBookReader
 	referenceEnablements       commercialhttp.ReferenceEnablementReader
 	countryUsage               commercialhttp.CountryUsageReader
 	currencyUsage              commercialhttp.CurrencyUsageReader
@@ -84,7 +85,8 @@ func init() {
 			"/commercial-business-parties/{partyId}/profile-revisions": {
 				method: http.MethodGet, face: operationsReadFace(), probe: "/commercial-business-parties/SYN-PARTY-01/profile-revisions",
 			},
-			"/commercial-group-legal-entities": {method: http.MethodGet, face: operationsReadFace()},
+			"/commercial-business-party-contacts": {method: http.MethodGet, face: operationsReadFace()},
+			"/commercial-group-legal-entities":    {method: http.MethodGet, face: operationsReadFace()},
 			"/commercial-group-legal-entities/{legalEntityId}/revisions": {
 				method: http.MethodGet, face: operationsReadFace(), probe: "/commercial-group-legal-entities/SYN-LE-01/revisions",
 			},
@@ -196,6 +198,7 @@ func init() {
 				legalEntityProfiles:              legalEntityProfiles,
 				legalEntityProfileResolver:       commercialapp.NewResolveLegalEntityProfileHandler(legalEntityProfiles, partyIdentityRegistrations),
 				businessPartyProfiles:            businessPartyProfiles,
+				businessPartyContacts:            businessPartyProfiles,
 				referenceEnablements:             commercialapp.NewQueryReferenceEnablementsHandler(referenceEnablements, systemClock{}),
 				countryUsage:                     countryUsageReader(sources, referenceEnablements),
 				currencyUsage:                    currencyUsageReader(sources, referenceEnablements),
@@ -229,6 +232,8 @@ func init() {
 				{Pattern: "/commercial-business-parties/{partyId}/revisions", Handler: commercialhttp.NewQueryBusinessPartyRevisionsEndpoint(commercialCatalogueIntake, wiring.partyIdentities)},
 				// 参与方资料修订历史（ADR-0369）：往来单位资料分区的供数面，交全部修订与此刻有效那一笔的修订号（判法在领域）。
 				{Pattern: "/commercial-business-parties/{partyId}/profile-revisions", Handler: commercialhttp.NewQueryBusinessPartyProfileRevisionsEndpoint(commercialCatalogueIntake, wiring.businessPartyProfiles, systemClock{}.Now)},
+				// 往来单位通讯录：跨单位按职能找人，读的是资料登记册里各家此刻生效的那一版。
+				{Pattern: "/commercial-business-party-contacts", Handler: commercialhttp.NewQueryBusinessPartyContactsEndpoint(commercialCatalogueIntake, wiring.businessPartyContacts)},
 				{Pattern: "/commercial-group-legal-entities", Handler: commercialhttp.NewQueryGroupLegalEntitiesEndpoint(commercialCatalogueIntake, wiring.partyIdentities)},
 				// 责任法人修订历史（票 admin-web-group-legal-entities/03）：法人册那一页详情抽屉的供数面，按路径里的法人展开
 				// 整条修订链。同读口参数、同 Intake 变量（读同一张表、同一租户作用域、供同一页——裁决在 ports.LegalEntityRevisionHistoryRead）；

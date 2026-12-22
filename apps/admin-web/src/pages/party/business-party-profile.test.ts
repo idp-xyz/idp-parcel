@@ -24,6 +24,7 @@ import {
   profileSummaryEmptyNoteOf,
   profileVersionsEmptyNoteOf,
   suggestedBusinessPartyProfileRevision,
+  waitingBusinessPartyProfile,
 } from './business-party-profile';
 
 const record: BusinessPartyProfileRevisionRecord = {
@@ -120,6 +121,11 @@ test('往来单位资料的预填与改动判读', () => {
   equal(effectiveBusinessPartyProfile({ ...body, effectiveRevision: undefined }), null);
   equal(suggestedBusinessPartyProfileRevision(body.revisions), 3);
   equal(suggestedBusinessPartyProfileRevision(null), 1);
+  // 排着的那一版：版本号比此刻有效的大才算；都没生效时是最新登记的那一版。
+  equal(waitingBusinessPartyProfile(body)?.revision, 2);
+  equal(waitingBusinessPartyProfile({ ...body, effectiveRevision: 2 }), null);
+  equal(waitingBusinessPartyProfile({ revisions: [{ ...record, revision: 2 }, { ...record, revision: 3 }, record], effectiveRevision: undefined })?.revision, 3);
+  equal(waitingBusinessPartyProfile({ revisions: [], effectiveRevision: undefined }), null);
   const base = businessPartyProfileDraftBasedOn('SYN-PARTY-SHIPPER-01', effective);
   equal(base.basis, '');
   equal(base.invoiceTitle, '合成货主一号');
@@ -192,16 +198,16 @@ test('资料空着时的标题与说明', () => {
   });
   deepEqual(profileSummaryEmptyNoteOf(true, [], true), { title: '还没有生效的资料', lines: ['已登记的版本都在未来生效。'] });
   const body = { outcome: 'X', partyId: record.partyId, revisions: [record] };
-  const lines = ['联系人与地址、税号一起在「更新资料」里登记。'];
-  deepEqual(profileContactsEmptyNoteOf({ kind: 'present', record: { ...record, contacts: [] }, body }, true), { title: '还没有登记联系人', lines });
-  deepEqual(profileContactsEmptyNoteOf({ kind: 'empty', scheduled: true, body }, true), { title: '还没有生效的资料', lines });
-  deepEqual(profileContactsEmptyNoteOf({ kind: 'empty', scheduled: false, body: { ...body, revisions: [] } }, true), { title: '还没有登记资料', lines });
+  const nobody = { title: '还没有联系人', lines: ['商务、运营、财务、法务各找谁，登在这里。'] };
+  deepEqual(profileContactsEmptyNoteOf({ kind: 'present', record: { ...record, contacts: [] }, body }, true), nobody);
+  deepEqual(profileContactsEmptyNoteOf({ kind: 'empty', scheduled: true, body }, true), { title: '还没有生效的资料', lines: ['已登记的版本都在未来生效，要改请用「更新资料」。'] });
+  deepEqual(profileContactsEmptyNoteOf({ kind: 'empty', scheduled: false, body: { ...body, revisions: [] } }, true), nobody);
   deepEqual(profileVersionsEmptyNoteOf(true), { title: '还没有登记资料', lines: ['登记后每一版都列在这里，旧版本不会被覆盖。'] });
   // 登过停用的
   deepEqual(profileSummaryEmptyNoteOf(false, ['CUSTOMER'], false), { title: '还没有登记资料', lines: [profileClosedLine] });
   deepEqual(profileSummaryEmptyNoteOf(true, [], false), { title: '还没有生效的资料', lines: ['已登记的版本都在未来生效。', profileClosedLine] });
   deepEqual(profileContactsEmptyNoteOf({ kind: 'present', record: { ...record, contacts: [] }, body }, false), {
-    title: '还没有登记联系人',
+    title: '还没有联系人',
     lines: [profileClosedLine],
   });
   deepEqual(profileVersionsEmptyNoteOf(false), { title: '还没有登记资料', lines: [profileClosedLine] });

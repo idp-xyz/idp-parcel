@@ -1,11 +1,11 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { FileText, Handshake, Maximize2, X } from 'lucide-react';
-import { Button, Tabs, TabsContent, TabsList, TabsTrigger, ConfirmDialog } from '@idpxyz/ui-primitives';
+import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
 import { WorkspaceTabLabel } from '../../templates/workspace-tab-icons';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import type { ApiResult } from '../catalogue-api';
-import type { BusinessPartyRecord, PartyRelationshipListResponseBody, PartyRelationshipRecord, BusinessPartyListResponseBody } from './api';
+import type { BusinessPartyRecord, PartyRelationshipRecord, BusinessPartyListResponseBody } from './api';
 import { businessPartyPanelTabsOf, shownBusinessPartyPanelTab, type BusinessPartyPanelTab } from './business-party-list';
 import { useTabReturn } from '../../templates/tab-return-context';
 import { businessPartyObjectHash, businessPartyObjectTabId, identityEditHash, profileEditHash } from './business-parties-address';
@@ -15,12 +15,10 @@ import { businessPartyProfileVersionFact, otherLanguageNameOf } from './business
 import { StatusPill } from '../../components/StatusPill';
 import { BusinessPartyMoreMenu, BusinessPartyTypeTags } from './BusinessPartyHeaderParts';
 import { useMayWriteRegistry } from '../use-operator-grants';
-import { PartyRelationshipRegistrationForm } from './PartyRelationshipRegistrationForm';
-import { relationshipGraphDraftOf } from './party-relationship-graph';
 import { partyRelationshipsComplete } from './party-relationships-of';
+import { leadsNextStep } from './party-next-steps';
+import { useBook, useOuter } from './party-workspace-context';
 import { usePartyRelationships } from './use-party-relationships';
-import { useToast } from '@idpxyz/ui-theme-runtime';
-import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 import { partyOverviewStatesOf, usePartyOverviewLists } from './PartyOverviewSection';
 import { panelHeaderActionsOf, panelHintOf } from './business-party-panel-first-screen';
 import { identityTakesRevisions } from './identity-write-entries';
@@ -57,14 +55,17 @@ function TabCount({ value }: { value: number | null }) {
 /**
  * 业务参与方工作台身份册的详情栏（票 business-parties-uiux/01；头区的排法自票 business-party-redesign/03，各签的内容自同册
  * 票 05）：头区第一排是图标块（与列表行同一套，按类型取）· 名称 + 状态徽章 + 其他语言名称一行 + 类型标签 · 动作；下面一行
- * 事实，再下面就是签。动作的位置固定——更新资料、登记合作关系、打开对象页、「更多」、关闭——人记的是位置；谁是主动作随提示
- * （票 business-party-ux/08）：提示是「还没有合作关系」时是「登记合作关系」，其余是「更新资料」，判读在
- * business-party-panel-first-screen.ts。栏窄到名称与动作排不成一行时动作整组折到名称下面、仍靠右，名称最多两行。
+ * 事实，再下面就是签。动作的位置固定——更新资料、建立合作关系、打开对象页、「更多」、关闭——人记的是位置；谁是主动作随提示
+ * （票 business-party-ux/08）：提示是「还没有合作关系」时是「建立合作关系」，其余是「更新资料」；「走到哪一步」那张卡上已经摆着
+ * 下一步时两枚都是描边。判读在 business-party-panel-first-screen.ts。栏窄到名称与动作排不成一行时动作整组折到名称下面、仍靠右，
+ * 名称最多两行。
  *
  * 一个事实在首屏只出现一处（票 group-legal-entities-uiux/06）：编码、识别信息、生效日与资料版本归那一行事实，只显到日；
  * 停用的时点与随状态的提示在「概要」签顶上，不在事实行再摆一格；名称是标题；登记时刻、登记版次与修订历史在「登记记录」签，
  * 标识、修订号、登记依据、租户这类排查用的字收进那一签底部的「技术详情」。各册有几条不在头区另摆一行：签上有数，「概要」的
  * 卡里有分册的数。
+ *
+ * 这一栏只摆在工作台右边：建立合作、看一段合作交给外面那一层（party-workspace-context.ts），栏里不另开一张表单。
  *
  * 签照公司主体栏（票 business-party-profile/04）：「概要」（默认）是这家单位的资料与它跟别人的关系，「联系人」「资料版本」读
  * 同一份资料修订链，「登记记录」装身份修订历史，「关联」是合作关系与另外四册里与它有关的行。我方公司不读也不摆资料，判据在
@@ -81,8 +82,6 @@ export function BusinessPartyDetailPanel({
   roles,
   ours,
   pinned,
-  relationships,
-  retryRelationships,
   tileKindOf,
   onShowRelationships,
   onAmendRelationship,
@@ -101,21 +100,15 @@ export function BusinessPartyDetailPanel({
    * 同一判据；null 是法人册还没答出。头部的「我方公司」只数在用的（ours），两者用途不同。
    */
   pinned: boolean | null;
-  /**
-   * 合作关系册不带条件的那一页，页面持有：就地登记关系的表单按它建议修订号。这家单位名下的关系栏里另按它筛着读
-   * （usePartyRelationships），概要与「关联」签摆的是那一份。
-   */
-  relationships: ApiResult<PartyRelationshipListResponseBody> | null;
-  retryRelationships: () => void;
   /** 关系图与关系表里对方的图标块按它自己的类型取，与名录的行同一份；页面手上有全册的角色索引。 */
   tileKindOf?: (partyId: string) => PartyTileKind | null;
-  /** 去「合作关系」视图看这家单位名下的全部关系。 */
+  /** 左边只列这家单位名下的合作，已结束的也列。 */
   onShowRelationships: () => void;
-  /** 「关联」签里生效中的关系点「修改…」：名录页把它带进合作关系视图里的登记表单。 */
+  /** 「关联」签里生效中的关系点「修改…」：右栏换成那一段的修改表单。 */
   onAmendRelationship?: (record: PartyRelationshipRecord) => void;
   onClose: () => void;
   onOpenObjectPage: () => void;
-  /** 页面持有的参与方列表答案，给「更多 › 停用」的对话框与「登记合作关系」的双方候选。 */
+  /** 页面持有的参与方列表答案，给「更多 › 停用」的对话框。 */
   parties: ApiResult<BusinessPartyListResponseBody> | null;
   /** 停用落册后回调；列表页借它重取参与方册。 */
   onChanged: () => void;
@@ -129,56 +122,20 @@ export function BusinessPartyDetailPanel({
   const otherName = [row.directory?.commonName, row.directory?.englishName || otherLanguageNameOf(effectiveProfileOf(profiles, row.partyId).record)].filter(Boolean).join(' · ');
   // 没有登记册配置写授予的操作者不摆登记入口（ADR-0315）；摆不摆只是呈现，写口照旧在服务端判授予。
   const mayWrite = useMayWriteRegistry();
-  const { addToast } = useToast();
-  // 「关联」签「合作关系」段就地登记（票 business-party-edit-mode/03）。栏不按行重挂：换了行就不算这一份。
-  const [registering, setRegistering] = useState<string | null>(null);
-  const [relationshipUnsaved, setRelationshipUnsaved] = useState(false);
-  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const outer = useOuter();
+  const book = useBook();
   // 从概要跳进「关联」签时要落到的那一段；「关联」签落过之后交还。
   const [relatedTarget, setRelatedTarget] = useState<PanelRelatedTarget | null>(null);
   const clearRelatedTarget = useCallback(() => setRelatedTarget(null), []);
-  const knownRelationships = relationships?.kind === 'outcome' ? relationships.body.relationships : null;
   // 这家单位名下的合作关系按它筛着读（party-relationships-of.ts），不从整册的第一页里挑：册再大也读得全。读不全只剩一种
   // 情形——它一家在某一侧的关系就超过一页——那时签上不显数，概要与「关联」签里写明。
   const ownRelationships = usePartyRelationships(row.partyId);
   const relationshipsComplete = partyRelationshipsComplete(ownRelationships.answer);
-  // 登记或结束一段关系之后两份都重读：整册的那一页（表单的修订号建议、别的视图）与这家单位自己的这一份。
+  // 结束一段关系之后两份都重读：工作台那几册与这家单位自己的这一份。
   const retryAllRelationships = () => {
-    retryRelationships();
+    onChanged();
     ownRelationships.retry();
   };
-  // 表单里双方与角色三格此刻的值（表单报上来的，关着时是 null）：「关联」签拿去在关系图上先画出正在填的这一段
-  // （party-relationship-graph.ts 的 relationshipGraphDraftOf）。
-  const [draftParties, setDraftParties] = useState<{ holder: string; counterparty: string; role: string } | null>(null);
-  const relationshipDraft =
-    draftParties === null || registering !== row.partyId
-      ? null
-      : relationshipGraphDraftOf(row.partyId, draftParties, (partyId) =>
-          parties?.kind === 'outcome' ? (parties.body.parties.find((party) => party.partyId === partyId)?.partyName ?? null) : null,
-        );
-  const relationshipRegistration = mayWrite
-    ? {
-        active: registering === row.partyId,
-        onOpen: () => setRegistering(row.partyId),
-        form: (
-          <PartyRelationshipRegistrationForm
-            key={row.partyId}
-            knownRelationships={knownRelationships}
-            parties={parties}
-            self={{ partyId: row.partyId, name: row.partyName,company:!!row.directory?.companyIds.length,effectiveFrom:row.effectiveFrom }}
-            onPartiesChange={setDraftParties}
-            onRegistered={() => {
-              addToast({ type: 'success', title: '合作关系已登记' });
-              setRelationshipUnsaved(false);
-              setRegistering(null);
-              retryAllRelationships();
-            }}
-            onUnsavedChange={setRelationshipUnsaved}
-            onCancel={() => (relationshipUnsaved ? setConfirmingCancel(true) : setRegistering(null))}
-          />
-        ),
-      }
-    : undefined;
   const selectTab = (next: BusinessPartyPanelTab) => {
     setTab(next);
     setVisited((previous) => (previous.has(next) ? previous : new Set(previous).add(next)));
@@ -187,6 +144,12 @@ export function BusinessPartyDetailPanel({
     selectTab('overview');
     setRelatedTarget(target);
   };
+  // 从列表、合作矩阵、通讯录点进来时外面说了要停在哪一签。
+  const ask = outer?.ask;
+  useEffect(() => {
+    if (ask?.tab) selectTab(ask.tab);
+    if (ask?.related) openRelated(ask.related);
+  }, [ask]);
   // 整份「更新资料」是对象页的编辑态，照公司主体栏：带编辑键去对象页，栏里不开表单。去之前记一笔「从名录来、落到哪一段」
   // （business-party-edit-origin.ts）：地址键不带来处，对象页退出编辑态时凭这一笔回到名录这张标签。这一笔里连对象页那张标签
   // 此刻开没开着也记下（票 business-party-redesign/14）——要在改地址之前问，地址一改壳层就把标签开了；没开着的是为这一次
@@ -210,18 +173,13 @@ export function BusinessPartyDetailPanel({
   const hint = panelHintOf(row, ours, liveRelationships, roles.length);
   // 登过停用的不再收新的一版资料（identityTakesRevisions）：页头的「更新资料」与各签里的入口都不摆，空着的资料换一句说明。
   const takesRevisions = identityTakesRevisions(row);
-  const actions = panelHeaderActionsOf(mayWrite, pinned, hint, row.status, takesRevisions);
-  // 「登记合作关系」就是「关联」签里那张内联表单：切到签、把表单打开、落到那一段，不另造一处写口。
-  const openRelationshipForm = () => {
-    openRelated({ section: 'relationships' });
-    setRegistering(row.partyId);
-  };
+  const actions = panelHeaderActionsOf(mayWrite, pinned, hint, row.status, takesRevisions, leadsNextStep(book, row.partyId));
+  const openRelationshipForm = () => outer?.cooperate({ unitId: row.partyId, companyId: outer.focus, role: roles[0] });
   const profileCounts = panelProfileTabCountsOf(profiles.answer, row.partyId);
   const relatedCount = panelRelatedCountOf(overview, relationshipsComplete);
 
   return (
-    <>
-    <div className="flex h-full w-full flex-col bg-idpxyz-bg" aria-label={`业务参与方 ${row.partyId}`}>
+    <div className="flex h-full w-full flex-col bg-idpxyz-bg" aria-label={`往来单位 ${row.partyName}`}>
       <div className="space-y-3 px-6 pt-4">
         {/* 名称那一块要 280 才排得开；这一排放不下它与动作时动作整组折到下一行、靠右（ml-auto），不去挤名称。 */}
         <div className="flex flex-wrap items-start gap-x-3.5 gap-y-2.5">
@@ -267,7 +225,7 @@ export function BusinessPartyDetailPanel({
                 onClick={openRelationshipForm}
               >
                 <Handshake className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                登记合作关系
+                建立合作关系
               </Button>
             ) : null}
             <Button
@@ -360,7 +318,6 @@ export function BusinessPartyDetailPanel({
             hint={hint}
             mayWrite={mayWrite}
             takesRevisions={takesRevisions}
-            relationshipFormOpen={registering === row.partyId}
             onUpdateProfile={openProfileForm}
             onRegisterRelationship={openRelationshipForm}
             onOpenContacts={() => selectTab('contacts')}
@@ -375,7 +332,6 @@ export function BusinessPartyDetailPanel({
               profiles={profiles}
               mayUpdateProfile={mayWrite && takesRevisions}
               takesRevisions={takesRevisions}
-              onUpdateProfile={openProfileForm}
             />}
           </TabsContent>
         ) : null}
@@ -405,8 +361,7 @@ export function BusinessPartyDetailPanel({
             relationships={ownRelationships.answer}
             retryRelationships={ownRelationships.retry}
             relationshipsComplete={relationshipsComplete}
-            relationshipRegistration={relationshipRegistration}
-            relationshipDraft={relationshipDraft}
+            relationshipRegistration={mayWrite ? { onOpen: openRelationshipForm } : undefined}
             onRelationshipEnded={mayWrite ? retryAllRelationships : undefined}
             onAmendRelationship={mayWrite ? onAmendRelationship : undefined}
             accountWrites={mayWrite ? { parties } : undefined}
@@ -420,20 +375,5 @@ export function BusinessPartyDetailPanel({
         </TabsContent>
       </Tabs>
     </div>
-    <ConfirmDialog
-      renderFooter={confirmDialogFooter}
-      open={confirmingCancel}
-      tone="warning"
-      title="放弃修改？"
-      message="有内容还没有保存，离开后填写的内容不会保留。"
-      confirmLabel="放弃"
-      cancelLabel="继续编辑"
-      onConfirm={() => {
-        setConfirmingCancel(false);
-        setRegistering(null);
-      }}
-      onCancel={() => setConfirmingCancel(false)}
-    />
-    </>
   );
 }

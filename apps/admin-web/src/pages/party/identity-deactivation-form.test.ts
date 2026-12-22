@@ -8,6 +8,7 @@ import {
   emptyIdentityDeactivationDraft,
   identityDeactivationDraftOf,
   identityDeactivationFieldPaths,
+  identityDeactivationGaps,
   identityDeactivationLocalProblems,
   identityDeactivationPayloadOf,
   identityKindOptions,
@@ -96,7 +97,22 @@ test('空白原样带、空串照送、时刻留空缺席', () => {
   deepEqual(item, { kind: '', id: ' SYN-LE-01 ', revision: 2, basis: '' });
 });
 
-// Covers: 本地只报编码层——修订号编不进正整数、时刻填了却换不出来；种类未选、标识与依据为空不是本地的话。
+// Covers: 空着的必填格各点各的名，填齐了一条都没有；时刻换不出来与没填同一句。
+test('空着的必填格按格点名', () => {
+  deepEqual(identityDeactivationGaps(draft({}), 'UTC'), {});
+  deepEqual(Object.keys(identityDeactivationGaps(emptyIdentityDeactivationDraft(), 'UTC')), [
+    'deactivations[0].kind',
+    'deactivations[0].id',
+    'deactivations[0].basis',
+    'deactivations[0].at',
+  ]);
+  deepEqual(identityDeactivationGaps(draft({ basis: '  ', at: 'now' }), 'UTC'), {
+    'deactivations[0].basis': ['必填，不能留空'],
+    'deactivations[0].at': ['请填写日期和时间'],
+  });
+});
+
+// Covers: 编码层只报两样——修订号编不进正整数、时刻填了却换不出来；空着的必填格不在这里报。
 test('本地只报编码层问题', () => {
   deepEqual(identityDeactivationLocalProblems(draft({}), 'UTC'), {});
   deepEqual(identityDeactivationLocalProblems(draft({ revision: '-1' }), 'UTC'), {
@@ -113,14 +129,14 @@ test('修订号编不进整数时载荷缺席该格', () => {
   equal('revision' in identityDeactivationPayloadOf(draft({ revision: 'two' }), 'UTC').deactivations[0], false);
 });
 
-// Covers: 种类下拉只从 identityKindLabels 派生——码是它的键、顺序同它；每项显中文与码。
+// Covers: 种类下拉只从 identityKindLabels 派生——值是它的键、顺序同它；每项只显中文。
 test('种类选项从 identityKindLabels 派生', () => {
   const options = identityKindOptions();
   deepEqual(
     options.map((option) => option.value),
     Object.keys(identityKindLabels),
   );
-  deepEqual(options[0], { value: 'BUSINESS_PARTY', label: '业务参与方 · BUSINESS_PARTY' });
+  deepEqual(options[0], { value: 'BUSINESS_PARTY', label: '往来单位' });
 });
 
 // Covers: 按种类把对应册的一行投成「标识 + 修订」——参与方册按 partyId、法人册按 legalEntityId、客户账户册按 accountId。
@@ -169,40 +185,25 @@ test('认领的路径表', () => {
 });
 
 // 票 party-commercial-uiux/06：停用是终态，按下前复述要停的是谁、从何时起、凭什么。
-test('停用确认框复述种类、名称与标识、本地与 UTC 两份时点、来源单据与版本号，并说清不可撤回', () => {
+test('停用确认框说清停的是谁、从什么时候起、凭什么，以及不能撤回', () => {
   const draft = { kind: 'LEGAL_ENTITY', id: 'SYN-LE-01', revision: '2', basis: 'SYN-DEREG-01', at: '2026-11-01T09:30' };
   const confirmation = deactivationConfirmation(draft, 'Asia/Shanghai', '合成运营方一号（演示） · SYN-LE-01 · 已生效');
   equal(confirmation.title, '停用这个公司主体？');
-  equal(confirmation.message.includes('不可撤回'), true);
+  equal(confirmation.message, '从 2026-11-01 09:30 起不能再用它办新业务，已有的记录保留。停用后不能撤回。');
   deepEqual(confirmation.facts, [
-    { label: '身份种类', value: '公司主体' },
-    { label: '身份', value: '合成运营方一号（演示） · SYN-LE-01 · 已生效' },
-    { label: '停用时点', value: '2026-11-01 09:30:00 UTC+8（UTC 2026-11-01T01:30:00Z）' },
-    { label: '停用依据', value: 'SYN-DEREG-01' },
-    { label: '版本号', value: '第 2 版' },
+    { label: '公司主体', value: '合成运营方一号（演示） · SYN-LE-01 · 已生效' },
+    { label: '来源单据', value: 'SYN-DEREG-01' },
   ]);
-  // 公司主体页的对话框把主语换成「公司主体」，词表的「责任法人」不露出（票 company-subject-ux/03）。
-  const asCompany = deactivationConfirmation(draft, 'Asia/Shanghai', null, '公司主体');
-  equal(asCompany.title, '停用这个公司主体？');
-  equal(asCompany.facts[0].value, '公司主体');
-});
-
-test('停用确认框对未填的格照实说未填，不替表单判', () => {
-  const confirmation = deactivationConfirmation(emptyIdentityDeactivationDraft(), 'Asia/Shanghai', null);
-  equal(confirmation.title, '停用这个身份？');
-  deepEqual(
-    confirmation.facts.map((fact) => fact.value),
-    ['（未选）', '（未填）', '（未填或格式不对）', '（未填）', '（未填）'],
-  );
+  equal(deactivationConfirmation(draft, 'Asia/Shanghai', null, '主体').title, '停用这个主体？');
 });
 
 test('停用确认框：手填的标识没有候选文字，只报标识', () => {
   const confirmation = deactivationConfirmation(
-    { kind: 'CUSTOMER_ACCOUNT', id: 'SYN-ACCOUNT-09', revision: '1', basis: 'B', at: '' },
+    { kind: 'CUSTOMER_ACCOUNT', id: 'SYN-ACCOUNT-09', revision: '1', basis: 'B', at: '2026-11-01T09:30' },
     'Asia/Shanghai',
     null,
   );
-  equal(confirmation.facts[1].value, 'SYN-ACCOUNT-09');
+  deepEqual(confirmation.facts[0], { label: '客户账户', value: 'SYN-ACCOUNT-09' });
 });
 
 // Covers: 锁定 / 预填的草稿只带种类与标识，修订号、来源单据与停用时间留空；传 null 即空草稿（票 company-subject-ux/03）。

@@ -1,3 +1,4 @@
+import { primaryActionClass } from '../../components/primary-action';
 import { registrationGroup, useUnsavedGuard } from './unsaved-guard';
 import { heldRelationships } from './party-relationships-of';
 import { useEffect, useRef, useState } from 'react';
@@ -19,7 +20,7 @@ import { partyRelationshipPayloadOf, type PartyRelationshipDraft } from './party
 import { partyAnswersDomain } from './party-writes';
 import { relationshipIssues, submissionTime, instant } from './party-create';
 import { refusal } from './party-create-save';
-import { existingCooperation } from './cooperation';
+import { existingCooperation, sameRoleCooperations } from './cooperation';
 import { labelOf, partyRoleLabels, customerSideRoles } from './presentation';
 import type { PartyRelationshipRegistrationFormProps } from './PartyRelationshipRegistrationForm';
 import './business-party-create.css';
@@ -144,12 +145,16 @@ export function CooperationRegistrationForm({
     setError('');
   };
   const issues = relationshipIssues(d, choices ?? [], relations, zone, now);
+  const notes: Record<string, string> = {};
   const from = selected?.effectiveFrom ?? self?.effectiveFrom;
   for (const [i, r] of relations.entries()) {
     if (done.includes(r.relationshipId)) continue;
     const match = rows && existingCooperation(r, rows, zone);
     if (match && !uncertain)
-      issues['relation.' + i] = ['相同范围已有时间重叠的关系 ' + match.relationshipId + '，请到合作关系查看或修改'];
+      issues['relation.' + i] = [`已经有一段同样范围的（${match.relationshipId}），时间重叠。要改期限，去修改那一段`];
+    const same = !match && rows ? sameRoleCooperations(r, rows) : [];
+    if (same.length)
+      notes['relation.' + i] = `已经是这家公司的${labelOf(partyRoleLabels, r.role)}，合作范围「${same.map((s) => s.scope).join('」「')}」。确实要再登一段，把合作范围写得和它分开`;
     if (from && instant(r.effectiveStartsAt, zone) < Date.parse(from)) issues['relation.' + i] = ['开始时间不能早于单位生效时间'];
   }
   if (ownSelf && self && !all?.some((c) => c.partyId === self.partyId) && all) issues.self = ['当前公司已不可用，请核对公司主体'];
@@ -189,7 +194,7 @@ export function CooperationRegistrationForm({
         completed.push(r.relationshipId);
         setDraft((old) => ({ ...old, registeredRelationshipIds: [...completed] }));
       }
-      onRegistered(first);
+      onRegistered(first, relations);
     } catch {
       setUncertain(true);
       setError('登记结果待核实，请用原请求重试。');
@@ -256,6 +261,7 @@ export function CooperationRegistrationForm({
             companyReadFailed={!!companies.answer && companies.answer.kind !== 'outcome'}
             retryCompanies={companies.retry}
             relations={relations}
+            notes={notes}
             zone={zone}
             now={now}
             time={submissionTime(now, zone)}
@@ -287,19 +293,19 @@ export function CooperationRegistrationForm({
           {error}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="sticky bottom-0 z-[1] flex flex-wrap items-center gap-2 border-t border-idpxyz-border bg-idpxyz-bg py-3">
         <span role="status" className="min-w-0 flex-1 text-idpxyz-breadcrumb">
           {Object.values(issues)[0]?.[0] ??
             (pending
               ? '已完成 ' + done.length + ' / ' + relations.length + ' 条，已保存的关系会保留'
-              : relations.length
-                ? '将登记 ' + relations.length + ' 条关系，' + relations.filter((r) => !r.approved).length + ' 条待确认'
-                : '请选择往来单位、业务角色和合作公司')}
+              : !relations.length
+                ? '请选择往来单位、业务角色和合作公司'
+                : `将登记 ${relations.length} 条关系，` + (d.basis.trim() ? relations.filter((r) => !r.approved).length + ' 条待确认' : '还没写登记依据'))}
         </span>
-        <Button size="sm" variant="outline" disabled={busy} onClick={onCancel}>
+        <Button size="sm" variant="outline" className="type-body" disabled={busy} onClick={onCancel}>
           取消
         </Button>
-        <Button size="sm" disabled={!canSave || busy} onClick={save}>
+        <Button size="sm" variant="default" className={`${primaryActionClass} type-body`} disabled={!canSave || busy} onClick={save}>
           {busy ? '保存中…' : uncertain ? '核实并继续' : pending ? '重试未完成项' : '保存'}
         </Button>
       </div>

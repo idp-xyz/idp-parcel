@@ -62,13 +62,15 @@ export interface CustomerContractPublicationFormProps {
   onPublished?: () => void;
   /** 基于目录里某一版预填（票 party-commercial-uiux/14）；换一次预填由页面换 key 重建本表单。 */
   start?: NewVersionStart<CustomerContractDraft>;
+  /** 从往来单位过来给哪个客户账户签；基于某一版的照那一版，不看它。 */
+  account?: string;
 }
 
 const sectionTitle = 'type-value font-medium text-idpxyz-text';
 const note = 'mt-1 block type-body text-idpxyz-breadcrumb';
 
-export function CustomerContractPublicationForm({ onPublished, start }: CustomerContractPublicationFormProps) {
-  const [draft, setDraft] = useState<CustomerContractDraft>(start?.draft ?? emptyCustomerContractDraft());
+export function CustomerContractPublicationForm({ onPublished, start, account = '' }: CustomerContractPublicationFormProps) {
+  const [draft, setDraft] = useState<CustomerContractDraft>(() => start?.draft ?? { ...emptyCustomerContractDraft(), customerAccount: account });
   const names = useCommercialNameDirectory();
   const rulePackages = useObjectCandidates(loadRulePackages, (body) => describedOptions(rulePackageTexts(body, names)));
   const controlPolicies = useObjectCandidates(loadControlPolicies, (body) => describedOptions(controlPolicyTexts(body)));

@@ -25,8 +25,8 @@ import {
  * 「新增客户账户」表单（票 business-parties-object-page/03）：取代原来粘 JSON 快照的登记面。壳在 useRegistrationForm，这里只摆本册的格：
  * 账户编码、所属客户（从往来单位册选）、来源单据、生效时间；修订号由表单按已取回的账户册算好、收在「高级」里。
  *
- * 两处用：客户与合同页的「新增客户账户」登记视图（整页形态），往来单位对象页「关联」里客户账户块就地登记（`inline`，所属客户由
- * `preset` 锁成这家单位）。**不算摘要、不裁任何门、不判领域规则**——所属单位在不在册、是不是同租户，由服务端逐格答。
+ * 客户与合同页的「新增客户账户」登记视图用它，更正已有的账户也走这里。往来单位那边开户用 OpenAccountForm。
+ * **不算摘要、不裁任何门、不判领域规则**——所属单位在不在册、是不是同租户，由服务端逐格答。
  */
 export interface CustomerAccountRegistrationFormProps {
   /** 页面已取回的账户册（给修订号建议与「已在册」提示用）；没取到传 null，建议一律为 1。 */
@@ -37,10 +37,6 @@ export interface CustomerAccountRegistrationFormProps {
   onRegistered: () => void;
   /** 草稿有没有没提交的输入；卸载时报 false。 */
   onUnsavedChange?: (unsaved: boolean) => void;
-  /** 预填：对象页上所属客户固定是这家单位，格锁死。 */
-  preset?: Partial<CustomerAccountDraft>;
-  /** 嵌入形态：无卡片外壳与 JSON 导入，动作行多「取消」。 */
-  inline?: { onCancel: () => void };
 }
 
 const info = moduleInfoById['party-contracts'];
@@ -51,13 +47,10 @@ export function CustomerAccountRegistrationForm({
   parties,
   onRegistered,
   onUnsavedChange,
-  preset,
-  inline,
 }: CustomerAccountRegistrationFormProps) {
-  const partyLocked = preset?.customerPartyId !== undefined;
   const form = useRegistrationForm<CustomerAccountDraft>({
     kind,
-    empty: () => ({ ...emptyCustomerAccountDraft(), ...preset }),
+    empty: emptyCustomerAccountDraft,
     suggestion: (draft) => suggestedCustomerAccountRevision(knownAccounts, draft.accountId),
     localProblems: customerAccountLocalProblems,
     payloadOf: customerAccountPayloadOf,
@@ -91,7 +84,7 @@ export function CustomerAccountRegistrationForm({
           path="customerAccounts[0].customerPartyId"
           problems={problems}
           value={draft.customerPartyId}
-          locked={locked || partyLocked}
+          locked={locked}
           onChange={(customerPartyId) => patch({ customerPartyId })}
           answer={parties}
           optionsOf={businessPartyPickerOptions}
@@ -130,24 +123,6 @@ export function CustomerAccountRegistrationForm({
   const answer = (
     <RegistrationAnswerNote state={form.state} owner={info.owner} outcomeLabels={partyIdentityOutcomeLabels} problemNote={problemNote} />
   );
-  if (inline) {
-    return (
-      <div className="flex flex-col gap-4">
-        {body}
-        <div className="flex flex-wrap items-start justify-between gap-3 border-t border-idpxyz-border pt-3">
-          <div className="min-w-0 flex-1 type-body">{answer}</div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button variant="outline" size="sm" className="type-body" disabled={locked} onClick={inline.onCancel}>
-              取消
-            </Button>
-            <Button variant="default" size="sm" className={`${primaryActionClass} type-body`} onClick={form.send} disabled={locked || !form.canSend}>
-              {locked ? '保存中…' : '保存'}
-            </Button>
-          </div>
-        </div>
-      </div>
-    );
-  }
   return (
     <div className="flex-1 overflow-auto p-4 flex flex-col gap-4">
       <Card>

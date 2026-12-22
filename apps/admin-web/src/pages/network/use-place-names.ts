@@ -50,6 +50,12 @@ async function loadPortVersions(): Promise<NamedVersion[] | null> {
   return answer.body.map((record) => ({ code: record.port, displayName: record.displayName, from: record.appliesFrom, to: record.appliesUntil }));
 }
 
+/** 只要网点的名称，给别的页面填网点编码时作提示。 */
+export function useNodeNames(): PlaceNameIndex {
+  const nodes = useLookup(['network', 'node-versions'], loadNodeVersions);
+  return useMemo(() => (nodes ? placeNameIndexOf(nodes, new Date()) : emptyIndex), [nodes]);
+}
+
 export function usePlaceNames(): PlaceNameIndex {
   const nodes = useLookup(['network', 'node-versions'], loadNodeVersions);
   const ports = useLookup(['customs', 'port-versions'], loadPortVersions);

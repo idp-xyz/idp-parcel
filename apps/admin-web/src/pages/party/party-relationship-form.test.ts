@@ -121,14 +121,14 @@ test('空白原样带、空串照送、角色未选照送空串', () => {
   equal(item.role, '');
   equal(item.scope, ' s ');
   equal(item.basis, '');
-  // 授权交付方以外的角色，覆盖范围空着就登缺省的那一句：这一格系统不拿来判断，不让人非填不可。
+  // 授权交付方以外的角色，合作范围空着就登缺省的那一句：这一格系统不拿来判断，不让人非填不可。
   for (const scope of ['', '   ']) {
     equal(partyRelationshipPayloadOf(draft({ role: 'SUPPLIER', scope }), 'UTC').relationships[0].scope, defaultRelationshipScope);
   }
   equal(defaultRelationshipScope, '全部业务');
 });
 
-// Covers: 本地只报编码层——修订号、各时刻换不出来时报在各自路径上；批准那两格只在勾了已批准时才判，勾了就都要有；
+// Covers: 本地只报编码层——修订号、各时刻换不出来时报在各自路径上；批准那两格只在勾了已批准时才判，空着不算；
 // 角色未选、双方为空、区间倒置不在编码层里。必填空格由 partyRelationshipSubmitGaps 在点保存时另报。
 test('本地只报编码层问题', () => {
   deepEqual(partyRelationshipLocalProblems(draft({}), 'UTC'), {});
@@ -146,10 +146,8 @@ test('本地只报编码层问题', () => {
     { 'relationships[0].approval.approvedAt': ['批准时刻要是可解析的日期时间'] },
   );
   deepEqual(partyRelationshipLocalProblems(draft({ approved: false, approvedAt: 'never' }), 'UTC'), {});
-  deepEqual(partyRelationshipLocalProblems(draft({ approved: true, approvalReference: ' ', approvedAt: '' }), 'UTC'), {
-    'relationships[0].approval.approvedAt': ['立即生效要有批准时间'],
-  });
-  // 批准单据留空不是问题：送出时取来源单据。
+  deepEqual(partyRelationshipLocalProblems(draft({ approved: true, approvalReference: ' ', approvedAt: '' }), 'UTC'), {});
+  // 批准单据留空时载荷取来源单据；表单自己要求明确填写，由 partyRelationshipSubmitGaps 在点保存时点名。
   equal(
     partyRelationshipPayloadOf(draft({ approved: true, approvalReference: ' ', approvedAt: '2026-01-02T00:00', basis: 'SYN-BASIS-9' }), 'UTC')
       .relationships[0].approval?.reference,
@@ -182,7 +180,7 @@ test('授权交付方：适用范围由两格拼，拼不出不送', () => {
   const missing = delivery({ scopeCustomerAccount: '', scopeNode: 'SYN-NODE-SHA-HUB' });
   equal('scope' in partyRelationshipPayloadOf(missing, 'UTC').relationships[0], false);
   deepEqual(partyRelationshipLocalProblems(missing, 'UTC'), {
-    'relationships[0].scope': ['客户账户要填：授权代送方的覆盖范围至少要指明一个客户账户'],
+    'relationships[0].scope': ['必填，写明替哪个客户账户送货'],
   });
 });
 
@@ -234,7 +232,8 @@ test('角色选项从 partyRoleLabels 派生', () => {
 
 const scopeDetail = 'relationships[0].scope: party commercial: blank value: commercial scope reference';
 
-// Covers: 点保存才报的必填空格——空表点出标了星号而留空的那些，填齐的草稿没有；覆盖范围不算必填（哪种角色都不报）。
+// Covers: 点保存才报的必填空格——空表点出标了星号而留空的那些，填齐的草稿没有；合作范围不算必填（哪种角色都不报）；
+// 勾了已确认的，批准依据与批准时间也要填。
 test('点保存才报必填空格', () => {
   // 关系编号不在其内：没填由表单照双方与角色生成。
   deepEqual(Object.keys(partyRelationshipSubmitGaps(emptyPartyRelationshipDraft())), [
@@ -247,6 +246,10 @@ test('点保存才报必填空格', () => {
   deepEqual(partyRelationshipSubmitGaps(draft({})), {});
   deepEqual(partyRelationshipSubmitGaps(draft({ scope: '   ' })), {});
   deepEqual(partyRelationshipSubmitGaps(draft({ role: 'AUTHORIZED_DELIVERING_PARTY', scope: '' })), {});
+  deepEqual(Object.keys(partyRelationshipSubmitGaps(draft({ approved: true, approvalReference: ' ', approvedAt: '' }))), [
+    'relationships[0].approval.reference',
+    'relationships[0].approval.approvedAt',
+  ]);
 });
 
 // Covers: 页脚按表单路径顺序点名，没有空格就没有这句话。
@@ -256,12 +259,12 @@ test('必填空格收成页脚一句', () => {
       'relationships[0].basis': ['必填，不能留空'],
       'relationships[0].scope': ['必填，不能留空'],
     }),
-    '还有 2 项要填：覆盖范围、来源单据',
+    '还有 2 项要填：合作范围、来源单据',
   );
   equal(partyRelationshipGapSummary({}), null);
 });
 
-// Covers: 服务端点名到覆盖范围时，原话挂回这一格；格子上已经有必填句就不再挂第二遍；人填上之后空值类原话撤下；
+// Covers: 服务端点名到合作范围时，原话挂回这一格；格子上已经有必填句就不再挂第二遍；人填上之后空值类原话撤下；
 // 对不上路径的散文不挂到任何格子。
 test('服务端点名的原话挂回格子', () => {
   deepEqual(partyRelationshipServerProblems(scopeDetail, draft({ scope: '' }), {}), {
@@ -457,8 +460,8 @@ test('修改：只给生效中的，内容照册带出，改了结束时间送�
   // 批准单据没另填，取这次修改的来源单据：这一版是凭它定下的。
   deepEqual(sent.approval, { reference: 'SYN-AMEND-01', approvedAt: '2026-12-15T02:00:00Z' });
 
-  ok(partyRelationshipAmendIntro('SUPPLIER').includes('覆盖范围'));
+  ok(partyRelationshipAmendIntro('SUPPLIER').includes('合作范围'));
   ok(partyRelationshipAmendIntro('SUPPLIER').includes('不能改'));
   ok(partyRelationshipAmendIntro('AUTHORIZED_DELIVERING_PARTY').includes('客户账户与网点'));
-  equal(partyRelationshipAmendIntro('AUTHORIZED_DELIVERING_PARTY').includes('、覆盖范围'), false);
+  equal(partyRelationshipAmendIntro('AUTHORIZED_DELIVERING_PARTY').includes('、合作范围'), false);
 });

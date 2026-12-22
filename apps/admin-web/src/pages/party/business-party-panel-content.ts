@@ -12,7 +12,7 @@ export const summaryRelationshipLimit = 5;
 export const summaryContactLimit = 5;
 
 /**
- * 「关联」签的合作关系表只列最近这么多段：我方公司名下可以有成百上千段，一张不翻页的表列不完；再多的去「合作关系」视图按这家
+ * 「关联」签的合作关系表只列最近这么多段：我方公司名下可以有成百上千段，一张不翻页的表列不完；再多的在左边的层级里按这家
  * 单位筛看。
  */
 export const relatedRelationshipLimit = 50;

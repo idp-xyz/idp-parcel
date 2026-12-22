@@ -1,71 +1,74 @@
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button, ConfirmDialog, Input } from '@idpxyz/ui-primitives';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 import { primaryActionClass } from '../../components/primary-action';
 import { RegistrationAnswerNote, type RegistrationPanelState } from '../../components/registration';
-import { TechnicalDetails } from '../../components/states';
 import { moduleInfoById } from '../../navigation';
 import { currentDisplayTimeZone } from '../moment';
-import {
-  endPartyRelationship,
-  partyRelationshipEndingEndpoints,
-  partyRelationshipEndingOutcomeLabels,
-  type PartyRelationshipEndingAction,
-  type PartyRelationshipRecord,
-} from './api';
+import { endPartyRelationship, partyRelationshipEndingOutcomeLabels, type PartyRelationshipEndingAction, type PartyRelationshipRecord } from './api';
 import { problemNote } from './presentation';
 import { Field } from './PublicationFormFields';
 import { WallTimeField } from './party-registration-fields';
 import {
-  endingAvailability,
-  endingConfirmLines,
   endingConfirmMessage,
   endingLocalProblems,
   endingPayloadOf,
+  endingWords,
+  endingsOf,
   initialEndingDraft,
-  partyRelationshipEndingActionLabels,
+  relationshipSentence,
   type RelationshipEndingDraft,
 } from './party-relationship-end-form';
+import { useOuter } from './party-workspace-context';
 
 /**
- * 关系详情抽屉头部的「撤销」「到期」两个动作（票 ps-external-mark-relations/17）。替代只开写口与受控批量口，界面另议。
+ * 结束一段合作或一条代送授权：点开填依据与时间，再确认一次——结束了不能恢复。约定的结束时间已经过了的，缺省是登记到期。替代只
+ * 开写口与受控批量口，界面另议。
  *
- * 次要按钮，撤销用危险样式；关系不在`已生效`（到期另要区间有终点）时禁用并写明原因。点开后在头部下方填依据与时刻（按本地
- * 墙钟填，送出换 RFC 3339），再进确认框：复述关系一句话、生效边界（本地 + UTC）、依据与落点修订，写明只影响边界之后的新
- * 决定、不可撤回。答 `ENDED` 时回调页面重取关系册——重取保留旧答案（register-list.ts），表格不回骨架，抽屉里这一行就地
- * 换成终止后的那一笔。
- *
- * **本组件不裁任何门**：能不能结束由服务端按册面答，答复原样摆在按钮下方（RegistrationAnswerNote）。纯逻辑在
- * party-relationship-end-form.ts。
+ * 答 `ENDED` 时回调页面重取关系册，重取保留旧答案（register-list.ts），这一行就地换成结束后的那一笔。能不能结束由服务端按册面
+ * 答，答复原样摆在下方。
  */
-const info = moduleInfoById['business-parties'];
-const actions: PartyRelationshipEndingAction[] = ['revocation', 'expiration'];
-
 export function PartyRelationshipEndActions({
   row,
   onEnded,
+  startOpen = false,
+  onCancel,
+  children,
 }: {
   row: PartyRelationshipRecord;
   /** 答 `ENDED` 时调用，页面借它重取关系册。 */
   onEnded: () => void;
+  /** 外面已经点过「结束」：直接开着，取消时交还给外面。 */
+  startOpen?: boolean;
+  onCancel?: () => void;
+  /** 与「结束」并排的别的动作；填着的时候一起让开。 */
+  children?: ReactNode;
 }) {
-  const [open, setOpen] = useState<PartyRelationshipEndingAction | null>(null);
-  const [draft, setDraft] = useState<RelationshipEndingDraft>({ basis: '', at: '' });
+  const timeZone = currentDisplayTimeZone();
+  const endings = endingsOf(row, new Date());
+  const [open, setOpen] = useState<PartyRelationshipEndingAction | null>(startOpen ? (endings[0] ?? null) : null);
+  const [draft, setDraft] = useState<RelationshipEndingDraft>(() => (open ? initialEndingDraft(row, open, new Date(), timeZone) : { basis: '', at: '' }));
+  const [tried, setTried] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [state, setState] = useState<RegistrationPanelState>({ kind: 'idle' });
-  const timeZone = currentDisplayTimeZone();
-  const problems = open === null ? {} : endingLocalProblems(draft, timeZone);
+  const missing = open === null ? {} : endingLocalProblems(draft, timeZone);
+  const problems = tried ? missing : {};
   const locked = state.kind === 'submitting';
-  const unavailable = actions.flatMap((action) => {
-    const availability = endingAvailability(row, action);
-    return availability.available ? [] : [{ action, reason: availability.reason }];
-  });
+  const words = open && endingWords(row, open);
 
   const start = (action: PartyRelationshipEndingAction) => {
     setOpen(action);
-    setDraft(initialEndingDraft(row, action, new Date(), timeZone));
+    // 换一种结束时依据留着，只换时间。
+    setDraft((current) => ({ ...initialEndingDraft(row, action, new Date(), timeZone), basis: current.basis }));
+    setTried(false);
     setState({ kind: 'idle' });
   };
+
+  // 列表菜单里点的是「结束」：到了这里就开着，不用再点一次。
+  const ask = useOuter()?.ask;
+  useEffect(() => {
+    if (ask?.end && endings.length) start(endings[0]);
+  }, [ask]);
 
   const submit = async () => {
     if (open === null) return;
@@ -80,61 +83,42 @@ export function PartyRelationshipEndActions({
   };
 
   return (
-    <div className="mt-2 flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        {actions.map((action) => {
-          const availability = endingAvailability(row, action);
-          return (
-            <Button
-              key={action}
-              variant="outline"
-              size="sm"
-              className={`type-body ${action === 'revocation' ? 'text-idpxyz-danger' : 'text-idpxyz-breadcrumb'}`}
-              disabled={!availability.available || locked}
-              title={availability.available ? undefined : availability.reason}
-              onClick={() => start(action)}
-            >
-              {partyRelationshipEndingActionLabels[action]}
+    <div className="flex flex-col gap-2">
+      {open === null && (children || endings.length) ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {children}
+          {endings.map((action) => (
+            <Button key={action} variant="outline" size="sm" className={`type-body ${action === 'revocation' ? 'text-idpxyz-danger' : ''}`} onClick={() => start(action)}>
+              {endingWords(row, action).verb}…
             </Button>
-          );
-        })}
-      </div>
-      {unavailable.length > 0 ? (
-        <ul className="type-body text-idpxyz-breadcrumb">
-          {unavailable.map(({ action, reason }) => (
-            <li key={action}>
-              {partyRelationshipEndingActionLabels[action]}不可用：{reason}
-            </li>
           ))}
-        </ul>
+        </div>
       ) : null}
 
-      {open !== null ? (
-        <div className="rounded border border-idpxyz-border p-3 flex flex-col gap-3">
-          <div className="type-body text-idpxyz-breadcrumb">
-            <p>
-              {open === 'revocation'
-                ? '撤销会立即结束这段关系，之后不能再按它办新业务。撤销时间不能晚于现在。'
-                : '登记这段关系已经到期。到期时间不能早于它的结束时间，也不能晚于现在；结束时间还没到的不能登记到期。'}
-            </p>
-            <TechnicalDetails
-              rows={[
-                { label: '提交到', value: `POST ${partyRelationshipEndingEndpoints[open]}` },
-                { label: '说明', value: '租户不在表单上，由操作者认证结果给出。' },
-              ]}
-            />
-          </div>
+      {open !== null && words ? (
+        <div className="flex flex-col gap-3 rounded border border-idpxyz-border p-3">
+          <p className="type-body leading-5 text-idpxyz-breadcrumb">
+            {open === 'revocation' ? '从结束时间起不能再按它办新业务，已经办的不受影响。时间不能晚于现在。' : '到期时间不能早于约定的结束时间，也不能晚于现在。'}
+            {endings
+              .filter((action) => action !== open)
+              .map((action) => (
+                <button key={action} type="button" className="ml-1 text-idpxyz-accent hover:underline" disabled={locked} onClick={() => start(action)}>
+                  {action === 'revocation' ? '实际结束得更早？' : '是按约定到期的？'}
+                </button>
+              ))}
+          </p>
           <Field label="来源单据 *" path="basis" problems={problems}>
             <Input
+              autoFocus
               value={draft.basis}
               readOnly={locked}
               className="font-mono type-value"
-              placeholder={`凭哪张单据${partyRelationshipEndingActionLabels[open]}，例如邮件、审批单号`}
+              placeholder="终止函、邮件或审批单号"
               onChange={(event) => setDraft((current) => ({ ...current, basis: event.target.value }))}
             />
           </Field>
           <WallTimeField
-            label={`${partyRelationshipEndingActionLabels[open]}时间 *`}
+            label={`${words.at} *`}
             path="at"
             problems={problems}
             value={draft.at}
@@ -142,52 +126,52 @@ export function PartyRelationshipEndActions({
             timeZone={timeZone}
             onChange={(at) => setDraft((current) => ({ ...current, at }))}
           />
-          <div className="flex items-center gap-2">
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="type-body"
+              disabled={locked}
+              onClick={() => {
+                setOpen(null);
+                onCancel?.();
+              }}
+            >
+              取消
+            </Button>
             <Button
               variant="default"
               size="sm"
               className={`${primaryActionClass} type-body`}
-              disabled={locked || Object.keys(problems).length > 0}
-              onClick={() => setConfirming(true)}
-            >
-              核对并{partyRelationshipEndingActionLabels[open]}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="type-body text-idpxyz-breadcrumb"
               disabled={locked}
-              onClick={() => setOpen(null)}
+              onClick={() => {
+                setTried(true);
+                if (!Object.keys(missing).length) setConfirming(true);
+              }}
             >
-              不{partyRelationshipEndingActionLabels[open]}
+              {words.verb}
             </Button>
           </div>
         </div>
       ) : null}
 
-      <RegistrationAnswerNote
-        state={state}
-        owner={info.owner}
-        outcomeLabels={partyRelationshipEndingOutcomeLabels}
-        problemNote={problemNote}
-      />
+      <RegistrationAnswerNote state={state} owner={moduleInfoById['business-parties'].owner} outcomeLabels={partyRelationshipEndingOutcomeLabels} problemNote={problemNote} />
 
-      {open !== null ? (
+      {open !== null && words ? (
         <ConfirmDialog
           renderFooter={confirmDialogFooter}
           open={confirming}
           tone={open === 'revocation' ? 'danger' : 'warning'}
-          title={`${partyRelationshipEndingActionLabels[open]}这段参与方关系？`}
-          message={endingConfirmMessage(open)}
+          title={words.title}
+          message={endingConfirmMessage(row, draft, timeZone)}
           extraContent={
-            <ul className="type-body text-idpxyz-text flex flex-col gap-1">
-              {endingConfirmLines(row, open, draft, timeZone).map((line) => (
-                <li key={line}>{line}</li>
-              ))}
+            <ul className="flex flex-col gap-1 type-body text-idpxyz-text">
+              <li>{relationshipSentence(row)}</li>
+              <li>来源单据：{draft.basis}</li>
             </ul>
           }
-          confirmLabel={`确认${partyRelationshipEndingActionLabels[open]}`}
-          cancelLabel="再想想"
+          confirmLabel={words.verb}
+          cancelLabel="取消"
           onConfirm={submit}
           onCancel={() => setConfirming(false)}
         />

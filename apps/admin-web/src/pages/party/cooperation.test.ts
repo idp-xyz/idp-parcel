@@ -1,20 +1,10 @@
 import { test } from 'node:test';
 import { equal } from 'node:assert/strict';
-import { existingCooperation, cooperationCategory } from './cooperation';
+import { existingCooperation, cooperationCategory, sameRoleCooperations } from './cooperation';
 import { emptyPartyRelationshipDraft, partyRelationshipAmendable } from './party-relationship-form';
-import { defaultPartyRelationshipSort, partyRelationshipListConditions } from './party-relationship-list';
-import { catalogueConditionsQuery } from '../catalogue-query';
 import type { PartyRelationshipRecord } from './api';
 
-test('类别筛选由服务端在翻页前完成，历史外部关系禁止改版', () => {
-  equal(
-    catalogueConditionsQuery(partyRelationshipListConditions('', 'ALL', 'ALL', defaultPartyRelationshipSort, 'INTERNAL')),
-    'sort=-effectiveStartsAt&category=INTERNAL',
-  );
-  const query = new URLSearchParams(
-    catalogueConditionsQuery(partyRelationshipListConditions('', 'ALL', 'ALL', defaultPartyRelationshipSort, 'ALL')),
-  );
-  equal(query.getAll('category').join(','), 'DIRECT,INTERNAL');
+test('历史外部关系禁止改版，代送授权自成一类', () => {
   equal(partyRelationshipAmendable({ status: 'EFFECTIVE', category: 'LEGACY' }), false);
   equal(cooperationCategory({ role: 'AUTHORIZED_DELIVERING_PARTY' }), 'DELIVERY');
 });
@@ -51,4 +41,8 @@ test('同一对单位相同角色与范围存在时间重叠时提示已有关�
     { effectiveEndsAt: '2026-04-01T00:00:00Z' },
   ])
     equal(existingCooperation(d, [{ ...row, ...patch }], 'UTC'), undefined);
+  // 范围不同的同角色合作不拦，只提醒；范围一样的由上面那条拦，已撤销的与别的角色都不提。
+  equal(sameRoleCooperations(d, [{ ...row, scope: 'SYN2' }]).length, 1);
+  for (const patch of [{}, { scope: 'SYN2', status: 'REVOKED' }, { scope: 'SYN2', role: 'SUPPLIER' }, { scope: 'SYN2', counterpartyId: 'C' }])
+    equal(sameRoleCooperations(d, [{ ...row, ...patch }]).length, 0);
 });

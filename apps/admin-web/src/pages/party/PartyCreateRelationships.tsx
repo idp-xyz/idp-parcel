@@ -60,6 +60,8 @@ type Props = FormProps &
     companyReadFailed: boolean;
     retryCompanies: () => void;
     relations: PartyRelationshipDraft[];
+    /** 不拦、只提醒的话，键与 issues 同（`relation.` 加序号）。 */
+    notes?: Record<string, string>;
     time: string;
     now: number;
     zone: string;
@@ -286,6 +288,7 @@ export function PartyCreateRelationships(props: Props) {
                 const change = (v: Partial<RelationChoice>) => setting(r.counterparty, r.role, v);
                 const registered = d.registeredRelationshipIds.includes(r.relationshipId);
                 const issue = issues['relation.' + i];
+                const note = registered ? undefined : props.notes?.['relation.' + i];
                 return (
                   <div key={r.relationshipId} data-field-path={'relation.' + i} className="create-relation">
                     <MoreFields
@@ -294,7 +297,7 @@ export function PartyCreateRelationships(props: Props) {
                         label(r.role),
                         registered ? '已登记' : relationshipPhase(r, now, zone),
                       ].join(' · ')}
-                      expanded={!!issue}
+                      expanded={!!issue || !!note}
                     >
                       <fieldset disabled={locked || registered} className="min-w-0 space-y-3 pt-1">
                         <div className="create-columns">
@@ -353,6 +356,7 @@ export function PartyCreateRelationships(props: Props) {
                       </fieldset>
                     </MoreFields>
                     <Problems lines={issue} />
+                    {note ? <p className="mt-1.5 text-[color:var(--ds-status-warning-fg)]">{note}</p> : null}
                   </div>
                 );
               })}

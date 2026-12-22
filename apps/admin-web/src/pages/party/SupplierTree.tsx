@@ -194,7 +194,7 @@ function Guides({ row }: { row: TreeRow }) {
   );
 }
 
-export function ReadyBar({ steps }: { steps: readonly ReadyStep[] }) {
+export function ReadyBar({ steps }: { steps: readonly { key: string; state: string }[] }) {
   return (
     <span aria-hidden className="sw-ready">
       {steps.map((s) => (

@@ -2,20 +2,16 @@ import { test } from 'node:test';
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import type { PartyRelationshipRecord } from './api';
 import {
-  endingAvailability,
-  endingConfirmLines,
   endingConfirmMessage,
   endingLocalProblems,
   endingPayloadOf,
   endingRevisionOf,
+  endingWords,
+  endingsOf,
   initialEndingDraft,
   relationshipSentence,
   wallTimeOf,
 } from './party-relationship-end-form';
-
-// 本文件钉关系详情「撤销」「到期」两个动作的纯逻辑（票 ps-external-mark-relations/17）：只有已生效的关系开得了，开不了时
-// 说清为什么；到期另要区间有终点；落点修订是这一行的下一号；时刻按本地墙钟填、换成 RFC 3339 UTC 送；确认框复述关系、
-// 生效边界（本地 + UTC）、依据与落点修订，并写明只影响边界之后的新决定、不可撤回。载荷镜像服务端批文一节一项、不带 tenantId。
 
 const shanghai = 'Asia/Shanghai';
 
@@ -40,19 +36,21 @@ function row(over: Partial<PartyRelationshipRecord> = {}): PartyRelationshipReco
   };
 }
 
-test('只有已生效的关系开得了两个动作，开不了时按状态词说为什么', () => {
-  deepEqual(endingAvailability(row(), 'revocation'), { available: true });
-  const revoked = endingAvailability(row({ status: 'REVOKED' }), 'revocation');
-  equal(revoked.available, false);
-  ok(!revoked.available && revoked.reason.includes('已撤销') && revoked.reason.includes('只有已生效的关系能撤销'));
-  const candidate = endingAvailability(row({ status: 'CANDIDATE', effectiveEndsAt: '2026-06-01T00:00:00Z' }), 'expiration');
-  ok(!candidate.available && candidate.reason.includes('待确认') && candidate.reason.includes('到期'));
+// Covers: 只有已生效的能结束；约定的结束时间过了才多出「登记到期」，且它排在头一个（缺省的那种）。
+test('摆哪几种结束看状态与约定的结束时间', () => {
+  const now = new Date('2026-06-01T00:00:00Z');
+  deepEqual(endingsOf(row(), now), ['revocation']);
+  deepEqual(endingsOf(row({ effectiveEndsAt: '2026-06-01T00:00:01Z' }), now), ['revocation']);
+  deepEqual(endingsOf(row({ effectiveEndsAt: '2026-06-01T00:00:00Z' }), now), ['expiration', 'revocation']);
+  for (const status of ['REVOKED', 'EXPIRED', 'CANDIDATE', 'SUPERSEDED']) deepEqual(endingsOf(row({ status, effectiveEndsAt: '2026-01-06T00:00:00Z' }), now), []);
 });
 
-test('到期另要关系填了结束时间：没填的不会到期，那句话指去撤销', () => {
-  const open = endingAvailability(row(), 'expiration');
-  ok(!open.available && open.reason.includes('撤销'));
-  deepEqual(endingAvailability(row({ effectiveEndsAt: '2026-06-01T00:00:00Z' }), 'expiration'), { available: true });
+// Covers: 按钮与标题按这一行是代送授权、合作还是历史外部关系来叫。
+test('结束的叫法随关系类别变', () => {
+  deepEqual(endingWords(row(), 'revocation'), { verb: '结束授权', at: '结束时间', title: '结束这条代送授权？' });
+  equal(endingWords(row({ role: 'CUSTOMER', category: 'DIRECT' }), 'revocation').verb, '结束合作');
+  equal(endingWords(row({ role: 'CUSTOMER', category: 'LEGACY' }), 'revocation').verb, '结束关系');
+  deepEqual(endingWords(row({ role: 'CUSTOMER' }), 'expiration'), { verb: '登记到期', at: '到期时间', title: '登记这段合作已经到期？' });
 });
 
 test('初值：撤销预填此刻、到期预填区间终点，都按本地墙钟；依据空着', () => {
@@ -79,27 +77,21 @@ test('载荷一节一项：落点修订是这一行的下一号，时刻换成 R
   equal('at' in unparsed.revocations[0], false);
 });
 
-test('本地只拦时刻不可解析；依据为空是服务端的话', () => {
-  deepEqual(endingLocalProblems({ basis: '', at: '2026-10-25T10:00' }, shanghai), {});
-  deepEqual(endingLocalProblems({ basis: 'b', at: '2026-13-45T10:00' }, shanghai), { at: ['时刻要是可解析的日期时间'] });
+// Covers: 依据空着、时间不全各说各的；依据只有空格也算空。
+test('缺哪一格说哪一格', () => {
+  deepEqual(endingLocalProblems({ basis: 'SYN-B', at: '2026-10-25T10:00' }, shanghai), {});
+  deepEqual(endingLocalProblems({ basis: ' ', at: '2026-13-45T10:00' }, shanghai), { basis: ['必填，不能留空'], at: ['请填写日期和时间'] });
 });
 
-test('确认框复述关系一句话、生效边界本地 + UTC、依据与落点修订，并写明只影响边界之后的新决定、不可撤回', () => {
-  const lines = endingConfirmLines(row(), 'revocation', { basis: 'SYN-REVOCATION-01', at: '2026-10-25T10:00' }, shanghai);
-  deepEqual(lines, [
-    '关系：合成交付方一号（SYN-PARTY-DELIVERER-01） —授权代送方→ 合成货主一号（SYN-PARTY-SHIPPER-01）（SYN-REL-AUTHORIZED-DELIVERY-01）',
-    '生效边界：2026-10-25 10:00:00 UTC+8（2026-10-25 02:00:00 UTC）起不再支持新的商业决定',
-    '撤销依据：SYN-REVOCATION-01',
-    '落点修订：r2（这一行当前为 r1）',
-  ]);
-  ok(endingConfirmLines(row(), 'expiration', { basis: '', at: '' }, shanghai).some((line) => line.includes('时刻不可解析')));
-  const message = endingConfirmMessage('expiration');
-  ok(message.includes('只影响边界之后的新决定') && message.includes('已作出的决定不变') && message.includes('不可撤回'));
+// Covers: 确认框说清从什么时候起、什么不受影响、不能恢复；代送授权说的是再授权。
+test('确认框复述起止与后果', () => {
+  const draft = { basis: 'SYN-B', at: '2026-10-25T10:00' };
+  equal(endingConfirmMessage(row(), draft, shanghai), '从 2026-10-25 10:00 起不能再按它办新业务，已经办的不受影响。登记后不能恢复，要再授权须另登一条。');
+  ok(endingConfirmMessage(row({ role: 'CUSTOMER' }), draft, shanghai).endsWith('要再合作须另登一段。'));
 });
 
-test('名称转不到时一句话里如实只写标识', () => {
-  equal(
-    relationshipSentence(row({ holderNameKnown: false, holderName: undefined })),
-    'SYN-PARTY-DELIVERER-01 —授权代送方→ 合成货主一号（SYN-PARTY-SHIPPER-01）',
-  );
+// Covers: 一句话说清是哪一段；名称查不到的写编码。
+test('一句话说清是哪一段', () => {
+  equal(relationshipSentence(row()), '合成交付方一号 替 合成货主一号 送货');
+  equal(relationshipSentence(row({ role: 'CUSTOMER', holderNameKnown: false, holderName: undefined })), 'SYN-PARTY-DELIVERER-01 是 合成货主一号 的客户');
 });

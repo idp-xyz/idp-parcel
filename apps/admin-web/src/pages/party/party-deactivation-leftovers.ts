@@ -46,8 +46,8 @@ function roleLabelOf(role: string): string {
 
 /**
  * 把两册的答案读成对话框要列的东西。还在读（null）交 null，对话框那一刻什么都不摆；读到了但没答成的那一类交 'unknown'。
- * 合作关系只列在用的（liveRelationshipStatuses，与名录那一格数的是同一批），每条说清它站哪一侧：「对 X 担任客户」或
- * 「X 对它担任供应商」。
+ * 合作关系只列在用的（liveRelationshipStatuses，与名录那一格数的是同一批），每条说清它站哪一侧：「是 X 的客户」或
+ * 「X 是它的供应商」。
  */
 export function deactivationLeftoversOf(
   partyId: string,
@@ -90,8 +90,8 @@ export function deactivationLeftoversOf(
               .map((view) => {
                 const other = view.otherPartyName ?? view.otherPartyId;
                 return view.side === 'HOLDER'
-                  ? `对 ${other} 担任${roleLabelOf(view.role)}`
-                  : `${other} 对它担任${roleLabelOf(view.role)}`;
+                  ? `是 ${other} 的${roleLabelOf(view.role)}`
+                  : `${other} 是它的${roleLabelOf(view.role)}`;
               }),
             relationships.body.page.next !== null,
           ),

@@ -2,7 +2,7 @@
 //
 // 视图由 hash 的 `?tab=` 定：`contracts`（缺省，合同目录工作台）、`accounts`（客户账户册）、`keys`（接单依据）三本是列表；
 // `publish-contract`（签订合同）、`register`（新增客户账户）、`register-key`（登记接单依据）是整页登记视图。键值沿用此前页签的值。
-// 列表之间换签只替换地址，进登记视图压一条历史、出来后退或替换——做法与往来单位、服务产品页同一套。
+// 列表之间换签只替换地址，进登记视图压一条历史、出来后退或替换——做法与服务产品页同一套。
 
 import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
 
@@ -29,7 +29,31 @@ export function isPartyContractsRegisterView(view: PartyContractsView): view is 
   return view === 'publish-contract' || view === 'register' || view === 'register-key';
 }
 
-/** 写回地址：只改这一个键，路径与检索词等别的键原样；缺省的合同目录不写，地址保持最短。 */
+const accountParam = 'account';
+const companyParam = 'company';
+
+/** 写回地址：路径与检索词等别的键原样；缺省的合同目录不写，地址保持最短。带过来的那一户只跟着它那一张登记视图，换视图就不带了。 */
 export function partyContractsViewHash(hash: string, view: PartyContractsView): string {
-  return hashWithQueryValue(hash, PARTY_CONTRACTS_VIEW_PARAM, view === 'contracts' ? '' : view);
+  const bare = [accountParam, companyParam].reduce((next, key) => hashWithQueryValue(next, key, ''), hash);
+  return hashWithQueryValue(bare, PARTY_CONTRACTS_VIEW_PARAM, view === 'contracts' ? '' : view);
+}
+
+/** 从往来单位带过来办的那一户：给它签合同，或登它的接单依据；后者还可带着由哪家公司主体接。 */
+export interface PartyContractsStart {
+  account: string;
+  company: string;
+}
+
+export function contractForAccountHash(account: string): string {
+  return hashWithQueryValue(partyContractsViewHash('#/party-contracts', 'publish-contract'), accountParam, account);
+}
+
+export function resolutionKeyForAccountHash(account: string, companyId = ''): string {
+  return hashWithQueryValue(hashWithQueryValue(partyContractsViewHash('#/party-contracts', 'register-key'), accountParam, account), companyParam, companyId);
+}
+
+export function partyContractsStartOf(hash: string): PartyContractsStart | null {
+  const view = partyContractsViewOf(hash);
+  const account = hashQueryValue(hash, accountParam);
+  return account !== '' && (view === 'publish-contract' || view === 'register-key') ? { account, company: hashQueryValue(hash, companyParam) } : null;
 }

@@ -191,10 +191,10 @@ export function resolutionKeyPayload(draft: ResolutionKeyDraft, timeZone: string
   };
 }
 
-/** 表单里有没有还没保存的输入：离开前要不要问一句。从已登的一版带出来、一格没改的不算。 */
-export function resolutionKeyDirty(draft: ResolutionKeyDraft, records: readonly ResolutionKeyRecord[] = []): boolean {
+/** 表单里有没有还没保存的输入：离开前要不要问一句。从已登的一版带出来、或打开时就填好的（`opened`），一格没改的不算。 */
+export function resolutionKeyDirty(draft: ResolutionKeyDraft, records: readonly ResolutionKeyRecord[] = [], opened = emptyResolutionKeyDraft()): boolean {
   const record = draft.baseVersion > 0 ? records.find((candidate) => candidate.customerAccountId === draft.customerAccountId) : undefined;
-  const untouched = record ? resolutionKeyDraftOf(record) : emptyResolutionKeyDraft();
+  const untouched = record ? resolutionKeyDraftOf(record) : opened;
   return JSON.stringify({ ...draft, baseVersion: 0 }) !== JSON.stringify({ ...untouched, baseVersion: 0 });
 }
 

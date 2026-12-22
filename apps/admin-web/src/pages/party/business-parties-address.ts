@@ -4,7 +4,7 @@
 // - 对象页 `#/business-parties/<参与方标识>`——壳层拿前两段作标签 id，对象页因此是自己的一张标签；
 // - 登记视图 `#/business-parties?register=<册>`——还是列表那张标签，刷新与浏览器后退都按地址走。本页登记有三本册
 //   （参与方身份、参与方关系、身份停用），键值点名是哪一本。身份与停用两本各占整页，在视图里切换只换这个值；关系那一本的
-//   表单不占整页，摆在列表的合作关系视图里、表的上方（registerPageBooks），键值照旧，所以刷新与后退对它一样按地址走；
+//   表单不占整页，开在列表的右栏里（registerPageBooks）：别的页带着这个键过来，列表接住、打开表单，就把键拿掉；
 // - 其余是列表。
 // 登记视图不占路径第二段：第二段是参与方标识，标识是自由文本，拿一个保留词占它，同名参与方的对象页就打不开了。
 // 也不用 `?view=`：那个键已归保存视图（address-query.ts 文件头）。
@@ -35,8 +35,8 @@ export function isBusinessPartyRegister(value: string): value is BusinessPartyRe
 }
 
 /**
- * 占整页登记视图的册，顺序即视图里切换条的顺序。合作关系不在其中（票 business-party-redesign/11）：登一段关系时人要看得见已有
- * 的那些，它的表单摆在合作关系视图里、表的上方，页面不为它换整页。
+ * 占整页登记视图的册。合作关系不在其中（票 business-party-redesign/11）：登一段关系时人要看得见已有的那些，它的表单开在列表的
+ * 右栏里，页面不为它换整页。
  */
 export type RegisterPageBook = Exclude<BusinessPartyRegister, 'party-relationship'>;
 
@@ -216,7 +216,7 @@ export function withoutDeliveryAuthorizationPreset(hash: string): string {
 }
 
 /**
- * 「修改这段合作关系」的地址键：单位的对象页在自己的标签上，够不着名录那张标签里的登记表单，就把关系编号写进地址；名录页
+ * 「确认或修改这段合作关系」的地址键（待确认的开确认表单，生效中的开修改表单）：单位的对象页在自己的标签上，够不着名录那张标签里的登记表单，就把关系编号写进地址；名录页
  * 读到后按编号重取这一段、带进表单，再把键去掉（理由同 withoutDeactivationPreset）。只带编号不带内容——内容以读到的最新
  * 一版为准，地址上带一份会是点下去那一刻的旧样子。只在登记键点名合作关系那一本时认。
  */
@@ -237,9 +237,9 @@ export function withoutRelationshipAmendTarget(hash: string): string {
 }
 
 /**
- * 「看这家单位名下的全部合作关系」的地址键。对象页在自己的标签上，够不着名录那张标签里的视图与检索词，就把要看的那一家写进
- * 地址；名录页读到后切到合作关系视图、按它的编码检索，再把这个键从地址里去掉——留着的话，换到别的标签再回来会再筛一次，
- * 把人之后自己改过的筛选冲掉（与 withoutDeactivationPreset 同一个理由）。
+ * 「看这家单位名下的全部合作关系」的地址键。对象页在自己的标签上，够不着列表那张标签里选中的是谁，就把要看的那一家写进地址；
+ * 列表读到后在右栏打开它、连已结束的一起列出，再把这个键从地址里去掉——留着的话，换到别的标签再回来会再开一次，把人之后自己
+ * 选的那一家换掉（与 withoutDeactivationPreset 同一个理由）。
  */
 export const RELATIONSHIPS_OF_PARAM = 'relationships-of';
 

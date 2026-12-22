@@ -38,7 +38,7 @@ test('需转义的值照 Go 的转义表逐字拼', () => {
 // Covers: 空账户被拒（空串与只有空白同判，服务端也这样判）；节点填了却只有空白被拒，不悄悄当成没填；编不成 UTF-8
 // 的孤立代理码元被拒而不是抛。
 test('空账户、空白节点与编不成 UTF-8 的值被拒', () => {
-  const missing = { ok: false, problems: ['客户账户要填：授权代送方的覆盖范围至少要指明一个客户账户'] };
+  const missing = { ok: false, problems: ['必填，写明替哪个客户账户送货'] };
   deepEqual(spellAuthorizedDeliveryScope({ customerAccount: '', node: '' }), missing);
   deepEqual(spellAuthorizedDeliveryScope({ customerAccount: '   ', node: '' }), missing);
   deepEqual(spellAuthorizedDeliveryScope({ customerAccount: '', node: 'SYN-NODE-SHA-HUB' }), missing);

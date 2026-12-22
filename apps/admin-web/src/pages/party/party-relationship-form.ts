@@ -79,7 +79,7 @@ export interface PartyRelationshipRegistrationPayload {
 }
 
 /**
- * 授权交付方以外的角色，覆盖范围没人填时登记的那一句。这些角色的覆盖范围是一段给人看的说明，登记册要它非空、却不拿它做
+ * 授权交付方以外的角色，合作范围没人填时登记的那一句。这些角色的合作范围是一段给人看的说明，登记册要它非空、却不拿它做
  * 判断——一格系统不用的必填项，人答不出该填什么。所以表单不在主区问它：缺省登这一句，要备注「只管某条线路」的在「高级」里改。
  * 授权交付方的范围另由客户账户与网点两格拼，进授权判断，不用它。
  */
@@ -142,8 +142,8 @@ export const partyRelationshipFieldPaths = [
 export type PartyRelationshipFieldPath = (typeof partyRelationshipFieldPaths)[number];
 
 /**
- * 表单开头的那段说明。单列在这里是因为它有两处可摆：表单自己的开头，或调用方的段头上（合作关系视图为了让表单矮一行，把它
- * 摆在段头，表单那一处就不再摆）——两处用的是同一句。
+ * 表单开头的那段说明。单列在这里是因为它有两处可摆：表单自己的开头，或调用方的表头上（往来单位的右栏把它摆在表头，表单那一
+ * 处就不再摆）——两处用的是同一句。
  */
 export const partyRelationshipFormIntro =
   '选择往来单位、合作公司和业务角色。合作关系默认待确认。';
@@ -213,7 +213,7 @@ export function partyRelationshipPayloadOf(
  * 本地能判的**编码层**问题，按 JSON 路径归组；空对象即可送。修订号编不进正整数、各时刻填了却换不成 RFC 3339、
  * 授权交付方的两格拼不成那一种适用范围；批准时间只在勾了立即生效时才看——不勾时批准那两格根本不进载荷。勾了就要有批准
  * 时间：缺着时用例答的是笼统的状态迁移不成立，不点名是哪一格，所以在这里按格拦下。批准单据不在这里判：留空即取来源单据
- * （partyRelationshipPayloadOf），来源单据也空着是必填空格的事。角色未选、双方为空、覆盖范围留空这些必填空格不在这里——表单刚打开不标红，点保存才由
+ * （partyRelationshipPayloadOf），来源单据也空着是必填空格的事。角色未选、双方为空、合作范围留空这些必填空格不在这里——表单刚打开不标红，点保存才由
  * partyRelationshipSubmitGaps 拦下。区间倒置仍是服务端的话。
  */
 export function partyRelationshipLocalProblems(
@@ -236,11 +236,7 @@ export function partyRelationshipLocalProblems(
     problems['relationships[0].effectiveEndsAt'] = ['生效终点要是可解析的日期时间'];
   }
   if (draft.approved) {
-    if (draft.approvedAt.trim() === '') {
-      problems['relationships[0].approval.approvedAt'] = ['立即生效要有批准时间'];
-    } else if (unparseable(draft.approvedAt)) {
-      problems['relationships[0].approval.approvedAt'] = ['批准时刻要是可解析的日期时间'];
-    }
+    if (unparseable(draft.approvedAt)) problems['relationships[0].approval.approvedAt'] = ['批准时刻要是可解析的日期时间'];
   }
   return problems;
 }
@@ -249,12 +245,11 @@ export function partyRelationshipLocalProblems(
 export const candidateRelationshipStatus = 'CANDIDATE';
 
 /**
- * 批准一段待确认的关系时带进表单的内容：册上那一笔的各格原样带出、勾上「立即生效」；批准时间表单预填此刻，批准单据不填即取
- * 来源单据。
+ * 批准一段待确认的关系时带进表单的内容：册上那一笔的各格原样带出、标成已确认；批准依据与批准时间留空，由确认的人填。
  *
  * 批准不是另一个口：同一个关系编号再登一笔带批准的更新，内容不变。让人照着右栏把七八格重抄一遍，抄错一格登进去的就是
  * 另一段关系；所以由这里照册带出。更新序号不带——表单按已登的记录自己算下一号。各时刻换成操作者时区的墙钟，送出时再换回去，
- * 往返是同一秒。授权交付方的范围拆回两格；拆不开（不是那一种拼法）就把原串留在覆盖范围格里，保存时由服务端去答。
+ * 往返是同一秒。授权交付方的范围拆回两格；拆不开（不是那一种拼法）就把原串留在范围格里，保存时由服务端去答。
  */
 export function partyRelationshipApprovalPrefill(row: PartyRelationshipRecord, timeZone: string): Partial<PartyRelationshipDraft> {
   const prefill: Partial<PartyRelationshipDraft> = {
@@ -291,9 +286,9 @@ export function partyRelationshipAmendable(row: Pick<PartyRelationshipRecord, 's
 
 /**
  * 修改一段生效中的关系时带进表单的内容，与批准同一份（partyRelationshipApprovalPrefill）：修改也是同一个关系编号再登一笔
- * 带批准的更新，各格照册带出，批准时间表单预填此刻、批准单据不填即取来源单据——这一版是此刻凭这份单据定下的。
+ * 带批准的更新，各格照册带出，批准依据与批准时间留空——这一版凭什么定下，由改的人填。
  *
- * 表单在修改时只放开结束时间、覆盖范围的那句备注与来源单据（PartyRelationshipRegistrationForm 的 `amending`）：谁对谁、
+ * 表单在修改时只放开结束时间、合作范围的那句说明与来源单据（PartyRelationshipRegistrationForm 的 `amending`）：谁对谁、
  * 什么角色、从何时起、授权代送放开的是哪个账户哪个网点，登记册不收改了这几样的新一版（PartyRelationship.CheckRevisionOf），
  * 要换就结束这一段、另登一段。按期结束也走这里：登一版带结束时间的更新，到期之后再登记到期。
  */
@@ -304,7 +299,7 @@ export function partyRelationshipAmendPrefill(row: PartyRelationshipRecord, time
 /** 修改表单开头的那句说明；授权代送方多说一样锁着的范围。 */
 export function partyRelationshipAmendIntro(role: string): string {
   const fixed = role === authorizedDeliveringPartyRole ? '双方、角色、开始时间和授权的客户账户与网点' : '双方、角色和开始时间';
-  return `可以改结束时间${role === authorizedDeliveringPartyRole ? '' : '、覆盖范围'}和来源单据，保存即生效，原来那一版留在历史里。${fixed}不能改：要换，先结束这一段，再登一段新的。`;
+  return `可以改结束时间${role === authorizedDeliveringPartyRole ? '' : '、合作范围'}和来源单据，保存即生效，原来那一版留在历史里。${fixed}不能改：要换，先结束这一段，再登一段新的。`;
 }
 
 /**
@@ -374,17 +369,17 @@ export const partyRelationshipGapLabels: Record<string, string> = {
   'relationships[0].holder': '哪一方',
   'relationships[0].counterparty': '对哪一方',
   'relationships[0].role': '角色',
-  'relationships[0].scope': '覆盖范围',
+  'relationships[0].scope': '合作范围',
   'relationships[0].basis': '来源单据',
   'relationships[0].effectiveStartsAt': '开始时间',
   'relationships[0].effectiveEndsAt': '结束时间',
-  'relationships[0].approval.reference': '批准单据',
+  'relationships[0].approval.reference': '批准依据',
   'relationships[0].approval.approvedAt': '批准时间',
 };
 
 /**
  * 点保存时才露出的必填空格。表单打开时不调用，所以空表不会先红一片。关系编号不在其内：没填由 withGeneratedRelationshipId
- * 照双方与角色生成，那三格空着时已经各自点了名。覆盖范围也不在其内：授权交付方的另有拼法，空账户已在
+ * 照双方与角色生成，那三格空着时已经各自点了名。合作范围也不在其内：授权交付方的另有拼法，空账户已在
  * 编码层报；其余角色空着就登 defaultRelationshipScope。区间倒置、角色词不在封闭集里，仍留给服务端。
  */
 export function partyRelationshipSubmitGaps(draft: PartyRelationshipDraft): Record<string, string[]> {
@@ -397,6 +392,11 @@ export function partyRelationshipSubmitGaps(draft: PartyRelationshipDraft): Reco
   blank('relationships[0].role', draft.role);
   blank('relationships[0].basis', draft.basis);
   blank('relationships[0].effectiveStartsAt', draft.effectiveStartsAt);
+  // 登记已确认的关系要明确填写批准依据与批准时间。缺着时用例答的是笼统的状态迁移不成立，不点名是哪一格，所以在这里按格拦下。
+  if (draft.approved) {
+    blank('relationships[0].approval.reference', draft.approvalReference);
+    blank('relationships[0].approval.approvedAt', draft.approvedAt);
+  }
   return problems;
 }
 

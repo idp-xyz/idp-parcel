@@ -3,7 +3,7 @@ import { Button } from '@idpxyz/ui-primitives';
 import { OperatorRefusalNote, SectionError, TechnicalDetails, httpRows } from '../../components/states';
 import { moduleInfoById } from '../../navigation';
 import { commercialPolicyLoaders, listBusinessParties, listSupplierAgreements } from './api';
-import { InstantRange, statusBadge } from './detail-primitives';
+import { Period, statusBadge } from './detail-primitives';
 import {
   creditPoliciesOfLegalEntity,
   partyNameOfAnswer,
@@ -257,8 +257,8 @@ export function LegalEntityReferencesSection({
               <Line label="供应商">
                 <PartyRef partyId={row.supplier} nameOf={partyNameOf} />
               </Line>
-              <Line label="有效区间" mono>
-                <InstantRange from={row.effectiveStartsAt} to={row.effectiveEndsAt} />
+              <Line label="有效期" mono>
+                <Period from={row.effectiveStartsAt} to={row.effectiveEndsAt} />
               </Line>
             </RowLink>
           )}
@@ -292,8 +292,8 @@ export function LegalEntityReferencesSection({
               <Line label="合同" mono>
                 {row.contractLabel}
               </Line>
-              <Line label="有效区间" mono>
-                <InstantRange from={row.effectiveStartsAt} to={row.effectiveEndsAt} />
+              <Line label="有效期" mono>
+                <Period from={row.effectiveStartsAt} to={row.effectiveEndsAt} />
               </Line>
             </RowLink>
           )}
@@ -319,8 +319,8 @@ export function LegalEntityReferencesSection({
               <Line label="费用类型 · 授权层级" mono>
                 {row.chargeType} · {row.authorityLevel}
               </Line>
-              <Line label="有效区间" mono>
-                <InstantRange from={row.effectiveStartsAt} to={row.effectiveEndsAt} />
+              <Line label="有效期" mono>
+                <Period from={row.effectiveStartsAt} to={row.effectiveEndsAt} />
               </Line>
             </RowLink>
           )}
@@ -349,8 +349,8 @@ export function LegalEntityReferencesSection({
               <Line label="合同" mono>
                 {row.contract === '' ? '本产品默认' : row.contract}
               </Line>
-              <Line label="有效区间" mono>
-                <InstantRange from={row.effectiveStartsAt} to={row.effectiveEndsAt} />
+              <Line label="有效期" mono>
+                <Period from={row.effectiveStartsAt} to={row.effectiveEndsAt} />
               </Line>
             </RowLink>
           )}

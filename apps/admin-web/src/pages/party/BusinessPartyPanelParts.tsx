@@ -1,7 +1,7 @@
 import { Children, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { EmptyState } from '../../components/states';
-import { Instant } from './detail-primitives';
+import { Period } from './detail-primitives';
 import type { PartyRelationshipView } from './party-overview';
 import './business-party-panel.css';
 
@@ -106,15 +106,7 @@ export function PanelBand({
   );
 }
 
-/**
- * 一段合作关系的有效期，只显到日（完整时刻在悬停里）。无终点说「长期有效」，与本页「合作关系」视图同一个词：有效期间没有声明
- * 终点即一直有效，不是「未知」。
- */
+/** 一段合作关系的有效期，只显到日（完整时刻在悬停里）。无终点说「长期有效」：有效期间没有声明终点即一直有效，不是「未知」。 */
 export function RelationshipPeriod({ view }: { view: Pick<PartyRelationshipView, 'effectiveStartsAt' | 'effectiveEndsAt'> }) {
-  return (
-    <>
-      <Instant value={view.effectiveStartsAt} precision="day" /> →{' '}
-      {view.effectiveEndsAt ? <Instant value={view.effectiveEndsAt} precision="day" /> : '长期有效'}
-    </>
-  );
+  return <Period day from={view.effectiveStartsAt} to={view.effectiveEndsAt} />;
 }

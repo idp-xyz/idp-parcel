@@ -7,6 +7,7 @@ import { CodeRef } from '../../components/CodeRef';
 import { StatusPill } from '../../components/StatusPill';
 import { toneFor, toneForLabel, type StatusTone } from '../../vocabulary/status';
 import { formatInstant, type InstantPrecision } from '../moment';
+import { endLabel, startLabel } from './agreement-period';
 import type { ListColumn } from '../../templates';
 import { labelOf, partyNameUnknownNote } from './presentation';
 
@@ -80,6 +81,34 @@ export function InstantRange({ from, to }: { from: string; to?: string }) {
   return (
     <span>
       <Instant value={from} /> → {to ? <Instant value={to} /> : '持续有效'}
+    </span>
+  );
+}
+
+/**
+ * 到期那一格：零点到期的写前一天「（含）」，别的时刻照写。协议、合作、授权在各页都按这一种说法，同一份到期日不会在两页差一天；
+ * 完整的时刻在悬停里。`day` 只留日期，给一行一行比着看的表。
+ */
+export function Until({ value, day = false }: { value?: string; day?: boolean }) {
+  if (!value) return <>长期有效</>;
+  const text = endLabel(value);
+  return (
+    <time dateTime={value} title={formatInstant(value)}>
+      {text.length === 10 ? `${text}（含）` : day ? text.slice(0, 10) : text}
+    </time>
+  );
+}
+
+/** 一段有效期：从哪天起、到哪天为止。 */
+export function Period({ from, to, day = false }: { from: string; to?: string; day?: boolean }) {
+  const start = startLabel(from);
+  return (
+    <span>
+      <time dateTime={from} title={formatInstant(from)}>
+        {day ? start.slice(0, 10) : start}
+      </time>
+      {to ? ' 至 ' : ' 起，'}
+      <Until value={to} day={day} />
     </span>
   );
 }

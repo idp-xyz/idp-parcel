@@ -124,6 +124,19 @@ export function effectiveBusinessPartyProfile(
 }
 
 /**
+ * 排着的那一版：登了、还没到生效时间，版本号又比此刻有效的大，到了日子就由它取代现在这一版；没有为 null。任一时刻有效的是到了
+ * 时间的里版本号最大的，所以在它之前再登一版，会把它整个顶掉。
+ */
+export function waitingBusinessPartyProfile(
+  body: Pick<BusinessPartyProfileRevisionListResponseBody, 'revisions' | 'effectiveRevision'>,
+): BusinessPartyProfileRevisionRecord | null {
+  return body.revisions.reduce<BusinessPartyProfileRevisionRecord | null>(
+    (latest, row) => (row.revision > (latest?.revision ?? body.effectiveRevision ?? 0) ? row : latest),
+    null,
+  );
+}
+
+/**
  * 抬头名称下那一行：此刻有效资料里的其他语言名称。有英文取英文——对外单据与海外往来最常用；没有就取登记的第一个；没有为 null。
  */
 export function otherLanguageNameOf(record: Pick<BusinessPartyProfileRevisionRecord, 'names'> | null): string | null {
@@ -213,16 +226,17 @@ export function profileSummaryEmptyNoteOf(scheduled: boolean, roles: readonly st
 }
 
 /**
- * 「联系人」里一位都没有：资料在而没有联系人、登过却没有生效的资料、没登过资料各一个标题；下面一句说去处，登过停用的
- * （`takesRevisions` 为假）换成 profileClosedLine。
+ * 「联系人」里一位都没有。登过却都还没生效的说去处（就地加会顶掉等着生效的那一版，PartyPanelCards.tsx 的 ContactEditing）；登过
+ * 停用的（`takesRevisions` 为假）换成 profileClosedLine。
  */
 export function profileContactsEmptyNoteOf(
   state: Exclude<BusinessPartyProfileState, { kind: 'note' }>,
   takesRevisions: boolean,
 ): ProfileEmptyNote {
+  const scheduled = state.kind === 'empty' && state.scheduled;
   return {
-    title: state.kind === 'present' ? '还没有登记联系人' : state.scheduled ? '还没有生效的资料' : '还没有登记资料',
-    lines: [takesRevisions ? '联系人与地址、税号一起在「更新资料」里登记。' : profileClosedLine],
+    title: scheduled ? '还没有生效的资料' : '还没有联系人',
+    lines: [!takesRevisions ? profileClosedLine : scheduled ? '已登记的版本都在未来生效，要改请用「更新资料」。' : '商务、运营、财务、法务各找谁，登在这里。'],
   };
 }
 

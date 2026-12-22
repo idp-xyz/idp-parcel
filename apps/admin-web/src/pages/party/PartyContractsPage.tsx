@@ -17,8 +17,10 @@ import { moduleInfoById } from '../../navigation';
 import { CustomerAccountRegistrationForm } from './CustomerAccountRegistrationForm';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 import { primaryActionClass } from '../../components/primary-action';
-import { useOwnAddressChange } from '../../templates/use-own-address-change';
 import { usePushedAddress } from '../../templates/use-pushed-address';
+import { useTabReturn } from '../../templates/tab-return-context';
+import { useToast } from '@idpxyz/ui-theme-runtime';
+import { useCarriedAddress } from './use-carried-address';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { CustomerContractPublicationForm } from './CustomerContractPublicationForm';
@@ -33,6 +35,7 @@ import { RegisterView } from './RegisterView';
 import {
   isPartyContractsRegisterView,
   partyContractsListOf,
+  partyContractsStartOf,
   partyContractsViewHash,
   partyContractsViewOf,
   type PartyContractsRegisterView,
@@ -722,13 +725,20 @@ export function PartyContractsPage() {
   // 发布视图的载体到达「发布」那一步时拨一格，合同表随之重读（含绑定列）。
   const [publishedKey, setPublishedKey] = useState(0);
   // 地址是位置的唯一权威：视图从 hash 判（party-contracts-address.ts），只读本标签名下的地址变化。
-  const [hash, setHash] = useState(() => window.location.hash);
-  useOwnAddressChange(() => setHash(window.location.hash));
+  const carried = useCarriedAddress(
+    (next) => partyContractsStartOf(next) !== null,
+    () => unsaved(),
+  );
+  const { hash, setHash } = carried;
   // 对象地址先认（票 commercial-version-object-pages/02）。
   const object = versionObjectOf(hash, 'party-contracts');
   const requested = partyContractsViewOf(hash);
   // 答案到达之前入口照摆，到达后才知道没有登记写授予：停在登记视图上的话落回对应的列表，不留一块空白。
   const view: PartyContractsView = !mayWrite && isPartyContractsRegisterView(requested) ? partyContractsListOf(requested) : requested;
+  // 从往来单位带着一户客户账户过来办的：办完、不办了都回那边去。
+  const start = mayWrite ? partyContractsStartOf(hash) : null;
+  const tabReturn = useTabReturn();
+  const { addToast } = useToast();
   // 查看者拿着登记视图的地址进来：授予已答出、明确没有写授予时把键清掉（替换地址）。加载期不动。
   useEffect(() => {
     if (isPartyContractsRegisterView(requested) && grant.settled && !grant.mayWrite) {
@@ -748,6 +758,12 @@ export function PartyContractsPage() {
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const leaveView = () => {
     setConfirmingLeave(false);
+    if (start) {
+      // 这张标签自己先退回列表，下回点开它不再是这张表。
+      replaceView(partyContractsListOf(view));
+      tabReturn.returnTo('business-parties');
+      return;
+    }
     if (pushed.back()) return;
     replaceView(partyContractsListOf(view));
   };
@@ -763,12 +779,11 @@ export function PartyContractsPage() {
   const [keyAccount, setKeyAccount] = useState<string | undefined>(undefined);
   // 登记视图里的发布表单有没提交的输入时先问一句（票 party-commercial-uiux/17 的登记簿）。
   // 「新增客户账户」视图如今是结构化表单，它也登记进簿（useRegistrationForm 自带），一并问。
-  const requestLeave = () =>
+  const unsaved = () =>
     (view === 'publish-contract' && hasUnsavedDraft(publicationGroup('CUSTOMER_CONTRACT'))) ||
     (view === 'register' && hasUnsavedDraft(registrationGroup('customer-account'))) ||
-    (view === 'register-key' && keyFormUnsaved)
-      ? setConfirmingLeave(true)
-      : leaveView();
+    (view === 'register-key' && keyFormUnsaved);
+  const requestLeave = () => (unsaved() ? setConfirmingLeave(true) : leaveView());
 
   // 右栏「签新版本」：记下是哪一版，进登记视图；发布表单据此预填并重建（票 party-commercial-uiux/14）。合同级「接单前要不要做
   // 财务控制」不在合同行上，另从那一册里找这一版的声明，发起的那一刻就定下来，不随那一册后到而改预填。
@@ -792,14 +807,16 @@ export function PartyContractsPage() {
   if (isPartyContractsRegisterView(view)) {
     const heading = viewTitles[view];
     return (
-      <RegisterView title={heading.title} subtitle={heading.subtitle} onBack={requestLeave}>
+      <RegisterView title={heading.title} subtitle={heading.subtitle} onBack={requestLeave} backLabel={start ? '返回往来单位' : undefined}>
+        {carried.dialog}
         {view === 'publish-contract' ? (
           <CustomerContractPublicationForm
-            // 同一版再发起一次、或换一版，表单整个重建，不留上一次的预览与草稿。
-            key={request?.token ?? 0}
+            // 同一版再发起一次、或换一版、换一户，表单整个重建，不留上一次的预览与草稿。
+            key={start ? 'account:' + start.account : (request?.token ?? 0)}
             onPublished={() => setPublishedKey((value) => value + 1)}
+            account={start?.account}
             start={
-              request
+              request && !start
                 ? {
                     draft: customerContractDraftFromRecord(request.source.record, request.source.control),
                     from: newVersionFrom('客户合同', request.source.record.objectId, request.source.record.version),
@@ -809,7 +826,18 @@ export function PartyContractsPage() {
             }
           />
         ) : view === 'register-key' ? (
-          <ResolutionKeyForm accountId={keyAccount} onRegistered={retryKeys} onUnsavedChange={setKeyFormUnsaved} />
+          <ResolutionKeyForm
+            key={start ? start.account + '|' + start.company : 'own'}
+            accountId={start?.account ?? keyAccount}
+            companyId={start?.company}
+            onRegistered={() => {
+              retryKeys();
+              if (!start) return;
+              addToast({ type: 'success', title: '接单依据已登记', message: `客户账户 ${start.account}` });
+              leaveView();
+            }}
+            onUnsavedChange={setKeyFormUnsaved}
+          />
         ) : (
           <CustomerAccountRegistrationForm
             knownAccounts={knownAccounts}

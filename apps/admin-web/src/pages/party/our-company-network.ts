@@ -1,13 +1,8 @@
-// 往来单位页「我方公司」一册的判读（票 business-party-relationship-graph/02）。纯函数，node:test 钉着；页面与
-// OurCompanyNetworkPanel.tsx 只负责摆。
+// 右栏里一家我方公司的判读（票 business-party-relationship-graph/02）。纯函数，node:test 钉着；OurCompanyNetworkPanel.tsx 只负责摆。
 //
-// 这一册以我方公司为主体：每一家我方公司一行，数出谁对它担任什么角色、它又对谁担任什么角色，选中一行在右栏看以它为中心的
-// 关系图。哪些单位是我方公司由读口说（票 business-party-redesign/09）：行来自往来单位读口按类别「我方公司」筛出的那一问，
-// 名称与在用的段数也取那一行上答的——不再拿法人册自己推一遍。按角色分的段数读口不在行上答，仍从合作关系册数：只数还在起作用
-// 的段（party-overview.ts 的 liveRelationshipStatuses），与关系图同一条。只是读取时的组合，不是第二本册。
-//
-// 选中一家之后是主从分栏（票 business-party-redesign/04）：左边名录栏一行两句，右边是这家公司的关系图与两张按角色的汇总。
-// 名录栏那一句、汇总里每行的小字，判读也在这里。
+// 以这家公司为主体：谁对它担任什么角色、它又对谁担任什么角色，以及以它为中心的关系图。哪些单位是我方公司由读口说（票
+// business-party-redesign/09），名称与在用的段数也取那一行上答的。按角色分的段数读口不在行上答时从合作关系册数：只数还在起
+// 作用的段（party-overview.ts 的 liveRelationshipStatuses），与关系图同一条。只是读取时的组合，不是第二本册。
 
 import type { BusinessPartyRecord, GroupLegalEntityRecord, PartyRelationshipRecord } from './api';
 import { formatCount, partyLiveRelationshipsOf } from './business-parties-workbench';
@@ -97,22 +92,10 @@ export function ourCompanyNetworkRows(
   return rows.sort((left, right) => right.live - left.live || left.partyName.localeCompare(right.partyName, 'zh-CN'));
 }
 
-/** 列表检索：包含匹配名称、参与方标识与公司主体标识。这一册是页面组合出来的，读口没有它，只能在手上这几行里找。 */
-export function matchesOurCompanySearch(row: OurCompanyNetworkRow, search: string): boolean {
-  const needle = search.trim().toLowerCase();
-  if (needle === '') return true;
-  return [row.partyName, row.partyId, row.directory?.commonName ?? '', row.directory?.englishName ?? '', ...row.legalEntityIds].some((text) => text.toLowerCase().includes(needle));
-}
-
 /** 「10 段在用 · 1 段待确认」：名录栏一行名称下的那一句与右栏关系图段头上的数是同一句。没有待确认的不写后半句。 */
 export function ourCompanyLiveText(row: Pick<OurCompanyNetworkRow, 'live' | 'candidates' | 'directory'>): string {
   if (row.directory) return relationshipLines(row).join(' · ');
   return `${formatCount(row.live)} 段在用${row.candidates > 0 ? ` · ${formatCount(row.candidates)} 段待确认` : ''}`;
-}
-
-/** 名录栏一行名称下的那一句。段数是读口在行上答的真数，一段在用的都没有就照实说没有。 */
-export function ourCompanyRosterLineOf(row: Pick<OurCompanyNetworkRow, 'live' | 'candidates' | 'directory'>): string {
-  return row.directory || row.live > 0 ? ourCompanyLiveText(row) : '没有在用的合作关系';
 }
 
 /** 按角色的汇总里一行的小字：这个角色下有待确认的就报几段，没有就说都已生效——在用的只有待确认与已生效两种。 */

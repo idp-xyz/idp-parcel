@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { Button, ConfirmDialog, Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@idpxyz/ui-primitives';
+import { useToast } from '@idpxyz/ui-theme-runtime';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 import { OperatorRefusalNote, SectionError, TechnicalDetails, httpRows } from '../../components/states';
 import type { ApiResult } from '../catalogue-api';
@@ -28,9 +29,11 @@ import {
 } from './party-overview';
 import { problemNote } from './presentation';
 import { useRegisterList } from './register-list';
-import { CustomerAccountRegistrationForm } from './CustomerAccountRegistrationForm';
-import { IdentityDeactivationForm } from './IdentityDeactivationForm';
+import { focusDeactivationBasis, IdentityDeactivationForm } from './IdentityDeactivationForm';
 import { identityMayBeDeactivated } from './identity-write-entries';
+import { OpenAccountForm } from './OpenAccountForm';
+import { unitOf } from './party-network';
+import { useBook, useOuter } from './party-workspace-context';
 
 // 往来单位「全景」的读与写：这家单位在另外四册（客户账户、公司主体、供应商协议、结算政策）里各有哪几行、每一段读没读到，以及
 // 客户账户的写入口。判读全在 party-overview.ts。摆法只有一套——名录右栏与对象页共用的概要卡（BusinessPartyPanelSummary.tsx）与
@@ -105,7 +108,7 @@ export type CustomerAccountsRead = { answer: ApiResult<{ accounts: CustomerAccou
 export type CustomerAccountWrites = { parties: ApiResult<BusinessPartyListResponseBody> | null };
 
 /**
- * 客户账户的写入口（票 business-parties-object-page/03）：有写授予时「新增客户账户」就地换成表单（所属客户锁成本单位），每个还能
+ * 客户账户的写入口（票 business-parties-object-page/03）：有写授予时「开客户账户」就地打开表单（与右栏那张是同一张），每个还能
  * 停用的账户一枚「停用…」，对话框里是停用表单锁成这个账户；有没提交的输入时「取消」先问一句；落册后重读账户册。行由「关联」签
  * 摆，这几样只在这里写一遍。`writes` 不给就只读：两个「可以」都答否，表单是空的。
  */
@@ -114,28 +117,34 @@ export function useCustomerAccountWrites(partyId: string, accounts: CustomerAcco
   const [unsaved, setUnsaved] = useState(false);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [deactivating, setDeactivating] = useState<CustomerAccountRecord | null>(null);
-  const knownAccounts = accounts.answer?.kind === 'outcome' ? accounts.answer.body.accounts : null;
+  const { addToast } = useToast();
+  const book = useBook();
+  const outer = useOuter();
+  const unit = book ? unitOf(book, partyId) : undefined;
   const form =
-    registering && writes ? (
-      <CustomerAccountRegistrationForm
+    registering && writes && book && unit ? (
+      <OpenAccountForm
         key={partyId}
-        knownAccounts={knownAccounts}
-        parties={writes.parties}
-        preset={{ customerPartyId: partyId }}
-        onRegistered={() => {
-          setUnsaved(false);
+        book={book}
+        units={[unit]}
+        refresh={accounts.retry}
+        onDirty={(dirty) => {
+          setUnsaved(dirty);
+          outer?.onDirty(dirty);
+        }}
+        onClose={() => (unsaved ? setConfirmingDiscard(true) : setRegistering(false))}
+        onSaved={() => {
           setRegistering(false);
           accounts.retry();
+          addToast({ type: 'success', title: '客户账户开好了', message: unit.short });
         }}
-        onUnsavedChange={setUnsaved}
-        inline={{ onCancel: () => (unsaved ? setConfirmingDiscard(true) : setRegistering(false)) }}
       />
     ) : null;
   const dialogs = (
     <>
       {writes ? (
         <Dialog open={deactivating !== null} onOpenChange={(open) => (open ? undefined : setDeactivating(null))}>
-          <DialogContent size="xl" className="max-h-[85vh] overflow-y-auto">
+          <DialogContent size="xl" className="max-h-[85vh] overflow-y-auto" onOpenAutoFocus={focusDeactivationBasis}>
             {deactivating ? (
               <>
                 <DialogHeader className="items-start">
@@ -182,8 +191,8 @@ export function useCustomerAccountWrites(partyId: string, accounts: CustomerAcco
     </>
   );
   return {
-    /** 「新增客户账户」摆不摆：有写授予、表单没开着。 */
-    canRegister: writes !== undefined && !registering,
+    /** 「开客户账户」摆不摆：有写授予、单位没停用、表单没开着。 */
+    canRegister: writes !== undefined && !registering && unit !== undefined && unit.status !== 'DEACTIVATED',
     openForm: () => setRegistering(true),
     /** 开着的登记表单；没开或只读是 null。 */
     form,

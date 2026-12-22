@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { ConfirmDialog, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
-import { useOwnAddressChange } from '../../templates/use-own-address-change';
 import { usePushedAddress } from '../../templates/use-pushed-address';
+import { useTabReturn } from '../../templates/tab-return-context';
 import type { ChannelProductRecord } from './api';
 import { ChannelAccountUseForm } from './ChannelAccountUseForm';
 import { ChannelAccountUsesWorkbench } from './ChannelAccountUsesWorkbench';
@@ -12,11 +12,13 @@ import { ChannelProductsWorkbench } from './ChannelProductsWorkbench';
 import { ProductChannelMappingForm, type MappingFormStart } from './ProductChannelMappingForm';
 import { ProductChannelMappingWorkbench } from './ProductChannelMappingWorkbench';
 import { RegisterView } from './RegisterView';
+import { useCarriedAddress } from './use-carried-address';
 import { KeepAliveTabs, KeepAliveTabsContent } from './keep-alive-tabs';
 import { registrationTitles } from './presentation';
 import { registrationGroup, useUnsavedGuard } from './unsaved-guard';
 import { useRegistryWriteGrant } from '../use-operator-grants';
 import {
+  channelAccountUseStartOf,
   channelProductCatalogListOf,
   channelProductCatalogViewHash,
   channelProductCatalogViewOf,
@@ -58,12 +60,18 @@ export function ChannelProductCatalogPage() {
   const grant = useRegistryWriteGrant();
   const mayWrite = grant.mayWrite;
   // 地址是位置的唯一权威：视图从 hash 判，只读本标签名下的地址变化。
-  const [hash, setHash] = useState(() => window.location.hash);
-  useOwnAddressChange(() => setHash(window.location.hash));
+  const carriedOver = useCarriedAddress(
+    (next) => channelAccountUseStartOf(next) !== null,
+    () => unsaved,
+  );
+  const { hash, setHash } = carriedOver;
   const requested = channelProductCatalogViewOf(hash);
   // 答案到达之前入口照摆，到达后才知道没有登记写授予：停在登记视图上的话落回对应的列表，不留一块空白。
   const view: ChannelProductCatalogView =
     !mayWrite && isChannelProductCatalogRegisterView(requested) ? channelProductCatalogListOf(requested) : requested;
+  // 从往来单位带着账号持有方过来登授权的：登完、不登了都回那边去。
+  const from = mayWrite ? channelAccountUseStartOf(hash) : null;
+  const tabReturn = useTabReturn();
   // 查看者拿着登记视图的地址进来：授予已答出、明确没有写授予时把键清掉（替换地址）。加载期不动。
   useEffect(() => {
     if (isChannelProductCatalogRegisterView(requested) && grant.settled && !grant.mayWrite) {
@@ -83,6 +91,12 @@ export function ChannelProductCatalogPage() {
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const leaveView = () => {
     setConfirmingLeave(false);
+    if (from) {
+      // 这张标签自己先退回列表，下回点开它不再是这张表。
+      replaceView(channelProductCatalogListOf(view));
+      tabReturn.returnTo('business-parties');
+      return;
+    }
     if (pushed.back()) return;
     replaceView(channelProductCatalogListOf(view));
   };
@@ -117,13 +131,14 @@ export function ChannelProductCatalogPage() {
     const heading = registerHeadings[view];
     const editing = view === 'register-product' ? start.product : undefined;
     return (
-      <RegisterView title={editing ? `修改「${editing.name}」` : heading.title} subtitle={heading.subtitle} onBack={requestLeave}>
+      <RegisterView title={editing ? `修改「${editing.name}」` : heading.title} subtitle={heading.subtitle} onBack={requestLeave} backLabel={from ? '返回往来单位' : undefined}>
+        {carriedOver.dialog}
         {view === 'register-product' ? (
           <ChannelProductForm key={start.token} editing={start.product} onSaved={(name) => saved(`已保存渠道产品：${name}`)} onUnsavedChange={setUnsaved} />
         ) : view === 'register' ? (
           <ProductChannelMappingForm key={start.token} start={start.mapping} onSaved={(product) => saved(`已保存 ${product} 的渠道设置`)} onUnsavedChange={setUnsaved} />
         ) : (
-          <ChannelAccountUseForm key={start.token} channel={start.channel} onSaved={(account) => saved(`已登记账号 ${account} 的授权`)} onUnsavedChange={setUnsaved} />
+          <ChannelAccountUseForm key={from ? from.holder + '|' + from.company : start.token} channel={start.channel} from={from ?? undefined} onSaved={(account) => saved(`已登记账号 ${account} 的授权`)} onUnsavedChange={setUnsaved} />
         )}
         <ConfirmDialog
           renderFooter={confirmDialogFooter}

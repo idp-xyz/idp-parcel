@@ -4,7 +4,6 @@ import { newDeliveryHash } from './business-parties-address';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Building2, ChevronRight, FileText, Handshake, SlidersHorizontal, Users, type LucideIcon } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
-import { StatusPill } from '../../components/StatusPill';
 import { moduleInfoById } from '../../navigation';
 import type { ApiResult } from '../catalogue-api';
 import type { BusinessPartyRecord, PartyRelationshipListResponseBody, PartyRelationshipRecord } from './api';
@@ -17,9 +16,10 @@ import {
   type PanelRelatedObjectSection,
   type PanelRelatedTarget,
 } from './business-party-panel-content';
+import { RelationshipPill } from './BusinessPartyHeaderParts';
 import { PanelBand, PanelCardEmpty, RelationshipPeriod, panelLinkClass, panelTextLinkClass } from './BusinessPartyPanelParts';
 import { RefText } from './copy-affordance';
-import { Instant, InstantRange, UnknownPartyName, statusBadge } from './detail-primitives';
+import { Instant, Period, UnknownPartyName, statusBadge } from './detail-primitives';
 import {
   OverviewSectionStateNote,
   partyOverviewSectionTitles,
@@ -31,6 +31,8 @@ import {
 import { countText, overviewSectionHash, type OverviewSectionState, type PartyRelationshipView } from './party-overview';
 import { PartyRelationshipEndActions } from './PartyRelationshipEndActions';
 import { PartyRelationshipGraph } from './PartyRelationshipGraph';
+import { confirmable } from './party-network';
+import { useBook } from './party-workspace-context';
 import { relationshipGraphOf, relationshipGraphWithDraft, type RelationshipGraphDraft } from './party-relationship-graph';
 import { PartyRoleTag, PartyTile, partyRoleTileKind } from './party-role-visuals';
 import { commercialStatusLabels, identityLayerAbsentNote, identityStatusLabels, labelOf, settlementMethodLabels } from './presentation';
@@ -53,8 +55,8 @@ function StripFact({ label, mono = false, children }: { label: string; mono?: bo
 }
 
 /**
- * 合作关系表的一行与它点开后的那一条。行上只摆要一行一行比着看的四格；对方的编码、覆盖范围、到秒的有效区间、关系编号
- * 与「结束…」在点开的那一条里——结束件与合作关系视图右栏是同一个（PartyRelationshipEndActions）。
+ * 合作关系表的一行与它点开后的那一条。行上只摆要一行一行比着看的四格；对方的编码、合作范围、关系编号与「结束…」在点开的那一条
+ * 里——结束件与看一段合作的右栏是同一个（PartyRelationshipEndActions）。
  */
 function RelationshipRow({
   view,
@@ -77,10 +79,11 @@ function RelationshipRow({
   onEndingChange: (ending: boolean) => void;
   /** 有写授予的页面给；不给就只读，不摆「结束…」。 */
   onEnded?: () => void;
-  /** 有写授予、又有登记表单可去的页面给；不给不摆「修改…」。 */
+  /** 有写授予、又有登记表单可去的页面给：待确认的「确认…」、生效中的「修改…」。 */
   onAmend?: (record: PartyRelationshipRecord) => void;
 }) {
   const detailId = useId();
+  const book = useBook();
   const other = view.otherPartyNameKnown && view.otherPartyName ? view.otherPartyName : null;
   return (
     <>
@@ -114,7 +117,7 @@ function RelationshipRow({
           </span>
         </div>
         <div role="cell" className="min-w-0 px-3">
-          <StatusPill code={view.status} />
+          <RelationshipPill row={view} />
         </div>
         <div role="cell" className="business-party-relationship-period-column min-w-0 px-3 tabular-nums text-idpxyz-text">
           <RelationshipPeriod view={view} />
@@ -151,30 +154,34 @@ function RelationshipRow({
                   </>
                 )}
               </StripFact>
-              <StripFact label="覆盖范围" mono>
+              <StripFact label="合作范围">
                 {view.scope}
               </StripFact>
-              <StripFact label="有效区间" mono>
-                <Instant value={view.effectiveStartsAt} /> → {view.effectiveEndsAt ? <Instant value={view.effectiveEndsAt} /> : '长期有效'}
+              <StripFact label="有效期" mono>
+                <Period from={view.effectiveStartsAt} to={view.effectiveEndsAt} />
               </StripFact>
               <StripFact label="关系编号">
                 <RefText value={view.relationshipId} name="关系编号" />
               </StripFact>
             </dl>
+            {onAmend && record && book && confirmable(book, record) ? (
+              <Button variant="outline" size="sm" className="mt-2 type-body" onClick={() => onAmend(record)}>
+                确认合作…
+              </Button>
+            ) : null}
             {onEnded && record && view.status === 'EFFECTIVE' ? (
               ending ? (
                 <div className="mt-2 border-t border-idpxyz-border pt-2">
                   <PartyRelationshipEndActions
                     key={view.relationshipId}
                     row={record}
+                    startOpen
+                    onCancel={() => onEndingChange(false)}
                     onEnded={() => {
                       onEndingChange(false);
                       onEnded();
                     }}
                   />
-                  <Button variant="ghost" size="sm" className="mt-1 h-6 px-1.5 type-body text-idpxyz-breadcrumb" onClick={() => onEndingChange(false)}>
-                    收起
-                  </Button>
                 </div>
               ) : (
                 <div className="-ml-1.5 mt-1.5 flex items-center gap-1">
@@ -242,7 +249,7 @@ function ObjectSection<Row>({
   retry: () => void;
   moduleId: string;
   partyId: string;
-  /** 段头右端的写动作（「新增客户账户」）。 */
+  /** 段头右端的写动作（「开客户账户」）。 */
   action?: ReactNode;
   /** 段头下就地开着的表单。 */
   form?: ReactNode;
@@ -311,17 +318,20 @@ export function BusinessPartyPanelRelated({
   retryRelationships: () => void;
   /** 这家单位名下的合作关系读全了（party-relationships-of.ts 的 partyRelationshipsComplete）；没读全时段数不报，并写明。 */
   relationshipsComplete: boolean;
-  /** 就地登记合作关系：有写授予的页面给；`active` 为真时段头下摆 `form`，段头的入口收起。不给就只读。 */
-  relationshipRegistration?: { active: boolean; onOpen: () => void; form: ReactNode };
+  /**
+   * 建立合作关系的入口：有写授予的页面给，不给就只读。单位详情那张标签把表单就地摆在段头下（`form` 不为空时入口收起）；工作台的
+   * 右栏整个换成表单，只给 `onOpen`。
+   */
+  relationshipRegistration?: { onOpen: () => void; form?: ReactNode };
   /** 登记表单里正在填的那一段（双方与角色都选了才有）：关系图上先把它画出来，虚线、标「未保存」。 */
   relationshipDraft?: RelationshipGraphDraft | null;
   /** 生效中的关系就地「结束…」，答 `ENDED` 时回调（页面借它重取关系册）。不给就只读。 */
   onRelationshipEnded?: () => void;
-  /** 生效中的关系「修改…」：把那一段交给页面去开登记表单（改结束时间、覆盖范围、来源单据）。不给就不摆。 */
+  /** 待确认的「确认…」、生效中的「修改…」：把那一段交给页面去开登记表单，开哪一张由页面按状态定。不给就不摆。 */
   onAmendRelationship?: (record: PartyRelationshipRecord) => void;
   /** 客户账户的写入口（useCustomerAccountWrites）；不给就只读。 */
   accountWrites?: CustomerAccountWrites;
-  /** 去「合作关系」视图看这家单位名下的全部关系。 */
+  /** 列表里只列这家单位名下的合作，已结束的也列。 */
   onShowRelationships: () => void;
   /** 从概要跳进来时要落到的那一段；落过之后经 `onTargetHandled` 交还，不留到下一次挂载。 */
   target: PanelRelatedTarget | null;
@@ -372,13 +382,13 @@ export function BusinessPartyPanelRelated({
           title={partyOverviewSectionTitles.relationships}
           count={relationshipState.kind === 'answered' && relationshipsComplete ? `${formatCount(relationshipState.rows.length)} 段` : undefined}
         >
-          {registration && !registration.active ? (
+          {registration && !registration.form ? (
             <button type="button" className={panelLinkClass} onClick={registration.onOpen}>
-              登记合作关系
+              建立合作关系
             </button>
           ) : null}
         </PanelBand>
-        {registration?.active ? <div className="border-b border-idpxyz-border px-6 py-4">{registration.form}</div> : null}
+        {registration?.form ? <div className="border-b border-idpxyz-border px-6 py-4">{registration.form}</div> : null}
         {relationshipState.kind !== 'answered' ? (
           <div className="px-6 py-4">
             <OverviewSectionStateNote state={relationshipState} what="合作关系" retry={retryRelationships} />
@@ -389,7 +399,7 @@ export function BusinessPartyPanelRelated({
               <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-idpxyz-border px-6 py-2.5 type-body leading-5 text-idpxyz-breadcrumb">
                 这家单位名下的合作关系不止一页，这里只列已取到的那一部分。
                 <button type="button" className={panelLinkClass} onClick={onShowRelationships}>
-                  在「合作关系」里看全部
+                  在列表里看全部
                 </button>
               </p>
             )}
@@ -463,7 +473,7 @@ export function BusinessPartyPanelRelated({
                   <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-6 py-2.5 type-body leading-5 text-idpxyz-breadcrumb">
                     这里只列最近 {relatedRelationshipLimit} 段
                     <button type="button" className={panelLinkClass} onClick={onShowRelationships}>
-                      {relationshipsComplete ? `在「合作关系」里看全部 ${formatCount(relationshipState.rows.length)} 段` : '在「合作关系」里看全部'}
+                      {relationshipsComplete ? `在列表里看全部 ${formatCount(relationshipState.rows.length)} 段` : '在列表里看全部'}
                     </button>
                   </p>
                 ) : null}
@@ -498,9 +508,9 @@ export function BusinessPartyPanelRelated({
                       客户账户 {scope.customerAccount} · {scope.node || '全部网点'}
                     </div>
                   )}
-                  <InstantRange from={r.effectiveStartsAt} to={r.effectiveEndsAt} />
+                  <Period from={r.effectiveStartsAt} to={r.effectiveEndsAt} />
                 </div>
-                <StatusPill code={r.status} />
+                <RelationshipPill row={r} />
               </div>
             );
           })}
@@ -520,7 +530,7 @@ export function BusinessPartyPanelRelated({
           action={
             accountFlow.canRegister ? (
               <button type="button" className={panelLinkClass} onClick={accountFlow.openForm}>
-                新增客户账户
+                开客户账户
               </button>
             ) : undefined
           }
@@ -531,7 +541,7 @@ export function BusinessPartyPanelRelated({
               lead={account.accountId}
               status={
                 <>
-                  {accountFlow.canRegister && account.status === 'EFFECTIVE' && (
+                  {accountWrites && account.status === 'EFFECTIVE' && (
                     <a className={panelLinkClass} href={newDeliveryHash(account.accountId)}>
                       登记代送授权
                     </a>
@@ -587,8 +597,8 @@ export function BusinessPartyPanelRelated({
                 {agreement.agreementScope}
               </StripFact>
               {agreement.agreementEffectiveStartsAt ? (
-                <StripFact label="协议区间" mono>
-                  <InstantRange from={agreement.agreementEffectiveStartsAt} to={agreement.agreementEffectiveEndsAt} />
+                <StripFact label="协议有效期" mono>
+                  <Period from={agreement.agreementEffectiveStartsAt} to={agreement.agreementEffectiveEndsAt} />
                 </StripFact>
               ) : null}
             </ObjectRow>
@@ -618,8 +628,8 @@ export function BusinessPartyPanelRelated({
               <StripFact label="费用范围 · 币种" mono>
                 {policy.chargeScope} · {policy.currency}
               </StripFact>
-              <StripFact label="有效区间" mono>
-                <InstantRange from={policy.effectiveStartsAt} to={policy.effectiveEndsAt} />
+              <StripFact label="有效期" mono>
+                <Period from={policy.effectiveStartsAt} to={policy.effectiveEndsAt} />
               </StripFact>
             </ObjectRow>
           )}

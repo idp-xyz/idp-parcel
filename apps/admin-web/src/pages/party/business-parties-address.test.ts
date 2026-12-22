@@ -88,7 +88,7 @@ test('地址判出列表、登记视图与对象页', () => {
 });
 
 // Covers: 三本册里只有身份与停用占整页；合作关系的登记键照样认（「地址判出列表、登记视图与对象页」那一例），但它不在整页那
-// 一组里——页面据此把表单摆进合作关系视图，而不是换整页（票 business-party-redesign/11）。
+// 一组里——页面据此把表单开在右栏里，而不是换整页（票 business-party-redesign/11）。
 test('占整页登记视图的只有身份与停用两本册', () => {
   deepEqual(registerPageBooks, ['business-party', 'identity-deactivation']);
   deepEqual(

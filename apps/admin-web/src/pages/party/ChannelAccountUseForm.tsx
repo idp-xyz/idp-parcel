@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Input } from '@idpxyz/ui-primitives';
 import type { RegistrationPanelState } from '../../components/registration';
+import type { ChannelAccountUseStart } from './channel-product-catalog-address';
 import { currentDisplayTimeZone, wallTimeOf } from '../moment';
 import { channelAccountUseOutcomeLabels, listBusinessParties, listGroupLegalEntities, registerCommercial } from './api';
 import { channelProductOptionsOf, channelStartProblem, startNotBeforeChannel } from './channel-product-form';
@@ -26,11 +27,14 @@ import { everyChannelAccountUse, everyChannelProduct } from './whole-register';
  */
 export function ChannelAccountUseForm({
   channel = '',
+  from,
   onSaved,
   onUnsavedChange,
 }: {
   /** 从某个渠道产品点过来时已经选好的渠道。 */
   channel?: string;
+  /** 从往来单位过来时知道的：用谁的账号、给我们哪家公司用。 */
+  from?: ChannelAccountUseStart;
   onSaved: (account: string) => void;
   onUnsavedChange?: (unsaved: boolean) => void;
 }) {
@@ -38,6 +42,7 @@ export function ChannelAccountUseForm({
   const [opened] = useState<ChannelAccountUseDraft>(() => ({
     ...emptyChannelAccountUseDraft(),
     channel,
+    ...(from ? { holder: 'other' as const, otherHolder: from.holder, grantee: from.company } : {}),
     effectiveStartsAt: wallTimeOf(new Date(), timeZone),
   }));
   const [draft, setDraft] = useState<ChannelAccountUseDraft>(opened);

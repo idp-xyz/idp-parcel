@@ -1,39 +1,31 @@
-// 参与方关系详情上「撤销」「到期」两个动作的纯逻辑（票 ps-external-mark-relations/17）。全部是纯函数，node:test 钉着；
-// 组件 PartyRelationshipEndActions.tsx 只负责摆。
+// 一段合作、一条代送授权怎么结束的纯逻辑，组件 PartyRelationshipEndActions.tsx 只负责摆。结束有两种：办到今天为止不再合作
+// （服务端的 revocation，册上记`已撤销`），和约定的结束时间已经过了、登记它到期（expiration，册上记`已到期`）。
 //
-// 只做三件事：判这一行此刻能不能开这两个动作（不能就说为什么），把草稿编成载荷（落点修订、时刻换 RFC 3339），把确认框
-// 要复述的话拼出来。关系能不能结束、终点到没到、时刻晚不晚于登记时刻，仍由服务端按册面答——这里禁用按钮只为不让人对着
-// 一段显然结束不了的关系去填表，服务端的门一道不少。
-//
-// 依据不裁首尾空白、载荷不带租户格，理由同 business-party-form.ts。
+// 这里只管三件事：此刻该摆哪一种，草稿怎么换成载荷，按下之前向人复述什么。能不能结束、时刻晚不晚于登记时刻，仍由服务端按
+// 册面答。依据不裁首尾空白、载荷不带租户格，理由同 business-party-form.ts。
 
 import type { PartyRelationshipEndingAction, PartyRelationshipRecord } from './api';
 import { formatInstant, wallTimeToRfc3339 } from '../moment';
-import { labelOf, partyRoleLabels, relationshipStatusLabels } from './presentation';
-
-export const partyRelationshipEndingActionLabels: Record<PartyRelationshipEndingAction, string> = {
-  revocation: '撤销',
-  expiration: '到期',
-};
-
-/** 这一行能不能开这个动作；不能时 reason 是要摆在按钮旁的那句话。 */
-export type EndingAvailability = { available: true } | { available: false; reason: string };
+import { cooperationCategory } from './cooperation';
+import { labelOf, partyRoleLabels } from './presentation';
 
 /**
- * 只有`已生效`的关系能撤销或登记到期（PC CONTEXT「参与方关系」生命周期：已生效 → 已到期、已撤销或已替代）。到期另要区间
- * 有终点：开区间的关系没有可到期的终点，要结束它用撤销。终点到没到不在这里判——那要拿浏览器的钟去比，而判它的是服务端的钟。
+ * 这一行此刻摆得出哪几种结束，头一个是缺省的那种。只有`已生效`的能结束；约定的结束时间过了才说得上到期。时间拿浏览器的钟比，
+ * 只决定摆不摆，收不收由服务端的钟判。
  */
-export function endingAvailability(row: PartyRelationshipRecord, action: PartyRelationshipEndingAction): EndingAvailability {
-  if (row.status !== 'EFFECTIVE') {
-    return {
-      available: false,
-      reason: `这段关系现在是「${labelOf(relationshipStatusLabels, row.status)}」，只有已生效的关系能${partyRelationshipEndingActionLabels[action]}。`,
-    };
-  }
-  if (action === 'expiration' && !row.effectiveEndsAt) {
-    return { available: false, reason: '这段关系没有填结束时间，不会到期；要结束它请用「撤销」。' };
-  }
-  return { available: true };
+export function endingsOf(row: PartyRelationshipRecord, now: Date): PartyRelationshipEndingAction[] {
+  if (row.status !== 'EFFECTIVE') return [];
+  return row.effectiveEndsAt && Date.parse(row.effectiveEndsAt) <= now.getTime() ? ['expiration', 'revocation'] : ['revocation'];
+}
+
+/** 这一种结束对这一行怎么叫：按钮、时间格与确认框的标题。 */
+export function endingWords(row: PartyRelationshipRecord, action: PartyRelationshipEndingAction): { verb: string; at: string; title: string } {
+  const [what, one] = { DELIVERY: ['授权', '这条代送授权'], LEGACY: ['关系', '这段关系'], DIRECT: ['合作', '这段合作'], INTERNAL: ['合作', '这段合作'] }[
+    cooperationCategory(row)
+  ];
+  return action === 'expiration'
+    ? { verb: '登记到期', at: '到期时间', title: `登记${one}已经到期？` }
+    : { verb: '结束' + what, at: '结束时间', title: `结束${one}？` };
 }
 
 export interface RelationshipEndingDraft {
@@ -98,46 +90,26 @@ export function endingPayloadOf(
   return { [payloadSection[action]]: [item] };
 }
 
-/** 本地能判的编码层问题，按格名归组；空对象即可以进确认框。依据为空是服务端的话，这里不拦。 */
+/** 两格各缺什么，按格名归组；空对象即可以进确认框。打开时不摆，点了才说。 */
 export function endingLocalProblems(draft: RelationshipEndingDraft, timeZone: string): Record<string, string[]> {
-  if (wallTimeToRfc3339(draft.at, timeZone) === null) {
-    return { at: ['时刻要是可解析的日期时间'] };
-  }
-  return {};
+  return {
+    ...(draft.basis.trim() ? {} : { basis: ['必填，不能留空'] }),
+    ...(wallTimeToRfc3339(draft.at, timeZone) === null ? { at: ['请填写日期和时间'] } : {}),
+  };
 }
 
-/** 一句话说清是哪段关系：持有方 —角色→ 相对方。名称转不到时如实只写标识。 */
+/** 一句话说清是哪一段。名称查不到的写编码。 */
 export function relationshipSentence(row: PartyRelationshipRecord): string {
-  const holder = row.holderNameKnown && row.holderName ? `${row.holderName}（${row.holderId}）` : row.holderId;
-  const counterparty =
-    row.counterpartyNameKnown && row.counterpartyName ? `${row.counterpartyName}（${row.counterpartyId}）` : row.counterpartyId;
-  return `${holder} —${labelOf(partyRoleLabels, row.role)}→ ${counterparty}`;
+  const holder = (row.holderNameKnown && row.holderName) || row.holderId;
+  const counterparty = (row.counterpartyNameKnown && row.counterpartyName) || row.counterpartyId;
+  return cooperationCategory(row) === 'DELIVERY'
+    ? `${holder} 替 ${counterparty} 送货`
+    : `${holder} 是 ${counterparty} 的${labelOf(partyRoleLabels, row.role)}`;
 }
 
-/** 确认框要复述的各行：哪段关系、生效边界（本地时间 + UTC）、依据、落点修订。时刻换不出来时那一行照实说。 */
-export function endingConfirmLines(
-  row: PartyRelationshipRecord,
-  action: PartyRelationshipEndingAction,
-  draft: RelationshipEndingDraft,
-  timeZone: string,
-): string[] {
-  const at = wallTimeToRfc3339(draft.at, timeZone);
-  const boundary =
-    at === null
-      ? '生效边界：时刻不可解析'
-      : `生效边界：${formatInstant(at, { timeZone })}（${formatInstant(at, { timeZone: 'UTC' })}）起不再支持新的商业决定`;
-  return [
-    `关系：${relationshipSentence(row)}（${row.relationshipId}）`,
-    boundary,
-    `${partyRelationshipEndingActionLabels[action]}依据：${draft.basis === '' ? '（未填，服务端会拒）' : draft.basis}`,
-    `落点修订：r${endingRevisionOf(row)}（这一行当前为 r${row.revision}）`,
-  ];
-}
-
-/** 确认框正文：只影响边界之后的新决定、已作出的决定不变、不可撤回——三句不随动作变，按下之前要读到。 */
-export function endingConfirmMessage(action: PartyRelationshipEndingAction): string {
-  return (
-    `${partyRelationshipEndingActionLabels[action]}只影响边界之后的新决定，已作出的决定不变；` +
-    '终止修订落册后操作不可撤回，要重新合作须另登一段新关系。'
-  );
+/** 确认框正文：从什么时候起、什么不受影响、能不能恢复——按下之前要读到这三样。 */
+export function endingConfirmMessage(row: PartyRelationshipRecord, draft: RelationshipEndingDraft, timeZone: string): string {
+  const at = formatInstant(wallTimeToRfc3339(draft.at, timeZone) ?? draft.at, { timeZone, precision: 'minute' });
+  const again = cooperationCategory(row) === 'DELIVERY' ? '要再授权须另登一条' : '要再合作须另登一段';
+  return `从 ${at} 起不能再按它办新业务，已经办的不受影响。登记后不能恢复，${again}。`;
 }

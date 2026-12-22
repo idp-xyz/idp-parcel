@@ -3,6 +3,7 @@ import { deepEqual, equal } from 'node:assert/strict';
 import {
   commercialPolicyConditions,
   listBusinessParties,
+  listBusinessPartyContacts,
   listCommercialPolicies,
   listCommercialPolicyPage,
   listCustomerContracts,
@@ -15,9 +16,7 @@ import {
 } from './api';
 import { listOpenPublicationDrafts } from './publication-draft-api';
 import { listIdentityRegistrationNumberTypes, registrationNumberTypeCandidateConditions } from './registration-number-type-candidates';
-import { businessPartyListConditions } from './business-party-list';
 import { legalEntityListConditions } from './legal-entity-list';
-import { partyRelationshipListConditions } from './party-relationship-list';
 import { pendingListConditions } from './pending-publications';
 import { policyListConditions } from './policy-rows';
 import { versionListConditions } from './version-groups';
@@ -48,10 +47,11 @@ const captureRequests = () => answerWith(200, { outcome: 'ANY', page });
 
 type Read = (conditions?: CatalogueConditions, after?: string | null) => Promise<unknown>;
 
-// Covers: 九个目录读口各自裸路径照旧，带检索词与游标时一并下推（检索词去首尾空白）。
+// Covers: 各目录读口裸路径照旧，带检索词与游标时一并下推（检索词去首尾空白）。
 test('参与方各列表读口不带参数即裸路径，带检索词与游标时一并下推', async () => {
   const reads: Array<[string, Read]> = [
     ['/commercial-business-parties', listBusinessParties],
+    ['/commercial-business-party-contacts', listBusinessPartyContacts],
     ['/commercial-party-relationships', listPartyRelationships],
     ['/commercial-group-legal-entities', listGroupLegalEntities],
     ['/commercial-registration-number-types', listRegistrationNumberTypes],
@@ -69,17 +69,15 @@ test('参与方各列表读口不带参数即裸路径，带检索词与游标�
   }
 });
 
-// Covers: 身份三册的页面条件——状态、类别、注册地、角色按参数名下推，排序只带读口点了名的维、键按字典序；页面缺省序与读口缺省序相同的
-// 两册不带 sort，关系册的生效起倒序总带上。
-test('身份三册按页面条件拼出查询串', async () => {
+// Covers: 身份两册的页面条件——往来单位整册逐页读，每一页都带证照提醒的起止日期；公司主体按状态与注册地下推，页面缺省序与读口
+// 缺省序相同、不带 sort。
+test('身份两册按页面条件拼出查询串', async () => {
   const urls = captureRequests();
-  await listBusinessParties(businessPartyListConditions('承运', 'EFFECTIVE', 'CUSTOMER', { key: 'registered-at', dir: 1 }), 'c1');
+  await listBusinessParties({ pageSize: 200, filters: { validityWindow: ['2026-01-01..2026-03-02'] } }, 'c1');
   await listGroupLegalEntities(legalEntityListConditions('', 'REGISTERED', 'CN', { key: 'registered-at', dir: -1 }));
-  await listPartyRelationships(partyRelationshipListConditions('', 'CUSTOMER', 'CANDIDATE', { key: 'effective-start', dir: -1 }));
   deepEqual(urls, [
-    '/commercial-business-parties?sort=registeredAt&categories=CUSTOMER&status=EFFECTIVE&q=%E6%89%BF%E8%BF%90&after=c1',
+    '/commercial-business-parties?validityWindow=2026-01-01..2026-03-02&pageSize=200&after=c1',
     '/commercial-group-legal-entities?registrationCountry=CN&status=REGISTERED',
-    '/commercial-party-relationships?sort=-effectiveStartsAt&role=CUSTOMER&status=CANDIDATE',
   ]);
 });
 

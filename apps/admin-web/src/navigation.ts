@@ -491,10 +491,9 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   'business-parties': {
     title: '往来单位',
-    summary: '所有与我们有往来的单位——客户、承运商、代理、清关行、渠道——以及彼此之间的关系。',
+    summary: '客户、供应商、承运商代理等和我们有往来的单位：各自和我们哪家公司、以什么角色合作，还差哪一步，找谁联系；按层级、合作矩阵、通讯录三种看法看，拖动就能建立合作。',
     owner: '参与方与商业（party-commercial）',
-    source:
-      'docs/domain/party-commercial/CONTEXT.md 角色中立的业务参与方身份，以及承运商、承运商代理商、转售商、聚合平台等参与方关系与渠道账号的持有人、有效范围、商业归属',
+    source: 'dox/contexts/party-commercial.md 业务参与方、参与方资料与参与方关系',
   },
   'supplier-workspace': {
     title: '供应商与采购',

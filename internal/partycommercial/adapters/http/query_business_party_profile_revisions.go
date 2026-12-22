@@ -136,7 +136,7 @@ func businessPartyProfileRevisionBodyOf(entry ports.RecordedBusinessPartyProfile
 		OfficeAddress:          addressBodyOf(parts.OfficeAddress),
 		CorrespondenceAddress:  addressBodyOf(parts.CorrespondenceAddress),
 		TaxRegistrationNumbers: make([]taxRegistrationNumberBody, 0, len(parts.TaxNumbers)),
-		Contacts:               make([]legalEntityContactBody, 0, len(parts.Contacts)),
+		Contacts:               contactBodiesOf(parts.Contacts),
 		BankAccounts:           parts.BankAccounts,
 		Channels:               parts.Channels,
 		ServiceCategories:      domain.PartyServiceCategoryStrings(parts.ServiceCategories),
@@ -149,13 +149,6 @@ func businessPartyProfileRevisionBodyOf(entry ports.RecordedBusinessPartyProfile
 		body.InvoiceTitle = details.Title().String()
 		body.InvoiceTitleLanguage = details.TitleLanguage()
 		body.InvoiceTitles = details.LocalizedTitles()
-	}
-	for _, contact := range parts.Contacts {
-		details := contact.Details()
-		body.Contacts = append(body.Contacts, legalEntityContactBody{
-			Name: contact.Name(), Email: contact.Email(), Phone: contact.Phone(), Department: details.Department,
-			Position: details.Position, Purposes: details.Purposes, PrimaryFor: details.PrimaryFor, SocialAccounts: details.SocialAccounts,
-		})
 	}
 	return body
 }

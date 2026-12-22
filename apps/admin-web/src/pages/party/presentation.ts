@@ -196,8 +196,6 @@ export type IdentityStatusCode = keyof typeof identityStatusLabels;
 // 词取词典（CANDIDATE 上屏是「待确认」）；这里只定本册的五格键。
 export const relationshipStatusLabels = statusTable(['CANDIDATE', 'EFFECTIVE', 'EXPIRED', 'REVOKED', 'SUPERSEDED'] as const);
 
-export type RelationshipStatusCode = keyof typeof relationshipStatusLabels;
-
 // 参与方角色封闭集(domain PartyRole)。屏幕上一律是名词——句子读作「甲 对 乙 担任 客户」，角色是甲的身份，不是一个动作。
 export const partyRoleLabels = {
   CUSTOMER: '客户',
@@ -354,9 +352,9 @@ export function profileVersionLabel(revision: number): string {
 // 关系不在内：关系的终止走撤销 / 到期 / 替代，不叫停用（DeactivatePartyIdentityCommand 注释）。停用表单的种类
 // 下拉只从这里派生，不另抄一份封闭集。
 export const identityKindLabels = {
-  BUSINESS_PARTY: '业务参与方',
+  BUSINESS_PARTY: '往来单位',
   LEGAL_ENTITY: '公司主体',
-  CUSTOMER_ACCOUNT: '货主客户账户',
+  CUSTOMER_ACCOUNT: '客户账户',
 } as const satisfies Record<string, string>;
 
 export type IdentityKind = keyof typeof identityKindLabels;

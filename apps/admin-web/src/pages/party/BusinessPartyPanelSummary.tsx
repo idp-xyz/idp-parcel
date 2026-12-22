@@ -4,9 +4,8 @@ import { objectHash } from './group-legal-entities-address';
 import { countryLabel } from '../refdata-names';
 import { relationshipLines, maintenanceLines } from './party-directory';
 import { Fragment, type ReactNode } from 'react';
-import { ArrowRight, ChevronRight, CircleMinus, Clock, Contact, Handshake, Info, Landmark, Link2, Mail, MapPin, MessageCircle, Phone, Receipt, Truck, type LucideIcon } from 'lucide-react';
+import { ChevronRight, CircleMinus, Clock, Contact, Handshake, Landmark, Link2, Mail, MapPin, MessageCircle, Phone, Receipt, Truck, type LucideIcon } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
-import { StatusPill } from '../../components/StatusPill';
 import { statusToneBanner, statusToneText } from '../../components/status-tone';
 import type { AnswerQuery } from '../../query/answers';
 import { CurrencyLabel } from '../refdata-labels';
@@ -16,6 +15,7 @@ import type {
   BusinessPartyRecord,
   GroupLegalEntityRecord,
   LegalEntityBankAccountRecord,
+  PartyRelationshipRecord,
 } from './api';
 import { formatCount } from './business-parties-workbench';
 import type { ProfileEditSectionId } from './business-party-edit-origin';
@@ -28,8 +28,7 @@ import {
   summaryRelationshipLimit,
   type PanelRelatedTarget,
 } from './business-party-panel-content';
-import { panelNextStepsOf, type PanelHint, type PanelNextStep } from './business-party-panel-first-screen';
-import { supplierAgreementForSupplierHash } from './supplier-agreements-address';
+import type { PanelHint } from './business-party-panel-first-screen';
 import {
   businessPartyProfileStateOf,
   customerLacksContacts,
@@ -40,7 +39,7 @@ import {
   serviceCategoriesGroup,
   type BusinessPartyProfileState,
 } from './business-party-profile';
-import { BusinessPartyDeactivationNote } from './BusinessPartyHeaderParts';
+import { BusinessPartyDeactivationNote, RelationshipPill } from './BusinessPartyHeaderParts';
 import { PanelCard, PanelCardEmpty, PanelNoteCard, RelationshipPeriod, panelLinkClass } from './BusinessPartyPanelParts';
 import {
   BusinessPartyNamesAndAddresses,
@@ -60,49 +59,34 @@ import {
 } from './legal-entity-contact-cards';
 import { ProfileReadoutField, ProfileReadoutGrid, ReadoutText } from './LegalEntityProfileReadout';
 import { OverviewSectionStateNote, partyOverviewSectionTitles, type PartyOverviewStates } from './PartyOverviewSection';
+import { ContactEditing, CooperationCards, StepsCard } from './PartyPanelCards';
 import { countText, type OverviewSectionState, type PartyRelationshipView } from './party-overview';
 import { PartyRoleTag } from './party-role-visuals';
 
 // 往来单位工作台右栏的「概要」「联系人」「资料版本」三签（票 business-party-redesign/05）。判读在 business-party-profile.ts 与
 // business-party-panel-content.ts，这里只摆。资料读出的字段格、联系人卡的判读与公司主体页、对象页共用，卡框是右栏自己的。
+// 走到哪一步、和我们哪家合作、代送授权、联系人就地改这几块在 PartyPanelCards.tsx。
 
 const rowButtonClass =
   'flex w-full items-center gap-2.5 px-3.5 py-[9px] text-left hover:bg-idpxyz-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-idpxyz-accent';
 
-/** 概要上方随状态的一条提示：图标带语气色，正文是正文色；右端可以有一个去处。 */
-function Banner({ icon: Icon, frame, iconTone, action, children }: { icon: LucideIcon; frame: string; iconTone: string; action?: ReactNode; children: ReactNode }) {
+/** 概要上方随状态的一条提示：图标带语气色，正文是正文色。 */
+function Banner({ icon: Icon, frame, iconTone, children }: { icon: LucideIcon; frame: string; iconTone: string; children: ReactNode }) {
   return (
     <div className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 type-value leading-5 ${frame}`}>
       <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${iconTone}`} aria-hidden="true" />
       <div className="min-w-0 flex-1">{children}</div>
-      {action ? <div className="-my-1 shrink-0">{action}</div> : null}
     </div>
   );
 }
 
 /**
  * 随状态的提示条，摆在两列之上。出不出、说什么照 business-party-panel-first-screen.ts 的 panelHintOf 与停用横幅原来的规则；
- * 语气跟着状态徽章走：待生效是等着的事（警示、钟），已停用是结束了的事（中性、横），还没有合作关系是给下一步（提示）。
- * 「下一步」（panelNextStepsOf）同是提示语气：角色登了，让它用得上的那一册还空着，话里说清那一册管什么，右端是去处。
+ * 语气跟着状态徽章走：待生效是等着的事（警示、钟），已停用是结束了的事（中性、横）。还没有合作关系、还差哪一册不在这里说：
+ * 下面「走到哪一步」那张卡逐步写着，带着去处。
  */
-function StatusBanners({
-  row,
-  hint,
-  nextSteps,
-  mayWrite,
-  relationshipFormOpen,
-  onRegisterRelationship,
-  onOpenRelated,
-}: {
-  row: BusinessPartyRecord;
-  hint: PanelHint;
-  nextSteps: readonly PanelNextStep[];
-  mayWrite: boolean;
-  relationshipFormOpen: boolean;
-  onRegisterRelationship: () => void;
-  onOpenRelated: (target: PanelRelatedTarget) => void;
-}) {
-  if (!row.deactivatedAt && hint === null && nextSteps.length === 0) return null;
+function StatusBanners({ row, hint }: { row: BusinessPartyRecord; hint: PanelHint }) {
+  if (!row.deactivatedAt && hint?.kind !== 'pending') return null;
   return (
     <div className="mb-3 flex flex-col gap-2">
       {row.deactivatedAt ? (
@@ -112,60 +96,7 @@ function StatusBanners({
       ) : null}
       {hint?.kind === 'pending' ? (
         <Banner icon={Clock} frame={statusToneBanner.warning} iconTone={statusToneText.warning}>
-          还没到生效时间：在那之前不按它办新业务；登记合作关系时，开始时间不能早于它的生效时间。
-        </Banner>
-      ) : null}
-      {hint?.kind === 'no-relationship' ? (
-        <Banner
-          icon={Info}
-          frame={statusToneBanner.info}
-          iconTone={statusToneText.info}
-          action={
-            mayWrite && !relationshipFormOpen ? (
-              <Button size="sm" variant="outline" className="h-7 type-body" onClick={onRegisterRelationship}>
-                <Handshake className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                登记合作关系
-              </Button>
-            ) : undefined
-          }
-        >
-          还没有合作关系。
-        </Banner>
-      ) : null}
-      {nextSteps.includes('customer-account') ? (
-        <Banner
-          icon={Info}
-          frame={statusToneBanner.info}
-          iconTone={statusToneText.info}
-          action={
-            <Button size="sm" variant="outline" className="h-7 type-body" onClick={() => onOpenRelated({ section: 'accounts', openAccountForm: true })}>
-              新增客户账户
-            </Button>
-          }
-        >
-          还没有客户账户，现在接不了它的单。客户账户是它下单、签合同和对账用的户头，合同也签在账户上。
-        </Banner>
-      ) : null}
-      {nextSteps.includes('supplier-agreement') ? (
-        <Banner
-          icon={Info}
-          frame={statusToneBanner.info}
-          iconTone={statusToneText.info}
-          action={
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 type-body"
-              onClick={() => {
-                window.location.hash = supplierAgreementForSupplierHash(row.partyId);
-              }}
-            >
-              签订供应商协议
-              <ArrowRight className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
-          }
-        >
-          还没有以它为供应商的协议。算它的成本、和它对账付款都按协议来；只是经别家转用、不直接和它结算的承运商不用签。
+          还没到生效时间：在那之前不按它办新业务；建立合作关系时，开始时间不能早于它的生效时间。
         </Banner>
       ) : null}
     </div>
@@ -237,16 +168,14 @@ function ContactsCard({
   mayUpdateProfile,
   takesRevisions,
   onOpenContacts,
-  onUpdateProfile,
 }: {
   state: Extract<BusinessPartyProfileState, { kind: 'present' }>;
   roles: readonly string[];
-  /** 「更新资料」的入口摆不摆：有写授予、这家单位还收新的一版资料。 */
+  /** 「去加一位」的入口摆不摆：有写授予、这家单位还收新的一版资料。 */
   mayUpdateProfile: boolean;
   /** 这家单位还收不收新的一版资料（identity-write-entries.ts 的 identityTakesRevisions）：不收时空着的资料换一句说明。 */
   takesRevisions: boolean;
   onOpenContacts: () => void;
-  onUpdateProfile: (section?: ProfileEditSectionId) => void;
 }) {
   const cards = state.record.contacts.map(contactCardOf);
   // 登过停用的不提「建议登记一位」：登记册不再收它新的资料，登不了的事不建议。
@@ -267,8 +196,8 @@ function ContactsCard({
       {cards.length === 0 ? (
         <PanelCardEmpty title={profileContactsEmptyNoteOf(state, takesRevisions).title} lines={hinted ? [customerWithoutContactsLine] : []}>
           {hinted && mayUpdateProfile ? (
-            <Button size="sm" variant="outline" className="type-body" onClick={() => onUpdateProfile('contacts')}>
-              更新资料
+            <Button size="sm" variant="outline" className="type-body" onClick={onOpenContacts}>
+              去加一位
             </Button>
           ) : null}
         </PanelCardEmpty>
@@ -308,13 +237,14 @@ function SummaryRelationshipRow({ view, onOpen }: { view: PartyRelationshipView;
             <RelationshipPeriod view={view} /> · <span className="font-mono">{view.relationshipId}</span>
           </span>
         </span>
-        <StatusPill code={view.status} />
+        <RelationshipPill row={view} />
         <ChevronRight className="h-4 w-4 shrink-0 text-idpxyz-breadcrumb" aria-hidden="true" />
       </button>
     </li>
   );
 }
 
+/** 我方公司那一家的概要用它；别的单位按我们的公司一家一行，见 PartyPanelCards.tsx 的 CooperationCards。 */
 function RelationshipsCard({
   state,
   complete,
@@ -339,7 +269,7 @@ function RelationshipsCard({
   const total = state.rows.length;
   const action = !complete ? (
     <button type="button" className={panelLinkClass} onClick={onShowRelationships}>
-      在「合作关系」里看全部
+      看全部
     </button>
   ) : total > 0 ? (
     <button type="button" className={panelLinkClass} onClick={() => onOpenRelated({ section: 'relationships' })}>
@@ -535,9 +465,9 @@ export function BusinessPartyPanelSummary({
   hint,
   mayWrite,
   takesRevisions,
-  relationshipFormOpen,
   onUpdateProfile,
   onRegisterRelationship,
+  onConfirmRelationship,
   onOpenContacts,
   onOpenRelated,
   onShowRelationships,
@@ -553,31 +483,25 @@ export function BusinessPartyPanelSummary({
   mayWrite: boolean;
   /**
    * 这家单位还收不收新的一版资料（identity-write-entries.ts 的 identityTakesRevisions）。不收时「更新资料」「编辑」都不摆、空着的
-   * 资料换一句说明；提示条上的「登记合作关系」不归它管，照旧只看写授予。
+   * 资料换一句说明；建立合作不归它管，照旧只看写授予。
    */
   takesRevisions: boolean;
-  /** 「关联」签里登记合作关系的表单开着：提示条上的入口先收起。 */
-  relationshipFormOpen: boolean;
   onUpdateProfile: (section?: ProfileEditSectionId) => void;
   onRegisterRelationship: () => void;
+  /** 单位详情那张标签没有确认表单，去工作台上办；工作台自己的右栏不给。 */
+  onConfirmRelationship?: (record: PartyRelationshipRecord) => void;
   onOpenContacts: () => void;
   onOpenRelated: (target: PanelRelatedTarget) => void;
-  /** 去「合作关系」视图看这家单位名下的全部关系。 */
+  /** 列表里只列这家单位名下的合作，已结束的也列。 */
   onShowRelationships: () => void;
 }) {
   const profile = pinned === true ? null : businessPartyProfileStateOf(profiles.answer, row.partyId);
   const mayUpdateProfile = mayWrite && takesRevisions;
+  const hands = { row, takesRevisions, onUpdateProfile, onRegisterRelationship, onConfirmRelationship, onOpenRelated };
   return (
     <>
-      <StatusBanners
-        row={row}
-        hint={hint}
-        nextSteps={panelNextStepsOf(row, pinned === true, roles, overview.accounts, overview.agreements)}
-        mayWrite={mayWrite}
-        relationshipFormOpen={relationshipFormOpen}
-        onRegisterRelationship={onRegisterRelationship}
-        onOpenRelated={onOpenRelated}
-      />
+      <StatusBanners row={row} hint={hint} />
+      <StepsCard {...hands} />
       <div className="business-party-panel-columns">
         <div className="business-party-panel-column">
           <ProfileColumn
@@ -606,16 +530,17 @@ export function BusinessPartyPanelSummary({
               mayUpdateProfile={mayUpdateProfile}
               takesRevisions={takesRevisions}
               onOpenContacts={onOpenContacts}
-              onUpdateProfile={onUpdateProfile}
             />
           ) : null}
-          <RelationshipsCard
-            state={overview.relationships}
-            complete={relationshipsComplete}
-            retry={retryRelationships}
-            onOpenRelated={onOpenRelated}
-            onShowRelationships={onShowRelationships}
-          />
+          <CooperationCards {...hands} pinned={pinned === true}>
+            <RelationshipsCard
+              state={overview.relationships}
+              complete={relationshipsComplete}
+              retry={retryRelationships}
+              onOpenRelated={onOpenRelated}
+              onShowRelationships={onShowRelationships}
+            />
+          </CooperationCards>
           <RelatedObjectsCard overview={overview} roles={roles} ours={pinned === true} onOpenRelated={onOpenRelated} />
         </div>
       </div>
@@ -641,12 +566,12 @@ function ContactChannel({ icon: Icon, label, title, children }: { icon: LucideIc
 /**
  * 「联系人」签里的一张卡：人名、部门与职务、用途，下面是电话、邮箱、社交账号，有哪样摆哪样（判读在
  * legal-entity-contact-cards.ts）。三样的值整个是按钮，点一下复制。社交账号一个一行、平台名自成一栏：几个账号串成一行时
- * 平台名与账号混在一起，折行处还会挂一个分隔点。
+ * 平台名与账号混在一起，折行处还会挂一个分隔点。`action` 是这一位的写入口，`found` 是从通讯录点名找来的那一位。
  */
-function ContactCardView({ card }: { card: ContactCard }) {
+function ContactCardView({ card, action, found = false }: { card: ContactCard; action?: ReactNode; found?: boolean }) {
   const hasChannels = card.phone !== undefined || card.email !== undefined || card.socialAccounts.length > 0;
   return (
-    <li className="min-w-0 rounded-lg border border-idpxyz-border bg-idpxyz-bg p-3.5">
+    <li data-asked={found || undefined} className={`min-w-0 rounded-lg border bg-idpxyz-bg p-3.5 ${found ? 'border-idpxyz-accent' : 'border-idpxyz-border'}`}>
       <div className="flex items-center gap-2.5">
         <ContactAvatar name={card.name} large />
         <div className="min-w-0 flex-1">
@@ -657,6 +582,7 @@ function ContactCardView({ card }: { card: ContactCard }) {
           </p>
           {card.affiliation ? <p className="break-words type-body leading-4 text-idpxyz-breadcrumb">{card.affiliation}</p> : null}
         </div>
+        {action}
       </div>
       {card.purposes.length > 0 ? (
         <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label="联系用途">
@@ -702,52 +628,31 @@ function ContactCardView({ card }: { card: ContactCard }) {
   );
 }
 
-/** 「联系人」签：一人一张卡，右栏宽就并排、窄就一列；卡的最小宽度够放下一行常见长度的邮箱或账号。 */
+/** 「联系人」签：一人一张卡，右栏宽就并排、窄就一列；卡的最小宽度够放下一行常见长度的邮箱或账号。加一位、改一位都就在这里。 */
 export function BusinessPartyPanelContacts({
   partyId,
   profiles,
   mayUpdateProfile,
   takesRevisions,
-  onUpdateProfile,
 }: {
   partyId: string;
   profiles: AnswerQuery<BusinessPartyProfileRevisionListResponseBody>;
-  /** 「更新资料」的入口摆不摆：有写授予、这家单位还收新的一版资料。 */
+  /** 加一位、改一位的入口摆不摆：有写授予、这家单位还收新的一版资料。 */
   mayUpdateProfile: boolean;
   /** 这家单位还收不收新的一版资料（identity-write-entries.ts 的 identityTakesRevisions）：不收时空着的资料换一句说明。 */
   takesRevisions: boolean;
-  onUpdateProfile: (section?: ProfileEditSectionId) => void;
 }) {
   const state = businessPartyProfileStateOf(profiles.answer, partyId);
   if (state.kind === 'note') return <PanelNoteCard lines={[state.text]} />;
-  const contacts = state.kind === 'present' ? state.record.contacts : [];
-  if (contacts.length === 0) {
-    return (
-      <PanelNoteCard {...profileContactsEmptyNoteOf(state, takesRevisions)}>
-        {mayUpdateProfile ? (
-          <Button size="sm" variant="outline" className="type-body" onClick={() => onUpdateProfile('contacts')}>
-            更新资料
-          </Button>
-        ) : null}
-      </PanelNoteCard>
-    );
-  }
   return (
-    <>
-      <div className="mb-3 flex min-h-7 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <p className="type-body leading-5 text-idpxyz-breadcrumb">{formatCount(contacts.length)} 位联系人 · 电话、邮箱与账号点一下就复制</p>
-        {mayUpdateProfile ? (
-          <Button size="sm" variant="outline" className="h-7 shrink-0 type-body" onClick={() => onUpdateProfile('contacts')}>
-            编辑联系人
-          </Button>
-        ) : null}
-      </div>
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] items-start gap-3" aria-label="联系人清单">
-        {contacts.map((contact, index) => (
-          <ContactCardView key={index} card={contactCardOf(contact)} />
-        ))}
-      </ul>
-    </>
+    <ContactEditing
+      key={partyId}
+      partyId={partyId}
+      profiles={profiles}
+      mayEdit={mayUpdateProfile}
+      empty={<PanelNoteCard {...profileContactsEmptyNoteOf(state, takesRevisions)} />}
+      card={(contact, action, found) => <ContactCardView card={contactCardOf(contact)} action={action} found={found} />}
+    />
   );
 }
 

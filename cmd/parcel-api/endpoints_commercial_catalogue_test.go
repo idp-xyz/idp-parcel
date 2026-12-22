@@ -19,6 +19,7 @@ func init() {
 		legalEntityProfiles:              unwiredLegalEntityProfileRevisions{},
 		legalEntityProfileResolver:       unwiredLegalEntityProfileResolver{},
 		businessPartyProfiles:            unwiredBusinessPartyProfileRevisions{},
+		businessPartyContacts:            unwiredBusinessPartyContactBook{},
 		referenceEnablements:             unwiredReferenceEnablements{},
 		signingEvidences:                 unwiredSigningEvidenceRead{},
 		scopeNames:                       unwiredLabelNames{},

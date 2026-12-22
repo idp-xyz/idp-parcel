@@ -5,7 +5,7 @@ import { commercialPolicyConditions, listCommercialPolicyPage, listSupplierAgree
 import { collectPages } from './legal-entity-intake';
 import { useIntakeRead } from './legal-entity-intake-reads';
 import { policyPeriods, inUseCount, supplierAgreementsOfLegalEntity } from './legal-entity-references';
-import { IdentityDeactivationForm } from './IdentityDeactivationForm';
+import { focusDeactivationBasis, IdentityDeactivationForm } from './IdentityDeactivationForm';
 import { nounOf } from '../../vocabulary/objects';
 
 /**
@@ -32,7 +32,7 @@ export function LegalEntityDeactivationDialog({
   const name = row.partyNameKnown && row.partyName ? row.partyName : row.legalEntityId;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl" className="max-h-[85vh] overflow-y-auto">
+      <DialogContent size="xl" className="max-h-[85vh] overflow-y-auto" onOpenAutoFocus={focusDeactivationBasis}>
         <DialogHeader className="items-start">
           <div>
             <DialogTitle>

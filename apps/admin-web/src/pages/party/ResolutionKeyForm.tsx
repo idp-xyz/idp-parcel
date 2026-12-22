@@ -42,8 +42,10 @@ import {
 } from './resolution-key-form';
 
 interface ResolutionKeyFormProps {
-  /** 从列表上某一户的「修改」进来时给，表单直接带出它最新一版的内容。 */
+  /** 已经知道是哪一户时给：列表上某一户的「修改」，或从往来单位过来登。登过的直接带出最新一版的内容。 */
   accountId?: string;
+  /** 从往来单位过来时知道由哪家公司主体接；这一户登过的以册上的为准。 */
+  companyId?: string;
   onRegistered?: () => void;
   onUnsavedChange?: (unsaved: boolean) => void;
 }
@@ -69,15 +71,17 @@ export function ResolutionKeyForm(props: ResolutionKeyFormProps) {
 
 function ResolutionKeyFields({
   accountId,
+  companyId = '',
   onRegistered,
   onUnsavedChange,
   records,
   recordsUnread,
 }: ResolutionKeyFormProps & { records: readonly ResolutionKeyRecord[]; recordsUnread: boolean }) {
   const timeZone = currentDisplayTimeZone();
-  const [draft, setDraft] = useState<ResolutionKeyDraft>(() =>
-    accountId === undefined ? emptyResolutionKeyDraft() : resolutionKeyDraftForAccount(emptyResolutionKeyDraft(), accountId, records),
+  const [opened, setOpened] = useState<ResolutionKeyDraft>(() =>
+    accountId === undefined ? emptyResolutionKeyDraft() : resolutionKeyDraftForAccount({ ...emptyResolutionKeyDraft(), legalEntity: companyId }, accountId, records),
   );
+  const [draft, setDraft] = useState<ResolutionKeyDraft>(opened);
   const [attempted, setAttempted] = useState(false);
   const [state, setState] = useState<RegistrationPanelState>({ kind: 'idle' });
   const accounts = useLoaded(listCustomerAccounts);
@@ -86,7 +90,7 @@ function ResolutionKeyFields({
   const creditPolicies = useLoaded(commercialPolicyLoaders.CREDIT_POLICY);
   const patch = (change: Partial<ResolutionKeyDraft>) => setDraft((current) => ({ ...current, ...change }));
 
-  const dirty = resolutionKeyDirty(draft, records);
+  const dirty = resolutionKeyDirty(draft, records, opened);
   useEffect(() => {
     onUnsavedChange?.(dirty);
   }, [dirty]);
@@ -129,6 +133,7 @@ function ResolutionKeyFields({
     void registerResolutionKey(payload).then((answer) => {
       setState({ kind: 'answered', answer });
       if (answer.kind === 'outcome' && answer.body.outcome === 'SAVED') {
+        setOpened(emptyResolutionKeyDraft());
         setDraft(emptyResolutionKeyDraft());
         setAttempted(false);
         onRegistered?.();

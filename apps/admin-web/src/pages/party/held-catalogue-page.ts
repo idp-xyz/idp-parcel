@@ -1,5 +1,5 @@
-// 往来单位页「换条件、翻页、刷新时留着旧的一页」的判读（票 business-party-redesign/06）。纯函数，node:test 钉着；页面与
-// PartyWorkbench.tsx、PartyRoster.tsx 只照着摆。
+// 按页取的列表「换条件、翻页、刷新时留着旧的一页」的判读（票 business-party-redesign/06）。纯函数，node:test 钉着；各列表页
+// 只照着摆。
 //
 // 取数件在一问还在途时把上一份业务答案交出来（use-catalogue-cursor.ts 的 previous），用不用它由页面定——这里就是那个判断。
 // 垫着的只是行：计数、空态与「筛空」仍只认此刻这一问的答复，不在这里。

@@ -101,7 +101,7 @@ test('live relationships are named with the side the party stands on', () => {
   deepEqual(leftovers, {
     accounts: { shown: ['SYN-ACC-01', 'SYN-ACC-02'], count: 2, more: false },
     deliveries: { shown: [], count: 0, more: false },
-    relationships: { shown: ['对 合成我方公司 担任客户', '合成供应商乙 对它担任供应商'], count: 2, more: false },
+    relationships: { shown: ['是 合成我方公司 的客户', '合成供应商乙 是它的供应商'], count: 2, more: false },
   });
 });
 

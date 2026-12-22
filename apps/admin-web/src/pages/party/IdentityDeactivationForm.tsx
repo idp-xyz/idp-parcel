@@ -31,11 +31,13 @@ import {
   useRegistrationForm,
 } from './party-registration-fields';
 import type { DeactivationPreset } from './business-parties-address';
+import { wallTimeOf } from './party-relationship-end-form';
 import { registrationDraftUnsaved } from './registration-form';
 import {
   deactivationConfirmation,
   deactivationLandedActions,
   identityDeactivationDraftOf,
+  identityDeactivationGaps,
   identityDeactivationLocalProblems,
   identityDeactivationPayloadOf,
   identityKindOptions,
@@ -94,7 +96,7 @@ const kindOptions = identityKindOptions();
 
 const pickerNotes = {
   emptyNote: '这一类还没有登记过任何对象；可以先登记，或直接填编码。',
-  optionsNote: '候选里也有已停用的；已停用的不能再停用。',
+  optionsNote: '列表里也有已停用的，不能再停一次。',
 } as const;
 
 /** 种类 → 该册答案体的形状。三册体形各异（parties / entities / accounts），一个种类只在这里说一次它的体是什么。 */
@@ -155,19 +157,19 @@ function kindRegister<K extends IdentityKind>(
 /** 参与方册那一行的 load 不会被调到：页面已持有那份答案传进来（props.parties），再读一次就是第 5 条要收的那次。 */
 const kindRegisters: { [K in IdentityKind]: KindRegister<K> } = {
   BUSINESS_PARTY: kindRegister('BUSINESS_PARTY', {
-    readFace: '参与方册',
+    readFace: '往来单位列表',
     load: listBusinessParties,
     optionsOf: businessPartyPickerOptions,
     targetsOf: (body) => body.parties.map(identityTargetOf.BUSINESS_PARTY),
   }),
   LEGAL_ENTITY: kindRegister('LEGAL_ENTITY', {
-    readFace: '公司主体册',
+    readFace: '公司主体列表',
     load: listGroupLegalEntities,
     optionsOf: legalEntityPickerOptions,
     targetsOf: (body) => body.entities.map(identityTargetOf.LEGAL_ENTITY),
   }),
   CUSTOMER_ACCOUNT: kindRegister('CUSTOMER_ACCOUNT', {
-    readFace: '客户账户册',
+    readFace: '客户账户列表',
     load: listCustomerAccounts,
     optionsOf: customerAccountPickerOptions,
     targetsOf: (body) => body.accounts.map(identityTargetOf.CUSTOMER_ACCOUNT),
@@ -203,6 +205,14 @@ function RegisterPicker<K extends IdentityKind>({
   );
 }
 
+/** 停用对话框打开时光标落在来源单据：缺省落在头一个能点的上，那是右上角的「关闭」。 */
+export function focusDeactivationBasis(event: Event) {
+  const field = (event.currentTarget as HTMLElement).querySelector<HTMLInputElement>('[data-field-path$=".basis"] input');
+  if (!field) return;
+  event.preventDefault();
+  field.focus();
+}
+
 export function IdentityDeactivationForm({
   parties,
   onDeactivated,
@@ -214,6 +224,7 @@ export function IdentityDeactivationForm({
   subjectLabel,
 }: IdentityDeactivationFormProps) {
   const [confirming, setConfirming] = useState(false);
+  const [tried, setTried] = useState(false);
   // 本表单自读那一册的答案，连同是哪一册（参与方册除外——它从页面来）。换种类即换册，上一册的答案不留：与「换种类连
   // 标识一起清」同一条纪律，上一册的候选留在下拉里会被送到另一册去查。
   const [loaded, setLoaded] = useState<AnyRegisterAnswer | null>(null);
@@ -254,7 +265,9 @@ export function IdentityDeactivationForm({
       if (actions.reloadOwnRegister) setReloadKey((value) => value + 1);
     },
   });
-  const { draft, patch, problems, timeZone } = form;
+  const { draft, patch, timeZone } = form;
+  const gaps = identityDeactivationGaps(draft, timeZone);
+  const problems = tried ? { ...form.problems, ...gaps } : form.problems;
   const submitting = form.locked;
   const selectedKind = isIdentityKind(draft.kind) ? draft.kind : null;
   // 离开确认的基线带着预填（或锁定）两格：预填进来、人什么都没填，不算没提交。
@@ -288,7 +301,7 @@ export function IdentityDeactivationForm({
   const known = targetsFor(draft.kind)?.find((row) => row.id === draft.id);
   // 确认框里复述名称：候选取自同一份册答案，没取到就只报标识，不另读。
   const selectedName = fixed ? [fixed.partyName, fixed.legalEntityId].filter(Boolean).join(' · ') : selected === null ? null : pairedLabelOf(selected, draft.id);
-  const confirmation = deactivationConfirmation(form.effectiveDraft, timeZone, selectedName, subjectLabel ?? null);
+  const confirmation = deactivationConfirmation(draft, timeZone, selectedName, subjectLabel ?? null);
   const pickerProps = {
     label: '停用哪一个 *',
     path: 'deactivations[0].id',
@@ -317,9 +330,6 @@ export function IdentityDeactivationForm({
               </option>
             ))}
           </select>
-          <span className="block type-body text-idpxyz-breadcrumb mt-1">
-            公司主体与客户账户也在这里停用；结果分别显示在「公司主体」页、「客户与合同」页的「客户账户」签。
-          </span>
         </Field>
       ) : null}
 
@@ -327,14 +337,8 @@ export function IdentityDeactivationForm({
         // key 带种类：换种类即换 Picker，上一册的候选与「不在读面上」那一项不留在下拉里。
         <RegisterPicker key={selected.register.kind} paired={selected} {...pickerProps} />
       ) : (
-        <Field label="身份标识 *" path="deactivations[0].id" problems={problems}>
-          <Input
-            value={draft.id}
-            readOnly={submitting}
-            className="font-mono type-value"
-            placeholder="先选身份种类，再从对应册上选"
-            onChange={(event) => patch({ id: event.target.value })}
-          />
+        <Field label="停用哪一个 *" path="deactivations[0].id" problems={problems}>
+          <Input value="" disabled className="type-value" placeholder="先选停用什么" />
         </Field>
       )}
 
@@ -345,6 +349,7 @@ export function IdentityDeactivationForm({
 
       <Field label={fixed ? '停用依据 *' : '来源单据 *'} help={fixed ? '填写停用通知、审批单号或相关文件编号。' : undefined} path="deactivations[0].basis" problems={problems}>
         <Input
+          autoFocus={preset !== null}
           value={draft.basis}
           readOnly={submitting}
           className="font-mono type-value"
@@ -361,6 +366,7 @@ export function IdentityDeactivationForm({
         value={draft.at}
         locked={submitting}
         timeZone={timeZone}
+        shortcuts={[{ label: '现在', value: wallTimeOf(new Date().toISOString(), timeZone) }]}
         onChange={(at) => patch({ at })}
       />
     </div>
@@ -372,8 +378,11 @@ export function IdentityDeactivationForm({
       <Button
         variant="default"
         className={dangerActionClass}
-        onClick={() => setConfirming(true)}
-        disabled={checkingImpact || submitting || !form.canSend || (!!fixed && (!draft.basis.trim() || !draft.at.trim()))}
+        onClick={() => {
+          setTried(true);
+          if (form.canSend && !Object.keys(gaps).length) setConfirming(true);
+        }}
+        disabled={checkingImpact || submitting}
       >
         {submitting ? '停用中…' : '停用'}
       </Button>
@@ -394,17 +403,17 @@ export function IdentityDeactivationForm({
       title={confirmation.title}
       message={confirmation.message}
       extraContent={
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 type-value">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 type-body">
           {confirmation.facts.map((fact) => (
             <div key={fact.label} className="contents">
               <dt className="text-idpxyz-breadcrumb">{fact.label}</dt>
-              <dd className="font-mono break-all text-idpxyz-text">{fact.value}</dd>
+              <dd className="break-words text-idpxyz-text">{fact.value}</dd>
             </div>
           ))}
         </dl>
       }
       confirmLabel="停用"
-      cancelLabel="不停用"
+      cancelLabel="取消"
       onConfirm={() => {
         setConfirming(false);
         form.send();
@@ -433,7 +442,7 @@ export function IdentityDeactivationForm({
         <CardContent className="flex flex-col gap-4">
           {/* 修订号是操作者声明自己看到的册面（册上最新 + 1），错位由服务端拒而不是替人猜；租户由操作者身份给出，不在表单上。 */}
           <p className="type-body text-idpxyz-breadcrumb">
-            {'从停用时间起，新的业务不再找它；已有记录保留，停用后不能撤回。合作关系不在这里停用——到合作关系里撤销或到期。'}
+            从停用时间起，新的业务不能再用它；已有记录保留，停用后不能撤回。合作关系和代送授权不在这里停，要结束，到那家单位的「关联」里逐段办。
           </p>
           {fields}
           {actions}

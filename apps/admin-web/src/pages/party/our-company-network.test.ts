@@ -1,19 +1,16 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import {
-  matchesOurCompanySearch,
   ourCompanyLiveText,
   ourCompanyNetworkRows,
-  ourCompanyRosterLineOf,
   roleCountNoteOf,
   roleCountsBySide,
 } from './our-company-network';
 import type { BusinessPartyRecord, GroupLegalEntityRecord, PartyRelationshipRecord } from './api';
 import { relationshipsOfParty } from './party-overview';
 
-// 本文件钉「我方公司」一册怎么组合：行来自读口按类别筛出的我方公司，在用的段数取那一行上答的；按侧、按角色的段数从合作关系册
-// 到手的行里数，只数还在起作用的，待确认另数；关系多的在前。以及主从分栏里那几句话——名录栏一行名称下的那一句、按角色汇总里
-// 的小字。
+// 本文件钉「我方公司」右栏的数怎么来：在用的段数取读口在那一行上答的；按侧、按角色的段数从合作关系册到手的行里数，只数还在起
+// 作用的，待确认另数；关系多的在前。以及关系图段头与按角色汇总里的小字。
 
 function party(partyId: string, partyName: string, held: [number, number] = [0, 0], faced: [number, number] = [0, 0]): BusinessPartyRecord {
   return {
@@ -119,16 +116,6 @@ test('段数取行上答的，不看关系册读到第几页', () => {
   deepEqual(ourCompanyNetworkRows(null, [entity({})], relationships), []);
 });
 
-// Covers: 检索按名称、参与方标识、公司主体标识包含匹配。
-test('matchesOurCompanySearch 在手上的行里找', () => {
-  const [row] = ourCompanyNetworkRows([party('OURS-1', '我方一号')], [entity({})], []);
-  equal(matchesOurCompanySearch(row, ''), true);
-  equal(matchesOurCompanySearch(row, '一号'), true);
-  equal(matchesOurCompanySearch(row, 'ours-1'), true);
-  equal(matchesOurCompanySearch(row, 'le-1'), true);
-  equal(matchesOurCompanySearch(row, '二号'), false);
-});
-
 // Covers: 一家单位名下的关系按它站在哪一侧分开数角色，只数还在起作用的；右栏按这家公司读全的关系也用这一个。
 test('roleCountsBySide 按侧数角色', () => {
   const counts = roleCountsBySide(relationshipsOfParty('OURS-1', relationships));
@@ -140,13 +127,10 @@ test('roleCountsBySide 按侧数角色', () => {
   deepEqual(roleCountsBySide([]), { towardIt: [], fromIt: [] });
 });
 
-// Covers: 名录栏那一句——有在用的报段数与待确认；一段都没有照实说没有（段数是读口答的真数）。
-test('名录栏一行名称下的那一句', () => {
+// Covers: 关系图段头那一句——在用几段，有待确认的另报几段。
+test('关系图段头上的段数', () => {
   equal(ourCompanyLiveText({ live: 10, candidates: 1 }), '10 段在用 · 1 段待确认');
   equal(ourCompanyLiveText({ live: 1286, candidates: 0 }), '1,286 段在用');
-  equal(ourCompanyRosterLineOf({ live: 10, candidates: 1 }), '10 段在用 · 1 段待确认');
-  equal(ourCompanyRosterLineOf({ live: 3, candidates: 0 }), '3 段在用');
-  equal(ourCompanyRosterLineOf({ live: 0, candidates: 0 }), '没有在用的合作关系');
 });
 
 // Covers: 按角色汇总里一行的小字——有待确认的报几段，没有就是都已生效。

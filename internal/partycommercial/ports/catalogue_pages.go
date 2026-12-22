@@ -52,6 +52,15 @@ var BusinessPartyPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	},
 })
 
+// BusinessPartyContactPages 是 /commercial-business-party-contacts 的查询声明。通讯录一家一行，行上没有自己的登记时刻，按
+// 单位编码升序。管理台读齐整本之后在页面里按职能分，不开筛选维。
+var BusinessPartyContactPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
+	Name:        "commercial-business-party-contacts",
+	Sorts:       []cataloguepage.SortDimension{{Name: "partyId", Kind: cataloguepage.Text}},
+	DefaultSort: cataloguepage.Sort{Field: "partyId"},
+	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
+})
+
 // GroupLegalEntityPages 是 /commercial-group-legal-entities 的查询声明。registrationCountry 是开放码（ISO 3166 两位字母形状，
 // 码表不内置，判据同 0033），不设词表；最新修订未登身份层的法人不匹配任何国家。
 var GroupLegalEntityPages = cataloguepage.MustCatalogue(cataloguepage.Spec{

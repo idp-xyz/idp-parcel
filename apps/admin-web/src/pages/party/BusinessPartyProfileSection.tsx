@@ -40,6 +40,7 @@ import {
   profileVersionsEmptyNoteOf,
   serviceCategoriesGroup,
   suggestedBusinessPartyProfileRevision,
+  waitingBusinessPartyProfile,
   type BusinessPartyProfileDraft,
 } from './business-party-profile';
 import { FieldAnchor, LegalEntityProfileFields } from './LegalEntityProfileFields';
@@ -445,7 +446,11 @@ export function BusinessPartyProfileEditMode({
   onRequestLeave: (href: string | null) => void;
 }) {
   const query = useBusinessPartyProfiles(partyId, true);
-  const { record, body } = effectiveProfileOf(query, partyId);
+  // 打开那一刻的版本定下来，表单开着就不换。同事中途登了新的一版时，保存会答版本号已经用过；版本号要是跟着重读往下顺延，就拿旧内容
+  // 盖掉了对方那一版。
+  const opened = useRef<BusinessPartyProfileRevisionListResponseBody | null>(null);
+  opened.current ??= effectiveProfileOf(query, partyId).body;
+  const body = opened.current;
   const renderFooter = (node: ReactNode) => (footerSlot ? createPortal(node, footerSlot) : node);
   if (body === null) {
     return (
@@ -461,13 +466,13 @@ export function BusinessPartyProfileEditMode({
       </>
     );
   }
-  // 没有生效版但已登过（都在未来生效）时，基于最新登记的那一版预填并说清：新的一版版本号更大，生效后会取代它。
-  const latest = record === null ? [...body.revisions].sort((left, right) => right.revision - left.revision)[0] ?? null : null;
+  // 没有生效版但已登过（都在未来生效）时，基于排着的那一版预填。两种情形都要说清：新的一版版本号更大，会取代排着的那一版。
+  const waiting = waitingBusinessPartyProfile(body);
   return (
     <ProfileForm
       partyId={partyId}
-      base={record ?? latest}
-      scheduled={latest}
+      base={effectiveBusinessPartyProfile(body) ?? waiting}
+      waiting={waiting}
       known={body.revisions}
       registrationCountry={registrationCountry}
       renderFooter={renderFooter}
@@ -499,7 +504,7 @@ function FormSection({ id, children }: { id: ProfileEditSectionId; children: Rea
 function ProfileForm({
   partyId,
   base,
-  scheduled,
+  waiting,
   known,
   registrationCountry,
   renderFooter,
@@ -513,8 +518,8 @@ function ProfileForm({
 }: {
   partyId: string;
   base: BusinessPartyProfileRevisionRecord | null;
-  /** 没有生效版、预填用的是这一笔尚未生效的版本时给它；有生效版为 null。 */
-  scheduled: BusinessPartyProfileRevisionRecord | null;
+  /** 排着还没生效的那一版（waitingBusinessPartyProfile）；没有生效版时预填用的就是它。 */
+  waiting: BusinessPartyProfileRevisionRecord | null;
   known: BusinessPartyProfileRevisionRecord[];
   registrationCountry?: string;
   renderFooter: (node: ReactNode) => ReactNode;
@@ -631,10 +636,10 @@ function ProfileForm({
       <div ref={bodyRef} className="min-w-0">
         <div className="flex flex-col gap-3">
           <p className="type-body leading-6 text-idpxyz-breadcrumb">
-            {scheduled ? (
+            {waiting && base === waiting ? (
               <>
-                还没有生效的资料：<span className="font-medium text-idpxyz-text">第 {scheduled.revision} 版</span>定在{' '}
-                {formatInstant(scheduled.effectiveFrom, { precision: 'day' })} 起生效，表单基于它预填。保存后登记为版本号更大的新一版，从自己的生效时间起取代它。
+                还没有生效的资料：<span className="font-medium text-idpxyz-text">第 {waiting.revision} 版</span>定在{' '}
+                {formatInstant(waiting.effectiveFrom, { precision: 'day' })} 起生效，表单基于它预填。保存后登记为版本号更大的新一版，从自己的生效时间起取代它。
               </>
             ) : base ? (
               <>
@@ -645,6 +650,11 @@ function ProfileForm({
               '还没有登记过资料，从空白开始填'
             )}
           </p>
+          {waiting && base !== waiting ? (
+            <p role="note" className="type-body leading-6 text-[color:var(--ds-status-warning-fg)]">
+              第 {waiting.revision} 版定在 {formatInstant(waiting.effectiveFrom, { precision: 'day' })} 起生效。这次保存的版本更新，会取代它；第 {waiting.revision} 版改过的内容还要用，就在这里一起改上。
+            </p>
+          ) : null}
           {/* 外层是读出的同名容器：卡按它的宽度排一栏或两栏（legal-entity-profile-readout.css），与读出同一个断点。 */}
           <div className="legal-entity-profile-readout">
             <ProfileCardColumns
@@ -796,7 +806,7 @@ function ProfileForm({
                   nextRevision={form.effectiveDraft.revision}
                   effectiveFrom={draft.effectiveFrom}
                   timeZone={timeZone}
-                  baselineQualifier={scheduled ? '尚未生效的' : undefined}
+                  baselineQualifier={base === waiting ? '尚未生效的' : undefined}
                 />
               ) : (
                 <div>

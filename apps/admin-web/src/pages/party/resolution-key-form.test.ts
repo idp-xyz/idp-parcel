@@ -135,6 +135,10 @@ test('换账户：登过的带出它的最新一版；没登过的留着自己�
 
 test('空表单、从已登的一版带出来没改的都不算有输入', () => {
   equal(resolutionKeyDirty(emptyResolutionKeyDraft()), false);
+  // 从往来单位带着账户与公司打开的，一格没动也不算；动了才算。
+  const carried = { ...emptyResolutionKeyDraft(), customerAccountId: 'SYN-ACCT-02', legalEntity: 'SYN-LE-01' };
+  equal(resolutionKeyDirty(carried, [], carried), false);
+  equal(resolutionKeyDirty({ ...carried, scope: 'SYN-SCOPE-1' }, [], carried), true);
   equal(resolutionKeyDirty(filled()), true);
   equal(resolutionKeyDirty(resolutionKeyDraftOf(record), [record]), false);
   equal(resolutionKeyDirty({ ...resolutionKeyDraftOf(record), scope: 'SYN-OTHER' }, [record]), true);

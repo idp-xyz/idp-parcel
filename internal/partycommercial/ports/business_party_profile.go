@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 )
 
 // BusinessPartyProfileSaveOutcome 是一笔参与方资料修订在持久化面的落点，判据同 LegalEntityProfileSaveOutcome（ADR-0031）：
@@ -49,4 +50,24 @@ type BusinessPartyProfileHistoryRead interface {
 		tenant domain.TenantID,
 		party domain.PartyID,
 	) ([]RecordedBusinessPartyProfileRevision, error)
+}
+
+// BusinessPartyContactRow 是通讯录的一行：一家往来单位此刻生效的那一版资料里，与找人有关的几格。
+type BusinessPartyContactRow struct {
+	PartyID         string
+	ProfileRevision int
+	Names           []domain.LocalizedPartyName
+	Contacts        []domain.LegalEntityContact
+}
+
+// BusinessPartyContactBookRead 一次交回各往来单位的联系人：管理台跨单位按职能找人，逐家读修订历史就要问与单位数一样多次。
+// 只收此刻有生效资料的单位；公司主体所在的单位不在内，它们的联系人登在公司主体资料上。开票资料与收款账户不随行交出——找人
+// 用不着。
+type BusinessPartyContactBookRead interface {
+	ListBusinessPartyContacts(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[BusinessPartyContactRow], error)
 }

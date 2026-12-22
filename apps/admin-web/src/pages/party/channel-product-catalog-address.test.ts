@@ -1,6 +1,8 @@
 import { test } from 'node:test';
-import { equal } from 'node:assert/strict';
+import { deepEqual, equal } from 'node:assert/strict';
 import {
+  channelAccountUseHash,
+  channelAccountUseStartOf,
   channelProductCatalogListOf,
   channelProductCatalogViewHash,
   channelProductCatalogViewOf,
@@ -24,4 +26,13 @@ test('三张登记表各回各的列表', () => {
   equal(channelProductCatalogListOf('mappings'), 'mappings');
   equal(isChannelProductCatalogRegisterView('register-account-use'), true);
   equal(isChannelProductCatalogRegisterView('account-uses'), false);
+});
+
+// Covers: 从往来单位带着账号持有方过来登授权，认得出是谁的账号、给哪家公司用；换到别的视图就不带了。
+test('登账号使用授权可以带着持有方过来', () => {
+  equal(channelAccountUseHash('SYN-SUP-1', 'SYN-OUR-1'), '#/channel-product-catalog?tab=register-account-use&holder=SYN-SUP-1&company=SYN-OUR-1');
+  deepEqual(channelAccountUseStartOf(channelAccountUseHash('SYN-SUP-1')), { holder: 'SYN-SUP-1', company: '' });
+  equal(channelProductCatalogViewHash(channelAccountUseHash('SYN-SUP-1', 'SYN-OUR-1'), 'account-uses'), '#/channel-product-catalog?tab=account-uses');
+  equal(channelAccountUseStartOf('#/channel-product-catalog?tab=register-account-use'), null);
+  equal(channelAccountUseStartOf('#/channel-product-catalog?tab=account-uses&holder=SYN-SUP-1'), null);
 });

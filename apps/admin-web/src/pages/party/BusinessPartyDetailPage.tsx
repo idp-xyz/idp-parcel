@@ -38,6 +38,8 @@ import { BusinessPartyPanelRelated } from './BusinessPartyPanelRelated';
 import { CompanyPartyProfile, BusinessPartyPanelContacts, BusinessPartyPanelSummary, BusinessPartyPanelVersions } from './BusinessPartyPanelSummary';
 import { relationshipGraphDraftOf } from './party-relationship-graph';
 import { partyRelationshipsComplete } from './party-relationships-of';
+import { leadsNextStep } from './party-next-steps';
+import { useBook } from './party-workspace-context';
 import { usePartyRelationships } from './use-party-relationships';
 import { partyOverviewStatesOf, usePartyOverviewLists } from './PartyOverviewSection';
 import { Instant } from './detail-primitives';
@@ -50,10 +52,10 @@ import { entryHint } from '../operator-grants';
 // 主责上下文与场景出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
 const info = moduleInfoById['business-parties'];
 
-// 同一家单位只有一份读出：这一页各签的正文就是名录右栏（BusinessPartyDetailPanel）各签的那几件，这里只换容器——页头、签条、
+// 同一家单位只有一份读出：这一页各签的正文就是工作台右栏（BusinessPartyDetailPanel）各签的那几件，这里只换容器——页头、签条、
 // 页脚动作条走对象页的共用模板（与公司主体对象页同一副骨架）。头区摆的东西与右栏头区同序：图标块、名称、状态与类型标签，下面
 // 一行事实（编码、识别信息、生效日、资料版本）；动作也是同一组、同一套主次（panelHeaderActionsOf）。两处各写一套的时候，
-// 同一家单位从名录点开与整页打开是两副样子、两组动作，人要学两遍。
+// 同一家单位从列表点开与整页打开是两副样子、两组动作，人要学两遍。
 
 /** 头区那一行事实，与右栏头区同一组：编码、识别信息、生效日、资料版本（我方公司的资料登在公司主体上，不摆那一格）。 */
 function buildMeta(row: BusinessPartyRecord, identification: DetailMeta[], profileFact: string | null): DetailMeta[] {
@@ -99,16 +101,16 @@ function viewStateOf(
     module: info,
     endpoint: 'GET /commercial-business-parties',
     emptyTitle: '还没有登记任何往来单位',
-    emptyDescription: `客户、承运商、代理都从这里登记。${entryHint(mayWrite, '回到列表，用页头的「新增往来单位」登记第一家。')}`,
+    emptyDescription: `客户、承运商、代理都从这里登记。${entryHint(mayWrite, '回到列表，在「新建」里登记第一家。')}`,
   });
 }
 
 /**
- * 参与方对象页（`#/business-parties/<参与方标识>`）。关系册不带条件的那一页由列表页持有、传进来，只给登记表单建议修订号；
- * 这家单位名下的关系另按它筛着读。
+ * 参与方对象页（`#/business-parties/<参与方标识>`）。关系册由调用方传进来，只给登记表单建议修订号；这家单位名下的关系另按它
+ * 筛着读。
  *
  * 与公司主体对象页同一副骨架（LegalEntityDetailPage）：概要、联系人、资料版本、登记记录、关联各是一签，一次只显一签。各签的
- * 正文与名录右栏是同一份件；「找谁」与「和我们有哪些往来」在概要的右列，所以查看时不另带右栏。
+ * 正文与工作台右栏是同一份件；「找谁」与「和我们有哪些往来」在概要的右列，所以查看时不另带右栏。
  *
  * 两个编辑态都住在这一页里、由地址上的键决定（调用方判好传进来）：「更新资料」把概要签的卡换成可填的、联系人签换成表单的
  * 联系人那一组，两签合起来是一张表单、一起存；「更正名称与注册号」把概要签换成单位身份那一张卡。「保存 / 取消」钉在模板的页脚
@@ -169,6 +171,7 @@ export function BusinessPartyDetailPage({
   tileKindOf?: (partyId: string) => PartyTileKind | null;
 }) {
   const ours = pinned === true;
+  const book = useBook();
   // 头区的类型标签与图标块按「在用的我方公司」说（读口在这一行上答的类别），与名录的行、右栏头区同一份；`ours` 说的是法人册上
   // 有没有公司主体钉着它（已停用的也算），管的是收不收往来单位资料。
   const oursActive = row !== null && partyIsOurCompany(row);
@@ -277,7 +280,7 @@ export function BusinessPartyDetailPage({
     setTab('related');
     setRelatedTarget(target);
   };
-  // 「登记合作关系」就是「关联」签里那张就地的表单：切到签、把表单打开、落到那一段，不另造一处写口。
+  // 「建立合作关系」就是「关联」签里那张就地的表单：切到签、把表单打开、落到那一段，不另造一处写口。
   const openRelationshipForm = () => {
     openRelated({ section: 'relationships' });
     setRegisteringRelationship(true);
@@ -298,8 +301,8 @@ export function BusinessPartyDetailPage({
     draftParties === null || !registeringRelationship
       ? null
       : relationshipGraphDraftOf(partyId, draftParties, (id) => knownParties?.find((party) => party.partyId === id)?.partyName ?? null);
-  // 去名录那张标签的合作关系视图看这家单位名下的全部关系：这一页在自己的标签上，够不着那张标签里的视图，走地址。
-  // 修改一段关系的表单在名录那张标签的合作关系视图里：带着关系编号过去，本页填了一半的登记表单先问一句。
+  // 看这家单位名下的全部关系、确认或修改一段关系都在列表那张标签的工作台上：这一页在自己的标签上，够不着那边，走地址。本页填了一半的
+  // 登记表单先问一句。
   const amendRelationship = (record: { relationshipId: string }) => {
     const leave = () => {
       window.location.hash = relationshipAmendHash(record.relationshipId);
@@ -317,17 +320,16 @@ export function BusinessPartyDetailPage({
   const relationshipRegistration =
     writable && row
       ? {
-          active: registeringRelationship,
           onOpen: () => setRegisteringRelationship(true),
-          form: (
+          form: registeringRelationship ? (
             <PartyRelationshipRegistrationForm
               key={row.partyId}
               knownRelationships={knownRelationships}
               parties={listAnswer}
               self={{ partyId: row.partyId, name: row.partyName,company:!!row.directory?.companyIds.length,effectiveFrom:row.effectiveFrom }}
               onPartiesChange={setDraftParties}
-              onRegistered={() => {
-                addToast({ type: 'success', title: '合作关系已登记' });
+              onRegistered={(_, all = []) => {
+                addToast({ type: 'success', title: all.length > 1 ? `${all.length} 段合作关系已登记` : '合作关系已登记' });
                 setRelationshipUnsaved(false);
                 setRegisteringRelationship(false);
                 retryAllRelationships();
@@ -337,7 +339,7 @@ export function BusinessPartyDetailPage({
                 relationshipUnsaved ? setConfirming(() => () => setRegisteringRelationship(false)) : setRegisteringRelationship(false)
               }
             />
-          ),
+          ) : null,
         }
       : undefined;
   const confirmDialog = (
@@ -359,10 +361,9 @@ export function BusinessPartyDetailPage({
   );
 
   const profileCounts = panelProfileTabCountsOf(profiles.answer, partyId);
-  // 提示与头区两枚写动作的主次照右栏那一套（business-party-panel-first-screen.ts）：还没有合作关系时主动作是「登记合作关系」，
-  // 其余是「更新资料」。在用的段数与角色都取读口在这一行上答的。
+  // 提示与头区两枚写动作的主次照右栏那一套（business-party-panel-first-screen.ts）。在用的段数与角色都取读口在这一行上答的。
   const hint = row === null ? null : panelHintOf(row, oursActive, liveRelationships, roles.length);
-  const actions = row === null ? null : panelHeaderActionsOf(mayWrite, pinned, hint, row.status, takesRevisions);
+  const actions = row === null ? null : panelHeaderActionsOf(mayWrite, pinned, hint, row.status, takesRevisions, leadsNextStep(book, row.partyId));
   const requestCancel = () => (unsaved ? setConfirming(() => () => exitEditing()) : exitEditing());
 
   return (
@@ -388,7 +389,7 @@ export function BusinessPartyDetailPage({
         <>
           {row && actions && !anyEditing ? (
             <>
-              {/* 与右栏头区同一组、同一个次序：更新资料、登记合作关系、「更多」（复制编码、更正名称与注册号、停用）。 */}
+              {/* 与右栏头区同一组、同一个次序：更新资料、建立合作关系、「更多」（复制编码、更正名称与注册号、停用）。 */}
               {actions.updateProfile ? (
                 <Button
                   size="sm"
@@ -408,7 +409,7 @@ export function BusinessPartyDetailPage({
                   onClick={openRelationshipForm}
                 >
                   <Handshake className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                  登记合作关系
+                  建立合作关系
                 </Button>
               ) : null}
               <BusinessPartyMoreMenu
@@ -507,9 +508,9 @@ export function BusinessPartyDetailPage({
                       hint={hint}
                       mayWrite={writable}
                       takesRevisions={takesRevisions}
-                      relationshipFormOpen={registeringRelationship}
                       onUpdateProfile={(section) => startProfileEdit(section ?? null)}
                       onRegisterRelationship={openRelationshipForm}
+                      onConfirmRelationship={amendRelationship}
                       onOpenContacts={() => setTab('contacts')}
                       onOpenRelated={openRelated}
                       onShowRelationships={showAllRelationships}
@@ -538,7 +539,6 @@ export function BusinessPartyDetailPage({
                             profiles={profiles}
                             mayUpdateProfile={writable && takesRevisions}
                             takesRevisions={takesRevisions}
-                            onUpdateProfile={(section) => startProfileEdit(section ?? null)}
                           />
                         </div>
                       ),

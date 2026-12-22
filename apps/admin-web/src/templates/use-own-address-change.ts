@@ -7,7 +7,7 @@ import { hashBelongsToTab } from '../shell/workspace-state';
  *
  * 标签保活之后，切走的页仍挂着、仍听得到每一次 hashchange。照旧直接挂 `hashchange` 的话，藏着的页会按别的标签的地址
  * 重算自己的视图——列表标签听到自己那张详情标签的地址会翻成详情，往来单位页读到地址里的停用预填还会把它从别人的地址上剥掉
- * （BusinessPartiesPage 的 readAddress）。激活本标签的那次地址变化本身就落在本标签名下，所以回到这张标签时照样会补读一次，
+ * （PartyWorkspace 的 readAddress）。激活本标签的那次地址变化本身就落在本标签名下，所以回到这张标签时照样会补读一次，
  * 不必另挂「被激活」的钩子。
  *
  * 不在工作区标签里（单测、没有 EditorGroup 的宿主）时每次都调，与从前直接挂监听同义。`onOwnAddressChange` 每次渲染

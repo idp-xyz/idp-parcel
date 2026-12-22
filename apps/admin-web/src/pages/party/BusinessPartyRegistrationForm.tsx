@@ -93,6 +93,10 @@ function CreationForm({
   const root = useRef<HTMLDivElement>(null);
   const mounted = useRef(true);
   const running = useRef(false);
+  // 打开就能接着打字；接着办上一次没办完的，不抢光标。
+  useEffect(() => {
+    if (!restored) root.current?.querySelector<HTMLInputElement>('input[aria-label="单位全称"]')?.focus();
+  }, []);
   // 图片缩放可能晚于后续输入。回调只合并图片字段，不还原选图时的整份表单。
   const latest = useRef(session);
   useEffect(() => {

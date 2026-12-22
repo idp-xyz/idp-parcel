@@ -46,18 +46,6 @@ export function maintenanceLines(row: BusinessPartyRecord) {
   return (['EXPIRED', 'SOON', 'MISSING'] as const).filter(k => d.issues.includes(k)).map(k => maintenanceNames[k]);
 }
 
-// 在已选行重新可见且有新答复时保存最新值；只更新勾选过的键，保持导出顺序。
-export function refreshCheckedParties(memory: Map<string, BusinessPartyRecord>, rows: readonly BusinessPartyRecord[]) {
-  if (!memory.size) return memory;
-  let next = memory;
-  for (const row of rows) {
-    if (!memory.has(row.partyId) || memory.get(row.partyId) === row) continue;
-    if (next === memory) next = new Map(memory);
-    next.set(row.partyId, row);
-  }
-  return next;
-}
-
 export function validityWindow(now: Date) {
   const until = new Date(now);
   until.setDate(until.getDate() + validitySoonDays);

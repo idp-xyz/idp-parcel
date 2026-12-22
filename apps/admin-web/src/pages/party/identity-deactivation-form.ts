@@ -3,7 +3,7 @@
 //
 // **本文件不算摘要、不裁任何门、不判领域规则**（伞票 admin-write-faces/07 硬句）：身份在不在册、已否停用、修订
 // 是否错位，一律送上去让服务端答（停用口的 revision 是操作者声明自己看到的册面，错位由用例拒——
-// isolated_write_intake.go 停用口注释）。这里只做编码层：修订号编成整数、停用时刻换成 RFC 3339、留空缺席。
+// isolated_write_intake.go 停用口注释）。这里只做编码层（修订号编成整数、停用时刻换成 RFC 3339、留空缺席）和点名空着的必填格。
 //
 // 停用口一个命令带种类（kind），法人与客户账户的停用也走它。种类词只从 identityKindLabels 派生；修订建议按
 // 种类去对应的册上数，各册的行类型各不相同，先投成「标识 + 修订」再数——不把参与方册的修订拿去建议法人的。
@@ -12,12 +12,12 @@
 
 import type { BusinessPartyRecord, CustomerAccountRecord, GroupLegalEntityRecord } from './api';
 import { formatInstant, wallTimeToRfc3339 } from '../moment';
-import { identityKindLabels, updateOrdinalLabel, type IdentityKind } from './presentation';
+import { identityKindLabels, type IdentityKind } from './presentation';
 import { revisionOf, suggestedNextRevision } from './registration-form';
 import type { PickerOption } from './PublicationFormFields';
 
 export interface IdentityDeactivationDraft {
-  /** identityKindLabels 的键之一；空串是「未选」，照送让服务端点名，表单不预选。 */
+  /** identityKindLabels 的键之一；空串是「未选」，表单不预选。 */
   kind: string;
   id: string;
   /** 文本框原值；编成整数在组载荷时做。 */
@@ -81,9 +81,9 @@ export const identityDeactivationFieldPaths = [
 
 export type IdentityDeactivationFieldPath = (typeof identityDeactivationFieldPaths)[number];
 
-/** 种类下拉的选项：只从 identityKindLabels 派生，码是它的键、顺序同它。 */
+/** 种类下拉的选项：只从 identityKindLabels 派生，值是它的键、顺序同它。 */
 export function identityKindOptions(): PickerOption[] {
-  return Object.entries(identityKindLabels).map(([code, label]) => ({ value: code, label: `${label} · ${code}` }));
+  return Object.entries(identityKindLabels).map(([value, label]) => ({ value, label }));
 }
 
 /**
@@ -104,7 +104,7 @@ export function identityDeactivationPayloadOf(
   return { deactivations: [item] };
 }
 
-/** 本地能判的**编码层**问题，按 JSON 路径归组；空对象即可送。种类未选、标识与依据为空是服务端的话。 */
+/** 本地能判的**编码层**问题，按 JSON 路径归组；空对象即可送。空着的必填格由 identityDeactivationGaps 点名。 */
 export function identityDeactivationLocalProblems(
   draft: IdentityDeactivationDraft,
   timeZone: string,
@@ -117,6 +117,16 @@ export function identityDeactivationLocalProblems(
     problems['deactivations[0].at'] = ['停用时刻要是可解析的日期时间'];
   }
   return problems;
+}
+
+/** 必填而还空着的格，按 JSON 路径归组。打开时不摆，点了「停用」才说；都填齐了才进确认框。 */
+export function identityDeactivationGaps(draft: IdentityDeactivationDraft, timeZone: string): Record<string, string[]> {
+  return {
+    ...(draft.kind ? {} : { 'deactivations[0].kind': ['请选择'] }),
+    ...(draft.id.trim() ? {} : { 'deactivations[0].id': ['请选择要停用的是哪一个'] }),
+    ...(draft.basis.trim() ? {} : { 'deactivations[0].basis': ['必填，不能留空'] }),
+    ...(wallTimeToRfc3339(draft.at, timeZone) === null ? { 'deactivations[0].at': ['请填写日期和时间'] } : {}),
+  };
 }
 
 /** 各册的行投成的同一形状：停用建议只需要这两格。 */
@@ -166,11 +176,10 @@ export interface DeactivationConfirmation {
 
 /**
  * 停用确认框的文案（票 party-commercial-uiux/06）。停用在 PC CONTEXT 里是终态，按下之前把要停的是谁、从什么时候起、
- * 凭什么复述一遍：种类、名称与标识、停用时点（本地墙钟与 UTC 各一份，跨 CN/SG 两地对时不必换算）、来源单据、版本号。
- * 未填的格照实说未填——确认框不替表单判，送上去由服务端点名。
+ * 凭什么复述一遍。必填格由 identityDeactivationGaps 先拦下，走到这里都填齐了。
  *
- * `draft` 取表单真正要送的那一份（修订号未改时带着建议值）。`pickedLabel` 是下拉里选中那一项的文字，三册都写成
- * 「名称 · 标识 · 当前状态」，有它就照它复述；手填的标识没有候选文字，只报标识。
+ * `pickedLabel` 是下拉里选中那一项的文字，三册都写成「名称 · 标识 · 当前状态」，有它就照它复述；手填的标识没有候选文字，
+ * 只报标识。
  */
 export function deactivationConfirmation(
   draft: IdentityDeactivationDraft,
@@ -178,20 +187,14 @@ export function deactivationConfirmation(
   pickedLabel: string | null,
   subject: string | null = null,
 ): DeactivationConfirmation {
-  // 主语可由调用方换：公司主体页的对话框锁定了种类，对运营只说「公司主体」，不露词表里的「责任法人」（spec 统一用语）。
-  const kindLabel = subject ?? (isIdentityKind(draft.kind) ? identityKindLabels[draft.kind] : '');
-  const instant = wallTimeToRfc3339(draft.at, timeZone);
-  const id = draft.id.trim();
-  const revision = draft.revision.trim();
+  const what = subject ?? (isIdentityKind(draft.kind) ? identityKindLabels[draft.kind] : '');
+  const at = formatInstant(wallTimeToRfc3339(draft.at, timeZone) ?? draft.at, { timeZone, precision: 'minute' });
   return {
-    title: kindLabel ? `停用这个${kindLabel}？` : '停用这个身份？',
-    message: '停用后不可撤回。自停用时间起，该身份将无法用于新业务。',
+    title: `停用这个${what}？`,
+    message: `从 ${at} 起不能再用它办新业务，已有的记录保留。停用后不能撤回。`,
     facts: [
-      { label: '身份种类', value: kindLabel || '（未选）' },
-      { label: '身份', value: id === '' ? '（未填）' : (pickedLabel ?? id) },
-      { label: '停用时点', value: instant ? `${formatInstant(instant, { timeZone })}（UTC ${instant}）` : '（未填或格式不对）' },
-      { label: '停用依据', value: draft.basis.trim() || '（未填）' },
-      { label: '版本号', value: revision === '' ? '（未填）' : updateOrdinalLabel(Number(revision)) },
+      { label: what, value: pickedLabel ?? draft.id.trim() },
+      { label: '来源单据', value: draft.basis.trim() },
     ],
   };
 }
