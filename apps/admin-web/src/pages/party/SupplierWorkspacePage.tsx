@@ -4,6 +4,8 @@ import { createPortal } from 'react-dom';
 import {
   Ban,
   CalendarCheck,
+  ChevronsDownUp,
+  ChevronsUpDown,
   CircleHelp,
   Copy,
   CopyPlus,
@@ -72,8 +74,11 @@ import {
   type SupplyTask,
 } from './supplier-network';
 import {
-  innermostGroupKeys,
+  foldableKeys,
   lifeScaleOf,
+  mayFold,
+  mayUnfold,
+  outermostKey,
   rowSelection,
   selectionOf,
   selectionText,
@@ -280,6 +285,21 @@ export function SupplierWorkspacePage() {
     if (row.kind === 'group') setClosed(flip);
     else setOpened(flip);
   };
+  // 一次展开或收起很多行，光标那一行会被挤到别处，换一个数让树把它滚回眼前。
+  const [reveal, setReveal] = useState(0);
+  const unfoldAll = () => {
+    if (!network) return;
+    setClosed(new Set());
+    setOpened(new Set(foldableKeys(network, dimensions).agreements));
+    setReveal((n) => n + 1);
+  };
+  const foldAll = () => {
+    if (!network) return;
+    setClosed(new Set(foldableKeys(network, dimensions).groups));
+    setOpened(new Set());
+    setCurrent(outermostKey(rows, current));
+    setReveal((n) => n + 1);
+  };
   const pick = (row: TreeRow) => {
     setCurrent(row.key);
     const next = rowSelection(row);
@@ -417,6 +437,8 @@ export function SupplierWorkspacePage() {
       return done(() => renew(chosen.length ? chosen : (network?.agreements.filter((a) => s.selection?.kind === 'agreement' && a.key === s.selection.id) ?? [])));
     }
     if (!inTree || (onControl && (event.key === ' ' || event.key === 'Enter'))) return;
+    if (event.shiftKey && event.key === 'ArrowRight') return done(unfoldAll);
+    if (event.shiftKey && event.key === 'ArrowLeft') return done(foldAll);
     const row = rows.find((r) => r.key === current);
     if (event.key === 'Enter') {
       if (!row) return;
@@ -619,19 +641,19 @@ export function SupplierWorkspacePage() {
                       显示已结束的 {endedCount} 份
                     </label>
                   ) : null}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="type-body text-idpxyz-breadcrumb"
-                    onClick={() => setClosed(closed.size ? new Set() : new Set(innermostGroupKeys(network, filter, dimensions)))}
-                  >
-                    {closed.size ? '全部展开' : '全部收起'}
+                  <Button size="sm" variant="ghost" className="type-body text-idpxyz-breadcrumb" title="每一层都展开，直到价格表（Shift + →）" disabled={!mayUnfold(rows)} onClick={unfoldAll}>
+                    <ChevronsUpDown aria-hidden className="h-3.5 w-3.5" />
+                    全部展开
+                  </Button>
+                  <Button size="sm" variant="ghost" className="type-body text-idpxyz-breadcrumb" title="只留最外面一层（Shift + ←）" disabled={!mayFold(rows)} onClick={foldAll}>
+                    <ChevronsDownUp aria-hidden className="h-3.5 w-3.5" />
+                    全部收起
                   </Button>
                 </span>
               </TreeLevels>
               {rows.length ? (
                 <SupplierTree
-                  {...{ network, rows, dimensions, scale, now, current, checked, mayWrite, drag, treeRef }}
+                  {...{ network, rows, dimensions, scale, now, current, reveal, checked, mayWrite, drag, treeRef }}
                   selected={compose ? null : selectionText(selection)}
                   scroll={listScroll}
                   renewalIssueOf={issueOf}
@@ -826,6 +848,8 @@ function Help({ mayWrite }: { mayWrite: boolean }) {
         ['上下移动', '↑ ↓'],
         ['展开、收起', '→ ←'],
         ['打开详情', 'Enter'],
+        ['全部展开', 'Shift + →'],
+        ['全部收起', 'Shift + ←'],
         ['筛选', '/'],
         ['关闭右栏，取消拖动', 'Esc'],
         ...(mayWrite ? ([['勾选协议', '空格']] as [string, string][]) : []),

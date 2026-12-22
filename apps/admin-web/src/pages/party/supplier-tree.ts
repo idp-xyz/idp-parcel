@@ -251,9 +251,25 @@ export function treeRowsOf(
   return rows;
 }
 
-/** 「全部收起」收的是最里面那一层分组：上面几层留着，人还看得见有哪几家。 */
-export function innermostGroupKeys(network: SupplyNetwork, filter: TreeFilter, dimensions: readonly TreeDimension[]): string[] {
-  return treeRowsOf(network, filter, dimensions, new Set(), new Set()).flatMap((r) => (r.kind === 'group' && r.level === dimensions.length - 1 ? [r.key] : []));
+/**
+ * 整棵树上能展开的行：分组，和选了价格表的协议。不看眼下筛着什么——「全部」收起之后换一家主体、去掉筛选，不该又冒出一片展开的。
+ */
+export function foldableKeys(network: SupplyNetwork, dimensions: readonly TreeDimension[]): { groups: string[]; agreements: string[] } {
+  const rows = treeRowsOf(network, { companyId: '', task: '', phrase: '', ended: true }, dimensions, new Set(), new Set());
+  return {
+    groups: rows.flatMap((r) => (r.kind === 'group' ? [r.key] : [])),
+    agreements: rows.flatMap((r) => (r.kind === 'agreement' && rowExpandable(r) ? [r.key] : [])),
+  };
+}
+
+/** 眼下列着的行里，还有没有能再展开、能再收起的。 */
+export const mayUnfold = (rows: readonly TreeRow[]) => rows.some((r) => rowExpandable(r) && !rowOpen(r));
+export const mayFold = (rows: readonly TreeRow[]) => rows.some((r) => rowExpandable(r) && rowOpen(r));
+
+/** 全部收起之后光标落在原来那一行的最外层上，不跟着藏起来的行一起丢。 */
+export function outermostKey(rows: readonly TreeRow[], current: string | null): string | null {
+  for (let i = rows.findIndex((r) => r.key === current); i >= 0; i--) if (rows[i].level === 0) return rows[i].key;
+  return null;
 }
 
 // ── 选中与键盘 ──────────────────────────────────────────────

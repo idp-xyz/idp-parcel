@@ -17,9 +17,12 @@ import {
   type SupplyRegisters,
 } from './supplier-network';
 import {
-  innermostGroupKeys,
+  foldableKeys,
   lifeBarOf,
   lifeScaleOf,
+  mayFold,
+  mayUnfold,
+  outermostKey,
   placeTreeDimension,
   rowSelection,
   selectionOf,
@@ -180,7 +183,21 @@ test('层级换次序、收起与筛选', () => {
   deepEqual(outline(treeRowsOf(network, { ...all, phrase: 's2' }, ['company', 'supplier'], none, none)), ['C1', '  S2', '    （起草）']);
   deepEqual(outline(treeRowsOf(network, { ...all, task: 'cooperation' }, ['company', 'supplier'], none, none)), ['C1', '  S3', '    （起草）']);
   deepEqual(outline(treeRowsOf(network, { ...all, phrase: '没有这个词' }, ['company', 'supplier'], none, none)), []);
-  deepEqual(innermostGroupKeys(network, all, ['company', 'supplier']), ['/company:C1/supplier:S1', '/company:C1/supplier:S2', '/company:C1/supplier:S3']);
+});
+
+test('全部收起只留最外层，全部展开到价格表；筛着的时候按的也管到没列出来的那几家', () => {
+  const network = supplyNetworkOf(registers(), now);
+  const levels = ['company', 'supplier'] as const;
+  const { groups, agreements } = foldableKeys(network, levels);
+  const folded = treeRowsOf(network, all, levels, new Set(groups), none);
+  deepEqual(outline(folded), ['C1', 'C2']);
+  deepEqual([mayFold(folded), mayUnfold(folded)], [false, true]);
+  const unfolded = treeRowsOf(network, all, levels, none, new Set(agreements));
+  deepEqual(outline(unfolded).slice(0, 4), ['C1', '  S1', '    SYN-A1@v1', '      SYN-BUY']);
+  deepEqual([mayFold(unfolded), mayUnfold(unfolded)], [true, false]);
+  equal(outermostKey(unfolded, '/company:C1/supplier:S1/SYN-A1@v1'), '/company:C1');
+  equal(outermostKey(unfolded, null), null);
+  deepEqual(outline(treeRowsOf(network, { ...all, companyId: 'C1' }, levels, new Set(groups), none)), ['C1']);
 });
 
 test('分组次序认不出的词去掉，挪动一层按空位算', () => {

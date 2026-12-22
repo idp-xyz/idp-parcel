@@ -158,6 +158,8 @@ export interface SupplierTreeProps {
   scale: LifeScale;
   now: number;
   current: string | null;
+  /** 变一次就把光标那一行滚回眼前。 */
+  reveal: number;
   selected: string | null;
   checked: ReadonlySet<string>;
   mayWrite: boolean;
@@ -207,7 +209,7 @@ function dragSourceOf(row: TreeRow, network: SupplyNetwork): { source: SupplyDra
 }
 
 export function SupplierTree(props: SupplierTreeProps) {
-  const { network, rows, now, current, scroll, treeRef, drag, scale } = props;
+  const { network, rows, now, current, reveal, scroll, treeRef, drag, scale } = props;
   const id = useId();
   const virtual = useVirtualizer({
     count: rows.length,
@@ -223,12 +225,12 @@ export function SupplierTree(props: SupplierTreeProps) {
   // 行高随行的种类走，行换了之后要让它重新量，不然收起一家主体后下面的行还按原来那一行的高度排。
   useLayoutEffect(() => virtual.measure(), [rows, virtual]);
   const at = current === null ? -1 : rows.findIndex((r) => r.key === current);
-  const shown = useRef(current);
+  const shown = useRef({ current, reveal });
   useLayoutEffect(() => {
-    if (shown.current === current) return;
-    shown.current = current;
+    if (shown.current.current === current && shown.current.reveal === reveal) return;
+    shown.current = { current, reveal };
     if (at >= 0) virtual.scrollToIndex(at);
-  }, [current, at, virtual]);
+  }, [current, reveal, at, virtual]);
   const items = virtual.getVirtualItems();
   const today = lifePercent(scale, now);
   return (
