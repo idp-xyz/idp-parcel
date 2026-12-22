@@ -42,6 +42,11 @@ func TestPurchaseCardDirectionScopeAndSelection(t *testing.T) {
 	if CheckPurchaseCard("A", "CN", at, nil) != nil || CheckPurchaseCard("A@v2", "CN", at, []PurchaseCard{c}) != nil {
 		t.Fatal("未导入可待配置，已导入要匹配")
 	}
+	prior := c
+	prior.Version = "v1"
+	if CheckPurchaseCard("A", "CN", at, []PurchaseCard{prior, c}) == nil || CheckPurchaseCard("A@v1", "CN", at, []PurchaseCard{prior, c}) != nil {
+		t.Fatal("版本重叠时必须指定版本")
+	}
 	if CheckPurchaseCard("A@v1", "CN", at, []PurchaseCard{c}) == nil {
 		t.Fatal("禁止错误锁价版本")
 	}

@@ -1,3 +1,5 @@
+import { agreementStart } from './agreement-management';
+import { pendingPublicationsHash } from './publication-draft-flow';
 import { useAgreementData } from './use-agreement-data';
 import { AgreementEditor } from './AgreementEditor';
 import { AgreementOperations } from './AgreementOperations';
@@ -137,6 +139,18 @@ function agreementColumns(directory: NameDirectory, closedCards: ReadonlySet<str
 const inUse = (row: SupplierAgreementRow) => versionStanding(row.source) === 'EFFECTIVE';
 
 // 编辑稿与已发布版本在两本册，按编号和版本合并后统一排序、筛选和分页。
+function managedTerms(r: SupplierAgreementRecord, directory: NameDirectory, now: number) {
+  const end = termination(r)?.at ?? agreementEnd(r);
+  const scope = r.agreementScope ?? r.scope;
+  return {
+    service: serviceNames(r.profile?.services) || '未指定',
+    starts: formatInstant(agreementStart(r)),
+    external: r.profile?.contractNumber || '—',
+    purchaseScope: directory.scopes.get(scope) ?? scope,
+    ends: end ? formatInstant(end) : '长期有效',
+    status: agreementState(r, now),
+  };
+}
 const pendingAgreements = () =>
   readWholeRegister(
     (after) => listOpenPublicationDrafts({ pageSize: 200 }, after),
@@ -148,11 +162,11 @@ const pageSizeOptions = [20, 50, 100];
 function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => void }) {
   const mayWrite = useMayWriteRegistry();
   const [search, setSearch] = useAddressKeyword();
-  const [filters, setFilters] = useTabViewState('supplier.filters.2', initialFilters);
-  const [page, setPage] = useTabViewState('supplier.page.2', 1);
-  const [size, setSize] = useTabViewState('supplier.size.2', 20);
-  const [order, setOrder] = useTabViewState<WorkbenchSort>('supplier.order.2', { key: 'updated', dir: -1 });
-  const [selectedKey, setSelectedKey] = useTabViewState<string | null>('supplier.selected.2', null);
+  const [filters, setFilters] = useTabViewState('supplier-agreements.filter', initialFilters);
+  const [page, setPage] = useTabViewState('supplier-agreements.page', 1);
+  const [size, setSize] = useTabViewState('supplier-agreements.pageSize', 20);
+  const [order, setOrder] = useTabViewState<WorkbenchSort>('supplier-agreements.sort', { key: 'updated', dir: -1 });
+  const [selectedKey, setSelectedKey] = useTabViewState<string | null>('SupplierAgreementWorkbench.selectedKey', null);
   const [selected, choose] = useState<Set<string>>(new Set());
   const [closing, setClosing] = useState<ClosureTarget | null>(null);
   const [now, setNow] = useState(Date.now);
@@ -171,26 +185,28 @@ function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => vo
   };
   const agreements = published.answer?.kind === 'outcome' ? published.answer.body : [];
   const drafts = pending.answer?.kind === 'outcome' ? pending.answer.body : [];
-  const pendingByKey = new Map(drafts.map((d) => [d.objectId + '@' + d.version, d]));
+  const publishedKeys = new Set(agreements.map((r) => r.objectId + '@' + r.version));
+  const conflicts = drafts.filter((d) => publishedKeys.has(d.objectId + '@' + d.version));
+  const pendingByKey = new Map(
+    drafts.filter((d) => !publishedKeys.has(d.objectId + '@' + d.version)).map((d) => [d.objectId + '@' + d.version, d]),
+  );
   const records: SupplierAgreementRecord[] = [
     ...agreements,
-    ...drafts
-      .filter((d) => !agreements.some((r) => r.objectId === d.objectId && r.version === d.version))
-      .map((d) => ({
-        objectId: d.objectId,
-        version: d.version,
-        status: d.status,
-        scope: d.scope,
-        effectiveStartsAt: d.effectiveStartsAt,
-        effectiveEndsAt: d.effectiveEndsAt,
-        agreementScope: d.scope,
-        agreementEffectiveStartsAt: d.effectiveStartsAt,
-        agreementEffectiveEndsAt: d.effectiveEndsAt,
-        publishedAt: d.submittedAt,
-        registeredAt: d.submittedAt,
-        contentRegistered: !!d.supplierSummary,
-        ...d.supplierSummary,
-      })),
+    ...Array.from(pendingByKey.values()).map((d) => ({
+      objectId: d.objectId,
+      version: d.version,
+      status: d.status,
+      scope: d.scope,
+      effectiveStartsAt: d.effectiveStartsAt,
+      effectiveEndsAt: d.effectiveEndsAt,
+      agreementScope: d.scope,
+      agreementEffectiveStartsAt: d.effectiveStartsAt,
+      agreementEffectiveEndsAt: d.effectiveEndsAt,
+      publishedAt: d.submittedAt,
+      registeredAt: d.submittedAt,
+      contentRegistered: !!d.supplierSummary,
+      ...d.supplierSummary,
+    })),
   ];
   const closed = closedPriceCardVersions(cards ?? [], new Date(now));
   const companySet = new Map(data?.entities.map((e) => [e.legalEntityId, e.partyName ?? e.legalEntityId]));
@@ -212,26 +228,23 @@ function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => vo
     if (data && r.legalEntity && !qualifications.has(r.legalEntity))
       qualifications.set(r.legalEntity, new Set(agreementChoices(data, now, now, r.legalEntity).suppliers.map((p) => p.partyId)));
     const pricing = d ? '尚未发布' : agreementPricing(r, cards, now, qualifications.get(r.legalEntity ?? '')?.has(r.supplier ?? ''));
-    const ending = termination(r)?.at ?? agreementEnd(r);
+
     const name = r.profile?.name ?? '';
-    const scope = directory.scopes.get(r.agreementScope ?? r.scope) ?? r.scope;
+
     const supplierName = partySet.get(r.supplier ?? '')?.partyName ?? directory.parties.get(r.supplier ?? '') ?? r.supplier ?? '';
     const companyName = companySet.get(r.legalEntity ?? '') ?? r.legalEntity ?? '';
     const values = {
       ...row.values,
       identity: [name, r.objectId, r.version].filter(Boolean).join(' · '),
       name,
-      service: serviceNames(r.profile?.services) || '未指定',
-      external: r.profile?.contractNumber || '—',
-      scope,
+      ...managedTerms(r, directory, now),
       pricing,
       status: state,
       supplierName,
       companyName,
       signingEvidence: d ? '—' : row.values.signingEvidence,
       chargeConditions: d ? '审批稿中查看' : row.values.chargeConditions,
-      agreementEffective: ending ? formatInstant(ending) : '长期有效',
-      starts: formatInstant(r.effectiveStartsAt),
+
       updated: d?.submittedAt ?? r.publishedAt,
     };
     return { ...row, values };
@@ -276,10 +289,10 @@ function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => vo
       key: c.id,
       header: c.header,
       render: c.render,
-      width: c.id === 'pricing' ? '116px' : c.id === 'agreementEffective' ? '140px' : undefined,
+      width: c.id === 'pricing' ? '116px' : c.id === 'ends' ? '140px' : undefined,
       hideWhenDetailOpen: hiddenWhenDetailOpen.has(c.id),
       sortKey: ({ supplier: 'supplierName', legalEntity: 'companyName' } as Record<string, string>)[c.id] ?? c.id,
-      defaultHidden: ['chargeConditions', 'external', 'scope', 'starts', 'signingEvidence'].includes(c.id),
+      defaultHidden: ['chargeConditions', 'external', 'purchaseScope', 'starts', 'signingEvidence'].includes(c.id),
       csvText: (row) => row.values[c.id === 'supplier' ? 'supplierName' : c.id === 'legalEntity' ? 'companyName' : c.id] ?? '',
     }));
   const change = (key: keyof typeof initialFilters, value: string) => {
@@ -358,8 +371,17 @@ function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => vo
           </>
         }
         beforeToolbar={
-          more || count('即将到期') > 0 || count('已退回') > 0 || (pending.answer && pending.answer.kind !== 'outcome') ? (
+          conflicts.length > 0 ||
+          more ||
+          count('即将到期') > 0 ||
+          count('已退回') > 0 ||
+          (pending.answer && pending.answer.kind !== 'outcome') ? (
             <div className="flex flex-wrap items-center gap-2 border-b border-idpxyz-border px-6 py-2 type-body">
+              {conflicts.map((d) => (
+                <a key={d.objectId + '@' + d.version} className="text-idpxyz-danger" href={pendingPublicationsHash(d.objectId)}>
+                  已发布的 {d.objectId} · {d.version} 另有未结审批稿，请核对 →
+                </a>
+              ))}
               {pending.answer && pending.answer.kind !== 'outcome' ? (
                 <span className="text-idpxyz-danger">未能读取审批进度，请刷新。</span>
               ) : null}
@@ -498,13 +520,7 @@ function SupplierAgreementObjectPage({ objectId, version }: VersionObjectAddress
           ...original,
           values: {
             ...original.values,
-            service: serviceNames(record.profile?.services) || '未指定',
-            starts: formatInstant(record.effectiveStartsAt),
-            external: record.profile?.contractNumber || '—',
-            scope: directory.scopes.get(record.agreementScope ?? record.scope) ?? record.scope,
-            agreementEffective:
-              termination(record)?.at || agreementEnd(record) ? formatInstant(termination(record)?.at ?? agreementEnd(record)!) : '长期有效',
-            status: agreementState(record, now),
+            ...managedTerms(record, directory, now),
             pricing: agreementPricing(
               record,
               cards,

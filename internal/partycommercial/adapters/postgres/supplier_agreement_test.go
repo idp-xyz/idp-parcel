@@ -464,3 +464,21 @@ func TestSupplierQualificationEndsAtRevocationForNewProcurementOnly(t *testing.T
 	check(at.Add(-time.Second), true)
 	check(at, false)
 }
+
+func TestSupplierAgreementReservesBothScopeReferencesBeforeTheyHaveNames(t *testing.T) {
+	repo, tx, db := newDeclarationFixture(t)
+	ctx := t.Context()
+	v := effectiveVersionOfKind(t, domain.SupplierAgreementObject, "SA-000007", "v1", "digest-scope")
+	mustSaveVersion(t, tx, ctx, repo, v)
+	agreement := supplierAgreementOn(t, v, "supplier-1", "plan")
+	mustSaveSupplierAgreement(t, tx, ctx, repo, agreement)
+	q, err := db.ReadExecutor(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	err = q.QueryRow(ctx, `SELECT count(*) FROM document_numbering.master_code WHERE tenant_id=$1 AND space='COMMERCIAL_SCOPE' AND code IN ($2,$3) AND registered_at IS NOT NULL`, v.Tenant().String(), v.Scope().String(), agreement.Scope().String()).Scan(&count)
+	if err != nil || count != 2 {
+		t.Fatalf("已引用未命名范围占用 %d，预期 2：%v", count, err)
+	}
+}

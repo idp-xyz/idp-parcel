@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { viewStorage } from '../../templates/view-memory';
 import { newProfile } from './agreement-management';
@@ -29,27 +29,48 @@ export function useAgreementDraft(scope: string | null, initial: SupplierAgreeme
   });
   const [session, setSession] = useState<Session>(() => restored ?? create());
   const [notice, setNotice] = useState(restored ? '已恢复本页草稿' : '');
+  // 范围登记、附件校验和取号都可能晚于后续输入。清空或离开编辑器后旧请求不能复活草稿。
+  const latest = useRef<Session | null>(session);
+  useEffect(() => {
+    latest.current = session;
+    return () => {
+      latest.current = null;
+    };
+  }, []);
   const save = (next: Session, explicit = false) => {
+    if (latest.current?.requestId !== next.requestId) return;
     const updated = { ...next, savedAt: Date.now() };
+    latest.current = updated;
     setSession(updated);
     const body = JSON.stringify(updated);
     storage.setItem(sessionKey, body);
     setNotice(storage.getItem(sessionKey) === body ? (explicit ? '已保存到本标签页' : '草稿已自动保存') : '无法保存本地草稿，请勿刷新页面');
   };
-  const patch = (change: Partial<SupplierAgreementDraft>) => save({ ...session, draft: { ...session.draft, ...change } });
+  const patch = (change: Partial<SupplierAgreementDraft>) => {
+    const current = latest.current;
+    if (current?.requestId === session.requestId) save({ ...current, draft: { ...current.draft, ...change } });
+  };
+  const updateDocuments = (documents: NonNullable<SupplierAgreementDraft['profile']>['documents']) => {
+    const current = latest.current;
+    if (current?.requestId === session.requestId) patch({ profile: { ...(current.draft.profile ?? newProfile()), documents } });
+  };
   const clear = () => {
+    latest.current = null;
     storage.removeItem(sessionKey);
     setNotice('');
   };
   return {
     session,
     patch,
+    updateDocuments,
     save,
     notice,
     clear,
     discard: () => {
       clear();
-      setSession(create());
+      const fresh = create();
+      latest.current = fresh;
+      setSession(fresh);
     },
   };
 }

@@ -665,8 +665,14 @@ func (r *PublicationDrafts) ReturnSupplierDraft(ctx context.Context, d domain.Pu
 	if err != nil {
 		return false, err
 	}
+	references, err := json.Marshal(referenceDocumentsOf(d.DeclaredReferences()))
+	if err != nil {
+		return false, err
+	}
+	start, end := intervalColumns(d.Effective())
 	tag, err := exec.Exec(ctx, `UPDATE party_commercial.publication_draft SET return_reason=$1,returned_by=$2,returned_at=$3
   WHERE tenant_id=$4 AND object_kind=3 AND object_id=$5 AND version_label=$6 AND status=$7
-  AND return_reason IS NULL AND content_digest=$8 AND submitted_at=$9 AND submitter_ref=$10`, reason, actor, at, d.Tenant().String(), d.ObjectID().String(), d.Version().String(), uint8(domain.PublicationDraftPendingApproval), d.Canonical().Digest().String(), d.SubmittedAt(), d.Submitter().String())
+  AND return_reason IS NULL AND content_digest=$8 AND submitted_at=$9 AND submitter_ref=$10
+ AND scope_ref=$11 AND effective_starts_at=$12 AND effective_ends_at IS NOT DISTINCT FROM $13 AND declared_references=$14::jsonb`, reason, actor, at, d.Tenant().String(), d.ObjectID().String(), d.Version().String(), uint8(domain.PublicationDraftPendingApproval), d.Canonical().Digest().String(), d.SubmittedAt(), d.Submitter().String(), d.Scope().String(), start, end, references)
 	return tag.RowsAffected() == 1, err
 }

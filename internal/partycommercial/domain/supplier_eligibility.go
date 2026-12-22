@@ -69,6 +69,7 @@ func CheckPurchaseCard(ref, scope string, at time.Time, cards []PurchaseCard) er
 	}
 	_, version, pinned := strings.Cut(ref, "@")
 	found, buy, match := false, false, false
+	available := 0
 	for _, c := range cards {
 		if pinned && version != c.Version {
 			continue
@@ -83,10 +84,14 @@ func CheckPurchaseCard(ref, scope string, at time.Time, cards []PurchaseCard) er
 		}
 		match = true
 		if !c.Retired && !at.Before(c.From) && (c.Until.IsZero() || at.Before(c.Until)) {
-			return nil
+			available++
 		}
 	}
 	switch {
+	case available == 1:
+		return nil
+	case available > 1:
+		return fmt.Errorf("采购价格表 %s 存在重叠版本，请指定版本", ref)
 	case !found:
 		return fmt.Errorf("采购价格表 %s 指定的版本不存在", ref)
 	case !buy:

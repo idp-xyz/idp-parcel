@@ -168,7 +168,7 @@ func (registry *CommercialRegistry) CutAtSuccessorStart(
 			}
 		}
 	}
-	if err := requireEffective(old, next); err != nil {
+	if err := registry.requireEffective(old, next); err != nil {
 		return ValidityCorrection{}, false, err
 	}
 	end, bounded := current.EndsAt()
@@ -226,7 +226,7 @@ func (registry *CommercialRegistry) RetireAtSameStartSuccessor(
 		}
 		return prior, true, nil
 	}
-	if err := requireEffective(old, next); err != nil {
+	if err := registry.requireEffective(old, next); err != nil {
 		return VersionRetirement{}, false, err
 	}
 	oldStart := registry.selectionInterval(old).StartsAt()
@@ -272,7 +272,10 @@ func (registry *CommercialRegistry) closurePair(
 	return old, next, nil
 }
 
-func requireEffective(old, next CommercialVersion) error {
+func (registry *CommercialRegistry) requireEffective(old, next CommercialVersion) error {
+	if !registry.supplierEnds[keyOf(old)].IsZero() || !registry.supplierEnds[keyOf(next)].IsZero() {
+		return ErrClosureNotEffective
+	}
 	if old.status != CommercialVersionEffective || next.status != CommercialVersionEffective {
 		return ErrClosureNotEffective
 	}

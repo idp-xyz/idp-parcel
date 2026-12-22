@@ -57,8 +57,10 @@ type commercialVersionKey struct {
 // 有效性更正另册保存（ADR-0038）：改的是选用区间，不是版本键下的正文。同一版本可有多条
 // 更正，按登记顺序只增；选用区间取最后一条。覆盖那一次是缺陷，已随这条纪律修掉。
 type CommercialRegistry struct {
-	versions    map[commercialVersionKey]CommercialVersion
-	corrections map[commercialVersionKey][]ValidityCorrection
+	// 提前终止只收窄新采购的选择时间，原版本仍可据历史时点解析。
+	supplierEnds map[commercialVersionKey]time.Time
+	versions     map[commercialVersionKey]CommercialVersion
+	corrections  map[commercialVersionKey][]ValidityCorrection
 	// retirements 是同起点退役（ADR-0233）：施加之后 versions 里那一版就是`已退役`，这里留着决定本身，供重放比对。
 	retirements        map[commercialVersionKey]VersionRetirement
 	policies           []CommercialPricePolicy
@@ -85,6 +87,7 @@ type contractControl struct {
 func NewCommercialRegistry() *CommercialRegistry {
 	return &CommercialRegistry{
 		versions:         make(map[commercialVersionKey]CommercialVersion),
+		supplierEnds:     make(map[commercialVersionKey]time.Time),
 		corrections:      make(map[commercialVersionKey][]ValidityCorrection),
 		retirements:      make(map[commercialVersionKey]VersionRetirement),
 		contractAccounts: make(map[commercialVersionKey]CustomerAccountID),
@@ -412,10 +415,14 @@ func (registry *CommercialRegistry) selectionInterval(version CommercialVersion)
 	key := commercialVersionKey{
 		tenant: version.tenant, kind: version.kind, objectID: version.objectID, version: version.version,
 	}
+	interval := version.effective
 	if list := registry.corrections[key]; len(list) > 0 {
-		return list[len(list)-1].corrected
+		interval = list[len(list)-1].corrected
 	}
-	return version.effective
+	if end, ok := registry.supplierEnds[key]; ok && (interval.endsAt.IsZero() || end.Before(interval.endsAt)) {
+		interval.endsAt = end
+	}
+	return interval
 }
 
 // bodyExcludedAt 答自带区间的正文（价格、结算、信用政策）选候选时，版本壳上的收尾有没有把 at 排除在这一版之外：壳已不在
@@ -468,6 +475,11 @@ func (registry *CommercialRegistry) ViewRevision(tenant TenantID, scope Commerci
 			version.contentDigest.String(),
 			version.status.String(),
 		}, "\x1f"))
+	}
+	for key, end := range registry.supplierEnds {
+		if version, ok := registry.versions[key]; ok && key.tenant == tenant && version.scope == scope {
+			parts = append(parts, strings.Join([]string{"SUPPLIER_TERMINATION", key.objectID.String(), key.version.String(), end.UTC().Format(time.RFC3339Nano)}, "\x1f"))
+		}
 	}
 	for key, list := range registry.corrections {
 		version, ok := registry.versions[key]
@@ -590,4 +602,14 @@ func creditLimitPart(label string, value int64, present bool) string {
 		return ""
 	}
 	return label + ":" + strconv.FormatInt(value, 10)
+}
+
+// RegisterSupplierEnd 从已登记的终止事件恢复选用边界，不改原文或发布状态。
+func (registry *CommercialRegistry) RegisterSupplierEnd(version CommercialVersion, at time.Time) error {
+	key := keyOf(version)
+	if _, found := registry.versions[key]; !found || version.kind != SupplierAgreementObject || at.IsZero() {
+		return ErrInvalidSupplierAgreement
+	}
+	registry.supplierEnds[key] = at.UTC()
+	return nil
 }

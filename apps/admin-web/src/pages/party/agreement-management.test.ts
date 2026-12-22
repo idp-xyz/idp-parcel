@@ -118,3 +118,25 @@ test('续签不复制归档原件。退回后继续编辑保留同号同版，�
   assert.equal(supplierAgreementPayloadOf(same).supplierAgreement?.profile?.name, '合成协议');
   assert.equal(agreementFacts(previous).采购价格表 === agreementFacts({ ...previous, purchasePlan: 'P@v1' }).采购价格表, false);
 });
+
+test('受控版本先于采购条款生效时，不提前显示可计价。附件类别同样参与版本比较', () => {
+  const planned = { ...record, agreementEffectiveStartsAt: '2026-03-02T00:00:00Z' };
+  assert.equal(agreementState(planned, now), '待生效');
+  assert.equal(agreementPricing(planned, [card], now, true), '未生效或已结束');
+  const document = { kind: 'QUOTE' as const, fileName: 'SYN.pdf', libraryIndex: 'SYN', sha256: 'a'.repeat(64) };
+  const a = agreementFacts({ ...record, profile: { ...newProfile(), documents: [document] } });
+  const b = agreementFacts({ ...record, profile: { ...newProfile(), documents: [{ ...document, kind: 'CONTRACT' }] } });
+  assert.equal(a.凭证附件 === b.凭证附件, false);
+});
+
+test('两条前后相接的已批准供应关系分别覆盖起点和当前', () => {
+  const data = {
+    entities: [{ legalEntityId: 'L', partyId: 'B', effectiveFrom: start }],
+    parties: ['A', 'B'].map((partyId) => ({ partyId, effectiveFrom: start })),
+    relations: [
+      { holderId: 'A', counterpartyId: 'B', role: 'SUPPLIER', effectiveStartsAt: start, endedAt: '2026-02-01T00:00:00Z', status: 'EXPIRED' },
+      { holderId: 'A', counterpartyId: 'B', role: 'SUPPLIER', effectiveStartsAt: '2026-02-01T00:00:00Z', status: 'EFFECTIVE' },
+    ],
+  } as AgreementDirectory;
+  assert.equal(agreementChoices(data, Date.parse(start), now, 'L').suppliers.length, 1);
+});

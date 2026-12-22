@@ -48,17 +48,20 @@ export function agreementChoices(d: AgreementDirectory, start: number, now: numb
   const units = new Map(d.parties.map((p) => [p.partyId, p]));
   const companies = d.entities.filter((e) => active(e, start, now) && active(units.get(e.partyId), start, now));
   const company = companies.find((e) => e.legalEntityId === entity);
-  const relations = d.relations.filter(
-    (r) =>
-      company &&
-      r.counterpartyId === company.partyId &&
-      r.holderId !== company.partyId &&
-      ['SUPPLIER', 'CARRIER_AGENT'].includes(r.role) &&
-      r.status === 'EFFECTIVE' &&
-      Date.parse(r.effectiveStartsAt) <= start &&
-      (!r.effectiveEndsAt || Date.parse(r.effectiveEndsAt) > Math.max(now, start)) &&
-      (!r.endedAt || Date.parse(r.endedAt) > Math.max(now, start)),
-  );
+  const matches = (at: number) =>
+    d.relations.filter(
+      (r) =>
+        company &&
+        r.counterpartyId === company.partyId &&
+        r.holderId !== company.partyId &&
+        ['SUPPLIER', 'CARRIER_AGENT'].includes(r.role) &&
+        (r.status === 'EFFECTIVE' || (['EXPIRED', 'REVOKED', 'SUPERSEDED'].includes(r.status) && !!r.endedAt)) &&
+        Date.parse(r.effectiveStartsAt) <= at &&
+        (!r.effectiveEndsAt || Date.parse(r.effectiveEndsAt) > at) &&
+        (!r.endedAt || Date.parse(r.endedAt) > at),
+    );
+  const initial = new Set(matches(start).map((r) => r.holderId));
+  const relations = matches(Math.max(now, start)).filter((r) => initial.has(r.holderId));
   const holders = new Set(relations.map((r) => r.holderId));
   const suppliers = d.parties.filter((p) => holders.has(p.partyId) && active(p, start, now));
   return { companies, suppliers, relations };
@@ -90,13 +93,18 @@ export function agreementEnd(r: SupplierAgreementRecord) {
     .filter((s): s is string => !!s)
     .sort((a, b) => Date.parse(a) - Date.parse(b))[0];
 }
+export function agreementStart(r: SupplierAgreementRecord) {
+  return r.agreementEffectiveStartsAt && Date.parse(r.agreementEffectiveStartsAt) > Date.parse(r.effectiveStartsAt)
+    ? r.agreementEffectiveStartsAt
+    : r.effectiveStartsAt;
+}
 export const termination = (r: SupplierAgreementRecord) => r.events?.find((e) => e.action === 'TERMINATED');
 export function agreementState(r: SupplierAgreementRecord, now: number) {
   if (termination(r)) return '已终止';
   if (r.retiredAt || r.status === 'RETIRED' || r.status === 'SUPERSEDED') return '已替代';
   const end = agreementEnd(r);
   if (r.status === 'EXPIRED' || (end && Date.parse(end) <= now)) return '已到期';
-  if (r.status === 'PUBLISHED' || Date.parse(r.effectiveStartsAt) > now) return '待生效';
+  if (r.status === 'PUBLISHED' || Date.parse(agreementStart(r)) > now) return '待生效';
   if (r.status !== 'EFFECTIVE') return '待核对';
   return end && Date.parse(end) - now <= (r.profile?.reminderDays ?? 30) * 86400000 ? '即将到期' : '已生效';
 }
@@ -118,13 +126,15 @@ export function agreementFacts(r: SupplierAgreementRecord) {
     供应商: r.supplier,
     采购服务: serviceNames(r.profile?.services),
     适用范围: r.agreementScope ?? r.scope,
-    生效时间: r.effectiveStartsAt,
-    截止时间: r.effectiveEndsAt,
+    生效时间: r.agreementEffectiveStartsAt ?? r.effectiveStartsAt,
+    截止时间: r.agreementEffectiveStartsAt ? r.agreementEffectiveEndsAt : r.effectiveEndsAt,
     采购价格表: [r.purchasePlan, ...(r.additionalPurchasePlans ?? [])].join('、'),
     计费条件: chargeConditionsText(r.chargeConditions),
     责任与索赔条款: JSON.stringify(r.liability),
     提醒天数: String(r.profile?.reminderDays ?? 30),
-    凭证附件: r.profile?.documents?.map((d) => d.fileName + ' · ' + d.libraryIndex + ' · ' + d.sha256).join('、'),
+    凭证附件: r.profile?.documents
+      ?.map((d) => attachmentLabels[d.kind] + ' · ' + d.fileName + ' · ' + d.libraryIndex + ' · ' + d.sha256)
+      .join('、'),
   };
 }
 
