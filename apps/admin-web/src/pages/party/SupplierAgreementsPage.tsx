@@ -55,6 +55,7 @@ import {
   supplierAgreementsEntityOf,
   supplierAgreementsNotBeforeOf,
   supplierAgreementsReturnOf,
+  supplierAgreementsServiceOf,
   supplierAgreementsSupplierOf,
   supplierAgreementsViewHash,
   supplierAgreementsViewOf,
@@ -648,9 +649,10 @@ export function SupplierAgreementsPage() {
           />
         ) : (
           <SupplierAgreementPublicationForm
-            key={supplierAgreementsSupplierOf(hash) + '\u0000' + supplierAgreementsEntityOf(hash)}
+            key={[supplierAgreementsSupplierOf(hash), supplierAgreementsEntityOf(hash), supplierAgreementsServiceOf(hash)].join('\u0000')}
             initialSupplier={supplierAgreementsSupplierOf(hash)}
             initialEntity={supplierAgreementsEntityOf(hash)}
+            initialService={supplierAgreementsServiceOf(hash)}
             notBefore={supplierAgreementsNotBeforeOf(hash)}
             onPublished={leaveView}
             completionLabel={backLabel}

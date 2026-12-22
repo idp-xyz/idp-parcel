@@ -1,7 +1,7 @@
 // 「供应商与采购」层级视图的行：照选定的分组次序把协议铺成一棵树，外加有合作还没协议的那几格。展开、换层级、键盘走行与有效期
 // 迷你条的刻度也在这里，页面只负责画。纯函数，node:test 直接跑。
 
-import { labelOf, partyServiceCategoryCodes, partyServiceCategoryLabels } from './presentation';
+import { partyServiceCategoryCodes } from './presentation';
 import {
   agreementHasTask,
   agreementStateWord,
@@ -9,6 +9,7 @@ import {
   companyById,
   companyWords,
   readinessOf,
+  serviceName,
   unitName,
   unitWords,
   type Cooperation,
@@ -140,7 +141,7 @@ function groupOrder(dimension: TreeDimension, network: SupplyNetwork) {
 export function treeGroupLabel(network: SupplyNetwork, dimension: TreeDimension, id: string): string {
   if (dimension === 'company') return companyById(network, id)?.name ?? (id || '没有登记签约主体');
   if (dimension === 'supplier') return network.units.get(id)?.name ?? (id || '没有登记供应商');
-  if (dimension === 'service') return id ? labelOf(partyServiceCategoryLabels, id) : '没有写明服务';
+  if (dimension === 'service') return serviceName(id);
   return id;
 }
 
@@ -157,7 +158,8 @@ export function groupSummaryOf(agreements: readonly SupplyAgreement[], suppliers
   };
 }
 
-const byEnd = (a: SupplyAgreement, b: SupplyAgreement) =>
+/** 先到期的在前，长期有效的在最后。 */
+export const byEnd = (a: SupplyAgreement, b: SupplyAgreement) =>
   (a.endsAt ? Date.parse(a.endsAt) : Infinity) - (b.endsAt ? Date.parse(b.endsAt) : Infinity) || a.key.localeCompare(b.key, 'en', { numeric: true });
 
 export function treeRowsOf(
@@ -276,21 +278,22 @@ export function outermostKey(rows: readonly TreeRow[], current: string | null): 
 
 // ── 选中与键盘 ──────────────────────────────────────────────
 
-export type TreeSelection = { kind: 'agreement' | 'supplier' | 'company' | 'plan'; id: string };
+/** 右栏里开着的那一样。segment 是服务覆盖里的一格，编号见 supplier-coverage.ts 的 segmentId。 */
+export type SupplySelection = { kind: 'agreement' | 'supplier' | 'company' | 'plan' | 'segment'; id: string };
 
 /** 点开一行在右栏看什么；服务、状态这类分组没有自己的资料。 */
-export function rowSelection(row: TreeRow): TreeSelection | null {
+export function rowSelection(row: TreeRow): SupplySelection | null {
   if (row.kind === 'agreement') return { kind: 'agreement', id: row.agreement.key };
   if (row.kind === 'plan') return { kind: 'plan', id: row.plan };
   if (row.kind === 'group' && (row.dimension === 'company' || row.dimension === 'supplier') && row.id) return { kind: row.dimension, id: row.id };
   return null;
 }
-export const selectionText = (s: TreeSelection | null) => (s ? s.kind + ':' + s.id : null);
-export function selectionOf(text: string | null): TreeSelection | null {
+export const selectionText = (s: SupplySelection | null) => (s ? s.kind + ':' + s.id : null);
+export function selectionOf(text: string | null): SupplySelection | null {
   const at = text?.indexOf(':') ?? -1;
   if (!text || at < 0) return null;
   const kind = text.slice(0, at);
-  return ['agreement', 'supplier', 'company', 'plan'].includes(kind) ? { kind: kind as TreeSelection['kind'], id: text.slice(at + 1) } : null;
+  return ['agreement', 'supplier', 'company', 'plan', 'segment'].includes(kind) ? { kind: kind as SupplySelection['kind'], id: text.slice(at + 1) } : null;
 }
 
 export const rowExpandable = (row: TreeRow) => row.kind === 'group' || (row.kind === 'agreement' && row.agreement.plans.length > 0);

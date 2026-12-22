@@ -11,7 +11,7 @@ import { endLabel, startLabel } from './agreement-period';
 import { planRefs } from './agreement-terms';
 import type { BusinessPartyRecord, ChannelProductRecord, GroupLegalEntityRecord, PartyRelationshipRecord, SupplierAgreementRecord } from './api';
 import { channelProductOfferedAt } from './channel-product-form';
-import { orderedServiceCategories } from './presentation';
+import { labelOf, orderedServiceCategories, partyServiceCategoryLabels } from './presentation';
 import type { PublicationDraftRecord } from './publication-draft-api';
 
 /** 能作为签约依据的两种角色；渠道账号持有方只说明账号归谁，不能凭它签采购协议。 */
@@ -289,6 +289,7 @@ export function readinessOf(steps: readonly ReadyStep[]): { state: 'ready' | 'mi
 
 export const agreementStateWord = (a: Pick<SupplyAgreement, 'state' | 'due'>) => (a.due ? '即将到期' : a.state);
 export const companyById = (network: SupplyNetwork, companyId: string) => network.companies.find((c) => c.entityId === companyId);
+export const serviceName = (code: string) => (code ? labelOf(partyServiceCategoryLabels, code) : '未写明服务');
 export const unitName = (network: SupplyNetwork, partyId: string) => network.units.get(partyId)?.short ?? partyId;
 export const cooperationBetween = (network: SupplyNetwork, supplierId: string, companyId: string): Cooperation =>
   network.cooperations.get(pairKey(supplierId, companyId)) ?? { supplierId, companyId, state: 'NONE' };
@@ -376,14 +377,21 @@ export type SupplyDragSource =
   | { kind: 'agreement'; id: string; from: string }
   | { kind: 'company'; id: string; from: string };
 
+/** 放到哪：一家签约主体；服务覆盖里还带着是哪个环节，空串是「未写明服务」那一行。 */
+export interface SupplyPlace {
+  companyId: string;
+  service?: string;
+}
+
+/** 带 service 的是冲着某个环节去的：起草时先勾上这项服务，合作办完回到那一格接着办。 */
 export type SupplyAction =
-  | { kind: 'cooperate'; supplierId: string; companyId: string }
-  | { kind: 'confirm'; supplierId: string; companyId: string }
-  | { kind: 'draft'; supplierId: string; companyId: string }
+  | { kind: 'cooperate'; supplierId: string; companyId: string; service?: string }
+  | { kind: 'confirm'; supplierId: string; companyId: string; service?: string }
+  | { kind: 'draft'; supplierId: string; companyId: string; service?: string }
   | { kind: 'copy'; key: string; companyId: string };
 
 export interface DropVerdict {
-  /** go：放下就办；first：放下先办前一步；no：放不了。 */
+  /** go：放下就办；first：放得下，但要先办前一步，或那里已经有一份；no：放不了。 */
   tone: 'go' | 'first' | 'no';
   text: string;
   action?: SupplyAction;
@@ -392,30 +400,42 @@ export interface DropVerdict {
 /**
  * 拖到一家签约主体上会怎样。放在原来那家主体里答 null——手一抖松开不该弹出一张表单。放下只打开填好双方的表单，不直接写册。
  * 起草协议要求双方已有在用的合作（agreementChoices 的口径），所以还没合作的先登合作，待确认的先确认。
+ *
+ * 带 service 是放进服务覆盖的一格。协议买什么服务写在条款里，换一格不等于改条款，所以只认它自己那几行。
  */
-export function dropVerdict(network: SupplyNetwork, source: SupplyDragSource, companyId: string): DropVerdict | null {
+export function dropVerdict(network: SupplyNetwork, source: SupplyDragSource, companyId: string, service?: string): DropVerdict | null {
+  const agreement = source.kind === 'agreement' ? network.agreements.find((a) => a.key === source.id) : undefined;
+  if (source.kind === 'agreement' && !agreement) return null;
+  if (agreement && service !== undefined && !(agreement.services.length ? agreement.services : ['']).includes(service))
+    return {
+      tone: 'no',
+      text: companyId !== agreement.companyId ? `这份协议${agreement.services.length ? '买的是' + serviceNames(agreement.services) : serviceName('')}，放到那一行` : agreement.draft ? '还在审批，服务要在审批稿里改' : '买什么服务写在条款里，要改请发一版新条款',
+    };
   if (companyId === source.from) return null;
   const company = companyById(network, companyId);
   if (!company) return null;
   if (company.closed) return { tone: 'no', text: `${company.short} ${company.closed}` };
-  const agreement = source.kind === 'agreement' ? network.agreements.find((a) => a.key === source.id) : undefined;
-  if (source.kind === 'agreement' && !agreement) return null;
   if (agreement?.draft) return { tone: 'no', text: '还在审批，发布后才能照着起草' };
   if (agreement && !agreement.record.contentRegistered) return { tone: 'no', text: '这份协议没有登记条款，照不了' };
   const supplierId = agreement?.supplierId ?? (source.kind === 'company' ? (companyById(network, source.id)?.partyId ?? '') : source.id);
   if (!supplierId || supplierId === company.partyId) return { tone: 'no', text: '同一家单位不能和自己合作' };
   const supplier = unitName(network, supplierId);
   const { state } = cooperationBetween(network, supplierId, companyId);
-  if (state === 'CANDIDATE') return { tone: 'first', text: `和 ${company.short} 的合作还没确认，先去确认`, action: { kind: 'confirm', supplierId, companyId } };
-  if (state === 'EFFECTIVE' || state === 'SCHEDULED')
-    return agreement
-      ? { tone: 'go', text: `照 ${agreement.record.objectId} 为 ${company.short} 起草一份`, action: { kind: 'copy', key: agreement.key, companyId } }
-      : { tone: 'go', text: `为 ${company.short} 起草 ${supplier} 的协议`, action: { kind: 'draft', supplierId, companyId } };
+  const parties = { supplierId, companyId, ...(service ? { service } : {}) };
+  if (state === 'CANDIDATE') return { tone: 'first', text: `和 ${company.short} 的合作还没确认，先去确认`, action: { kind: 'confirm', ...parties } };
+  if (state === 'EFFECTIVE' || state === 'SCHEDULED') {
+    if (agreement) return { tone: 'go', text: `照 ${agreement.record.objectId} 为 ${company.short} 起草一份`, action: { kind: 'copy', key: agreement.key, companyId } };
+    if (!service) return { tone: 'go', text: `为 ${company.short} 起草 ${supplier} 的协议`, action: { kind: 'draft', ...parties } };
+    const own = network.agreements.find((a) => !a.ended && a.supplierId === supplierId && a.companyId === companyId && a.services.includes(service));
+    if (own) return { tone: 'first', text: `已有${serviceName(service)}协议 ${own.record.objectId}，放下会再起草一份`, action: { kind: 'draft', ...parties } };
+    const registered = network.units.get(supplierId)?.party?.serviceCategories?.includes(service);
+    return { tone: 'go', text: `为 ${company.short} 起草${serviceName(service)}协议` + (registered ? '' : '。它没登记过这项服务'), action: { kind: 'draft', ...parties } };
+  }
   const issue = cooperateIssue(network, { supplierId });
   if (issue) return { tone: 'no', text: issue };
-  return agreement
-    ? { tone: 'first', text: `${supplier} 还没和 ${company.short} 合作，先建立合作`, action: { kind: 'cooperate', supplierId, companyId } }
-    : { tone: 'go', text: `建立合作：${supplier} → ${company.short}`, action: { kind: 'cooperate', supplierId, companyId } };
+  return agreement || service
+    ? { tone: 'first', text: `${supplier} 还没和 ${company.short} 合作，先建立合作`, action: { kind: 'cooperate', ...parties } }
+    : { tone: 'go', text: `建立合作：${supplier} → ${company.short}`, action: { kind: 'cooperate', ...parties } };
 }
 
 // ── 检索 ────────────────────────────────────────────────────
@@ -429,9 +449,13 @@ export function companyWords(network: SupplyNetwork, companyId: string): string 
   const company = companyById(network, companyId);
   return words(companyId, company?.name, company?.short, company?.party?.directory?.englishName);
 }
+/** 每敲一个字都要过一遍全部协议，拼好的留着用。协议对象随名册重读而换新，不会拿到旧的。 */
+const searchable = new WeakMap<SupplyAgreement, string>();
 export function agreementWords(network: SupplyNetwork, a: SupplyAgreement): string {
+  const known = searchable.get(a);
+  if (known !== undefined) return known;
   const scope = a.record.agreementScope ?? a.record.scope;
-  return words(
+  const text = words(
     a.key,
     a.name,
     a.record.profile?.contractNumber,
@@ -444,4 +468,6 @@ export function agreementWords(network: SupplyNetwork, a: SupplyAgreement): stri
     unitWords(network, a.supplierId),
     companyWords(network, a.companyId),
   );
+  searchable.set(a, text);
+  return text;
 }

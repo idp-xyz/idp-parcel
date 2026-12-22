@@ -6,6 +6,7 @@ import {
   supplierAgreementRenewalsOf,
   supplierAgreementsEntityOf,
   supplierAgreementsReturnOf,
+  supplierAgreementsServiceOf,
   withSupplierAgreementRenewals,
   withSupplierAgreementsReturn,
   supplierAgreementForSupplierHash,
@@ -43,6 +44,14 @@ test('从供应商与采购带着双方起草，办完回得去', () => {
   equal(supplierAgreementsViewHash(hash, 'catalogue'), '#/supplier-agreements');
   equal(supplierAgreementDraftHash({}), '#/supplier-agreements?tab=publish');
   equal(supplierAgreementsEntityOf(supplierAgreementDraftHash({ supplierId: 'SYN-A' })), '');
+});
+
+// Covers: 从服务覆盖的一格起草多带一项服务，读得回；没带的地址与从前一样；回目录时一并去掉。
+test('从一格里起草带着那项服务', () => {
+  const hash = supplierAgreementDraftHash({ companyId: 'SYN-LE-1', service: 'WAREHOUSING' });
+  deepEqual([supplierAgreementsSupplierOf(hash), supplierAgreementsEntityOf(hash), supplierAgreementsServiceOf(hash)], ['', 'SYN-LE-1', 'WAREHOUSING']);
+  equal(supplierAgreementsServiceOf(supplierAgreementDraftHash({ companyId: 'SYN-LE-1' })), '');
+  equal(supplierAgreementsViewHash(hash, 'catalogue'), '#/supplier-agreements');
 });
 
 // Covers: 来处只认工作台那一张标签，地址里写别的页不照着去；没有来处时地址原样。

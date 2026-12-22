@@ -19,6 +19,8 @@ export const SUPPLIER_AGREEMENTS_SUPPLIER_PARAM = 'supplier';
 
 /** 签约主体也已经定了时一并带上：从「供应商与采购」把供应商或一份协议拖到另一家主体上。 */
 export const SUPPLIER_AGREEMENTS_ENTITY_PARAM = 'entity';
+/** 冲着哪项服务起草的，表单先勾上它：从服务覆盖的一格里起草。 */
+export const SUPPLIER_AGREEMENTS_SERVICE_PARAM = 'service';
 /** 双方的合作从什么时候开始；协议默认不早于它生效。 */
 export const SUPPLIER_AGREEMENTS_NOT_BEFORE_PARAM = 'notBefore';
 /** 办完回哪张标签；不带就回本页目录。 */
@@ -34,6 +36,7 @@ const viewOnlyParams = [
   'version',
   SUPPLIER_AGREEMENTS_SUPPLIER_PARAM,
   SUPPLIER_AGREEMENTS_ENTITY_PARAM,
+  SUPPLIER_AGREEMENTS_SERVICE_PARAM,
   SUPPLIER_AGREEMENTS_NOT_BEFORE_PARAM,
   SUPPLIER_AGREEMENTS_BACK_PARAM,
   SUPPLIER_AGREEMENTS_TEMPORARY_PARAM,
@@ -62,6 +65,11 @@ export function supplierAgreementsEntityOf(hash: string): string {
   return hashQueryValue(hash, SUPPLIER_AGREEMENTS_ENTITY_PARAM).trim();
 }
 
+/** 地址上带着的服务类型；没带或只有空白答空串，是不是词表里的词由表单认。 */
+export function supplierAgreementsServiceOf(hash: string): string {
+  return hashQueryValue(hash, SUPPLIER_AGREEMENTS_SERVICE_PARAM).trim();
+}
+
 /** 地址上带着的合作起始时刻；没带或认不出是时刻的答空串。 */
 export function supplierAgreementsNotBeforeOf(hash: string): string {
   const at = hashQueryValue(hash, SUPPLIER_AGREEMENTS_NOT_BEFORE_PARAM);
@@ -84,14 +92,14 @@ export function withSupplierAgreementsReturn(hash: string, back: { tab: string; 
 /** 对象页自己改写地址（换页签、换版本）时把来处带上；当前地址没有来处就原样。 */
 export const keepSupplierAgreementsReturn = (next: string): string => withSupplierAgreementsReturn(next, supplierAgreementsReturnOf(window.location.hash));
 
-/** 起草一份协议的地址；双方知道几格带几格。 */
-export function supplierAgreementDraftHash(parties: { supplierId?: string; companyId?: string }): string {
-  const view = supplierAgreementsViewHash('#/supplier-agreements', 'publish');
-  return hashWithQueryValue(
-    hashWithQueryValue(view, SUPPLIER_AGREEMENTS_SUPPLIER_PARAM, parties.supplierId ?? ''),
-    SUPPLIER_AGREEMENTS_ENTITY_PARAM,
-    parties.companyId ?? '',
-  );
+/** 起草一份协议的地址；双方与服务知道几格带几格。 */
+export function supplierAgreementDraftHash(known: { supplierId?: string; companyId?: string; service?: string }): string {
+  const given: [string, string | undefined][] = [
+    [SUPPLIER_AGREEMENTS_SUPPLIER_PARAM, known.supplierId],
+    [SUPPLIER_AGREEMENTS_ENTITY_PARAM, known.companyId],
+    [SUPPLIER_AGREEMENTS_SERVICE_PARAM, known.service],
+  ];
+  return given.reduce((hash, [key, value]) => hashWithQueryValue(hash, key, value ?? ''), supplierAgreementsViewHash('#/supplier-agreements', 'publish'));
 }
 
 export interface RenewalItem {

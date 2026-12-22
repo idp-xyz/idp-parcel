@@ -1,13 +1,13 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { BadgeDollarSign, Boxes, CalendarCheck, ChevronRight, FilePlus2, GripVertical, Handshake, Layers, MoreHorizontal, Plus, X } from 'lucide-react';
+import { BadgeDollarSign, CalendarCheck, ChevronRight, FilePlus2, GripVertical, Handshake, Layers, MoreHorizontal, Plus, X } from 'lucide-react';
 import { StatusPill } from '../../components/StatusPill';
 import { statusWordBadge } from './detail-primitives';
 import { CompanyLogoMark } from './CompanyLogoMark';
 import { endLabel, startLabel } from './agreement-period';
 import { chargeSummary, planBrief, pricingMode } from './agreement-terms';
 import { labelOf, partyRoleLabels, partyServiceCategoryLabels } from './presentation';
-import { PartyTile } from './party-role-visuals';
+import { PartyServiceIcon, PartyTile } from './party-role-visuals';
 import {
   agreementStateWord,
   companyById,
@@ -287,9 +287,9 @@ export function SupplierTree(props: SupplierTreeProps) {
 /** 拖动中这一行画成什么：能放、先办前一步、放不了，正压着的整家主体一起亮。 */
 function toneFor(row: TreeRow, drag: SupplyDrag): string | undefined {
   if (!row.companyId) return undefined;
-  const verdict = drag.verdicts.get(row.companyId);
+  const verdict = drag.verdictAt({ companyId: row.companyId });
   if (!verdict) return undefined;
-  return verdict.tone + (drag.view?.over === row.companyId ? ' over' : '');
+  return verdict.tone + (drag.view?.over?.companyId === row.companyId ? ' over' : '');
 }
 
 function Row(props: SupplierTreeProps & { row: TreeRow; id: string; index: number; today: number; dropTone?: string; style: object }) {
@@ -398,11 +398,10 @@ function Name({ row, network, dimensions, mayWrite, checked, onCheck, onAction, 
         </>
       );
     }
-    const Icon = row.dimension === 'service' ? Boxes : Layers;
     return (
       <>
         <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-idpxyz-hover text-idpxyz-breadcrumb">
-          <Icon className="h-[15px] w-[15px]" />
+          {row.dimension === 'service' ? <PartyServiceIcon code={row.id} className="h-[15px] w-[15px]" /> : <Layers className="h-[15px] w-[15px]" />}
         </span>
         <Two first={label} />
       </>

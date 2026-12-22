@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
-import { dropVerdict, type DropVerdict, type SupplyAction, type SupplyDragSource, type SupplyNetwork } from './supplier-network';
+import { dropVerdict, type DropVerdict, type SupplyAction, type SupplyDragSource, type SupplyNetwork, type SupplyPlace } from './supplier-network';
 
 const threshold = 6;
 const edge = 40;
@@ -65,12 +65,13 @@ export function trackDrag(event: ReactPointerEvent, handlers: { start(): void; m
 export interface SupplyDragView {
   source: SupplyDragSource;
   label: string;
-  over: string | null;
+  over: SupplyPlace | null;
 }
+const placeKey = (place: SupplyPlace | null) => (place ? place.companyId + (place.service === undefined ? '' : '\u0000' + place.service) : '');
 
 /**
- * 把供应商、协议或主体拖到一家签约主体上。落点认 DOM 上的 `data-company`：层级里每一行、页头的主体签都带着它。触屏上拖动要留给
- * 滚动，同样的几件事在每行的「更多」里都有。
+ * 把供应商、协议或主体拖到一家签约主体上。落点认 DOM 上的 `data-company`：层级里每一行、页头的主体签都带着它，服务覆盖的格子另带
+ * `data-service`。触屏上拖动要留给滚动，同样的几件事在每行的「更多」和右栏里都有。
  */
 export function useSupplyDrag({
   network,
@@ -90,17 +91,19 @@ export function useSupplyDrag({
   useEffect(() => () => stop.current?.(), []);
 
   const source = view?.source;
-  const verdicts = useMemo(() => {
-    const map = new Map<string, DropVerdict>();
-    if (network && source)
-      for (const { entityId } of network.companies) {
-        const verdict = dropVerdict(network, source, entityId);
-        if (verdict) map.set(entityId, verdict);
-      }
-    return map;
+  /** 放到那里会怎样；没在拖、放回原处都是 null。同一次拖动里各处只判一遍。 */
+  const verdictAt = useMemo(() => {
+    const known = new Map<string, DropVerdict | null>();
+    return (place: SupplyPlace | null): DropVerdict | null => {
+      if (!network || !source || !place) return null;
+      const key = placeKey(place);
+      let verdict = known.get(key);
+      if (verdict === undefined) known.set(key, (verdict = dropVerdict(network, source, place.companyId, place.service)));
+      return verdict;
+    };
   }, [network, source]);
-  const latest = useRef({ verdicts, onAction, onRefuse });
-  latest.current = { verdicts, onAction, onRefuse };
+  const latest = useRef({ verdictAt, onAction, onRefuse });
+  latest.current = { verdictAt, onAction, onRefuse };
 
   const placeGhost = () => {
     const ghost = ghostRef.current;
@@ -114,24 +117,26 @@ export function useSupplyDrag({
   const start = (event: ReactPointerEvent, next: SupplyDragSource, label: string) => {
     if (event.button !== 0 || event.pointerType === 'touch') return;
     if (event.target instanceof Element && event.target.closest(interactive)) return;
-    let over: string | null = null;
+    let over: SupplyPlace | null = null;
     let frame = 0;
     const find = () => {
       const { x, y } = pointer.current;
-      const found = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-company]')?.dataset.company || null;
-      if (found === over) return;
+      const at = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-company]')?.dataset;
+      const found = at?.company ? { companyId: at.company, service: at.service } : null;
+      if (placeKey(found) === placeKey(over)) return;
       over = found;
       setView({ source: next, label, over });
     };
-    // 停在上下边缘不动也要接着滚，所以跟着帧走，不跟着指针事件走。
+    // 停在边缘不动也要接着滚，所以跟着帧走，不跟着指针事件走。
     const scroll = () => {
       frame = window.requestAnimationFrame(scroll);
       const box = scrollRef.current?.getBoundingClientRect();
       const { x, y } = pointer.current;
       if (!box || x < box.left || x > box.right || y < box.top || y > box.bottom) return;
-      const by = y > box.bottom - edge ? 10 : y < box.top + edge ? -10 : 0;
-      if (!by) return;
-      scrollRef.current!.scrollTop += by;
+      const down = y > box.bottom - edge ? 10 : y < box.top + edge ? -10 : 0;
+      const right = x > box.right - edge ? 10 : x < box.left + edge ? -10 : 0;
+      if (!down && !right) return;
+      scrollRef.current!.scrollBy(right, down);
       find();
     };
     stop.current = trackDrag(event, {
@@ -145,7 +150,7 @@ export function useSupplyDrag({
         find();
       },
       drop: () => {
-        const verdict = over ? latest.current.verdicts.get(over) : undefined;
+        const verdict = latest.current.verdictAt(over);
         if (verdict?.action) latest.current.onAction(verdict.action);
         else if (verdict) latest.current.onRefuse(verdict.text);
       },
@@ -156,6 +161,6 @@ export function useSupplyDrag({
       },
     });
   };
-  return { view, verdicts, ghostRef, start };
+  return { view, verdictAt, ghostRef, start };
 }
 export type SupplyDrag = ReturnType<typeof useSupplyDrag>;

@@ -73,6 +73,8 @@ export interface SupplierAgreementPublicationFormProps {
   start?: NewVersionStart<SupplierAgreementDraft>;
   initialSupplier?: string;
   initialEntity?: string;
+  /** 冲着哪项服务起草的，先勾上它；计费与条款仍由人填。 */
+  initialService?: string;
   /** 双方的合作从什么时候开始；协议默认不早于它。 */
   notBefore?: string;
   source?: SupplierAgreementRecord;
@@ -98,6 +100,7 @@ function AgreementForm({
   start,
   initialSupplier = '',
   initialEntity = '',
+  initialService = '',
   notBefore = '',
   mode,
   source,
@@ -106,8 +109,10 @@ function AgreementForm({
   useRefdataNames();
   const timeZone = currentDisplayTimeZone();
   const [now] = useState(Date.now);
+  const service = (partyServiceCategoryCodes as readonly string[]).includes(initialService) ? initialService : '';
   const initial = start?.draft ?? {
     ...emptySupplierAgreementDraft(),
+    ...(service ? { profile: { ...newProfile(), services: [service] } } : {}),
     supplier: initialSupplier,
     legalEntity: initialEntity,
     effectiveStartsAt: draftStart(new Date(now), notBefore, timeZone),
@@ -115,7 +120,8 @@ function AgreementForm({
   const local = useAgreementDraft(
     scope,
     initial,
-    [mode ?? 'new', source?.objectId, source?.version, initialSupplier, start?.draft.version, ...draftEntity(initial.legalEntity, source, initialEntity)]
+    // 同一对双方的仓储与派送是两份协议，各写各的草稿。
+    [mode ?? 'new', source?.objectId, source?.version, initialSupplier, start?.draft.version, ...draftEntity(initial.legalEntity, source, initialEntity), ...(service ? ['service', service] : [])]
       .map((v) => encodeURIComponent(v ?? ''))
       .join('/'),
   );
@@ -255,6 +261,7 @@ function AgreementForm({
       title="新增供应商协议"
       awaitingFile={reading}
       fixedVersion={fixed}
+      autoNumbered={automatic}
       beforeSubmit={beforeSubmit}
       onSubmitted={local.clear}
       assemblePayload={() => payload}

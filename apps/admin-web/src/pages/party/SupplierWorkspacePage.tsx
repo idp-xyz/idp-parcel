@@ -10,14 +10,15 @@ import {
   Copy,
   CopyPlus,
   FilePlus2,
-  FileText,
   Handshake,
   ListFilter,
+  ListTree,
   PenLine,
   Plus,
   RefreshCw,
   Search,
   SquareArrowOutUpRight,
+  Table2,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -49,7 +50,9 @@ import { partyRelationshipApprovalPrefill, type PartyRelationshipDraft } from '.
 import { PartyRelationshipRegistrationForm } from './PartyRelationshipRegistrationForm';
 import { SupplyMenu, Key, type SupplyMenuEntry, type SupplyMenuState } from './SupplyMenu';
 import { sideExists, SupplierWorkspaceSide } from './SupplierWorkspaceSide';
+import { SupplierCoverage } from './SupplierCoverage';
 import { SupplierTree, TreeLevels } from './SupplierTree';
+import { SupplierWorkspaceHelp, type SupplyView } from './SupplierWorkspaceHelp';
 import {
   SUPPLIER_AGREEMENTS_ENTITY_PARAM,
   SUPPLIER_AGREEMENTS_NOT_BEFORE_PARAM,
@@ -66,6 +69,7 @@ import {
   mayDraft,
   recentCooperationStart,
   isSupplyTask,
+  serviceName,
   supplyTaskList,
   unitName,
   type SupplyAction,
@@ -73,6 +77,7 @@ import {
   type SupplyNetwork,
   type SupplyTask,
 } from './supplier-network';
+import { cellsOf, coverageMisses, coverageOf, coverageStep, firstFound, poolStep, segmentId, segmentPlace, supplierPool } from './supplier-coverage';
 import {
   anyRowOpen,
   foldableKeys,
@@ -88,7 +93,7 @@ import {
   type TreeDimension,
   type TreeFilter,
   type TreeRow,
-  type TreeSelection,
+  type SupplySelection,
 } from './supplier-tree';
 import { hasUnsavedDraft, publicationGroup } from './unsaved-guard';
 import { useSupplierNetwork } from './use-supplier-network';
@@ -101,14 +106,26 @@ const sideMinWidth = 400;
 const sideBySideMin = 900;
 const maxCompanyTabs = 5;
 
+/** service 是冲着哪个环节去的，办完回到那一格。 */
 type Compose =
-  | { kind: 'cooperate'; supplierId?: string; companyId?: string; from: number }
-  | { kind: 'confirm'; relationship: PartyRelationshipRecord };
+  | { kind: 'cooperate'; supplierId?: string; companyId?: string; service?: string; from: number }
+  | { kind: 'confirm'; relationship: PartyRelationshipRecord; service?: string };
+interface Parties {
+  supplierId?: string;
+  companyId?: string;
+  service?: string;
+}
+
+const views: { id: SupplyView; label: string; icon: typeof ListTree; title: string }[] = [
+  { id: 'tree', label: '层级', icon: ListTree, title: '谁和谁签了什么，一层层看（1）' },
+  { id: 'coverage', label: '服务覆盖', icon: Table2, title: '揽收、仓储、干线、派送各由谁承接，哪些还没签约（2）' },
+];
 
 /** 焦点此刻在哪：打字、弹层里各收各的键；其余才归本页。 */
 function keysTaken(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  if (target.closest('[role="menu"],[role="dialog"],[role="alertdialog"],[role="listbox"],[role="combobox"],[role="tablist"]')) return true;
+  const box = target.closest('[role="menu"],[role="dialog"],[role="alertdialog"],[role="listbox"],[role="combobox"],[role="tablist"]');
+  if (box && !box.classList.contains('sw-pool-list')) return true;
   if (target.isContentEditable || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return true;
   return target.tagName === 'INPUT' && (target as HTMLInputElement).type !== 'checkbox';
 }
@@ -124,6 +141,8 @@ export function SupplierWorkspacePage() {
 
   // ── 视图 ──
   const [phrase, setPhraseText] = useAddressKeyword('private');
+  const [viewText, setViewText] = useTabViewState('supplier-workspace.view', 'tree');
+  const view: SupplyView = viewText === 'coverage' ? 'coverage' : 'tree';
   const [companyId, setCompany] = useTabViewState('supplier-workspace.company', '');
   const [taskText, setTaskText] = useTabViewState('supplier-workspace.task', '');
   const [ended, setEnded] = useTabViewState('supplier-workspace.ended', false);
@@ -132,14 +151,20 @@ export function SupplierWorkspacePage() {
   const [closed, setClosed] = useTabViewState<ReadonlySet<string>>('supplier-workspace.closed', () => new Set(), false);
   const [opened, setOpened] = useTabViewState<ReadonlySet<string>>('supplier-workspace.opened', () => new Set(), false);
   const [current, setCurrent] = useTabViewState<string | null>('supplier-workspace.current', null, false);
+  const [cell, setCell] = useTabViewState<string | null>('supplier-workspace.cell', null, false);
+  const [unit, setUnit] = useTabViewState<string | null>('supplier-workspace.unit', null, false);
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const task: SupplyTask | '' = isSupplyTask(taskText) ? taskText : '';
   const dimensions = useMemo(() => treeDimensionsOf(levels), [levels]);
   const company = network && !companyById(network, companyId) ? '' : companyId;
   const filter = useMemo((): TreeFilter => ({ companyId: company, task, phrase, ended }), [company, task, phrase, ended]);
-  const rows = useMemo(() => (network ? treeRowsOf(network, filter, dimensions, closed, opened) : []), [network, filter, dimensions, closed, opened]);
+  const rows = useMemo(() => (network && view === 'tree' ? treeRowsOf(network, filter, dimensions, closed, opened) : []), [network, view, filter, dimensions, closed, opened]);
   const visible = useMemo(() => (network ? visibleAgreements(network, filter) : []), [network, filter]);
   const scale = useMemo(() => lifeScaleOf(visible, now), [visible, now]);
+  const coverage = useMemo(() => (network && view === 'coverage' ? coverageOf(network, filter) : null), [network, view, filter]);
+  const pool = useMemo(() => (network && view === 'coverage' ? supplierPool(network, filter) : []), [network, view, filter]);
+  const cells = coverage ? cellsOf(coverage) : [];
+  const nothing = coverage ? coverageMisses(coverage, pool) : !rows.length;
   const tasks = useMemo(() => (network ? supplyTaskList(network, company) : []), [network, company]);
   const endedCount = network?.agreements.filter((a) => a.ended && (!company || a.companyId === company)).length ?? 0;
   const pendingIds = useMemo(() => new Set(data.drafts.map((d) => d.objectId)), [data.drafts]);
@@ -169,6 +194,8 @@ export function SupplierWorkspacePage() {
   // ── 右栏 ──
   const [compose, setCompose] = useState<Compose | null>(null);
   const [composeDirty, setComposeDirty] = useState(false);
+  /** 刚为哪一格办好了谁的合作。 */
+  const [brought, setBrought] = useState<{ segment: string; supplierId: string } | null>(null);
   const [leaving, setLeaving] = useState<{ title: string; message: string; confirm: string; go: () => void } | null>(null);
   const selection = useMemo(() => {
     const s = selectionOf(selectedText);
@@ -185,7 +212,7 @@ export function SupplierWorkspacePage() {
     if (compose && composeDirty) setLeaving({ title: '放弃这段合作？', message: '填好的内容还没提交，离开后不保留。', confirm: '放弃', go: done });
     else done();
   };
-  const select = (next: TreeSelection | null) => leaveCompose(() => setSelectedText(selectionText(next)));
+  const select = (next: SupplySelection | null) => leaveCompose(() => setSelectedText(selectionText(next)));
 
   /** 去供应商协议页办，办完回这里；那边原来没开着标签的，办完连标签一起关掉。 */
   const openForm = (hash: string, onLeave?: () => void) => {
@@ -204,7 +231,7 @@ export function SupplierWorkspacePage() {
 
   // 每次打开都当一张新表单：同一对双方取消了再拖一次，不该带着上一回的输入。
   const composed = useRef(0);
-  const cooperate = (parties: { supplierId?: string; companyId?: string }) => {
+  const cooperate = (parties: Parties) => {
     if (!network) return;
     const { supplierId } = parties;
     const issue = cooperateIssue(network, parties);
@@ -218,12 +245,12 @@ export function SupplierWorkspacePage() {
     const companyId = parties.companyId ?? (open.find((c) => c.entityId === viewing?.entityId) ?? (supplierId ? open[0] : undefined))?.entityId;
     leaveCompose(() => {
       composed.current += 1;
-      setCompose({ kind: 'cooperate', supplierId, companyId, from: composed.current });
+      setCompose({ kind: 'cooperate', supplierId, companyId, service: parties.service, from: composed.current });
     });
   };
   const withNotBefore = (hash: string, supplierId?: string, companyId?: string) =>
     hashWithQueryValue(hash, SUPPLIER_AGREEMENTS_NOT_BEFORE_PARAM, network && supplierId && companyId ? recentCooperationStart(network, supplierId, companyId, now) : '');
-  const draft = (parties: { supplierId?: string; companyId?: string }) => {
+  const draft = (parties: Parties) => {
     if (!network) return;
     const { supplierId } = parties;
     const issue = draftIssue(network, parties);
@@ -235,7 +262,7 @@ export function SupplierWorkspacePage() {
     // 没有在用合作的那一家在协议表单里选不出这家供应商，不拿它预填。
     const partners = network.companies.filter((c) => (supplierId ? mayDraft(network, supplierId, c) : !c.closed));
     const chosen = partners.find((c) => c.entityId === wanted)?.entityId ?? (supplierId && partners.length === 1 ? partners[0].entityId : undefined);
-    openForm(withNotBefore(supplierAgreementDraftHash({ supplierId, companyId: chosen }), supplierId, chosen));
+    openForm(withNotBefore(supplierAgreementDraftHash({ supplierId, companyId: chosen, service: parties.service }), supplierId, chosen));
   };
   const act = (action: SupplyAction) => {
     if (!network) return;
@@ -243,7 +270,7 @@ export function SupplierWorkspacePage() {
     else if (action.kind === 'draft') draft(action);
     else if (action.kind === 'confirm') {
       const { relationship } = cooperationBetween(network, action.supplierId, action.companyId);
-      if (relationship) leaveCompose(() => setCompose({ kind: 'confirm', relationship }));
+      if (relationship) leaveCompose(() => setCompose({ kind: 'confirm', relationship, service: action.service }));
     } else {
       const a = network.agreements.find((x) => x.key === action.key);
       if (a) openForm(withNotBefore(hashWithQueryValue(agreementStartHash('copy', a.record), SUPPLIER_AGREEMENTS_ENTITY_PARAM, action.companyId), a.supplierId, action.companyId));
@@ -262,16 +289,27 @@ export function SupplierWorkspacePage() {
   };
   const onCooperationSaved = (sent: PartyRelationshipDraft | null) => {
     addToast({ type: 'success', title: '合作关系已登记' });
-    const supplierId = compose?.kind === 'confirm' ? compose.relationship.holderId : (compose?.supplierId ?? sent?.holder);
+    const supplierId = compose?.kind === 'confirm' ? compose.relationship.holderId : (sent?.holder ?? compose?.supplierId);
+    const partner = compose?.kind === 'confirm' ? compose.relationship.counterpartyId : sent?.counterparty;
+    const companyId = network?.companies.find((c) => c.partyId === partner)?.entityId;
     setCompose(null);
     setComposeDirty(false);
-    if (supplierId) setSelectedText('supplier:' + supplierId);
+    if (compose?.service && companyId) {
+      const segment = segmentId(companyId, compose.service);
+      setCell(segment);
+      setSelectedText('segment:' + segment);
+      setBrought(supplierId ? { segment, supplierId } : null);
+    } else if (supplierId) setSelectedText('supplier:' + supplierId);
     data.refresh();
   };
 
-  // ── 树 ──
-  const listScroll = useTabScroll('supplier-workspace.tree', network !== null);
-  const treeRef = useRef<HTMLDivElement>(null);
+  // ── 左栏 ──
+  const treeScroll = useTabScroll('supplier-workspace.tree', network !== null && view === 'tree');
+  const coverageScroll = useTabScroll('supplier-workspace.coverage', network !== null && view === 'coverage');
+  const listScroll = view === 'tree' ? treeScroll : coverageScroll;
+  /** 接方向键的那一块：树，或格子。 */
+  const stageRef = useRef<HTMLDivElement>(null);
+  const poolRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const drag = useSupplyDrag({ network, scrollRef: listScroll.ref, onAction: act, onRefuse: (text) => addToast({ type: 'info', title: '放不到这里', message: text }) });
   const toggle = (row: TreeRow) => {
@@ -305,6 +343,12 @@ export function SupplierWorkspacePage() {
     const next = rowSelection(row);
     if (next) select(next);
   };
+  /** 点的是主体或名单里的供应商时，格子上的光标撤掉：接着按 N、C 说的是右栏里打开的那一样，不是先前那一格。 */
+  const pickInCoverage = (next: SupplySelection, at?: string) => {
+    setCell(at ?? null);
+    if (next.kind === 'supplier') setUnit(next.id);
+    select(next);
+  };
   const check = (key: string) =>
     setChecked((previous) => {
       const next = new Set(previous);
@@ -317,18 +361,22 @@ export function SupplierWorkspacePage() {
   // ── 菜单 ──
   const [menu, setMenu] = useState<SupplyMenuState | null>(null);
   const [helping, setHelping] = useState(false);
-  const openMenu = (row: TreeRow, x: number, y: number) => {
-    if (!network) return;
-    setCurrent(row.key);
-    const entries = menuEntries(row, network);
+  /** companyId 是从哪家主体名下点的，供应商的几件事先按它填。 */
+  const openMenu = (target: SupplySelection | null, companyId: string, x: number, y: number) => {
+    if (!network || !target) return;
+    const entries = menuEntries(target, companyId, network);
     if (entries.length) setMenu({ x, y, label: '可以做的事', entries });
   };
-  const menuEntries = (row: TreeRow, net: SupplyNetwork): SupplyMenuEntry[] => {
+  const newSupplier = () => {
+    window.location.hash = registerViewHash('#/business-parties', 'business-party');
+  };
+  const menuEntries = ({ kind, id }: SupplySelection, companyId: string, net: SupplyNetwork): SupplyMenuEntry[] => {
     const goto = (hash: string) => () => {
       window.location.hash = hash;
     };
-    if (row.kind === 'agreement') {
-      const a = row.agreement;
+    if (kind === 'agreement') {
+      const a = net.agreements.find((x) => x.key === id);
+      if (!a) return [];
       const { objectId } = a.record;
       const rest: SupplyMenuEntry[] = [
         { icon: Copy, label: '复制协议编号', run: () => copy('协议编号', objectId) },
@@ -351,92 +399,149 @@ export function SupplierWorkspacePage() {
         ...rest,
       ];
     }
-    if (row.kind === 'plan') {
-      const planId = row.plan.split('@')[0];
+    if (kind === 'plan') {
+      const planId = id.split('@')[0];
       return [
         { icon: Copy, label: '复制价格表编号', run: () => copy('价格表编号', planId) },
         { icon: SquareArrowOutUpRight, label: '打开价格表', run: goto(quotedPriceCardHash(planId, true)) },
       ];
     }
-    if (row.kind !== 'group' || !row.id) return [];
-    if (row.dimension === 'supplier') {
-      const open = net.companies.filter((c) => mayCooperate(net, row.id, c));
-      const waiting = row.companyId && cooperationBetween(net, row.id, row.companyId).state === 'CANDIDATE';
+    if (kind === 'segment') {
+      const { companyId: buyer, service } = segmentPlace(id);
+      if (!mayWrite || !companyById(net, buyer)) return [];
+      const place = { companyId: buyer, service: service || undefined };
+      return [
+        { icon: FilePlus2, label: service ? `起草${serviceName(service)}协议` : '起草协议', hint: 'N', issue: draftIssue(net, place) || undefined, run: () => draft(place) },
+        { icon: Handshake, label: '建立合作关系', hint: 'C', issue: cooperateIssue(net, place) || undefined, run: () => cooperate(place) },
+      ];
+    }
+    if (kind === 'supplier') {
+      const open = net.companies.filter((c) => mayCooperate(net, id, c));
+      const waiting = companyId && cooperationBetween(net, id, companyId).state === 'CANDIDATE';
       return [
         ...(mayWrite
           ? [
-              ...(waiting ? [{ icon: Handshake, label: '确认合作关系', run: () => act({ kind: 'confirm', supplierId: row.id, companyId: row.companyId }) }] : []),
-              { icon: FilePlus2, label: '起草协议', hint: 'N', issue: draftIssue(net, { supplierId: row.id }) || undefined, run: () => draft({ supplierId: row.id, companyId: row.companyId || undefined }) },
-              ...(open.length ? open.slice(0, 5).map((c, i) => ({ icon: Handshake, label: `与 ${c.short} 建立合作`, hint: i ? undefined : 'C', run: () => cooperate({ supplierId: row.id, companyId: c.entityId }) })) : []),
+              ...(waiting ? [{ icon: Handshake, label: '确认合作关系', run: () => act({ kind: 'confirm', supplierId: id, companyId }) }] : []),
+              { icon: FilePlus2, label: '起草协议', hint: 'N', issue: draftIssue(net, { supplierId: id }) || undefined, run: () => draft({ supplierId: id, companyId: companyId || undefined }) },
+              ...open.slice(0, 5).map((c, i) => ({ icon: Handshake, label: `与 ${c.short} 建立合作`, hint: i ? undefined : 'C', run: () => cooperate({ supplierId: id, companyId: c.entityId }) })),
               'separator' as const,
             ]
           : []),
-        { icon: Copy, label: '复制单位编号', run: () => copy('单位编号', row.id) },
-        { icon: SquareArrowOutUpRight, label: '打开单位资料', run: goto(businessPartyObjectHash(row.id)) },
+        { icon: Copy, label: '复制单位编号', run: () => copy('单位编号', id) },
+        { icon: SquareArrowOutUpRight, label: '打开单位资料', run: goto(businessPartyObjectHash(id)) },
       ];
     }
-    if (row.dimension !== 'company') return [];
     return [
       ...(mayWrite
         ? [
-            { icon: FilePlus2, label: '起草协议', hint: 'N', issue: draftIssue(net, { companyId: row.id }) || undefined, run: () => draft({ companyId: row.id }) },
-            { icon: Handshake, label: '建立合作关系', hint: 'C', issue: cooperateIssue(net, { companyId: row.id }) || undefined, run: () => cooperate({ companyId: row.id }) },
+            { icon: FilePlus2, label: '起草协议', hint: 'N', issue: draftIssue(net, { companyId: id }) || undefined, run: () => draft({ companyId: id }) },
+            { icon: Handshake, label: '建立合作关系', hint: 'C', issue: cooperateIssue(net, { companyId: id }) || undefined, run: () => cooperate({ companyId: id }) },
             'separator' as const,
           ]
         : []),
-      { icon: Copy, label: '复制主体编号', run: () => copy('主体编号', row.id) },
-      { icon: SquareArrowOutUpRight, label: '打开主体资料', run: goto(legalEntityHash(row.id)) },
+      { icon: Copy, label: '复制主体编号', run: () => copy('主体编号', id) },
+      { icon: SquareArrowOutUpRight, label: '打开主体资料', run: goto(legalEntityHash(id)) },
     ];
   };
   const newEntries: SupplyMenuEntry[] = [
     { icon: FilePlus2, label: '起草供应商协议', hint: 'N', run: () => draft({}) },
     { icon: Handshake, label: '建立合作关系', hint: 'C', run: () => cooperate({}) },
-    {
-      icon: UserPlus,
-      label: '新增供应商',
-      run: () => {
-        window.location.hash = registerViewHash('#/business-parties', 'business-party');
-      },
-    },
+    { icon: UserPlus, label: '新增供应商', run: newSupplier },
   ];
 
   // ── 键盘 ──
-  // 单字母键对的是光标所在的那一行；没有光标时按右栏里打开的那一样。
-  const subject = () => {
+  /** 名单里的光标；被筛掉了的不算，不然键会办到一家看不见的供应商头上。 */
+  const held = pool.some((u) => u.supplierId === unit) ? unit : null;
+  // 单字母键对的是光标所在的那一行或那一格；没有光标时按右栏里打开的那一样。
+  const subject = (): { selection: SupplySelection | null; companyId: string } => {
+    if (view === 'coverage') {
+      if (held && poolRef.current?.contains(document.activeElement)) return { selection: { kind: 'supplier', id: held }, companyId: company };
+      return cells.some((c) => c.id === cell) ? { selection: { kind: 'segment', id: cell! }, companyId: '' } : { selection, companyId: '' };
+    }
     const row = rows.find((r) => r.key === current);
     return row ? { selection: rowSelection(row), companyId: row.companyId } : { selection, companyId: '' };
+  };
+  /** R 续签谁：勾选的几份；没勾就是光标那一份。格子里不止一份时要先点开其中一份，不替人猜。 */
+  const renewalTargets = (): SupplyAgreement[] => {
+    if (view === 'tree' && chosen.length) return chosen;
+    const at = subject().selection;
+    if (at?.kind !== 'segment') return network?.agreements.filter((a) => at?.kind === 'agreement' && a.key === at.id) ?? [];
+    const here = cells.find((c) => c.id === at.id)?.agreements ?? [];
+    return here.length === 1 ? here : here.filter((a) => selection?.kind === 'agreement' && a.key === selection.id);
+  };
+  const changeView = (next: SupplyView) => {
+    setMenu(null);
+    setViewText(next);
   };
   const onKey = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || menu || helping || leaving) return;
     if (keysTaken(event.target)) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
     const onControl = !!target?.closest('button,a,input');
-    const inTree = !!target && (target === document.body || !!treeRef.current?.contains(target));
+    const onStage = !!target && (target === document.body || !!stageRef.current?.contains(target));
+    const inPool = !!target && !!poolRef.current?.contains(target);
     const done = (run: () => void) => {
       event.preventDefault();
       run();
     };
     if (event.key === '/') return done(() => searchRef.current?.focus());
     if (event.key === '?') return done(() => setHelping(true));
+    if (event.key === '1' || event.key === '2') return done(() => changeView(event.key === '1' ? 'tree' : 'coverage'));
     if (event.key === 'Escape') {
-      if (compose) return done(() => leaveCompose(() => treeRef.current?.focus({ preventScroll: true })));
+      if (compose) return done(() => leaveCompose(() => stageRef.current?.focus({ preventScroll: true })));
       if (selection)
         return done(() => {
           setSelectedText(null);
-          treeRef.current?.focus({ preventScroll: true });
+          stageRef.current?.focus({ preventScroll: true });
         });
-      if (checked.size) return done(() => setChecked(new Set()));
+      if (view === 'tree' && checked.size) return done(() => setChecked(new Set()));
       return;
     }
     const letter = event.key.toLowerCase();
     if (mayWrite && !event.repeat && ['r', 'n', 'c'].includes(letter)) {
-      const s = subject();
-      const parties = s.selection?.kind === 'supplier' ? { supplierId: s.selection.id, companyId: s.companyId || undefined } : s.selection?.kind === 'company' ? { companyId: s.selection.id } : {};
+      if (letter === 'r') return done(() => renew(renewalTargets()));
+      const { selection: at, companyId } = subject();
+      const place = at?.kind === 'segment' ? segmentPlace(at.id) : null;
+      const parties: Parties = place
+        ? { companyId: place.companyId, service: place.service || undefined }
+        : at?.kind === 'supplier'
+          ? { supplierId: at.id, companyId: companyId || undefined }
+          : at?.kind === 'company'
+            ? { companyId: at.id }
+            : {};
       if (letter === 'n') return done(() => draft(parties));
-      if (letter === 'c') return done(() => cooperate('supplierId' in parties ? { supplierId: parties.supplierId } : parties));
-      return done(() => renew(chosen.length ? chosen : (network?.agreements.filter((a) => s.selection?.kind === 'agreement' && a.key === s.selection.id) ?? [])));
+      return done(() => cooperate(parties.supplierId ? { supplierId: parties.supplierId } : parties));
     }
-    if (!inTree || (onControl && (event.key === ' ' || event.key === 'Enter'))) return;
+    if ((!onStage && !inPool) || (onControl && (event.key === ' ' || event.key === 'Enter'))) return;
+    const page = Math.max(1, Math.floor((listScroll.ref.current?.clientHeight ?? 440) / 44) - 2);
+    /** 右栏开着时跟着光标换，一路看下去不必每次再按回车；正填着表单时不动它。 */
+    const follow = (next: SupplySelection | null | undefined) => {
+      if (selection && !compose && next) setSelectedText(selectionText(next));
+    };
+    if (view === 'coverage') {
+      if (event.key === 'Enter' || event.key === ' ') {
+        if (inPool) return done(() => held && pickInCoverage({ kind: 'supplier', id: held }));
+        return done(() => cells.some((c) => c.id === cell && !c.idle) && select({ kind: 'segment', id: cell! }));
+      }
+      if (inPool) {
+        const next = poolStep(pool, held, event.key, page);
+        if (next)
+          done(() => {
+            setUnit(next);
+            if (selection && !compose) setCell(null);
+            follow({ kind: 'supplier', id: next });
+          });
+        return;
+      }
+      const next = coverage && coverageStep(coverage, cell, event.key);
+      if (next)
+        done(() => {
+          setCell(next);
+          stageRef.current?.focus({ preventScroll: true });
+          if (!cells.some((c) => c.id === next && c.idle)) follow({ kind: 'segment', id: next });
+        });
+      return;
+    }
     if (event.shiftKey && event.key === 'ArrowRight') return done(unfoldAll);
     if (event.shiftKey && event.key === 'ArrowLeft') return done(foldAll);
     const row = rows.find((r) => r.key === current);
@@ -449,17 +554,14 @@ export function SupplierWorkspacePage() {
       else if (row) event.preventDefault();
       return;
     }
-    const page = Math.max(1, Math.floor((listScroll.ref.current?.clientHeight ?? 440) / 44) - 2);
     const step = treeStep(rows, current, event.key, page);
     if (!step) return;
     done(() => {
       if ('toggle' in step) return toggle(step.toggle);
       setCurrent(step.focus);
-      treeRef.current?.focus({ preventScroll: true });
-      // 右栏开着时跟着光标换，一路往下看不必每行再按一次回车；正填着表单时不动它。
+      stageRef.current?.focus({ preventScroll: true });
       const next = rows.find((r) => r.key === step.focus);
-      const shown = next && rowSelection(next);
-      if (selection && !compose && shown) setSelectedText(selectionText(shown));
+      follow(next && rowSelection(next));
     });
   };
   const openRowTask = (row: TreeRow) => {
@@ -512,7 +614,15 @@ export function SupplierWorkspacePage() {
   });
   const tabs = network && network.companies.length > 1 && network.companies.length <= maxCompanyTabs ? network.companies : [];
   const ghost = drag.view;
-  const verdict = ghost?.over ? drag.verdicts.get(ghost.over) : undefined;
+  const verdict = drag.verdictAt(ghost?.over ?? null);
+  /** 还没压到能判的地方时，说往哪放。 */
+  const ghostHint =
+    view === 'tree' ? (ghost?.over ? '原来就在这一家' : '放到另一家签约主体上') : ghost?.over ? '原来就在这一格' : ghost?.source.kind === 'agreement' ? '放到同一行的另一家主体' : '放进一家主体的格子';
+  /** 页头的主体签也是落点，不分环节，只认主体。 */
+  const tabDrop = (entityId: string) => {
+    const at = drag.verdictAt({ companyId: entityId });
+    return at ? at.tone + (ghost?.over?.companyId === entityId && ghost.over.service === undefined ? ' over' : '') : undefined;
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-idpxyz-bg">
@@ -531,7 +641,7 @@ export function SupplierWorkspacePage() {
                 title={c.name}
                 aria-pressed={company === c.entityId}
                 data-company={c.entityId}
-                data-drop={ghost ? (drag.verdicts.get(c.entityId) ? drag.verdicts.get(c.entityId)!.tone + (ghost.over === c.entityId ? ' over' : '') : undefined) : undefined}
+                data-drop={tabDrop(c.entityId)}
                 onClick={() => setCompany(c.entityId)}
               >
                 {c.short}
@@ -548,6 +658,14 @@ export function SupplierWorkspacePage() {
             ))}
           </select>
         ) : null}
+        <div role="group" aria-label="视图" className="flex gap-0.5 rounded-md border border-idpxyz-border p-0.5 type-body">
+          {views.map(({ id, label, icon: Icon, title }) => (
+            <button key={id} type="button" className="sw-view" aria-pressed={view === id} title={title} onClick={() => changeView(id)}>
+              <Icon aria-hidden className="h-3.5 w-3.5" />
+              {label}
+            </button>
+          ))}
+        </div>
         <label className="flex h-8 min-w-[12rem] max-w-sm flex-1 items-center gap-2 rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 type-body focus-within:border-idpxyz-accent">
           <Search aria-hidden className="h-3.5 w-3.5 shrink-0 text-idpxyz-breadcrumb" />
           <input
@@ -561,11 +679,14 @@ export function SupplierWorkspacePage() {
               if (e.key === 'Escape') {
                 e.preventDefault();
                 if (phrase) setPhrase('');
-                else treeRef.current?.focus();
-              } else if (e.key === 'ArrowDown' && rows.length) {
+                else stageRef.current?.focus();
+              } else if (e.key === 'ArrowDown' && !nothing) {
                 e.preventDefault();
-                setCurrent(rows[0].key);
-                treeRef.current?.focus();
+                const hit = coverage && firstFound(coverage);
+                if (hit) setCell(hit);
+                else if (coverage) setUnit(pool[0].supplierId);
+                else setCurrent(rows[0].key);
+                (coverage && !hit ? poolRef : stageRef).current?.focus();
               }
             }}
           />
@@ -633,49 +754,69 @@ export function SupplierWorkspacePage() {
         <div className="relative flex min-w-0 flex-col" style={{ width: sideOpen && !overlay ? ratio + '%' : '100%' }}>
           {network ? (
             <>
-              <TreeLevels dimensions={dimensions} onChange={changeLevels}>
-                <span className="ml-auto flex items-center gap-1">
-                  {endedCount ? (
-                    <label className="mr-2 inline-flex items-center gap-1.5 text-idpxyz-breadcrumb">
-                      <input type="checkbox" className="h-3.5 w-3.5" checked={ended} onChange={(e) => setEnded(e.target.checked)} />
-                      显示已结束的 {endedCount} 份
-                    </label>
-                  ) : null}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="type-body text-idpxyz-breadcrumb"
-                    title={unfolded ? '只留最外面一层（Shift + ←）' : '每一层都展开，直到价格表（Shift + →）'}
-                    disabled={!rows.length}
-                    onClick={unfolded ? foldAll : unfoldAll}
-                  >
-                    {unfolded ? <ChevronsDownUp aria-hidden className="h-3.5 w-3.5" /> : <ChevronsUpDown aria-hidden className="h-3.5 w-3.5" />}
-                    {unfolded ? '全部收起' : '全部展开'}
-                  </Button>
-                </span>
-              </TreeLevels>
-              {rows.length ? (
-                <SupplierTree
-                  {...{ network, rows, dimensions, scale, now, current, reveal, checked, mayWrite, drag, treeRef }}
-                  selected={compose ? null : selectionText(selection)}
-                  scroll={listScroll}
-                  renewalIssueOf={issueOf}
-                  onPick={pick}
-                  onToggle={toggle}
-                  onCheck={check}
-                  onMenu={openMenu}
-                  onRenew={(a) => renew([a])}
-                  onAction={act}
-                  onCooperate={(id) => cooperate({ companyId: id })}
-                />
-              ) : (
+              {coverage ? null : (
+                <TreeLevels dimensions={dimensions} onChange={changeLevels}>
+                  <span className="ml-auto flex items-center gap-1">
+                    {endedCount ? (
+                      <label className="mr-2 inline-flex items-center gap-1.5 text-idpxyz-breadcrumb">
+                        <input type="checkbox" className="h-3.5 w-3.5" checked={ended} onChange={(e) => setEnded(e.target.checked)} />
+                        显示已结束的 {endedCount} 份
+                      </label>
+                    ) : null}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="type-body text-idpxyz-breadcrumb"
+                      title={unfolded ? '只留最外面一层（Shift + ←）' : '每一层都展开，直到价格表（Shift + →）'}
+                      disabled={!rows.length}
+                      onClick={unfolded ? foldAll : unfoldAll}
+                    >
+                      {unfolded ? <ChevronsDownUp aria-hidden className="h-3.5 w-3.5" /> : <ChevronsUpDown aria-hidden className="h-3.5 w-3.5" />}
+                      {unfolded ? '全部收起' : '全部展开'}
+                    </Button>
+                  </span>
+                </TreeLevels>
+              )}
+              {nothing ? (
                 <NoResults
                   message={phrase || task || company ? '没有符合条件的供应商或协议' : network.companies.some((c) => !c.closed) ? '还没有供应商。先建立合作关系，再起草协议' : '还没有在用的公司主体。先登记自己的公司，再为它找供应商'}
                   search={phrase ? { value: phrase, onChange: setPhrase } : undefined}
                   onClear={phrase || task || company ? clearFilters : undefined}
                 />
+              ) : coverage ? (
+                <SupplierCoverage
+                  {...{ network, coverage, pool, mayWrite, cell, unit, drag, poolRef }}
+                  filtered={!!phrase || !!task}
+                  gridRef={stageRef}
+                  selection={compose ? null : selection}
+                  scroll={coverageScroll}
+                  onSelect={pickInCoverage}
+                  onMenu={(target, x, y, at) => {
+                    if (at !== undefined) setCell(at);
+                    openMenu(target, target.kind === 'supplier' ? company : '', x, y);
+                  }}
+                  onNewSupplier={newSupplier}
+                />
+              ) : (
+                <SupplierTree
+                  {...{ network, rows, dimensions, scale, now, current, reveal, checked, mayWrite, drag }}
+                  treeRef={stageRef}
+                  selected={compose ? null : selectionText(selection)}
+                  scroll={treeScroll}
+                  renewalIssueOf={issueOf}
+                  onPick={pick}
+                  onToggle={toggle}
+                  onCheck={check}
+                  onMenu={(row, x, y) => {
+                    setCurrent(row.key);
+                    openMenu(rowSelection(row), row.companyId, x, y);
+                  }}
+                  onRenew={(a) => renew([a])}
+                  onAction={act}
+                  onCooperate={(id) => cooperate({ companyId: id })}
+                />
               )}
-              {chosen.length ? (
+              {chosen.length && view === 'tree' ? (
                 <div role="toolbar" aria-label="已选协议" className="absolute bottom-4 left-1/2 z-10 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-idpxyz-accent bg-idpxyz-bg py-1.5 pl-4 pr-2 type-body shadow-xl">
                   <span className="whitespace-nowrap font-medium text-idpxyz-textBright">已选 {chosen.length} 份</span>
                   <Button size="sm" variant="default" className={primaryActionClass} disabled={!renewable} title={renewable ? '按到期先后逐份续签' : issueOf(chosen[0])} onClick={() => renew(chosen)}>
@@ -720,6 +861,8 @@ export function SupplierWorkspacePage() {
                   onAction={act}
                   onCooperate={cooperate}
                   onDraft={draft}
+                  onNewSupplier={newSupplier}
+                  brought={brought?.segment === selection?.id ? brought?.supplierId : undefined}
                   onStart={start}
                   onOpenAgreement={openObject}
                 />
@@ -734,14 +877,14 @@ export function SupplierWorkspacePage() {
         ? createPortal(
             <div ref={drag.ghostRef} className="sw-ghost" data-tone={verdict?.tone} role="status">
               <div className="truncate type-value font-medium text-idpxyz-textBright">{ghost.label}</div>
-              <div className="type-body text-idpxyz-breadcrumb">{verdict?.text ?? (ghost.over ? '原来就在这一家' : '放到另一家签约主体上')}</div>
+              <div className="type-body text-idpxyz-breadcrumb">{verdict?.text ?? ghostHint}</div>
             </div>,
             document.body,
           )
         : null}
       <Dialog open={helping} onOpenChange={setHelping}>
         <DialogContent size="lg" className="max-h-[85vh] overflow-y-auto p-6" aria-label="快捷键和拖动">
-          <Help mayWrite={mayWrite} />
+          <SupplierWorkspaceHelp view={view} mayWrite={mayWrite} />
         </DialogContent>
       </Dialog>
       <ConfirmDialog
@@ -793,7 +936,7 @@ function ComposeSide({
   const supplierShort = compose.kind === 'cooperate' && compose.supplierId ? unitName(network, compose.supplierId) : '';
   const companyShort = compose.kind === 'cooperate' && compose.companyId ? (companyById(network, compose.companyId)?.short ?? '') : '';
   // 没选往来单位之前表单不显示合作公司，这里先把已知的那一方说出来，免得人以为没带上。
-  const intro = supplierShort && companyShort ? `${supplierShort} 与 ${companyShort}` : companyShort ? `给 ${companyShort} 找一家供应商，先选往来单位` : supplierShort ? `给 ${supplierShort} 选合作的签约主体` : '登记后就可以为这家供应商起草协议';
+  const intro = supplierShort && companyShort ? `${supplierShort} 与 ${companyShort}` + (compose.service ? `，登记后接着起草${serviceName(compose.service)}协议` : '') : companyShort ? `给 ${companyShort} 找一家供应商，先选往来单位` : supplierShort ? `给 ${supplierShort} 选合作的签约主体` : '登记后就可以为这家供应商起草协议';
   const toward = confirming ? network.companies.find((c) => c.partyId === confirming.counterpartyId)?.short : undefined;
   return (
     <>
@@ -822,61 +965,5 @@ function ComposeSide({
         />
       </div>
     </>
-  );
-}
-
-function Help({ mayWrite }: { mayWrite: boolean }) {
-  const table = (title: string, lines: [string, string][]) => (
-    <section>
-      <h3 className="mb-1 type-section font-semibold text-idpxyz-textBright">{title}</h3>
-      <dl className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
-        {lines.map(([what, key]) => (
-          <div key={what} className="flex items-center justify-between gap-3 border-b border-idpxyz-border py-1.5 type-body">
-            <dt className="text-idpxyz-text">{what}</dt>
-            <dd>
-              <Key>{key}</Key>
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  );
-  return (
-    <div className="space-y-5">
-      <h2 className="flex items-center gap-2 type-title font-semibold text-idpxyz-textBright">
-        <FileText aria-hidden className="h-4 w-4 text-idpxyz-accent" />
-        快捷键和拖动
-      </h2>
-      {table('在层级里', [
-        ['上下移动', '↑ ↓'],
-        ['展开、收起', '→ ←'],
-        ['打开详情', 'Enter'],
-        ['全部展开', 'Shift + →'],
-        ['全部收起', 'Shift + ←'],
-        ['筛选', '/'],
-        ['关闭右栏，取消拖动', 'Esc'],
-        ...(mayWrite ? ([['勾选协议', '空格']] as [string, string][]) : []),
-      ])}
-      {mayWrite
-        ? table('对光标所在的一行', [
-            ['续签协议', 'R'],
-            ['起草协议', 'N'],
-            ['建立合作', 'C'],
-            ['更多操作', '右键'],
-          ])
-        : null}
-      {mayWrite ? (
-        <section>
-          <h3 className="mb-1 type-section font-semibold text-idpxyz-textBright">拖动</h3>
-          <ul className="space-y-1.5 type-body text-idpxyz-text">
-            <li>供应商放到另一家签约主体：还没合作的建立合作，已经合作的起草协议</li>
-            <li>协议放到另一家签约主体：照它的条款起草一份</li>
-            <li>签约主体放到另一家签约主体：建立内部合作</li>
-            <li>层级标签左右拖：换分组次序</li>
-          </ul>
-          <p className="mt-2 type-body text-idpxyz-breadcrumb">松手只打开填好双方的表单，提交前不会改动任何资料。</p>
-        </section>
-      ) : null}
-    </div>
   );
 }

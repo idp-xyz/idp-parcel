@@ -1,6 +1,6 @@
-import { Building2, KeyRound, Route, ShieldCheck, Store, Truck, Users, type LucideIcon } from 'lucide-react';
+import { Boxes, Building2, KeyRound, Mailbox, MapPin, PackagePlus, Plane, Route, ShieldCheck, Ship, Split, Stamp, Store, TrainFront, Truck, Users, Warehouse, type LucideIcon } from 'lucide-react';
 import type { PartyTileKind } from './business-parties-workbench';
-import { labelOf, partyRoleLabels, partyServiceCategoryLabels, type PartyRoleCode } from './presentation';
+import { labelOf, partyRoleLabels, partyServiceCategoryLabels, type PartyRoleCode, type PartyServiceCategoryCode } from './presentation';
 
 // 往来单位按类型取的图标与颜色（票 business-party-redesign/02）：行首的图标块、类型标签上的色点都从这里取，一种类型只有一套。
 // 此前每一行都是同一个记号，占着位置却不帮人认行；现在客户、供应商、代理与我方公司一眼分得出。颜色不是唯一的载体——
@@ -36,6 +36,26 @@ export function PartyTile({ kind, large = false, small = false }: { kind: PartyT
 /** 角色码对应哪一种图标块；词表里没有的码（服务端新增的一格）按「都不是」画。 */
 export function partyRoleTileKind(role: string): PartyTileKind {
   return role in partyRoleLabels ? (role as PartyRoleCode) : 'NONE';
+}
+
+const serviceIcons: Record<string, LucideIcon> = {
+  PICKUP_DRAYAGE: PackagePlus,
+  WAREHOUSING: Warehouse,
+  CUSTOMS_BROKERAGE: Stamp,
+  AIR_LINEHAUL: Plane,
+  OCEAN_LINEHAUL: Ship,
+  ROAD_LINEHAUL: Truck,
+  RAIL_LINEHAUL: TrainFront,
+  LAST_MILE: MapPin,
+  EXPRESS_POSTAL: Mailbox,
+  CHANNEL_PROVIDER: Split,
+  END_TO_END: Route,
+  INSURANCE: ShieldCheck,
+} satisfies Partial<Record<PartyServiceCategoryCode, LucideIcon>>;
+/** 服务类型的图标；没写明的、归在「其他」的和词表外的都用同一枚。 */
+export function PartyServiceIcon({ code, className }: { code: string; className?: string }) {
+  const Icon = serviceIcons[code] ?? Boxes;
+  return <Icon aria-hidden className={className} />;
 }
 
 /** 一枚服务类型标签：只有词，不带色点——色点是角色的，服务类型与角色并排时一眼分得开。词表里没有的码原样显。 */

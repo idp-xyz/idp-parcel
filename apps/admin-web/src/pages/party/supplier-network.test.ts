@@ -16,6 +16,7 @@ import {
   supplyTaskList,
   type SupplyRegisters,
 } from './supplier-network';
+import { coverageMisses, coverageOf, coverageStep, firstFound, legServices, poolStep, segmentId, segmentOf, segmentPlace, segmentStanding, supplierPool, wholeServices, type CoverageFilter } from './supplier-coverage';
 import {
   anyRowOpen,
   foldableKeys,
@@ -302,4 +303,213 @@ test('只剩已结束协议的分组说都已结束，不算进准备情况', ()
   const group = rows.find((r) => r.kind === 'group' && r.id === 'S1');
   ok(group?.kind === 'group');
   deepEqual([group.summary.agreements, group.summary.ended, group.summary.ready, group.summary.earliestEnd], [1, 1, 0, undefined]);
+});
+
+// ── 服务覆盖 ────────────────────────────────────────────────
+
+const buys = (...services: string[]): Partial<SupplierAgreementRecord> => ({ profile: { name: services.join('+') + ' 协议', services, reminderDays: 30 } });
+const wide: CoverageFilter = { companyId: '', task: '', phrase: '' };
+/** 每一格写成「列出来的协议|筛掉几份|可承接的几家」，三样都没有的不写。 */
+const grid = (network: ReturnType<typeof supplyNetworkOf>, filter: CoverageFilter = wide) =>
+  Object.fromEntries(
+    coverageOf(network, filter)
+      .groups.flatMap((g) => g.rows.flatMap((r) => r.cells))
+      .map((c) => [c.id, [c.agreements.map((a) => a.key).join(','), c.hidden || '', c.able.join(',')].join('|')])
+      .filter(([, text]) => text !== '||'),
+  );
+
+test('服务覆盖：一份协议买几项就在几行都列，结束了的不列，没签约的写谁可承接', () => {
+  const base = registers({ agreements: [agreement('SYN-A1', 'S1', 'C1', buys('AIR_LINEHAUL', 'LAST_MILE')), agreement('SYN-A0', 'S1', 'C1', { ...buys('RAIL_LINEHAUL'), events: [{ action: 'TERMINATED', at: '2026-01-01T00:00:00Z', actor: 'SYN' }] } as Partial<SupplierAgreementRecord>)] });
+  const coverage = coverageOf(supplyNetworkOf(base, now), wide);
+  deepEqual(coverage.groups.map((g) => g.key), ['legs', 'wholes']);
+  deepEqual(coverage.groups.map((g) => g.rows.map((r) => r.service)), [legServices, wholeServices]);
+  deepEqual(coverage.columns.map((c) => [c.companyId, c.agreements]), [['C1', 1], ['C2', 0]]);
+  deepEqual(coverage.groups[0].rows.filter((r) => r.covered).map((r) => r.service), ['AIR_LINEHAUL', 'LAST_MILE']);
+  // S1 资料上没登记服务，可它正给 C1 做着，C2 缺人时一样想得到它；S2 登记了仓储。
+  deepEqual(grid(supplyNetworkOf(base, now)), {
+    'C1/WAREHOUSING': '||S2',
+    'C2/WAREHOUSING': '||S2',
+    'C1/AIR_LINEHAUL': 'SYN-A1@v1||',
+    'C2/AIR_LINEHAUL': '||S1',
+    'C1/LAST_MILE': 'SYN-A1@v1||',
+    'C2/LAST_MILE': '||S1',
+  });
+});
+
+test('服务覆盖：筛掉的不算没签约；没写服务、主体在册上找不到的协议也有地方列', () => {
+  const network = supplyNetworkOf(registers({ agreements: [agreement('SYN-A1', 'S1', 'C1'), agreement('SYN-A2', 'S2', 'C1', { ...buys('INSURANCE'), effectiveEndsAt: '2026-03-20T00:00:00Z' }), agreement('SYN-A3', 'S1', 'C9', { profile: undefined })] }), now);
+  deepEqual(grid(network, { ...wide, task: 'due' }), {
+    'C1/AIR_LINEHAUL': '|1|',
+    'C2/AIR_LINEHAUL': '||S1',
+    'C1/WAREHOUSING': '||S2',
+    'C2/WAREHOUSING': '||S2',
+    'C1/INSURANCE': 'SYN-A2@v1||',
+    'C2/INSURANCE': '||S2',
+    'C9/': '|1|',
+  });
+  const coverage = coverageOf(network, wide);
+  deepEqual(coverage.columns.map((c) => [c.companyId, !!c.company, c.due]), [['C1', true, 1], ['C2', true, 0], ['C9', false, 0]]);
+  deepEqual(coverage.groups[2].rows.map((r) => r.service), ['INSURANCE', '']);
+  deepEqual(coverageOf(network, { ...wide, companyId: 'C2' }).columns.map((c) => c.companyId), ['C2']);
+  // 列头说得出筛掉了几份，不把筛空了说成没有协议。
+  deepEqual(coverageOf(network, { ...wide, task: 'due' }).columns.map((c) => [c.agreements, c.hidden]), [[1, 1], [0, 0], [0, 1]]);
+});
+
+test('服务覆盖：正筛着时只有相干的格子留在眼前，按供应商、服务、主体找都认', () => {
+  const network = supplyNetworkOf(registers({ agreements: [agreement('SYN-A1', 'S1', 'C1')] }), now);
+  const front = (filter: Partial<CoverageFilter>) =>
+    coverageOf(network, { ...wide, ...filter })
+      .groups.flatMap((g) => g.rows.flatMap((r) => r.cells))
+      .filter((c) => !c.aside)
+      .map((c) => c.id);
+  equal(front({}).length, 22);
+  deepEqual(front({ phrase: 'S1 ' }), ['C1/AIR_LINEHAUL', 'C2/AIR_LINEHAUL']);
+  deepEqual(front({ phrase: '仓储' }), ['C1/WAREHOUSING', 'C2/WAREHOUSING']);
+  equal(front({ phrase: 'P2 合成' }).every((id) => id.startsWith('C2/')), true);
+  deepEqual(front({ task: 'due' }), []);
+});
+
+test('找主体、找服务时没签约的格子也算找到；↓ 先落到有协议的，再是相干的，只在名单里找到就不落格子', () => {
+  const base = registers();
+  base.directory.parties.push(party('S5'));
+  base.directory.relations.push(relation('S5', 'P1'));
+  const network = supplyNetworkOf(base, now);
+  const look = (more: Partial<CoverageFilter>) => {
+    const filter = { ...wide, ...more };
+    const coverage = coverageOf(network, filter);
+    return [coverageMisses(coverage, supplierPool(network, filter)), firstFound(coverage)];
+  };
+  deepEqual(look({}), [false, 'C1/AIR_LINEHAUL']);
+  deepEqual(look({ phrase: 'P2 合成' }), [false, 'C2/PICKUP_DRAYAGE']);
+  // 铁路没有哪家供应商登记过，照样要看得到那一行没签约。
+  deepEqual(look({ phrase: '铁路' }), [false, 'C1/RAIL_LINEHAUL']);
+  deepEqual(look({ phrase: '仓储' }), [false, 'C1/WAREHOUSING']);
+  deepEqual(look({ phrase: 'S5' }), [false, null]);
+  deepEqual(look({ phrase: '查无此名' }), [true, null]);
+  deepEqual(look({ task: 'due' }), [true, null]);
+});
+
+test('没签约的一格先写离能签最近的那家：合作中的在前，别家正用着的又在前', () => {
+  const base = registers({ agreements: [agreement('SYN-A1', 'S4', 'C2', buys('WAREHOUSING'))] });
+  base.directory.parties.push(party('S3', { serviceCategories: ['WAREHOUSING'] }), party('S4'), party('S5', { serviceCategories: ['WAREHOUSING'] }));
+  base.directory.relations.push(relation('S4', 'P2'), relation('S5', 'P2'));
+  const network = supplyNetworkOf(base, now);
+  const able = (companyId: string) => coverageOf(network, wide).groups[0].rows[1].cells.find((c) => c.companyId === companyId)?.able;
+  deepEqual(able('C1'), ['S2', 'S3', 'S4', 'S5']);
+  deepEqual(segmentOf(network, 'C1', 'WAREHOUSING').candidates.map((c) => c.supplierId), able('C1'));
+});
+
+test('服务覆盖：停用的主体没有协议就不占一列，有的只看不再请人承接；停用的供应商不算可承接', () => {
+  const base = registers({ agreements: [agreement('SYN-A1', 'S1', 'C1')] });
+  base.directory.entities[1] = { ...entity('C2', 'P2'), deactivatedAt: '2026-01-01T00:00:00Z' };
+  base.directory.parties[3] = party('S2', { serviceCategories: ['WAREHOUSING'], deactivatedAt: '2026-01-01T00:00:00Z' });
+  deepEqual(coverageOf(supplyNetworkOf(base, now), wide).columns.map((c) => c.companyId), ['C1']);
+  deepEqual(grid(supplyNetworkOf({ ...base, agreements: [...base.agreements, agreement('SYN-A2', 'S1', 'C2', buys('LAST_MILE'))] }, now)), { 'C1/AIR_LINEHAUL': 'SYN-A1@v1||', 'C2/LAST_MILE': 'SYN-A2@v1||', 'C1/LAST_MILE': '||S1' });
+});
+
+test('一格的详情：可承接的按离签约多近排，别家正用的带上那一份；整票有人包的单独说', () => {
+  const base = registers({ agreements: [agreement('SYN-A1', 'S1', 'C2', buys('WAREHOUSING')), agreement('SYN-A2', 'S1', 'C1', buys('END_TO_END'))] });
+  base.directory.parties.push(party('S4', { serviceCategories: ['WAREHOUSING'] }), party('S3', { serviceCategories: ['WAREHOUSING'] }));
+  base.directory.relations.push(relation('S1', 'P2'));
+  const segment = segmentOf(supplyNetworkOf(base, now), 'C1', 'WAREHOUSING');
+  deepEqual(segment.candidates.map((c) => [c.supplierId, c.cooperation.state, c.elsewhere?.key]), [['S1', 'EFFECTIVE', 'SYN-A1@v1'], ['S2', 'EFFECTIVE', undefined], ['S3', 'CANDIDATE', undefined], ['S4', 'NONE', undefined]]);
+  deepEqual([segment.agreements.length, segment.through], [0, [{ supplierId: 'S1', services: ['END_TO_END'] }]]);
+  // 渠道商转卖别家的服务，管到哪个环节说不准，不能替人断定不必另找。
+  const resold = supplyNetworkOf({ ...base, agreements: [agreement('SYN-A2', 'S1', 'C1', buys('CHANNEL_PROVIDER'))] }, now);
+  deepEqual(segmentOf(resold, 'C1', 'WAREHOUSING').through, []);
+  // 已经签了的不再列成可承接，自己那一份也不是「另有的」。
+  const own = segmentOf(supplyNetworkOf(base, now), 'C1', 'END_TO_END');
+  deepEqual([own.agreements.map((a) => a.key), own.candidates.length, own.through.length], [['SYN-A2@v1'], 0, 0]);
+});
+
+test('冲着一格去办好合作的供应商，资料上没登记这项服务也列在可承接的最前面；签了约就不再列', () => {
+  const base = registers({ agreements: [] });
+  base.directory.parties.push(party('S5'));
+  base.directory.relations.push(relation('S5', 'P1'));
+  const list = (agreements: SupplierAgreementRecord[], brought?: string) => segmentOf(supplyNetworkOf({ ...base, agreements }, now), 'C1', 'WAREHOUSING', brought).candidates.map((c) => [c.supplierId, c.unlisted]);
+  deepEqual(list([]), [['S2', false]]);
+  deepEqual(list([], 'S5'), [['S5', true], ['S2', false]]);
+  // 本来就列着的只挪到前面，不列两遍。
+  deepEqual(list([], 'S2'), [['S2', false]]);
+  deepEqual(list([agreement('SYN-A5', 'S5', 'C1', buys('WAREHOUSING'))], 'S5'), [['S2', false]]);
+});
+
+test('一格眼下有没有协议在用：都快到期又没接上的点出签到哪天', () => {
+  const soon = '2026-03-20T00:00:00Z';
+  const standing = (agreements: SupplierAgreementRecord[], drafts: PublicationDraftRecord[] = []) => segmentStanding(segmentOf(supplyNetworkOf(registers({ agreements, drafts }), now), 'C1', 'AIR_LINEHAUL').agreements).label;
+  const ending = agreement('SYN-A1', 'S1', 'C1', { effectiveEndsAt: soon });
+  equal(standing([]), '未签约');
+  equal(standing([agreement('SYN-A1', 'S1', 'C1')]), '在用');
+  ok(standing([ending]).startsWith('仅签至 2026-03-'));
+  equal(standing([ending, agreement('SYN-A2', 'S2', 'C1')]), '在用');
+  // 换一家接手也算接上；只有审批稿不算。
+  equal(standing([ending, agreement('SYN-A2', 'S2', 'C1', { effectiveStartsAt: soon, status: 'PUBLISHED' })]), '在用');
+  ok(standing([ending], [draft('SYN-A3', 'S2', 'C1')]).startsWith('仅签至'));
+  equal(standing([], [draft('SYN-A3', 'S2', 'C1')]), '审批中');
+  const over = agreement('SYN-A1', 'S1', 'C1', { effectiveEndsAt: '2026-02-01T00:00:00Z' });
+  equal(standing([over]), '已到期');
+  // 状态读不出是不是在用的，不能替人说成到期。
+  const unclear = agreement('SYN-A2', 'S2', 'C1', { status: 'SYN-UNKNOWN' });
+  equal(standing([unclear]), '待核对');
+  equal(standing([over, unclear]), '待核对');
+});
+
+test('拖进一格：合作中的起草带上那项服务，没合作的先合作；协议只认它自己那几行', () => {
+  const base = registers();
+  base.directory.relations.push(relation('S1', 'P2'), relation('S3', 'P2', { status: 'CANDIDATE' }));
+  const network = supplyNetworkOf(base, now);
+  const drop = (id: string, to: string, service: string) => dropVerdict(network, id.includes('@') ? { kind: 'agreement', id, from: 'C1' } : { kind: 'supplier', id, from: '' }, to, service);
+  deepEqual(drop('S2', 'C1', 'WAREHOUSING'), { tone: 'go', text: '为 P1 合成单位 起草仓储协议', action: { kind: 'draft', supplierId: 'S2', companyId: 'C1', service: 'WAREHOUSING' } });
+  ok(drop('S2', 'C1', 'LAST_MILE')?.text.includes('没登记过这项服务'));
+  deepEqual([drop('S1', 'C1', 'AIR_LINEHAUL')?.tone, drop('S1', 'C1', 'AIR_LINEHAUL')?.text.includes('SYN-A1')], ['first', true]);
+  deepEqual([drop('S2', 'C2', 'WAREHOUSING')?.tone, drop('S2', 'C2', 'WAREHOUSING')?.action], ['first', { kind: 'cooperate', supplierId: 'S2', companyId: 'C2', service: 'WAREHOUSING' }]);
+  deepEqual(drop('S3', 'C2', 'WAREHOUSING')?.action, { kind: 'confirm', supplierId: 'S3', companyId: 'C2', service: 'WAREHOUSING' });
+  equal(drop('SYN-A1@v1', 'C1', 'AIR_LINEHAUL'), null);
+  deepEqual([drop('SYN-A1@v1', 'C1', 'WAREHOUSING')?.tone, drop('SYN-A1@v1', 'C2', 'WAREHOUSING')?.tone], ['no', 'no']);
+  deepEqual(drop('SYN-A1@v1', 'C2', 'AIR_LINEHAUL')?.action, { kind: 'copy', key: 'SYN-A1@v1', companyId: 'C2' });
+});
+
+test('未写明服务的协议也能拖给另一家主体，只认它自己那一行', () => {
+  const base = registers({ agreements: [agreement('SYN-A1', 'S1', 'C1'), agreement('SYN-A9', 'S1', 'C1', { profile: undefined })] });
+  base.directory.relations.push(relation('S1', 'P2'));
+  const network = supplyNetworkOf(base, now);
+  const drop = (key: string, to: string, service?: string) => dropVerdict(network, { kind: 'agreement', id: key, from: 'C1' }, to, service);
+  deepEqual(drop('SYN-A9@v1', 'C2', '')?.action, { kind: 'copy', key: 'SYN-A9@v1', companyId: 'C2' });
+  deepEqual(drop('SYN-A9@v1', 'C2')?.action, { kind: 'copy', key: 'SYN-A9@v1', companyId: 'C2' });
+  deepEqual(drop('SYN-A9@v1', 'C2', 'WAREHOUSING'), { tone: 'no', text: '这份协议未写明服务，放到那一行' });
+  equal(drop('SYN-A9@v1', 'C1', ''), null);
+  equal(drop('SYN-A1@v1', 'C2', '')?.tone, 'no');
+});
+
+test('供应商名单：有合作的和登记了服务的都在，自家公司不在；筛主体时看得出合作到哪一步', () => {
+  const base = registers();
+  base.directory.parties.push(party('S4', { serviceCategories: ['LAST_MILE'] }), party('S5'), party('S6', { serviceCategories: ['LAST_MILE'], deactivatedAt: '2026-01-01T00:00:00Z' }));
+  base.directory.parties[0] = party('P1', { serviceCategories: ['WAREHOUSING'] });
+  const network = supplyNetworkOf(base, now);
+  const pool = (filter: Partial<CoverageFilter> = {}) => supplierPool(network, { ...wide, ...filter }).map((u) => [u.supplierId, u.cooperation]);
+  deepEqual(pool(), [['S1', undefined], ['S2', undefined], ['S3', 'CANDIDATE'], ['S4', undefined]]);
+  deepEqual(pool({ companyId: 'C1' }), [['S1', 'EFFECTIVE'], ['S2', 'EFFECTIVE'], ['S3', 'CANDIDATE'], ['S4', 'NONE']]);
+  deepEqual(pool({ phrase: 's4' }), [['S4', undefined]]);
+  // 按协议名找到的，也把那家供应商列出来。
+  deepEqual(pool({ phrase: 'syn-a1' }), [['S1', undefined]]);
+  deepEqual(pool({ phrase: '末端' }), [['S4', undefined]]);
+  deepEqual(pool({ task: 'cooperation' }), [['S3', 'CANDIDATE']]);
+  deepEqual(pool({ task: 'cooperation', companyId: 'C2' }), []);
+});
+
+test('格子间用方向键走，到边停住；格子编号拆得回主体和服务', () => {
+  const coverage = coverageOf(supplyNetworkOf(registers(), now), wide);
+  const first = segmentId('C1', legServices[0]);
+  equal(coverageStep(coverage, null, 'ArrowRight'), first);
+  equal(coverageStep(coverage, first, 'ArrowUp'), first);
+  equal(coverageStep(coverage, first, 'ArrowDown'), segmentId('C1', legServices[1]));
+  equal(coverageStep(coverage, first, 'End'), segmentId('C2', legServices[0]));
+  equal(coverageStep(coverage, segmentId('C2', legServices[0]), 'ArrowRight'), segmentId('C2', legServices[0]));
+  equal(coverageStep(coverage, first, 'x'), null);
+  equal(coverageStep({ columns: [], groups: coverage.groups }, null, 'ArrowDown'), null);
+  deepEqual(segmentPlace(segmentId('SYN/主体', 'WAREHOUSING')), { companyId: 'SYN/主体', service: 'WAREHOUSING' });
+  deepEqual(segmentPlace(segmentId('C1', '')), { companyId: 'C1', service: '' });
+  deepEqual(selectionOf('segment:C1/WAREHOUSING'), { kind: 'segment', id: 'C1/WAREHOUSING' });
+  const pool = supplierPool(supplyNetworkOf(registers(), now), wide);
+  deepEqual([poolStep(pool, null, 'ArrowDown'), poolStep(pool, 'S1', 'ArrowDown'), poolStep(pool, 'S3', 'ArrowDown'), poolStep(pool, 'S3', 'Home'), poolStep([], null, 'ArrowDown')], ['S1', 'S2', 'S3', 'S1', null]);
 });

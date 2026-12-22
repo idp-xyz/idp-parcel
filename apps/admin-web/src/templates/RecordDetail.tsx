@@ -7,7 +7,8 @@ import { useTabScroll } from './workspace-view-state';
 import { WorkspaceTabLabel } from './workspace-tab-icons';
 import type { WorkspaceTabId } from './workspace-tabs';
 
-type Placement = { onOpen: () => void; onClose: () => void; onBack?: never } | { onBack: () => void; onOpen?: never; onClose?: never };
+/** 右栏里的带关闭，看的东西有自己的对象页时再带「在新标签打开」；对象页里的只有返回。 */
+type Placement = { onOpen?: () => void; onClose: () => void; onBack?: never } | { onBack: () => void; onOpen?: never; onClose?: never };
 
 export function RecordDetailHeader({
   mark,

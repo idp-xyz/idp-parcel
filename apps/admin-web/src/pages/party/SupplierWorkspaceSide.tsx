@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   BadgeDollarSign,
   BookUser,
@@ -7,6 +7,7 @@ import {
   FileSignature,
   FileText,
   Handshake,
+  History,
   KeyRound,
   ListChecks,
   ReceiptText,
@@ -33,10 +34,11 @@ import { businessPartyObjectHash } from './business-parties-address';
 import { accountUseInForce } from './channel-readiness';
 import { Fact, RefText } from './detail-primitives';
 import { objectHash as legalEntityHash } from './group-legal-entities-address';
-import { PartyServiceTag } from './party-role-visuals';
-import { labelOf, partyRoleLabels, partyServiceCategoryLabels } from './presentation';
+import { PartyServiceIcon, PartyServiceTag } from './party-role-visuals';
+import { labelOf, partyRoleLabels, partyServiceCategoryHints, partyServiceCategoryLabels } from './presentation';
 import { useLoaded } from './PublicationFormFields';
 import { AgreementPill, ReadyBar, UnitMark } from './SupplierTree';
+import { segmentOf, segmentPlace, segmentStanding, type SegmentCandidate } from './supplier-coverage';
 import {
   companyById,
   cooperationBetween,
@@ -44,6 +46,7 @@ import {
   mayCooperate,
   purchasingRoles,
   readinessOf,
+  serviceName,
   unitName,
   type CooperationState,
   type SupplyAction,
@@ -51,7 +54,7 @@ import {
   type SupplyNetwork,
 } from './supplier-network';
 import { supplierLiabilityLines } from './supplier-liability-terms';
-import type { TreeSelection } from './supplier-tree';
+import type { SupplySelection } from './supplier-tree';
 import type { SupplierNetworkData } from './use-supplier-network';
 import { everyChannelAccountUse } from './whole-register';
 
@@ -59,31 +62,36 @@ export interface SideProps {
   data: SupplierNetworkData;
   network: SupplyNetwork;
   mayWrite: boolean;
-  onSelect: (selection: TreeSelection) => void;
+  onSelect: (selection: SupplySelection) => void;
   onClose: () => void;
   onAction: (action: SupplyAction) => void;
   onCooperate: (parties: { supplierId?: string; companyId?: string }) => void;
-  onDraft: (parties: { supplierId?: string; companyId?: string }) => void;
+  onDraft: (parties: { supplierId?: string; companyId?: string; service?: string }) => void;
+  onNewSupplier: () => void;
+  /** 刚为眼前这一格办好合作的供应商。 */
+  brought?: string;
   onStart: (action: 'copy' | 'renew' | 'amend', a: SupplyAgreement) => void;
   /** 去供应商协议页的对象页，看完回这里。 */
   onOpenAgreement: (hash: string) => void;
 }
 
 /** 选中的那一样在册上还在不在；不在就没有右栏可开。 */
-export function sideExists(network: SupplyNetwork, s: TreeSelection): boolean {
+export function sideExists(network: SupplyNetwork, s: SupplySelection): boolean {
   if (s.kind === 'agreement') return network.agreements.some((a) => a.key === s.id);
   if (s.kind === 'company') return network.companies.some((c) => c.entityId === s.id);
   if (s.kind === 'supplier') return network.units.has(s.id);
+  if (s.kind === 'segment') return network.companies.some((c) => c.entityId === segmentPlace(s.id).companyId) || network.agreements.some((a) => a.companyId === segmentPlace(s.id).companyId);
   return network.agreements.some((a) => a.plans.includes(s.id));
 }
 
-export function SupplierWorkspaceSide({ selection, ...props }: SideProps & { selection: TreeSelection }) {
+export function SupplierWorkspaceSide({ selection, ...props }: SideProps & { selection: SupplySelection }) {
   if (selection.kind === 'agreement') {
     const agreement = props.network.agreements.find((a) => a.key === selection.id);
     return agreement ? <AgreementSide {...props} a={agreement} /> : null;
   }
   if (selection.kind === 'supplier') return <SupplierSide {...props} supplierId={selection.id} />;
   if (selection.kind === 'company') return <CompanySide {...props} companyId={selection.id} />;
+  if (selection.kind === 'segment') return <SegmentSide {...props} {...segmentPlace(selection.id)} />;
   return <PlanSide {...props} plan={selection.id} />;
 }
 
@@ -96,7 +104,7 @@ function Body({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 /** 右栏窄，按钮和名称挤一行时协议名只剩几个字：名称占满一行，动作放到资料下面。 */
-function Head({ mark, title, status, meta, actions, children, onOpen, onClose }: { mark: ReactNode; title: string; status?: ReactNode; meta: ReactNode; actions?: ReactNode; children?: ReactNode; onOpen: () => void; onClose: () => void }) {
+function Head({ mark, title, status, meta, actions, children, onOpen, onClose }: { mark: ReactNode; title: string; status?: ReactNode; meta: ReactNode; actions?: ReactNode; children?: ReactNode; onOpen?: () => void; onClose: () => void }) {
   return (
     <RecordDetailHeader
       mark={mark}
@@ -116,6 +124,7 @@ function Head({ mark, title, status, meta, actions, children, onOpen, onClose }:
   );
 }
 const outline = 'type-body text-idpxyz-breadcrumb';
+const fewLimit = 8;
 const linkClass = 'inline-flex items-center gap-1 whitespace-nowrap type-body text-idpxyz-accent hover:underline';
 
 function Item({ mark, first, second, end, onClick }: { mark?: ReactNode; first: ReactNode; second?: ReactNode; end?: ReactNode; onClick: () => void }) {
@@ -128,6 +137,21 @@ function Item({ mark, first, second, end, onClick }: { mark?: ReactNode; first: 
       </span>
       {end}
     </button>
+  );
+}
+/** 先列前几条，多的点一下再列：几十份协议铺开，下面的卡片就翻不到了。 */
+function Few<T>({ items, unit, children }: { items: readonly T[]; unit: string; children: (item: T) => ReactNode }) {
+  const [every, setEvery] = useState(false);
+  const shown = every || items.length <= fewLimit + 1 ? items : items.slice(0, fewLimit);
+  return (
+    <>
+      {shown.map(children)}
+      {items.length > shown.length ? (
+        <button type="button" className={linkClass + ' mt-2'} onClick={() => setEvery(true)}>
+          显示其余 {items.length - shown.length} {unit}
+        </button>
+      ) : null}
+    </>
   );
 }
 const cooperationPill: Record<CooperationState, { label: string; tone: 'good' | 'warn' | 'info' | 'muted' }> = {
@@ -365,8 +389,8 @@ function AgreementSide({ data, network, a, mayWrite, onSelect, onClose, onAction
 
 function AgreementItems({ network, agreements, withSupplier = false, onSelect }: { network: SupplyNetwork; agreements: readonly SupplyAgreement[]; withSupplier?: boolean; onSelect: SideProps['onSelect'] }) {
   return (
-    <>
-      {agreements.map((a) => (
+    <Few items={agreements} unit="份">
+      {(a) => (
         <Item
           key={a.key}
           first={a.name}
@@ -374,8 +398,8 @@ function AgreementItems({ network, agreements, withSupplier = false, onSelect }:
           end={<AgreementPill a={a} />}
           onClick={() => onSelect({ kind: 'agreement', id: a.key })}
         />
-      ))}
-    </>
+      )}
+    </Few>
   );
 }
 
@@ -571,6 +595,119 @@ function CompanySide({ network, companyId, mayWrite, onSelect, onClose, onCooper
         {urgent.length ? (
           <Card icon={FileText} title="要跟进的协议" extra={urgent.length + ' 份'}>
             <AgreementItems network={network} agreements={urgent} withSupplier onSelect={onSelect} />
+          </Card>
+        ) : null}
+      </Body>
+    </>
+  );
+}
+
+// ── 服务覆盖里的一格 ────────────────────────────────────────
+
+const cooperationWords: Record<CooperationState, string> = { EFFECTIVE: '合作中', SCHEDULED: '合作还没开始', CANDIDATE: '合作待确认', ENDED: '合作已结束', NONE: '未合作' };
+
+/** 一家主体的一个环节：签了谁、签到哪天；没签约或想再找一家时，有谁可承接、差哪一步。 */
+function SegmentSide({ network, companyId, service, brought, mayWrite, onSelect, onClose, onAction, onDraft, onNewSupplier }: SideProps & { companyId: string; service: string }) {
+  const company = companyById(network, companyId);
+  const { agreements, past, candidates, through } = segmentOf(network, companyId, service, brought);
+  const buyer = company?.short ?? (companyId || '没有登记签约主体');
+  const mayAct = mayWrite && !!company && !company.closed;
+  const noDraft = draftIssue(network, { companyId });
+  const name = serviceName(service);
+  /** 离签约还差哪一步，就给哪一步的按钮；别家主体正用着的照那份起草，条款不必重填。 */
+  const step = ({ supplierId, cooperation, elsewhere }: SegmentCandidate): { label: string; action: SupplyAction } => {
+    const parties = { supplierId, companyId, service };
+    if (cooperation.state === 'CANDIDATE') return { label: '去确认', action: { kind: 'confirm', ...parties } };
+    if (cooperation.state !== 'EFFECTIVE' && cooperation.state !== 'SCHEDULED') return { label: '建立合作', action: { kind: 'cooperate', ...parties } };
+    return elsewhere ? { label: `照 ${elsewhere.record.objectId} 起草`, action: { kind: 'copy', key: elsewhere.key, companyId } } : { label: '起草协议', action: { kind: 'draft', ...parties } };
+  };
+  return (
+    <>
+      <Head
+        mark={
+          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-idpxyz-border bg-idpxyz-editor text-idpxyz-accent">
+            <PartyServiceIcon code={service} className="h-4 w-4" />
+          </span>
+        }
+        title={`${buyer} 的${service ? name : '协议（未写明服务）'}`}
+        status={<StatusPill {...segmentStanding(agreements)} />}
+        meta={<span className="type-body text-idpxyz-breadcrumb">{(partyServiceCategoryHints as Record<string, string>)[service] ?? '这些协议的条款里没有写买的是哪项服务'}</span>}
+        actions={
+          mayAct ? (
+            <Button size="sm" variant="outline" className={outline} disabled={!!noDraft} title={noDraft || undefined} onClick={() => onDraft({ companyId, service: service || undefined })}>
+              起草协议
+            </Button>
+          ) : null
+        }
+        onClose={onClose}
+      />
+      <Body id="segment">
+        <Card icon={FileText} title="协议" extra={agreements.length ? agreements.length + ' 份' : undefined}>
+          <Few items={agreements} unit="份">
+            {(a) => (
+              <Item
+                key={a.key}
+                mark={<UnitMark network={network} partyId={a.supplierId} />}
+                first={unitName(network, a.supplierId) || a.name}
+                second={`${a.record.objectId} · ${a.endsAt ? '至 ' + endLabel(a.endsAt) : '长期有效'} · ${a.name}`}
+                end={<AgreementPill a={a} />}
+                onClick={() => onSelect({ kind: 'agreement', id: a.key })}
+              />
+            )}
+          </Few>
+          {agreements.length ? null : <p className="type-body text-idpxyz-breadcrumb">{buyer} 还没有{service ? name : ''}协议。</p>}
+          {through.length ? (
+            <p className="mt-2 type-body leading-5 text-idpxyz-text">
+              {through
+                .slice(0, 3)
+                .map((t) => `${unitName(network, t.supplierId)}（${t.services.map(serviceName).join('、')}）`)
+                .join('、')}
+              {through.length > 3 ? ` 等 ${through.length} 家` : ''}
+              已有协议在用，整票交给{through.length > 1 ? '其中一家' : '它'}时不必另找供应商。
+            </p>
+          ) : null}
+        </Card>
+        {service ? (
+          <Card icon={Truck} title="可承接的供应商" extra={candidates.length ? candidates.length + ' 家' : undefined}>
+            <Few items={candidates} unit="家">
+              {(c) => {
+                const { label, action } = step(c);
+                const user = c.elsewhere ? companyById(network, c.elsewhere.companyId)?.short : undefined;
+                return (
+                  <div key={c.supplierId} className="sw-list-row">
+                    <Item
+                      mark={<UnitMark network={network} partyId={c.supplierId} />}
+                      first={unitName(network, c.supplierId)}
+                      second={[cooperationWords[c.cooperation.state], user ? `${user} 在用 ${c.elsewhere!.record.objectId}` : c.unlisted ? '没登记过这项服务' : ''].filter(Boolean).join(' · ')}
+                      onClick={() => onSelect({ kind: 'supplier', id: c.supplierId })}
+                    />
+                    {mayAct ? (
+                      <Button size="sm" variant="ghost" className="shrink-0 type-body text-idpxyz-accent" onClick={() => onAction(action)}>
+                        {label}
+                      </Button>
+                    ) : null}
+                  </div>
+                );
+              }}
+            </Few>
+            {candidates.length ? null : <p className="type-body text-idpxyz-breadcrumb">{agreements.length ? '没有别的供应商登记过这项服务。' : '还没有供应商登记过这项服务。'}</p>}
+            <p className="mt-2 type-body leading-5 text-idpxyz-breadcrumb">
+              名单取自往来单位登记的服务类型。
+              {mayAct ? (
+                <>
+                  没列出的也可以起草；要引入新的，先
+                  <button type="button" className="text-idpxyz-accent hover:underline" onClick={onNewSupplier}>
+                    新增供应商
+                  </button>
+                  。
+                </>
+              ) : null}
+            </p>
+          </Card>
+        ) : null}
+        {past.length ? (
+          <Card icon={History} title="历史协议" extra={past.length + ' 份'}>
+            <AgreementItems network={network} agreements={past} withSupplier onSelect={onSelect} />
           </Card>
         ) : null}
       </Body>

@@ -80,6 +80,8 @@ export interface PublicationDraftFlowProps {
   onPreviewCheck?: () => boolean;
   beforeSubmit?: () => Promise<boolean>;
   fixedVersion?: string;
+  /** 对象编号由系统排，表单上显的只是预览。 */
+  autoNumbered?: boolean;
   onSubmitted?: () => void;
   draftActions?: ReactNode;
   completionLabel?: string;
@@ -125,6 +127,7 @@ export function PublicationDraftFlow({
   onPreviewCheck,
   beforeSubmit,
   fixedVersion,
+  autoNumbered = false,
   onSubmitted,
   draftActions,
   comparison,
@@ -174,8 +177,9 @@ export function PublicationDraftFlow({
     versionNumbered.current?.(version);
   }, [version]);
   // 表单起头那一份（空表单或预填）的键：人动过它、又还没发布，离开前要问（票 party-commercial-uiux/17）。版本号是系统
-  // 顶进去的，不算人动过——预填的表单一排出号就与起头那一份不同，比它会把什么都没改的表单问成没保存。
-  const contentKey = payloadKey({ ...assembled, version: '' });
+  // 顶进去的，不算人动过——预填的表单一排出号就与起头那一份不同，比它会把什么都没改的表单问成没保存。系统排的对象编号同理：
+  // 编号规则读到之后才显出来，那时人还什么都没填。
+  const contentKey = payloadKey({ ...assembled, version: '', ...(autoNumbered ? { objectId: '' } : {}) });
   const initialKey = useRef(contentKey);
   useUnsavedGuard(publicationGroup(kind), publicationDraftUnsaved(initialKey.current, contentKey, step));
 
