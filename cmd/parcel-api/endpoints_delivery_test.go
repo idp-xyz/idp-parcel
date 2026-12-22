@@ -1,7 +1,19 @@
 package main
 
+import (
+	"context"
+
+	tfapp "go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
+)
+
+type unwiredDeliveryRevocation struct{}
+
+func (unwiredDeliveryRevocation) Handle(context.Context, tfapp.RevokeEffectiveDeliveryCommand) (tfapp.RevokeEffectiveDeliveryResult, error) {
+	return tfapp.RevokeEffectiveDeliveryResult{}, errOrchestrationNotWired
+}
+
 func init() {
-	registerUnwired(deliveryWiring{delivery: unwiredDelivery{}, deliveryAttempt: unwiredDeliveryAttempt{}})
+	registerUnwired(deliveryWiring{delivery: unwiredDelivery{}, deliveryAttempt: unwiredDeliveryAttempt{}, revocation: unwiredDeliveryRevocation{}})
 	registerWorkFactProbe("/transport-fulfillment/deliveries",
 		`{"attempt":"SYN-ATTEMPT-08-10","object":"SYN-PARCEL-08-10","method":"HANDED_TO_RECIPIENT",`+
 			`"recipient":"SYN-RECIPIENT/consignee-10","proof":"SYN-POD/signature-10"}`)

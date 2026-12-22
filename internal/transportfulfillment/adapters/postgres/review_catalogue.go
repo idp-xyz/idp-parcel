@@ -424,7 +424,8 @@ func (catalogue *ReviewCatalogue) ListEffectiveDeliveries(
 		 (SELECT json_build_object('enteredBy', entry.entered_by, 'original', entry.original_ref, 'enteredAt', entry.entered_at)::text
 		    FROM transport_fulfillment.effective_delivery_manual_entry AS entry
 		   WHERE entry.tenant_id = effective_delivery.tenant_id AND entry.object_ref = effective_delivery.object_ref
-		     AND entry.attempt_ref = effective_delivery.attempt_ref AND entry.delivery_version = effective_delivery.delivery_version)`, source),
+		     AND entry.attempt_ref = effective_delivery.attempt_ref AND entry.delivery_version = effective_delivery.delivery_version),
+		 `+revocationColumns, source),
 		scanEffectiveDeliveryRow, effectiveDeliveryPosition)
 	if err != nil {
 		return fail(err)
@@ -437,15 +438,17 @@ func scanEffectiveDeliveryRow(scanned pgx.Row) (ports.EffectiveDeliveryCatalogue
 		row         ports.EffectiveDeliveryCatalogueRow
 		correctedAt *time.Time
 		manual      *string
+		revoked     revocationScan
 	)
-	if err := scanned.Scan(
+	if err := scanned.Scan(append([]any{
 		&row.Object, &row.Attempt, &row.Version,
 		&row.Place, &row.Method, &row.Recipient, &row.Proof,
 		&row.CorrectsVersion,
 		&correctedAt, &row.OccurredAt, &row.RecordedAt, &row.GateReading, &manual,
-	); err != nil {
+	}, revoked.targets()...)...); err != nil {
 		return ports.EffectiveDeliveryCatalogueRow{}, err
 	}
+	row.Revocation = revoked.revocation()
 	if manual != nil {
 		note, err := manualEntryNoteFromColumn([]byte(*manual))
 		if err != nil {

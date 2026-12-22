@@ -33,6 +33,8 @@ const (
 	DeliveryCorrected
 	DeliveryNotAccepted
 	DeliveryUndecided
+	// DeliveryRevoked：这次尝试的签收已经撤销，不能在它上面重登或更正；重新派送要登新的派送尝试。
+	DeliveryRevoked
 )
 
 func (outcome DeliveryRegistrationOutcome) String() string {
@@ -53,6 +55,8 @@ func (outcome DeliveryRegistrationOutcome) String() string {
 		return "SOURCE_NOT_ACCEPTED"
 	case DeliveryUndecided:
 		return "DELIVERY_UNDECIDED"
+	case DeliveryRevoked:
+		return "DELIVERY_IS_REVOKED"
 	default:
 		return ""
 	}
@@ -221,6 +225,9 @@ func (handler *RegisterEffectiveDeliveryHandler) RegisterWithGateReading(
 		return deliveryStoreUndecided(command.Object), nil
 	}
 	if found {
+		if existing.Revocation != nil {
+			return RegisterEffectiveDeliveryResult{outcome: DeliveryRevoked}, nil
+		}
 		switch domain.CompareStoredDigest(existing.ContentDigest, digest, unversionedDeliveryContentDigest(command)) {
 		case domain.SamePayload:
 			return handler.existingResult(ctx, existing), nil
@@ -366,6 +373,9 @@ func (handler *RegisterEffectiveDeliveryHandler) Correct(
 		// 没有可更正的登记：更正不出无中生有的交付。
 		return RegisterEffectiveDeliveryResult{outcome: DeliveryNotAccepted}, nil
 	}
+	if current.Revocation != nil {
+		return RegisterEffectiveDeliveryResult{outcome: DeliveryRevoked}, nil
+	}
 	if current.Delivery.Version() != predecessor {
 		return handler.answerAgainstCurrent(ctx, current, predecessor, newProof, command.CorrectedAt)
 	}
@@ -399,6 +409,9 @@ func (handler *RegisterEffectiveDeliveryHandler) Correct(
 	if !superseded {
 		// 读到前版之后另一方先把它更正掉了：读回赢家，按同一套比对作答，不在前版上再分一枝。
 		winner, found, err := handler.deps.Deliveries.FindByKey(ctx, key)
+		if err == nil && found && winner.Revocation != nil {
+			return RegisterEffectiveDeliveryResult{outcome: DeliveryRevoked}, nil
+		}
 		if err != nil || !found || winner.Delivery.Version() == predecessor {
 			return deliveryStoreUndecided(command.Object), nil
 		}

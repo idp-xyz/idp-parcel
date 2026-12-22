@@ -11,6 +11,7 @@ import (
 type deliveryWiring struct {
 	delivery        tfhttp.DeliveryHandler
 	deliveryAttempt tfhttp.DeliveryAttemptHandler
+	revocation      tfhttp.DeliveryRevocationHandler
 }
 
 func init() {
@@ -21,6 +22,7 @@ func init() {
 			"/transport-fulfillment/delivery-attempts":               {method: http.MethodPost, face: workFactFace(accessidentity.WorkScopeOffsite)},
 			"/transport-fulfillment-delivery-attempt-manual-entries": {method: http.MethodPost, face: decisionFace(accessidentity.DecisionManualTransportFactEntry)},
 			"/transport-fulfillment-delivery-manual-entries":         {method: http.MethodPost, face: decisionFace(accessidentity.DecisionManualTransportFactEntry)},
+			"/transport-fulfillment-delivery-revocations":            {method: http.MethodPost, face: decisionFace(accessidentity.DecisionManualTransportFactEntry)},
 		},
 		build: func(sources endpointSources) (deliveryWiring, error) {
 			delivery, err := buildDeliveryOrchestration(sources.db)
@@ -28,7 +30,11 @@ func init() {
 				return deliveryWiring{}, err
 			}
 			deliveryAttempt, err := buildDeliveryAttemptOrchestration(sources.db)
-			return deliveryWiring{delivery: delivery, deliveryAttempt: deliveryAttempt}, err
+			if err != nil {
+				return deliveryWiring{}, err
+			}
+			revocation, err := buildDeliveryRevocation(sources.db)
+			return deliveryWiring{delivery: delivery, deliveryAttempt: deliveryAttempt, revocation: revocation}, err
 		},
 		mount: func(channels endpointChannels, wiring deliveryWiring) []httpapi.BusinessEndpoint {
 			deliveryRegistrationIntake := tfhttp.DeliveryRegistrationIntake(tfhttp.UnconfiguredIntake{})
@@ -49,6 +55,8 @@ func init() {
 				// 手工登记派送结果与有效交付（dox/decisions.md「产品形态」）：承运方派送签收之后照签收单录，接同两条编排。
 				{Pattern: "/transport-fulfillment-delivery-attempt-manual-entries", Handler: tfhttp.NewRecordDeliveryAttemptEndpoint(manual, wiring.deliveryAttempt)},
 				{Pattern: "/transport-fulfillment-delivery-manual-entries", Handler: tfhttp.NewRegisterEffectiveDeliveryEndpoint(manual, wiring.delivery)},
+				// 撤销登错的签收，与登签收同一种决定。
+				{Pattern: "/transport-fulfillment-delivery-revocations", Handler: tfhttp.NewRevokeEffectiveDeliveryEndpoint(manual, wiring.revocation)},
 			}
 		},
 	})

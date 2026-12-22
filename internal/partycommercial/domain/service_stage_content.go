@@ -137,10 +137,11 @@ const (
 	DeclaredRegulatoryDisposition
 	DeclaredLabelServiceCompleted
 	DeclaredLabelServiceFailed
+	DeclaredParcelLost
 )
 
 func (outcome DeclaredResponsibilityOutcome) valid() bool {
-	return outcome >= DeclaredEffectiveDelivery && outcome <= DeclaredLabelServiceFailed
+	return outcome >= DeclaredEffectiveDelivery && outcome <= DeclaredParcelLost
 }
 
 func (outcome DeclaredResponsibilityOutcome) String() string {
@@ -157,6 +158,8 @@ func (outcome DeclaredResponsibilityOutcome) String() string {
 		return "LABEL_SERVICE_COMPLETED"
 	case DeclaredLabelServiceFailed:
 		return "LABEL_SERVICE_FAILED"
+	case DeclaredParcelLost:
+		return "PARCEL_LOST"
 	default:
 		return ""
 	}

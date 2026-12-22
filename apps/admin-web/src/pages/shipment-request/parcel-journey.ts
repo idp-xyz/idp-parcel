@@ -63,7 +63,8 @@ export function parcelJourneyOf(parcelId: string, journey: ShipmentJourneyData, 
       .filter((entry) => matches(labelFor(entry.kind)))
       .map((entry) => entry.occurredAt)
       .sort();
-  const deliveries = (facts?.deliveries ?? []).filter((row) => row.object === parcelId);
+  // 撤销了的签收不算数：货没有交到，行程照旧停在签收之前。
+  const deliveries = (facts?.deliveries ?? []).filter((row) => row.object === parcelId && row.revocation === undefined);
   const delivered = [...deliveries.map((row) => row.occurredAt), ...occurred((label) => label === '已签收')].sort();
   // 凭证更正出新版：在用的是没被别的版更正掉的那一版，记得最晚的优先。
   const corrected = new Set(deliveries.flatMap((row) => (row.correctsVersion ? [row.correctsVersion] : [])));

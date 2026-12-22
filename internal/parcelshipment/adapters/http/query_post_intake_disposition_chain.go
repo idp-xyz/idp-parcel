@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
+	"go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
 )
 
 // 一件包裹的收寄后处置决定链的运营查阅端点（GET /post-intake-disposition-chains?parcel=…）。改去向要指名取代哪一份，
@@ -18,6 +19,12 @@ type PostIntakeDispositionChainReader interface {
 		scope domain.ShipmentReadScope,
 		parcel domain.DeclaredParcelID,
 	) ([]domain.PostIntakeDisposition, error)
+	// ListVisiblePostIntakeCompletions 是这件包裹的收尾登记，按登记先后；没收过尾答空。
+	ListVisiblePostIntakeCompletions(
+		ctx context.Context,
+		scope domain.ShipmentReadScope,
+		parcel domain.DeclaredParcelID,
+	) ([]ports.PostIntakeCompletion, error)
 }
 
 // 空链仍是 LISTED：「这件包裹没有处置决定」是如实答案。
@@ -50,6 +57,22 @@ func NewQueryPostIntakeDispositionChainEndpoint(
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
 		}
+		registered, err := reader.ListVisiblePostIntakeCompletions(request.Context(), query.Scope, parcel)
+		if err != nil {
+			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+			return
+		}
+		completions := make([]postIntakeCompletionEntry, 0, len(registered))
+		for _, completion := range registered {
+			completions = append(completions, postIntakeCompletionEntry{
+				DispositionVersion: completion.DecisionVersion,
+				Outcome:            completion.Key.Kind.String(),
+				Evidence:           completion.Evidence,
+				OccurredAt:         completion.OccurredAt.UTC().Format(time.RFC3339Nano),
+				RegisteredBy:       completion.RegisteredBy.String(),
+				RegisteredAt:       completion.RegisteredAt.UTC().Format(time.RFC3339Nano),
+			})
+		}
 		decisions := make([]postIntakeDispositionChainEntry, 0, len(chain))
 		for _, disposition := range chain {
 			decisions = append(decisions, postIntakeDispositionChainEntry{
@@ -65,17 +88,29 @@ func NewQueryPostIntakeDispositionChainEndpoint(
 			})
 		}
 		writeJSON(response, http.StatusOK, postIntakeDispositionChainResponse{
-			Outcome:   outcomePostIntakeDispositionChainListed,
-			ParcelID:  parcel.String(),
-			Decisions: decisions,
+			Outcome:     outcomePostIntakeDispositionChainListed,
+			ParcelID:    parcel.String(),
+			Decisions:   decisions,
+			Completions: completions,
 		})
 	})
 }
 
 type postIntakeDispositionChainResponse struct {
-	Outcome   string                            `json:"outcome"`
-	ParcelID  string                            `json:"parcelId"`
-	Decisions []postIntakeDispositionChainEntry `json:"decisions"`
+	Outcome     string                            `json:"outcome"`
+	ParcelID    string                            `json:"parcelId"`
+	Decisions   []postIntakeDispositionChainEntry `json:"decisions"`
+	Completions []postIntakeCompletionEntry       `json:"completions"`
+}
+
+// postIntakeCompletionEntry 是一笔收尾登记：凭哪版处置、收成什么、照哪份原件、谁登的。
+type postIntakeCompletionEntry struct {
+	DispositionVersion int    `json:"dispositionVersion"`
+	Outcome            string `json:"outcome"`
+	Evidence           string `json:"evidence"`
+	OccurredAt         string `json:"occurredAt"`
+	RegisteredBy       string `json:"registeredBy"`
+	RegisteredAt       string `json:"registeredAt"`
 }
 
 // postIntakeDispositionChainEntry 逐字段给出链上一份决定，版本小的在前；理由与决定人照记，改去向的人要看前一份为什么那样定。

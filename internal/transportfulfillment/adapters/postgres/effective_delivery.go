@@ -52,10 +52,11 @@ func (repository *EffectiveDeliveries) FindByKey(
 	var correctedAt *time.Time
 	var occurredAt, recordedAt time.Time
 	var gateDetail []byte
+	var revoked revocationScan
 	err = querier.QueryRow(ctx,
 		`SELECT delivery_version, place_ref, method_ref, recipient_ref, proof_ref,
 		        corrects_version, corrected_at, occurred_at, content_digest, recorded_at,
-		        gate_reading, gate_reading_detail
+		        gate_reading, gate_reading_detail, `+revocationColumns+`
 		   FROM transport_fulfillment.effective_delivery
 		  WHERE tenant_id = $1
 		    AND object_ref = $2
@@ -64,9 +65,9 @@ func (repository *EffectiveDeliveries) FindByKey(
 		key.TenantID.String(),
 		key.Object.String(),
 		key.Attempt.String(),
-	).Scan(&version, &place, &method, &recipient, &proof,
+	).Scan(append([]any{&version, &place, &method, &recipient, &proof,
 		&corrects, &correctedAt, &occurredAt, &digest, &recordedAt,
-		&gateReading, &gateDetail)
+		&gateReading, &gateDetail}, revoked.targets()...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.EffectiveDeliveryRecord{}, false, nil
 	}
@@ -84,6 +85,7 @@ func (repository *EffectiveDeliveries) FindByKey(
 		ContentDigest: digest,
 		Delivery:      delivery,
 		RecordedAt:    recordedAt,
+		Revocation:    revoked.revocation(),
 	}, true, nil
 }
 
@@ -104,10 +106,11 @@ func (repository *EffectiveDeliveries) FindByKeyAndVersion(
 	var correctedAt *time.Time
 	var occurredAt, recordedAt time.Time
 	var gateDetail []byte
+	var revoked revocationScan
 	err = querier.QueryRow(ctx,
 		`SELECT place_ref, method_ref, recipient_ref, proof_ref,
 		        corrects_version, corrected_at, occurred_at, content_digest, recorded_at,
-		        gate_reading, gate_reading_detail
+		        gate_reading, gate_reading_detail, `+revocationColumns+`
 		   FROM transport_fulfillment.effective_delivery
 		  WHERE tenant_id = $1
 		    AND object_ref = $2
@@ -117,9 +120,9 @@ func (repository *EffectiveDeliveries) FindByKeyAndVersion(
 		key.Object.String(),
 		key.Attempt.String(),
 		version.String(),
-	).Scan(&place, &method, &recipient, &proof,
+	).Scan(append([]any{&place, &method, &recipient, &proof,
 		&corrects, &correctedAt, &occurredAt, &digest, &recordedAt,
-		&gateReading, &gateDetail)
+		&gateReading, &gateDetail}, revoked.targets()...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.EffectiveDeliveryRecord{}, false, nil
 	}
@@ -137,6 +140,7 @@ func (repository *EffectiveDeliveries) FindByKeyAndVersion(
 		ContentDigest: digest,
 		Delivery:      delivery,
 		RecordedAt:    recordedAt,
+		Revocation:    revoked.revocation(),
 	}, true, nil
 }
 
@@ -166,7 +170,7 @@ func (repository *EffectiveDeliveries) Save(
 }
 
 // Supersede 落更正版本：同一事务里把当前行翻成历史，再插指回前版的新行。只翻记录指名的那个前版——
-// 它此刻已不是当前版（另一份更正先落下了，或根本没有登记）就答 false。只按 is_current 翻会让读到旧当前版的
+// 它此刻已不是当前版（另一份更正先落下了，或根本没有登记）、或已撤销，就答 false。只按 is_current 翻会让读到旧当前版的
 // 那一份翻掉别人刚落下的版本，再回指一个已有后继的前版，链因此分叉（票 operator-channel/41）。
 func (repository *EffectiveDeliveries) Supersede(
 	ctx context.Context,
@@ -193,7 +197,8 @@ func (repository *EffectiveDeliveries) Supersede(
 		    AND object_ref = $2
 		    AND attempt_ref = $3
 		    AND delivery_version = $4
-		    AND is_current`,
+		    AND is_current
+		    AND revoked_at IS NULL`,
 		record.Key.TenantID.String(),
 		record.Key.Object.String(),
 		record.Key.Attempt.String(),

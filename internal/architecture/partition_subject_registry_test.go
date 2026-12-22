@@ -131,6 +131,7 @@ var declaredPartitionSubjects = map[string]string{
 	// 选择：关闭 / 重开决定触发的终局判断与同一包裹的其它拍排同一条队；与 VE 四口共用那一半沿用下面的待裁句。
 	"internal/parcelshipment/adapters/postgres/continued_attempt_decision_handoff.go": partitionSubjectPrefix + "租户/包裹" + partitionRulingMark + "ADR-0134 决定一：与 PS 终局口同队有意；与 VE 四口共用包裹分区是否有意仍待裁，无裁定记录（ADR-0074 只裁 TF×VE）",
 	"internal/parcelshipment/adapters/postgres/final_outcome_handoff.go":              partitionSubjectPrefix + "租户/包裹" + partitionRulingMark + "待裁——PS 采用链与 VE 四口共用包裹分区是否有意，无裁定记录（ADR-0074 只裁 TF×VE）",
+	"internal/parcelshipment/adapters/postgres/final_outcome_revocation.go":           partitionSubjectPrefix + "租户/包裹（终局失效，与终局信封同一字符串同队，失效不赶在形成前面）",
 	// 面单交易判断意图口取「租户/包裹」是 ADR-0134 决定一的选择：同一包裹跨交易的多拍与它形成的
 	// 终局（final_outcome_handoff）排同一条队；与 VE 四口共用那一半沿用上一行的待裁句，不另裁。
 	"internal/parcelshipment/adapters/postgres/label_transaction_judgment_handoff.go": partitionSubjectPrefix + "租户/包裹" + partitionRulingMark + "ADR-0134 决定一：与 PS 终局口同队有意；与 VE 四口共用包裹分区是否有意仍待裁，无裁定记录（ADR-0074 只裁 TF×VE）",
@@ -209,6 +210,7 @@ var declaredPartitionSubjects = map[string]string{
 	"internal/transportfulfillment/adapters/postgres/departure_gate_reask_handoff.go":            partitionSubjectPrefix + "租户/移动事实（出发门禁补问，同它补的那条出发一区排队，对象与次序只进 ID；/movement-fact/ 段）",
 	"internal/transportfulfillment/adapters/postgres/disposition_execution_handoff.go":           partitionPerEnvelopePrefix + "键取（租户/原旅程/目的/处置依据/口名），含信封 ID 的全部维（处置执行）",
 	"internal/transportfulfillment/adapters/postgres/effective_delivery_handoff.go":              partitionSubjectPrefix + "租户/载运对象/口名" + partitionRulingMark + "ADR-0074 决定二、五（本口段 /effective-delivery）",
+	"internal/transportfulfillment/adapters/postgres/effective_delivery_revocation.go":           partitionSubjectPrefix + "租户/载运对象/口名（签收撤销，与登记、更正同一字符串同队，按先后送达）",
 	"internal/transportfulfillment/adapters/postgres/exception_journey_handoff.go":               partitionPerEnvelopePrefix + "键取（租户/原旅程/目的/处置依据/口名），含信封 ID 的全部维（与处置执行同键，靠口名错开）",
 	"internal/transportfulfillment/adapters/postgres/external_tracking_fact_handoff.go":          partitionSubjectPrefix + "租户/载运对象/口名" + partitionRulingMark + "ADR-0074 决定二、五（本口段 /external-carrier-tracking）",
 	"internal/transportfulfillment/adapters/postgres/movement_fact_handoff.go":                   partitionSubjectPrefix + "租户/移动事实（版本只进 ID，更正版同首版一区排队；/movement-fact/ 段）",

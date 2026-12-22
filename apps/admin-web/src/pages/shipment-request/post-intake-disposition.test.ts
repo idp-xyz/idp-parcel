@@ -18,6 +18,10 @@ import {
   parcelStopLineOf,
   redecisionDraftOf,
   chainEntryLineOf,
+  completionBlockedReason,
+  completionDraftOf,
+  completionNoteOf,
+  completionOptionsOf,
   requestQueueRowOf,
   requestQueueViewState,
   requestSummaryText,
@@ -178,4 +182,21 @@ test('写入口按授予收起:明确没有才收起,不知道就摆;两种运�
   const held = heldGrantsOf({ kind: 'outcome', status: 200, body: { outcome: 'OPERATOR_GRANTS_RESOLVED', grants: [], decisions: [postIntakeDispositionDecision] } });
   equal(mayMakeDecision(held, postIntakeDispositionDecision), true);
   equal(mayMakeDecision(held, postIntakeManualItemDecision), false);
+});
+
+// Covers: 处置收尾——能登哪几种由现行处置定，登的是现行那一版；没有终局规则如实说未配置，签收还在时指去撤销签收。
+test('登记办完:结果随现行处置定,未配置与终局成立各有说法', () => {
+  const entry = (version: number, direction: string) => ({
+    version, supersedes: version - 1, direction, source: 'OPERATOR_INITIATED', decidedBy: 'x', basis: 'b', decidedAt: '2026-12-01T00:00:00Z',
+  });
+  deepEqual(completionOptionsOf([entry(1, 'TERMINATE_SERVICE'), entry(2, 'RETURN')]).map((option) => option.id), ['RETURN_COMPLETED']);
+  deepEqual(completionOptionsOf([entry(1, 'TERMINATE_SERVICE')]).map((option) => option.id), ['SERVICE_TERMINATED', 'PARCEL_LOST']);
+  deepEqual(completionOptionsOf([entry(1, 'INTERCEPT')]), []);
+  equal(completionBlockedReason(' ', '2026-12-02T00:00:00Z') === undefined, false);
+  equal(completionBlockedReason('SYN-1', null) === undefined, false);
+  deepEqual(completionDraftOf('DPCL-1', [entry(1, 'RETURN'), entry(3, 'RETURN')], 'RETURN_COMPLETED', ' SYN-1 ', '2026-12-02T00:00:00Z'), {
+    parcel: 'DPCL-1', dispositionVersion: 3, outcome: 'RETURN_COMPLETED', evidence: 'SYN-1', occurredAt: '2026-12-02T00:00:00Z',
+  });
+  match(completionNoteOf({ kind: 'outcome', status: 200, body: { outcome: 'FINAL_RULE_NOT_DECLARED' } }).text, /^未配置/);
+  match(completionNoteOf({ kind: 'outcome', status: 200, body: { outcome: 'FINAL_OUTCOME_STANDS' } }).text, /撤销签收/);
 });

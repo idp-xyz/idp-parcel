@@ -1258,6 +1258,39 @@ export interface PostIntakeDispositionChainResponseBody {
   outcome: string;
   parcelId: string;
   decisions: PostIntakeDispositionChainEntry[];
+  /** 这件包裹登过的收尾，按登记先后；更正另有一条。 */
+  completions?: PostIntakeCompletionEntry[];
+}
+
+/** 处置办完之后包裹的结果：退到了、服务终止了、丢了。 */
+export type PostIntakeCompletionOutcomeKind = 'RETURN_COMPLETED' | 'SERVICE_TERMINATED' | 'PARCEL_LOST';
+
+export interface PostIntakeCompletionEntry {
+  dispositionVersion: number;
+  outcome: string;
+  evidence: string;
+  occurredAt: string;
+  registeredBy: string;
+  registeredAt: string;
+}
+
+export interface PostIntakeCompletionDraft {
+  parcel: string;
+  dispositionVersion: number;
+  outcome: PostIntakeCompletionOutcomeKind;
+  evidence: string;
+  occurredAt: string;
+}
+
+export interface PostIntakeCompletionResponseBody {
+  outcome: string;
+  dispositionVersion?: number;
+  final?: { version: string; outcome: string; kind: string; effectiveAt: string };
+}
+
+/** 登记处置办完了：包裹随之到终局。 */
+export function completePostIntakeDisposition(draft: PostIntakeCompletionDraft): Promise<ApiResult<PostIntakeCompletionResponseBody>> {
+  return post<PostIntakeCompletionResponseBody>('/post-intake-disposition-completions', draft);
 }
 
 /** 一件包裹的处置决定链:改去向前先读出当前那一份。看不见与没决定过一样答空链。 */

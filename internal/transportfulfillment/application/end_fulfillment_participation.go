@@ -449,7 +449,8 @@ func (handler *EndFulfillmentParticipationHandler) deliveryFact(
 	if err != nil {
 		return domain.EffectiveDelivery{}, ParticipationEndUndecided
 	}
-	if !found {
+	// 已撤销的签收不是有效交付，结束不了参与。
+	if !found || record.Revocation != nil {
 		return domain.EffectiveDelivery{}, ParticipationControlFactNotFound
 	}
 	return record.Delivery, ParticipationEndOutcomeInvalid

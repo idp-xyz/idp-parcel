@@ -143,7 +143,7 @@ func TestAcceptanceRulePackageVocabularyCarriesTheWordsTheFormTicketNames(t *tes
 	}
 	// pc-gaps/12 完成判据 7：接单规则包表单的责任结果下拉与 /publication-vocabulary 读面真列出面单渠道两格——
 	// 表单不内置枚举，能不能选到这两行只取决于这一栏。
-	wantOutcomes := "EFFECTIVE_DELIVERY,RETURN_COMPLETED,SERVICE_TERMINATED,REGULATORY_DISPOSITION,LABEL_SERVICE_COMPLETED,LABEL_SERVICE_FAILED"
+	wantOutcomes := "EFFECTIVE_DELIVERY,RETURN_COMPLETED,SERVICE_TERMINATED,REGULATORY_DISPOSITION,LABEL_SERVICE_COMPLETED,LABEL_SERVICE_FAILED,PARCEL_LOST"
 	if got := strings.Join(byName["outcome"], ","); got != wantOutcomes {
 		t.Fatalf("outcome = %q, want %q", got, wantOutcomes)
 	}

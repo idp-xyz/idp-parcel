@@ -251,6 +251,7 @@ func TestResponsibilityOutcomeKindRoundTripsThroughItsString(t *testing.T) {
 		domain.ReturnCompletedOutcome,
 		domain.ServiceTerminatedOutcome,
 		domain.RegulatoryDispositionExecuted,
+		domain.ParcelLostOutcome,
 	} {
 		t.Run(kind.String(), func(t *testing.T) {
 			got, err := domain.NewResponsibilityOutcomeKind(kind.String())

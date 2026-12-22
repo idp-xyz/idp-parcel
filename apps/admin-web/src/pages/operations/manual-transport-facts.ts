@@ -6,7 +6,7 @@ import { goodsLookupUnavailable, goodsNotRecognised, submitHandoverSheet, type H
 
 /**
  * 运输外包的手工登记（transport-fulfillment「入口」；dox/decisions.md「产品形态」）：没有场外作业设备的租户，货交给承运方、承运方
- * 派送签收，凭的是交接单与签收单。交接、派送结果、有效交付三口各接设备口背后的同一条编排，录入人由系统按登录身份记下、所凭原件
+ * 派送签收，凭的是交接单与签收单。交接、派送结果、有效交付三口各接设备口背后的同一条编排，登错的签收另有撤销一口，录入人由系统按登录身份记下、所凭原件
  * 必填；交接一张单登一次，单上的货逐件进册；建派送任务是原有的运营决定，交付条件没声明、任务没自动形成时由运营照工作范围建。格名就是载荷的键，不替租户填任何取值。
  */
 
@@ -14,6 +14,7 @@ export const manualHandoverEndpoint = '/transport-fulfillment-handover-manual-en
 export const dispatchTaskEndpoint = '/transport-fulfillment-dispatch-task-registrations';
 export const manualDeliveryAttemptEndpoint = '/transport-fulfillment-delivery-attempt-manual-entries';
 export const manualDeliveryEndpoint = '/transport-fulfillment-delivery-manual-entries';
+export const deliveryRevocationEndpoint = '/transport-fulfillment-delivery-revocations';
 
 const text = (path: string, label: string, extra: Partial<GuidedFieldSpec> = {}): GuidedFieldSpec => ({
   path,
@@ -165,6 +166,17 @@ export const manualDeliveryForm: GuidedFormDefinition = {
   ],
 };
 
+export const deliveryRevocationForm: GuidedFormDefinition = {
+  fields: [
+    text('object', '货物', { hint: '从上面的签收记录里挑一条，这三格会一起带进来' }),
+    text('attempt', '派送尝试'),
+    text('version', '签收版本', { hint: '你核对的那一版；之后签收单又更正过，系统会请你重新核对' }),
+    at('revokedAt', '撤销时间', '查明货没有交到的时间，写全秒与时区；北京时间写 +08:00'),
+    text('reason', '为什么撤销', { hint: '如：收件人否认收到，承运方核实投错' }),
+    text('originalDocument', '所凭原件', { hint: '承运方的更正回执、收件人的声明或调查记录的编号' }),
+  ],
+};
+
 /** 整张单的答复；逐件的话在 handoverSheetWords。 */
 export const handoverOutcomeLabels: Record<string, string> = {
   ENTRIES_PROCESSED: '这张交接单处理完了',
@@ -197,6 +209,16 @@ export const deliveryOutcomeLabels: Record<string, string> = {
   DELIVERY_RESULT_PENDING_CONFIRMATION: '这件货的派送结果还待确认，先确认结果再登交付',
   SOURCE_NOT_ACCEPTED: '内容不完整或不成立，或找不到这次派送；没有受理',
   DELIVERY_UNDECIDED: '暂时定不了，稍后原样再录一次即可',
+  DELIVERY_IS_REVOKED: '这次派送的签收已经撤销过；重新派送成功的，先登新的派送尝试，再在那一次上登签收',
+};
+
+export const deliveryRevocationOutcomeLabels: Record<string, string> = {
+  DELIVERY_REVOKED: '签收已撤销；这件货退回未完结，客户看到的签收随之撤下，已确认的费用按计费规则冲回',
+  ALREADY_REVOKED: '这份签收先前已经撤销过；没有再记一笔',
+  DELIVERY_NOT_FOUND: '找不到这份签收，核对货物与派送尝试',
+  DELIVERY_VERSION_MOVED: '你核对之后签收单又更正过；重新挑一次、核对现在这一版再撤',
+  REVOCATION_TIME_NOT_ACCEPTED: '撤销时间不对：不能早于签收时间，也不能晚于现在',
+  SOURCE_NOT_ACCEPTED: '内容不完整，没有受理；原因与所凭原件都要填',
 };
 
 export function manualTransportFactProblemNote(code: string): string {
@@ -291,5 +313,15 @@ export const manualTransportFactTargets: RegistrationTarget[] = [
     snapshotHint: `与作业设备报交付同一份内容，另加 originalDocument（所凭原件，必填）。${entrant}`,
     submit: post(manualDeliveryEndpoint),
     outcomeLabels: deliveryOutcomeLabels,
+  },
+  {
+    id: 'delivery-revocation',
+    label: '撤销签收',
+    title: '撤销一份登错的签收',
+    endpoint: `POST ${deliveryRevocationEndpoint}`,
+    form: deliveryRevocationForm,
+    snapshotHint: `登成妥投、货其实没交到时用。撤销不能反悔；货重新派送成功，登新的派送尝试与签收。${entrant}`,
+    submit: post(deliveryRevocationEndpoint),
+    outcomeLabels: deliveryRevocationOutcomeLabels,
   },
 ];

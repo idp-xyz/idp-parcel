@@ -110,8 +110,10 @@ const factKindSuggestions = codes([
   'exception-journey-alternate',
   'exception-journey-return',
   'effective-delivery',
+  'effective-delivery-revoked',
   'final-outcome-adopted',
   'final-outcome-not-adopted',
+  'final-outcome-revoked',
 ]);
 
 const headerFields: readonly GuidedFieldSpec[] = [

@@ -122,6 +122,11 @@ func (adapter *AdoptOnEffectiveDeliveryAdapter) HandleRegisteredEffectiveDeliver
 			ErrDeliveryRecordInconsistent, registered.Object, registered.Attempt)
 	}
 
+	// 登记信封等到现在才处理而签收已撤销：不形成终局，撤销那一封排在它后面，到时没有东西可失效。
+	if record.Revocation != nil {
+		return nil
+	}
+
 	psTenant, err := psdomain.NewTenantID(registered.TenantID)
 	if err != nil {
 		return fmt.Errorf("%w: tenant: %v", ErrUntranslatableAnswer, err)

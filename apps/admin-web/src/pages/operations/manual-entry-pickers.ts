@@ -3,7 +3,7 @@ import { entryLinkPrefill, type EntryLink } from '../../templates/entry-link';
 import { formatInstant } from '../moment';
 import { parcelNoOf } from '../shipment-request/ref-no';
 import type { RegistrationTarget } from '../../components/registration';
-import type { DeliveredAttemptRecord, OpenDeliveryTaskRecord } from './records-api';
+import type { DeliveredAttemptRecord, EffectiveDeliveryRecord, OpenDeliveryTaskRecord } from './records-api';
 
 // 手工登记签上的两个挑选框：登派送结果时从开着的末端派送任务里挑一项，登有效交付时从有妥投的派送尝试里挑一件货。
 // 挑中的那一行只带标识、地点、窗口与货，结果、原因、签收人这些要照单据看的格一律不带。
@@ -33,6 +33,26 @@ export function deliveredChoicesOf(attempts: readonly DeliveredAttemptRecord[]):
 
 export function deliveryPrefillOf(choice: DeliveredChoice): GuidedFormValues {
   return { attempt: choice.attempt.attempt, object: choice.object };
+}
+
+/** 能撤销的只有还算数的签收：已撤销的不再给挑。 */
+export function revocableDeliveriesOf(deliveries: readonly EffectiveDeliveryRecord[]): EffectiveDeliveryRecord[] {
+  return deliveries.filter((delivery) => delivery.revocation === undefined);
+}
+
+/** 版本一起带：选中之后签收单又更正过，服务端据它答「先重新核对」。 */
+export function deliveryRevocationPrefillOf(delivery: EffectiveDeliveryRecord): GuidedFormValues {
+  return { object: delivery.object, attempt: delivery.attempt, version: delivery.version };
+}
+
+export function revocableDeliveryLabel(delivery: EffectiveDeliveryRecord): string {
+  return `${parcelNoOf(delivery.object)} · ${formatInstant(delivery.occurredAt)} 签收 · 签收人 ${delivery.recipient} · 凭证 ${delivery.proof}`;
+}
+
+/** 签收记录上「撤销了没有」那一格：没撤销空着。 */
+export function deliveryRevocationLine(delivery: Pick<EffectiveDeliveryRecord, 'revocation'>): string {
+  const revocation = delivery.revocation;
+  return revocation ? `已撤销 · ${formatInstant(revocation.revokedAt)} · ${revocation.reason}（原件 ${revocation.originalDocument}）` : '';
 }
 
 function goodsWords(objects: readonly string[]): string {

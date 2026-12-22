@@ -446,6 +446,7 @@ func serveEffectiveDeliveries(
 			RecordedAt:      rfc3339(row.RecordedAt),
 			GateReading:     row.GateReading,
 			ManualEntry:     manualEntryBodyOf(row.ManualEntry),
+			Revocation:      deliveryRevocationBodyOf(row.Revocation),
 		})
 	}
 	writeJSON(response, http.StatusOK, effectiveDeliveryListResponse{
@@ -875,6 +876,8 @@ type effectiveDeliveryBody struct {
 	GateReading     string `json:"gateReading"`
 	// ManualEntry 只在这一版是人工照签收单登记的时在场；设备报来的缺席。
 	ManualEntry *manualEntryBody `json:"manualEntry,omitempty"`
+	// Revocation 在场即这份签收已撤销，不再算数。
+	Revocation *deliveryRevocationBody `json:"revocation,omitempty"`
 }
 
 type carrierMasterDocumentListResponse struct {

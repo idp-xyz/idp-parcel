@@ -93,6 +93,8 @@ type EffectiveDeliveryRecord struct {
 	ContentDigest string
 	Delivery      domain.EffectiveDelivery
 	RecordedAt    time.Time
+	// Revocation 在场即这份签收已撤销：不再算作有效交付，也不能再更正。
+	Revocation *DeliveryRevocation
 }
 
 type DeliverySaveOutcome uint8

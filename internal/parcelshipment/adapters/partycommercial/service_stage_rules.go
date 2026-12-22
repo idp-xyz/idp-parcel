@@ -289,6 +289,8 @@ func declaredOutcomeFor(kind psdomain.ResponsibilityOutcomeKind) (pcdomain.Decla
 		return pcdomain.DeclaredLabelServiceCompleted, nil
 	case psdomain.LabelServiceFailure:
 		return pcdomain.DeclaredLabelServiceFailed, nil
+	case psdomain.ParcelLostOutcome:
+		return pcdomain.DeclaredParcelLost, nil
 	default:
 		return pcdomain.DeclaredResponsibilityOutcomeInvalid, fmt.Errorf(
 			"%w: responsibility outcome kind %d", ErrUntranslatableAnswer, kind)

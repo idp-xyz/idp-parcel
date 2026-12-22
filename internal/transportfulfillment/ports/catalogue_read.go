@@ -151,6 +151,8 @@ type EffectiveDeliveryCatalogueRow struct {
 	GateReading     string
 	// ManualEntry 只在这一版是人工照单据登记的时在场（录入人与所凭原件）；缺席即作业设备报来的。
 	ManualEntry *ManualEntryNote
+	// Revocation 在场即这份签收已撤销，不再算数。
+	Revocation *DeliveryRevocation
 }
 
 // CarrierMasterDocumentCatalogueRow 是总单登记册上列的一行：一行一版本——撤销、替代、

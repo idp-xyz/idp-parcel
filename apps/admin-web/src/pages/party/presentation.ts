@@ -153,7 +153,7 @@ export const intakeSourceLabels: Record<string, string> = {
   OFFSITE_PICKUP: '场外揽收',
 };
 
-// 终局责任结果封闭六值(domain DeclaredResponsibilityOutcome):网络服务四格,加面单服务的非取消终局与终局失败两格。中文取 CONTEXT 原词。
+// 终局责任结果封闭值(domain DeclaredResponsibilityOutcome):网络服务各格与丢失,加面单服务的非取消终局与终局失败两格。中文取 CONTEXT 原词。
 export const finalOutcomeLabels: Record<string, string> = {
   EFFECTIVE_DELIVERY: '有效送达',
   RETURN_COMPLETED: '退回完成',
@@ -161,6 +161,7 @@ export const finalOutcomeLabels: Record<string, string> = {
   REGULATORY_DISPOSITION: '监管处置',
   LABEL_SERVICE_COMPLETED: '面单服务非取消终局',
   LABEL_SERVICE_FAILED: '面单服务终局失败',
+  PARCEL_LOST: '货物丢失',
 };
 
 // 取消请求方封闭二值(domain DeclaredCancellationParty)。

@@ -2,9 +2,14 @@ import type { ModuleInfo } from '../../navigation';
 import type { TemplateViewState } from '../../templates/state-slot';
 import type { TechnicalRow } from '../../components/TechnicalDetails';
 import { catalogueViewState, formatInstant } from '../catalogue-view';
+import { labelFor } from '../../vocabulary/status';
 import {
   type ApiResult,
   type ManualItemOutcome,
+  type PostIntakeCompletionDraft,
+  type PostIntakeCompletionEntry,
+  type PostIntakeCompletionOutcomeKind,
+  type PostIntakeCompletionResponseBody,
   type PostIntakeDirection,
   type PostIntakeDispositionChainEntry,
   type PostIntakeDispositionDecisionDraft,
@@ -253,6 +258,82 @@ export function redecisionDraftOf(
   const draft: PostIntakeDispositionDecisionDraft = { parcel: parcelId, supersedes: head, direction, basis: basis.trim() };
   if (direction === 'REDIRECT') draft.destination = destination.trim();
   return draft;
+}
+
+// ---- 登记办完（处置决定之后，货真退到、服务真终止或确认丢失） ----
+
+export interface CompletionOption {
+  id: PostIntakeCompletionOutcomeKind;
+  label: string;
+}
+
+const completionLabels: Record<string, string> = {
+  RETURN_COMPLETED: '已退到',
+  SERVICE_TERMINATED: '服务已终止（销毁、弃件等）',
+  PARCEL_LOST: '货已丢失',
+};
+export function completionLabel(outcome: string): string {
+  return completionLabels[outcome] ?? outcome;
+}
+
+/** 现行处置能收成哪几种：退运收成退到，终止服务收成终止或丢失；继续、拦截、改送没有收尾，货还要往前走。 */
+export function completionOptionsOf(chain: readonly PostIntakeDispositionChainEntry[]): CompletionOption[] {
+  const current = chain[chain.length - 1];
+  const kinds: PostIntakeCompletionOutcomeKind[] =
+    current?.direction === 'RETURN' ? ['RETURN_COMPLETED'] : current?.direction === 'TERMINATE_SERVICE' ? ['SERVICE_TERMINATED', 'PARCEL_LOST'] : [];
+  return kinds.map((id) => ({ id, label: completionLabel(id) }));
+}
+
+export function completionBlockedReason(evidence: string, occurredAt: string | null): string | undefined {
+  if (evidence.trim() === '') return '先填凭哪份原件。';
+  if (occurredAt === null) return '先填哪天办完的。';
+  return undefined;
+}
+
+export function completionDraftOf(
+  parcelId: string,
+  chain: readonly PostIntakeDispositionChainEntry[],
+  outcome: PostIntakeCompletionOutcomeKind,
+  evidence: string,
+  occurredAt: string,
+): PostIntakeCompletionDraft {
+  return { parcel: parcelId, dispositionVersion: chain[chain.length - 1]?.version ?? 0, outcome, evidence: evidence.trim(), occurredAt };
+}
+
+export function completionLineOf(entry: PostIntakeCompletionEntry, names: OperatorNames = noOperatorNames): string {
+  const who = operatorLabel(entry.registeredBy, names) ?? entry.registeredBy;
+  return `${completionLabel(entry.outcome)} · ${formatInstant(entry.occurredAt)} · 凭 ${entry.evidence} · ${who} 登记（按第 ${entry.dispositionVersion} 次处置）`;
+}
+
+function completionOutcomeText(body: PostIntakeCompletionResponseBody): string {
+  switch (body.outcome) {
+    case 'COMPLETION_REGISTERED':
+      return '已登记，这件货到了终局；收不收费、收多少按计费规则结。';
+    case 'COMPLETION_CORRECTED':
+      return '已按新的原件与时间更正，前一次登记留着。';
+    case 'ALREADY_REGISTERED':
+      return '同样的收尾先前已经登过，没有再记。';
+    case 'NO_DISPOSITION':
+      return '这件货没有处置决定，先定去向再登记办完。';
+    case 'DISPOSITION_MOVED':
+      return '你查看之后处置又改过，这次没有记。重新查一次处置记录再登。';
+    case 'OUTCOME_DOES_NOT_FIT_DISPOSITION':
+      return '这个结果和现行处置对不上，这次没有记。比如退运途中丢了，先把处置改成终止服务，再登丢失。';
+    case 'OCCURRENCE_TIME_NOT_ACCEPTED':
+      return '办完的时间不对：不能晚于现在，退到的时间也不能早于退运决定。';
+    case 'FINAL_OUTCOME_STANDS':
+      return `这件货已经有终局${body.final ? `（${labelFor(body.final.outcome)}）` : ''}，这次没有记。签收是登错的，先在运输班次的「手工登记 › 撤销签收」撤销它。`;
+    case 'FINAL_RULE_UNCONFIGURED':
+      return '未配置：这票货用的接单规则包没有登记终局规则，包裹到不了终局，这次没有记。请配置员在规则包里登记。';
+    case 'FINAL_RULE_NOT_DECLARED':
+      return '未配置：这票货用的接单规则包没有写明这种结果算不算终局，这次没有记。请配置员在规则包的终局规则里补上这一种。';
+    default:
+      return '已处理，结果见技术详情。';
+  }
+}
+
+export function completionNoteOf(answer: ApiResult<PostIntakeCompletionResponseBody>): OperatorNote {
+  return commandNoteOf('登记办完', answer, completionOutcomeText, (body) => body.outcome);
 }
 
 export const REQUEST_NOT_VISIBLE = 'POST_INTAKE_DISPOSITION_REQUEST_NOT_VISIBLE';

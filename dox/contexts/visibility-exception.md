@@ -67,7 +67,7 @@
 | 单据类型；无号原因 | `EXCEPTION_CASE` `CLAIM`；`ISSUED_BEFORE_NUMBERING` `NUMBERING_TIME_ZONE_NOT_CONFIGURED` |
 | 目录种类 | `MILESTONE_MAPPING` `TRIAGE_RULE` `NOTIFICATION_POLICY` `CLAIM_ELIGIBILITY` `CLAIM_AUTHORIZATION` `DISCLOSURE_POLICY` `EXCEPTION_DISCLOSURE_RULE` `CONFLICT_SIGNAL_RULE` |
 
-事实类型词（各适配器产出的全部）：`node-intake`；`offsite-pickup`；`handover-handed-over` `handover-refused` `handover-pending-confirmation`；`movement-departure` `movement-in-transit` `movement-arrival`；`effective-delivery`；`exception-journey-alternate` `exception-journey-return`；`external-carrier-tracking`；`customs-case-established`；`declaration-submission-formed`；`external-result-regulatory-receipt` `external-result-business-acceptance` `external-result-process-decision` `external-result-assessed-duty` `external-result-disposition-decision` `external-result-release-full` `external-result-release-partial` `external-result-release-conditional`；`final-outcome-adopted` `final-outcome-not-adopted`；`initial-route-formed` `initial-route-no-current-route`。词一经租户映射引用就是租户可见的配置键。
+事实类型词（各适配器产出的全部）：`node-intake`；`offsite-pickup`；`handover-handed-over` `handover-refused` `handover-pending-confirmation`；`movement-departure` `movement-in-transit` `movement-arrival`；`effective-delivery` `effective-delivery-revoked`；`exception-journey-alternate` `exception-journey-return`；`external-carrier-tracking`；`customs-case-established`；`declaration-submission-formed`；`external-result-regulatory-receipt` `external-result-business-acceptance` `external-result-process-decision` `external-result-assessed-duty` `external-result-disposition-decision` `external-result-release-full` `external-result-release-partial` `external-result-release-conditional`；`final-outcome-adopted` `final-outcome-not-adopted` `final-outcome-revoked`（两个 `-revoked` 取代被撤销或失效的那一版，妥投与终局随之退出投影）；`initial-route-formed` `initial-route-no-current-route`。词一经租户映射引用就是租户可见的配置键。
 
 ## 各编排的结果
 
@@ -176,7 +176,7 @@
 | 运营只读 | `/tracking-projections` `/eta-prediction-records` `/exception-triage-records` `/exception-case-records` `/claims-recovery-records` `/recovery-matter` `/recovery-options` `/claim-handling` `/claim-entry-options` `/claim-terms` `/visibility-catalogues` |
 | 目录登记 | `/visibility-catalogue-<种类>-registrations`，种类为 `milestone-mapping` `triage-rule` `notification-policy` `claim-eligibility` `claim-authorization` `disclosure-policy` `exception-disclosure-rule` `conflict-signal-rule` `departure-gate-signal-rule`；租户的索赔类型与材料 `/claim-term-registrations` |
 
-事件消费（`cmd/parcel-dispatch`）：节点收寄，场外揽收，运输交接，移动事实，有效交付，异常旅程，外部承运轨迹，出发门禁补问，关务案件建立，申报提交，关务外部结果，初始路由，接受决定，终局，赔付已核定，应追偿金额已核定与已收到多少，以及本上下文自己的投影派生与 ETA 预测两种事件。撞号重驱也在这个进程里。
+事件消费（`cmd/parcel-dispatch`）：节点收寄，场外揽收，运输交接，移动事实，有效交付与它的撤销，异常旅程，外部承运轨迹，出发门禁补问，关务案件建立，申报提交，关务外部结果，初始路由，接受决定，终局与它的失效，赔付已核定，应追偿金额已核定与已收到多少，以及本上下文自己的投影派生与 ETA 预测两种事件。撞号重驱也在这个进程里。
 
 离线口：`cmd/parcel-ve-register`，在数据库网络内手跑。上面的九种目录与索赔材料收讫及其撤销各有同名子命令，收同一份批文（在线口不收 `tenantId`）；只有这一路的是通知渠道的推送端点（`notification-channel`）。
 

@@ -95,7 +95,7 @@ func TestClosedSetNamedLookupsRoundTripAndRefuseOutsiders(t *testing.T) {
 		closedSetNamed("DeclaredResponsibilityOutcome", domain.DeclaredResponsibilityOutcomeNamed,
 			[]domain.DeclaredResponsibilityOutcome{
 				domain.DeclaredEffectiveDelivery, domain.DeclaredRegulatoryDisposition,
-				domain.DeclaredLabelServiceCompleted, domain.DeclaredLabelServiceFailed,
+				domain.DeclaredLabelServiceCompleted, domain.DeclaredLabelServiceFailed, domain.DeclaredParcelLost,
 			},
 			"", "effective_delivery", "LABEL_CHANNEL_FINAL", "LABEL_SERVICE_OUTCOME", "label_service_completed"),
 		closedSetNamed("ValidityAnchorKind", domain.ValidityAnchorKindNamed,

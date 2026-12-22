@@ -134,14 +134,18 @@ func NewSourceFactKind(value string) (SourceFactKind, error) {
 const (
 	FinalOutcomeAdoptedFactKind    = "final-outcome-adopted"
 	FinalOutcomeNotAdoptedFactKind = "final-outcome-not-adopted"
+	// FinalOutcomeRevokedFactKind 是一版终局失效：它取代那一版的采用事实，之后包裹没有当前终局。
+	FinalOutcomeRevokedFactKind = "final-outcome-revoked"
 )
 
 // 首次索赔期限的起算时刻要从已接受的事实里认出「签收」与「我方收到」（ClaimStartEvent），所以这三格事实类型也由本处定义、
 // 翻译它们的适配器同用，理由同上。
 const (
 	EffectiveDeliveryFactKind = "effective-delivery"
-	OffsitePickupFactKind     = "offsite-pickup"
-	NodeIntakeFactKind        = "node-intake"
+	// EffectiveDeliveryRevokedFactKind 是一份签收的撤销：它取代那一版签收，本身不是妥投。
+	EffectiveDeliveryRevokedFactKind = "effective-delivery-revoked"
+	OffsitePickupFactKind            = "offsite-pickup"
+	NodeIntakeFactKind               = "node-intake"
 )
 
 // AcceptedSourceFactSpec 是一份已接受源事实引用所需的全部输入。

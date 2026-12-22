@@ -360,6 +360,8 @@ export interface EffectiveDeliveryRecord {
   recordedAt: string;
   /** 只在这一版是人工照签收单登记的时在场；缺席即作业设备报来的。 */
   manualEntry?: ManualEntryRecord;
+  /** 在场即这份签收已撤销，不再算数；重新派送的签收是另一次派送尝试的另一行。 */
+  revocation?: { revokedAt: string; reason: string; originalDocument: string; revokedBy: string; recordedAt: string };
 }
 
 /**

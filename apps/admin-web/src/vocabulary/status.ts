@@ -112,6 +112,7 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   REGULATORY_DISPOSITION_EXECUTED: bad('监管处置'),
   LABEL_SERVICE_OUTCOME: muted('面单服务已结束'),
   LABEL_SERVICE_FAILURE: bad('面单没出成'),
+  PARCEL_LOST: bad('已丢失'),
 
   // —— 物流动态 · 各源事实类型（源上下文拥有的开放词表，参考译法）——
   'final-outcome-adopted': good('已完结'),
@@ -121,6 +122,7 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   // 节点间交出是路上的一步（蓝），与运输的权威交接结果「已交接」（绿、成立）不是一个词，免得同词异色。
   'node-handover': info('已交出'),
   'effective-delivery': good('已签收'),
+  'effective-delivery-revoked': bad('签收已撤销'),
   // 承运商回传的一条轨迹；原始状态词不进类型词，里程碑映射没收这一类时它就以这个词示出。
   'external-carrier-tracking': info('承运商轨迹'),
   'declaration-submitted': info('已申报'),
@@ -134,6 +136,7 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   'external-result-assessed-duty': info('税费已核定'),
   'external-result-disposition-decision': bad('海关处置决定'),
   'final-outcome-not-adopted': muted('终局未采认'),
+  'final-outcome-revoked': muted('终局已失效'),
   'initial-route-no-current-route': warn('没有在用路线'),
   'offsite-pickup': good('上门揽收'),
   'movement-in-transit': info('运输中'),

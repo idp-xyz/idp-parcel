@@ -11,6 +11,7 @@ import (
 
 	shipmenthttp "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
+	"go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
 )
 
 type dispositionChainReaderDouble struct {
@@ -24,6 +25,12 @@ func (double *dispositionChainReaderDouble) ListVisiblePostIntakeDispositionChai
 ) ([]domain.PostIntakeDisposition, error) {
 	double.asked = parcel.String()
 	return double.chain, double.err
+}
+
+func (double *dispositionChainReaderDouble) ListVisiblePostIntakeCompletions(
+	context.Context, domain.ShipmentReadScope, domain.DeclaredParcelID,
+) ([]ports.PostIntakeCompletion, error) {
+	return nil, nil
 }
 
 // Covers: 处置决定链查阅的传输形状——逐份给出版本、取代、去向、来源、理由与决定人，空链仍答 LISTED；没指名包裹答 400；
@@ -57,7 +64,7 @@ func TestTheDispositionChainEndpointListsTheChainOfOneParcel(t *testing.T) {
 	}
 	want := `{"outcome":"POST_INTAKE_DISPOSITION_CHAIN_LISTED","parcelId":"parcel-1","decisions":[{"version":1,"supersedes":0,` +
 		`"direction":"RETURN","source":"OPERATOR_INITIATED","decidedBy":"https://id.syn.example#alice","basis":"SYN-BASIS",` +
-		`"decidedAt":"2026-12-09T05:27:00Z"}]}`
+		`"decidedAt":"2026-12-09T05:27:00Z"}],"completions":[]}`
 	if strings.TrimSpace(got.Body.String()) != want {
 		t.Fatalf("body = %s\nwant %s", got.Body.String(), want)
 	}

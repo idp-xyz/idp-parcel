@@ -11,7 +11,9 @@ import { ParcelNo } from './refs';
 import { postIntakeDispositionDecision, postIntakeManualItemDecision } from '../operator-grants';
 import { useMayMakeDecision } from '../use-operator-grants';
 import { useOperatorNames } from '../operator-access/use-operator-names';
+import { localInputToInstant } from '../settlement/dispute-forms';
 import {
+  completePostIntakeDisposition,
   decidePostIntakeDisposition,
   findPostIntakeDispositionChain,
   findPostIntakeManualItemsOfParcel,
@@ -20,6 +22,8 @@ import {
   registerPostIntakeManualItemResult,
   type ApiResult,
   type ManualItemOutcome,
+  type PostIntakeCompletionEntry,
+  type PostIntakeCompletionOutcomeKind,
   type PostIntakeDirection,
   type PostIntakeDispositionChainEntry,
   type PostIntakeDispositionRequestRow,
@@ -31,6 +35,11 @@ import { parcelIdsOfDisplay } from './ref-no';
 import type { OperatorNames } from '../operator-access/operator-names';
 import {
   chainEntryLineOf,
+  completionBlockedReason,
+  completionDraftOf,
+  completionLineOf,
+  completionNoteOf,
+  completionOptionsOf,
   decisionClearsRequest,
   decisionDraftOf,
   decisionNoteOf,
@@ -199,13 +208,15 @@ export function PostIntakeDispositionPage() {
 type ChainLookup =
   | { kind: 'idle' }
   | { kind: 'reading' }
-  | { kind: 'found'; parcelId: string; chain: PostIntakeDispositionChainEntry[] }
+  | { kind: 'found'; parcelId: string; chain: PostIntakeDispositionChainEntry[]; completions: PostIntakeCompletionEntry[] }
   | { kind: 'empty'; display: string }
   | { kind: 'failed'; text: string };
 
 /**
  * 改处置:一票做过决定就离开上面的队列,客户改主意(退运改回继续、拦截改成改送)时从这里按包裹号读出决定链,再做一次新的决定。
  * 新决定不回应哪份请求,服务端记成运营发起,取代链尾那一份;前一份留在链上。
+ *
+ * 现行处置是退运或终止服务的,货真退到、真终止或确认丢失后也在这里登记办完:决定不等于办成,登了包裹才到终局。
  */
 function RedecideSection({ mayDecide, names, onDecided }: { mayDecide: boolean; names: OperatorNames; onDecided: () => void }) {
   const [input, setInput] = useState('');
@@ -221,7 +232,9 @@ function RedecideSection({ mayDecide, names, onDecided }: { mayDecide: boolean; 
     for (const candidate of parcelIdsOfDisplay(display)) {
       const answer = await findPostIntakeDispositionChain(candidate);
       if (answer.kind !== 'outcome') return { kind: 'failed', text: '这次没读到处置记录,稍后再查。' };
-      if (answer.body.decisions.length > 0) return { kind: 'found', parcelId: answer.body.parcelId, chain: answer.body.decisions };
+      if (answer.body.decisions.length > 0) {
+        return { kind: 'found', parcelId: answer.body.parcelId, chain: answer.body.decisions, completions: answer.body.completions ?? [] };
+      }
     }
     return { kind: 'empty', display };
   };
@@ -254,9 +267,10 @@ function RedecideSection({ mayDecide, names, onDecided }: { mayDecide: boolean; 
 
   return (
     <div className="px-4 pb-4">
-      <Section title="改处置">
+      <Section title="改处置与登记办完">
         <p className="mb-3 type-body text-idpxyz-textMuted">
           已经处置过的包裹不在上面的队列里。客户改了主意,按包裹号查出处置记录,再做一次新的决定;前一次的记录保留,新决定取代它。
+          退运已退到、服务已终止或货已丢失的,也从这里查出来登记办完。
         </p>
         <div className="mb-3 flex flex-wrap items-end gap-2">
           <div className="w-[260px]">
@@ -285,6 +299,21 @@ function RedecideSection({ mayDecide, names, onDecided }: { mayDecide: boolean; 
                 </li>
               ))}
             </ol>
+            {lookup.completions.length > 0 ? (
+              <ul className="flex flex-col gap-1 type-body text-idpxyz-text">
+                {lookup.completions.map((entry) => (
+                  <li key={`${entry.outcome}#${entry.registeredAt}`}>{completionLineOf(entry, names)}</li>
+                ))}
+              </ul>
+            ) : null}
+            {mayDecide ? (
+              <CompletionForm
+                key={`${lookup.parcelId}#${lookup.chain.length}`}
+                parcelId={lookup.parcelId}
+                chain={lookup.chain}
+                onRegistered={async () => setLookup(await read(lookup.parcelId))}
+              />
+            ) : null}
             {mayDecide ? (
               <div className="flex max-w-[560px] flex-col gap-2">
                 <Field label="改成">
@@ -318,6 +347,63 @@ function RedecideSection({ mayDecide, names, onDecided }: { mayDecide: boolean; 
         ) : null}
         <NoteLine note={note} />
       </Section>
+    </div>
+  );
+}
+
+/** 登记处置办完了;现行处置是继续、拦截、改送时没有收尾可登,整块不出。 */
+function CompletionForm({
+  parcelId,
+  chain,
+  onRegistered,
+}: {
+  parcelId: string;
+  chain: PostIntakeDispositionChainEntry[];
+  onRegistered: () => Promise<void>;
+}) {
+  const options = completionOptionsOf(chain);
+  const [outcome, setOutcome] = useState<PostIntakeCompletionOutcomeKind | undefined>(options[0]?.id);
+  const [evidence, setEvidence] = useState('');
+  const [occurredAt, setOccurredAt] = useState('');
+  const [sending, setSending] = useState(false);
+  const [note, setNote] = useState<OperatorNote | null>(null);
+  if (outcome === undefined) return null;
+  const instant = localInputToInstant(occurredAt);
+  const blocked = completionBlockedReason(evidence, instant);
+  const submit = () => {
+    if (blocked || instant === null) return;
+    setSending(true);
+    setNote(null);
+    void completePostIntakeDisposition(completionDraftOf(parcelId, chain, outcome, evidence, instant)).then(async (result) => {
+      setSending(false);
+      setNote(completionNoteOf(result));
+      if (result.kind === 'outcome') await onRegistered();
+    });
+  };
+  return (
+    <div className="flex max-w-[560px] flex-col gap-2 rounded border border-idpxyz-border p-3">
+      <Field label="登记办完" required>
+        <select className={inputClass} value={outcome} onChange={(event) => setOutcome(event.target.value as PostIntakeCompletionOutcomeKind)}>
+          {options.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="凭哪份原件" required hint="退件签收单、销毁证明、承运方的丢失确认等的编号;原件登错了,换成对的再登一次就是更正。">
+        <input className={inputClass} value={evidence} onChange={(event) => setEvidence(event.target.value)} />
+      </Field>
+      <Field label="哪天办完的" required>
+        <input type="datetime-local" className={inputClass} value={occurredAt} onChange={(event) => setOccurredAt(event.target.value)} />
+      </Field>
+      <div className="flex items-center gap-3">
+        <Button variant="default" disabled={sending || blocked !== undefined} onClick={submit}>
+          {sending ? '提交中…' : '登记办完'}
+        </Button>
+        {blocked ? <span className="type-caption text-idpxyz-textMuted">{blocked}</span> : null}
+      </div>
+      <NoteLine note={note} />
     </div>
   );
 }

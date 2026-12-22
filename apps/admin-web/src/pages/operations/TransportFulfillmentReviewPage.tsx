@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { useReloadOnRegistration, RegistrationRefreshScope } from '../../components/registration';
 import { entrySourceLine } from '../../vocabulary/provenance';
+import { deliveryRevocationLine } from './manual-entry-pickers';
 import { manualTransportFactTargets } from './manual-transport-facts';
 import { ManualTransportFactsPanel } from './ManualTransportFactsPanel';
 import { useEntryLink } from '../../templates/use-entry-link';
@@ -269,6 +270,7 @@ const sections: ReviewSection[] = [
       col('place', '签收地点', { mono: true }),
       col('occurredAt', '签收时间', { mono: true }),
       col('source', '怎么登的'),
+      col('revoked', '撤销了没有'),
       techCol([
         ['包裹标识', 'object'],
         ['派送尝试', 'attempt'],
@@ -457,6 +459,7 @@ function rowsOf(
           occurredAt: formatInstant(record.occurredAt),
           source: entrySourceLine(record.manualEntry),
           proof: record.proof,
+          revoked: deliveryRevocationLine(record),
           corrects: record.correctsVersion
             ? `${record.correctsVersion}${record.correctedAt ? ` · ${formatInstant(record.correctedAt)}` : ''}`
             : '',

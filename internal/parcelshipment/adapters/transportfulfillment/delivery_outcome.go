@@ -48,8 +48,7 @@ func responsibilityOutcomeFor(delivery tfdomain.EffectiveDelivery) (psdomain.Res
 	if err != nil {
 		return none, fmt.Errorf("%w: carried object: %v", ErrUntranslatableAnswer, err)
 	}
-	decision, err := psdomain.NewResponsibilityDecisionReference(
-		"DELIVERY-JUDGMENT/" + delivery.Object().String() + "/" + delivery.Attempt().String())
+	decision, err := deliveryDecision(delivery)
 	if err != nil {
 		return none, fmt.Errorf("%w: delivery judgment: %v", ErrUntranslatableAnswer, err)
 	}
@@ -69,4 +68,10 @@ func responsibilityOutcomeFor(delivery tfdomain.EffectiveDelivery) (psdomain.Res
 		Version:    version,
 		OccurredAt: delivery.OccurredAt(),
 	}, nil
+}
+
+// deliveryDecision 是一次派送的交付判断引用：形成终局与令终局失效两处按同一串认，不含结果版本——交付证明更正过几次都是同一份判断。
+func deliveryDecision(delivery tfdomain.EffectiveDelivery) (psdomain.ResponsibilityDecisionReference, error) {
+	return psdomain.NewResponsibilityDecisionReference(
+		"DELIVERY-JUDGMENT/" + delivery.Object().String() + "/" + delivery.Attempt().String())
 }

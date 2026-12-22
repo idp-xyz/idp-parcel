@@ -32,13 +32,16 @@ const (
 	RegulatoryDispositionExecuted
 	LabelServiceOutcome
 	LabelServiceFailure
+	// ParcelLostOutcome 是货在我方或承运方手里丢失、找不回来：服务也终止了，但与主动终止分开成格——规则包可以给两者不同的终局类型，
+	// 计费的计收比例也按种类分开登。
+	ParcelLostOutcome
 )
 
 func (kind ResponsibilityOutcomeKind) valid() bool {
 	switch kind {
 	case EffectiveDeliveryOutcome, ReturnCompletedOutcome,
 		ServiceTerminatedOutcome, RegulatoryDispositionExecuted,
-		LabelServiceOutcome, LabelServiceFailure:
+		LabelServiceOutcome, LabelServiceFailure, ParcelLostOutcome:
 		return true
 	default:
 		return false
@@ -59,6 +62,8 @@ func (kind ResponsibilityOutcomeKind) String() string {
 		return "LABEL_SERVICE_OUTCOME"
 	case LabelServiceFailure:
 		return "LABEL_SERVICE_FAILURE"
+	case ParcelLostOutcome:
+		return "PARCEL_LOST"
 	default:
 		return ""
 	}
@@ -84,6 +89,7 @@ func NewResponsibilityOutcomeKind(raw string) (ResponsibilityOutcomeKind, error)
 		RegulatoryDispositionExecuted,
 		LabelServiceOutcome,
 		LabelServiceFailure,
+		ParcelLostOutcome,
 	} {
 		if kind.String() == raw {
 			return kind, nil

@@ -11,7 +11,7 @@ import (
 )
 
 func init() {
-	registerUnwired(postIntakeDispositionWiring{decision: unwiredPostIntakeDisposition{}, requests: unwiredPostIntakeDispositionRequests{}, chains: unwiredPostIntakeDispositionChains{}})
+	registerUnwired(postIntakeDispositionWiring{decision: unwiredPostIntakeDisposition{}, completion: unwiredPostIntakeCompletion{}, requests: unwiredPostIntakeDispositionRequests{}, chains: unwiredPostIntakeDispositionChains{}})
 }
 
 type unwiredPostIntakeDisposition struct{}
@@ -30,4 +30,14 @@ type unwiredPostIntakeDispositionChains struct{}
 
 func (unwiredPostIntakeDispositionChains) ListVisiblePostIntakeDispositionChain(context.Context, domain.ShipmentReadScope, domain.DeclaredParcelID) ([]domain.PostIntakeDisposition, error) {
 	return nil, errors.New("parcel-api: post-intake disposition chains not wired")
+}
+
+func (unwiredPostIntakeDispositionChains) ListVisiblePostIntakeCompletions(context.Context, domain.ShipmentReadScope, domain.DeclaredParcelID) ([]ports.PostIntakeCompletion, error) {
+	return nil, errors.New("parcel-api: post-intake completions not wired")
+}
+
+type unwiredPostIntakeCompletion struct{}
+
+func (unwiredPostIntakeCompletion) Handle(context.Context, shipmentapp.CompletePostIntakeDispositionCommand) (shipmentapp.CompletePostIntakeDispositionResult, error) {
+	return shipmentapp.CompletePostIntakeDispositionResult{}, errOrchestrationNotWired
 }

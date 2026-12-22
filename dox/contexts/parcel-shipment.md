@@ -48,7 +48,7 @@
 | 终局服务结果 | 运营企业对某包裹的本次服务责任已形成最终业务结果 |
 | 有效取消 | 已成立、且未被取消先后冲突决定认定依据不成立的包裹取消 |
 | 取消先后冲突决定 | 取消已提交之后才到、发生却不晚于取消的边界事实，由运营主体作出的解开决定 |
-| 收寄后服务处置决定 | 包裹越过取消边界后对去向的决定。不等于执行已发生，也不直接形成终局 |
+| 收寄后服务处置决定 | 包裹越过取消边界后对去向的决定。不等于执行已发生，也不直接形成终局；货真退到、服务真终止或确认丢失后，运营照原件登记办完，包裹才到终局 |
 | 待人工处理项 | 处置决定里系统不替对象所有者执行的请求项，由运营人员登记处理结果 |
 
 ## 取值表（代码里的封闭集）
@@ -73,7 +73,7 @@
 | 面单服务终局判断 | `FINAL_BY_FIRST_PICKUP` `FINAL_OUTCOME_BY_CLOSURE` `FINAL_FAILURE_BY_CLOSURE` `NOT_FINAL` `CANCELLATION_STANDS` |
 | 收寄来源与取消边界 | 来源 `NODE_INTAKE` `OFFSITE_PICKUP`；边界 `NETWORK_INTAKE` `CARRIER_FIRST_EFFECTIVE_PICKUP`；取消先后冲突决定 `CANCELLATION_NOT_UPHELD` `BOUNDARY_FACT_REFERRED` |
 | 处置去向 | `CONTINUE` `INTERCEPT` `REDIRECT` `RETURN` `TERMINATE_SERVICE`；来源 `CUSTOMER_REQUEST` `OPERATOR_INITIATED`；请求的对象所有者 `NETWORK_ROUTING` `NODE_OPERATIONS` `TRANSPORT_FULFILLMENT`；待人工处理项结果 `HANDLED` `UNABLE` |
-| 终局来源结果 | `EFFECTIVE_DELIVERY` `RETURN_COMPLETED` `SERVICE_TERMINATED` `REGULATORY_DISPOSITION_EXECUTED` `LABEL_SERVICE_OUTCOME` `LABEL_SERVICE_FAILURE`；委托完成度 `NONE` `PARTIAL` `COMPLETE` |
+| 终局来源结果 | `EFFECTIVE_DELIVERY` `RETURN_COMPLETED` `SERVICE_TERMINATED` `REGULATORY_DISPOSITION_EXECUTED` `LABEL_SERVICE_OUTCOME` `LABEL_SERVICE_FAILURE` `PARCEL_LOST`；委托完成度 `NONE` `PARTIAL` `COMPLETE` |
 
 ## 委托状态与接受判断的等待
 
@@ -136,7 +136,7 @@
 
 - 包裹取消与终局形成只对`已接受`的委托开放；`已撤回`、`已拒绝`答「委托已终结」，`已提交`答「委托待决定」。
 - 网络服务包裹只能在有效网络收寄形成前取消；面单渠道服务包裹只能在实际承运商首次有效收寄前取消。越界后不得回退为已取消，只能走收寄后服务处置。
-- 取消与边界事实的先后按两者的业务时间比，消息到达顺序不参与。取消已提交之后到达、发生不晚于取消的边界事实是取消先后冲突：不形成责任起点或非取消终局，也不自动改写取消。包裹已有有效取消时，之后到达的履约结果不采用为终局。
+- 取消与边界事实的先后按两者的业务时间比，消息到达顺序不参与。取消已提交之后到达、发生不晚于取消的边界事实是取消先后冲突：不形成责任起点或非取消终局，也不自动改写取消。包裹已有有效取消时，之后到达的履约结果不采用为终局。处置收尾只认现行那一版处置：退运收成退件完成，终止服务收成服务终止或丢失；接受时采用的规则包没声明这种结果就答`未配置`、不形成终局；已有别的终局答终局成立、不留记录，原样重登不多一笔，换了原件或时间是更正。运输撤销签收时，依据它的当前终局失效：那一版留在账上、不再是当前终局，等下一份责任结果；别的依据形成的终局不动。
 - 冲突只由持授予的运营主体的一份决定解开，去向封闭为两种；一份冲突至多一个决定。谁持有授予是租户取值。
 - 有效网络收寄来自节点收寄或场外揽收，由本上下文统一解释并形成包裹级正式承诺，每个包裹独立判断；正式承诺引用而不覆盖预计承诺。
 - 载运对象在来源发生那一刻是节点作业册上的集运单元时，不采用为收寄，也不判终局。是不是单元只由那本册说，不按串形猜。
@@ -181,11 +181,11 @@
 | 运营：代录提交、补充、撤回、取消 | `/shipment-requests-on-behalf` `/shipment-request-supplements-on-behalf` `/shipment-request-withdrawals-on-behalf` `/shipment-request-parcel-cancellations-on-behalf` |
 | 运营：受控关闭与重开 | `/shipment-requests/continued-attempt-closures` `/shipment-requests/continued-attempt-reopenings` |
 | 运营：取消先后冲突、释放未受理册 | `/cancellation-order-conflicts` `/cancellation-order-conflict-decisions` `/control-release-refusals` `/control-release-refusal-handlings` |
-| 运营：收寄后处置 | `/post-intake-disposition-decisions` `/post-intake-disposition-requests` `/post-intake-disposition-chains` `/post-intake-disposition-manual-items` `/post-intake-disposition-manual-item-results` |
+| 运营：收寄后处置 | `/post-intake-disposition-decisions` `/post-intake-disposition-completions`（登记办完，与处置决定同一种授予） `/post-intake-disposition-requests` `/post-intake-disposition-chains` `/post-intake-disposition-manual-items` `/post-intake-disposition-manual-item-results` |
 | 运营：经办面单交易 | `/label-transactions/establishments` `/label-transactions/selected-establishments` `/label-transactions/channel-submissions` `/label-transactions/result-uncertainties` `/label-transactions/channel-results` `/label-transactions/follow-up-actions` `/label-transactions/label-documents`（上传面单文件，授予同录入渠道结果）；连接器一路 `/label-transactions/channel-dispatches`（发往渠道） `/label-transactions/channel-settlements`（查渠道结果） `/label-transactions/channel-voids`（在渠道上作废） `/label-channel-endpoint-registrations`；择优 `/channel-selection-sourcing-registrations`（登记取数） `/label-transactions/tie-rulings`（裁决并列）；渠道交接清单 `/label-manifests/establishments` `/label-manifests/channel-dispatches`（发往渠道） `/label-manifests/channel-results`（照回执录入，可带清单文件） |
 | 运营：只读 | `/shipment-request-views` `/shipment-parcel-numbers`（照单据上抄来的号找包裹：包裹号、运单号、客户包裹号、渠道包裹号与平台箱标，逐字比、只在已受理的委托里找，一次至多 100 个号；运单号交回整票各件，一个号对上几件全交回，没对上的不在答复里） `/acceptance-review-queue` `/stalled-acceptance-queue`（受理没有跑起来） `/authorized-disposition-queue` `/label-transactions` `/channel-selection-decisions` `/label-documents`（按摘要下载面单文件本体） `/label-channel-endpoints`（各渠道账号的当前渠道端点） `/channel-selection-sourcings`（各商业范围的当前择优取数登记） `/label-manifests`（渠道交接清单，清单文件按摘要经 `/label-documents` 下载） |
 
-后台（`cmd/parcel-dispatch`，按节拍消费信封，不监听端口）：推进接受链，采用节点收寄与场外揽收，形成包裹终局，判面单服务终局，承接收寄后处置，续办取消。
+后台（`cmd/parcel-dispatch`，按节拍消费信封，不监听端口）：推进接受链，采用节点收寄与场外揽收，形成包裹终局，签收撤销时令终局失效，判面单服务终局，承接收寄后处置，续办取消。
 
 ## 旧文档写了、代码里还没有的
 

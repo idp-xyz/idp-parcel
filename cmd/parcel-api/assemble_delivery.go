@@ -245,3 +245,51 @@ func buildParticipationEnder(db *bentopg.DB, clock systemClock) (*tfapp.EndFulfi
 		Clock:      clock,
 	}), nil
 }
+
+// transactionalDeliveryRevocation 把撤销签收包进一笔事务：撤销与它的意图同生共死。
+type transactionalDeliveryRevocation struct {
+	transactor bentoapp.Transactor
+	inner      *tfapp.RevokeEffectiveDeliveryHandler
+}
+
+var _ tfhttp.DeliveryRevocationHandler = transactionalDeliveryRevocation{}
+
+func (revocation transactionalDeliveryRevocation) Handle(
+	ctx context.Context,
+	command tfapp.RevokeEffectiveDeliveryCommand,
+) (tfapp.RevokeEffectiveDeliveryResult, error) {
+	var result tfapp.RevokeEffectiveDeliveryResult
+	err := revocation.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		var handleErr error
+		result, handleErr = revocation.inner.Handle(txCtx, command)
+		return handleErr
+	})
+	if err != nil {
+		return tfapp.RevokeEffectiveDeliveryResult{}, err
+	}
+	return result, nil
+}
+
+// buildDeliveryRevocation 装配 `/transport-fulfillment-delivery-revocations`：与登记、更正同一张交付册、同一条意图队。
+func buildDeliveryRevocation(db *bentopg.DB) (tfhttp.DeliveryRevocationHandler, error) {
+	deliveries, err := tfpostgres.NewEffectiveDeliveries(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: delivery revocation: %w", err)
+	}
+	store, err := outbox.NewStore(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: delivery revocation: %w", err)
+	}
+	clock := systemClock{}
+	downstream, err := tfpostgres.NewOutboxEffectiveDeliveryHandoff(db, store, clock)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: delivery revocation: %w", err)
+	}
+	handler, err := tfapp.NewRevokeEffectiveDeliveryHandler(tfapp.RevokeEffectiveDeliveryDeps{
+		Deliveries: deliveries, Revocations: deliveries, Downstream: downstream, Clock: clock,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: %w", err)
+	}
+	return transactionalDeliveryRevocation{transactor: db.Transactor(), inner: handler}, nil
+}
