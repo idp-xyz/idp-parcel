@@ -235,7 +235,7 @@ function ScalarField({
           ))}
         </select>
       ) : field.kind === 'datetime' ? (
-        <InstantInput id={id} value={text} onChange={onChange} />
+        <InstantInput id={id} value={text} onChange={onChange} reportIncomplete />
       ) : field.kind === 'date' ? (
         <Input id={id} type="date" className="font-mono" value={text} onChange={(event) => onChange(event.target.value)} />
       ) : field.kind === 'minute-of-day' ? (

@@ -1,6 +1,6 @@
 import { ViewTabs } from '../../templates/ViewTabs';
 import { useTabViewState } from '../../templates/workspace-view-state';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { TrackingEntryPanel } from './TrackingEntryPanel';
 import { TrackingSourceEndpointsView } from './TrackingSourceEndpointsView';
@@ -106,6 +106,7 @@ export function EffectiveTimeJudgmentPage() {
   // 有待确认轨迹的来源：进页就问一次，确认过一条再问一次。判断人不必先知道来源的编码；只有一家时直接替他选上。
   // 读不到就照旧只留输入框，不挡页面。
   const [pendingSources, setPendingSources] = useState<readonly PendingEffectiveTimeSourceRecord[]>([]);
+  const sourceNames = useMemo(() => pendingSources.map((entry) => entry.source), [pendingSources]);
   const chooseSource = useCallback((next: string) => {
     setSourceDraft(next);
     setSource(next);
@@ -243,7 +244,7 @@ export function EffectiveTimeJudgmentPage() {
         </TabsContent>
         <TabsContent value="entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
           {/* 没有对接承运商时，轨迹从这里录入或批量导入；录进来的与接口来的一样要经过时间确认。 */}
-          <TrackingEntryPanel />
+          <TrackingEntryPanel sources={sourceNames} />
         </TabsContent>
         {/* 对接了轨迹源的，系统按登记的端点去拉；这两签看的与登的就是那本端点册。 */}
         <TabsContent value="source-endpoints" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">

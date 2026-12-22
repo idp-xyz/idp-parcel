@@ -305,8 +305,10 @@ export function entryHint(mayWrite: boolean, pointer: string, whenHidden: string
 
 /**
  * 运营决定入口按授予收起时，原处改说的那一句：说这个动作只对持哪一种授予的人显示，与 hiddenEntryHint 同一个说法，不让人以为
- * 页面坏了、也不指去一个看不见的按钮。授予的中文名由调用方取用语词典（本文件只做类型导入，不引词典）。
+ * 页面坏了、也不指去一个看不见的按钮。授予的中文名由调用方取用语词典（本文件只做类型导入，不引词典）。授予名与动作同名时不把
+ * 同一个词念两遍；有的调用方给授予名带了书名号式的引号，比的时候去掉。
  */
 export function hiddenDecisionHint(action: string, grant: string): string {
+  if (grant.replace(/[「」]/g, '') === action) return `${action}入口只对持这项授予的操作者显示。`;
   return `${action}入口只对持${grant}授予的操作者显示。`;
 }

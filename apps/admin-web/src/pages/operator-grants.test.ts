@@ -101,6 +101,9 @@ test('线路与运力区的决定授予原词与收起时的说明', () => {
   equal(mayMakeDecision(held, deliveryHandoverConfirmationDecision), true);
   equal(mayMakeDecision(held, authorizedRerouteDecision), false);
   equal(hiddenDecisionHint('确认', '交付交接确认'), '确认入口只对持交付交接确认授予的操作者显示。');
+  // 授予名与动作同名时不念两遍，授予名带不带引号都一样。
+  equal(hiddenDecisionHint('标记申报已线下递交', '标记申报已线下递交'), '标记申报已线下递交入口只对持这项授予的操作者显示。');
+  equal(hiddenDecisionHint('登记争议', '「登记争议」'), '登记争议入口只对持这项授予的操作者显示。');
 });
 
 function withGates(grants: string[], decisions: string[], entries: unknown[]) {

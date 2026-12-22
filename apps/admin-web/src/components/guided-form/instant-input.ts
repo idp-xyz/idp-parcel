@@ -20,6 +20,9 @@ export function instantFromWallTime(wallTime: string, timeZone: string): string 
   return wallTimeToRfc3339(wallTime, timeZone) ?? '';
 }
 
+/** 日期或时间只填了一部分：浏览器这时交回空串，表单里记这一个词，不成时刻，提交时会被拦，不会当成没填。 */
+export const incompleteInstant = '未填全';
+
 /** 此刻，到秒。 */
 export function instantNowText(now: Date = new Date()): string {
   return now.toISOString().replace(/\.\d{3}Z$/, 'Z');

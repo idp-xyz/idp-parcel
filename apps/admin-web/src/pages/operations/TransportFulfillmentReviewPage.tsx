@@ -1,20 +1,13 @@
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
-import { useReloadOnRegistration, RegistrationRefreshScope, RegistrationPanel } from '../../components/registration';
+import { useReloadOnRegistration, RegistrationRefreshScope } from '../../components/registration';
 import { entrySourceLine } from '../../vocabulary/provenance';
 import { manualTransportFactTargets } from './manual-transport-facts';
 import { ManualTransportFactsPanel } from './ManualTransportFactsPanel';
 import { useEntryLink } from '../../templates/use-entry-link';
 import { TransportCommissionsView } from './TransportCommissionsView';
-import {
-  bookingAnswerEntryEndpoint,
-  bookingAnswerEntryHint,
-  bookingAnswerEntryOutcomeLabels,
-  bookingAnswerEntryProblemNote,
-  bookingAnswerEntryTitle,
-  submitBookingAnswerEntry,
-} from './booking-answer-entry';
+import { BookingAnswerEntryPanel } from './BookingAnswerEntryPanel';
 import type { TemplateViewState } from '../../templates';
 import { moduleInfoById } from '../../navigation';
 import { StatusPill } from '../../components/StatusPill';
@@ -536,15 +529,7 @@ export function TransportFulfillmentReviewPage() {
           <TransportFulfillmentReview />
         </TabsContent>
         <TabsContent value="booking-answer-entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-          <RegistrationPanel
-            moduleId="transport-fulfillment-review"
-            title={bookingAnswerEntryTitle}
-            endpoint={`POST ${bookingAnswerEntryEndpoint}`}
-            snapshotHint={bookingAnswerEntryHint}
-            submit={submitBookingAnswerEntry}
-            outcomeLabels={bookingAnswerEntryOutcomeLabels}
-            problemNote={bookingAnswerEntryProblemNote}
-          />
+          <BookingAnswerEntryPanel />
         </TabsContent>
         <TabsContent value="manual-transport-facts" className="flex-1 flex flex-col overflow-auto data-[state=inactive]:hidden">
           <ManualTransportFactsPanel entry={entry} />
