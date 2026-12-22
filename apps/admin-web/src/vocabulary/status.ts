@@ -742,6 +742,7 @@ export const scopedStatusVocabulary: Record<string, Record<string, StatusEntry>>
   'admission-cause': {
     GATE_NOT_APPLICABLE: muted('这一步不用检查'),
     OUTSIDE_CUSTOMS_BOOKS: muted('不在关务范围内'),
+    OUTSIDE_CASE_JURISDICTION: muted('这一步不在这张清关单的辖区里'),
     RELEASED_IN_FULL: muted('海关已全部放行'),
     CUSTOMS_SCOPE_UNRESOLVED: muted('申报范围未定'),
     DECLARATION_UNIT_NOT_FORMED: muted('报关批次未形成'),
@@ -752,6 +753,7 @@ export const scopedStatusVocabulary: Record<string, Record<string, StatusEntry>>
     GATE_RELEASE_DISCREPANCY: muted('检查结果与海关放行对不上'),
     INTERNAL_RESTRICTION_UNCONFIRMED: muted('内部限制待确认'),
     INTERNAL_RESTRICTION_CONFLICTING: muted('内部限制有冲突'),
+    IMPORT_CASE_NOT_ESTABLISHED: muted('货已到进口国，进口清关单还没立'),
     NODE_ZONE_NOT_REGISTERED: muted('网点所属关区未登记'),
     GATE_CATALOG_NOT_REGISTERED: muted('放行检查项目未登记'),
     DUTY_PAYMENT_RULE_NOT_REGISTERED: muted('税费付款规则未登记'),

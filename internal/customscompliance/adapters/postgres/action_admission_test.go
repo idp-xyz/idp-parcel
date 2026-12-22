@@ -73,11 +73,16 @@ func newAdmissionDB(t *testing.T) *admissionDB {
 	construct(err)
 	caseRequirements, err := adapter.NewCaseRequirementView(fixture.db)
 	construct(err)
+	coverages, err := adapter.NewJurisdictionCoverages(fixture.db)
+	construct(err)
 	clock := &admissionDBClock{at: admissionDBAt.Add(time.Minute)}
 	handler, err := application.NewJudgeActionAdmissionHandler(application.JudgeActionAdmissionDeps{
 		Zones:                zoneView,
 		CaseRequirements:     caseRequirements,
+		RequiredRules:        caseRequirements,
 		Scopes:               scopes,
+		Coverages:            coverages,
+		ParcelCountries:      chinaToSingapore{},
 		Restrictions:         restrictions,
 		InternalRestrictions: internalRestrictions,
 		Conditions:           gates,
@@ -161,6 +166,15 @@ func (db *admissionDB) gate(action string, dutyNotAPrecondition bool, findings m
 			 VALUES ($1, $2, $3, $4, true, NULL, NULL, $5)`,
 			admissionTenant, admissionUnitRef, action, admissionProcedure, admissionDBAt.Add(-46*time.Hour))
 	}
+}
+
+// chinaToSingapore 答这件包裹中国寄新加坡：寄收两国是 parcel-shipment 的事实，这里只证本上下文自己的读口与判法。
+type chinaToSingapore struct{}
+
+func (chinaToSingapore) LoadParcelCountries(
+	context.Context, domain.TenantID, domain.DeclaredParcelReference,
+) (domain.ParcelCountries, bool, error) {
+	return domain.ParcelCountries{Sender: "CN", Delivery: "SG"}, true, nil
 }
 
 type idleMemberWeights struct{}
@@ -601,4 +615,29 @@ func TestARecordedAdmissionRequestReadsBackAndClearsTheStuckObjectOnceConfigured
 	if _, found, err := store.FindActionAdmissionRequest(t.Context(), tenant, stuckID); err != nil || !found {
 		t.Fatalf("旧的那份要留在册上：%v / %v", found, err)
 	}
+}
+
+// 一张清关单只管它辖区里的动作：区域登成国家码、辖区登了覆盖时，出口单在境外网点上的动作不读门禁（答不受门禁并指名辖区、
+// 网点与区域），境内照旧读。辖区经单元所属案件从真库读回。
+func TestAdmissionOnRealPostgresLeavesActionsOutsideTheCaseJurisdictionUngated(t *testing.T) {
+	db := newAdmissionDB(t)
+	db.zone("SYN-NODE-SHA-HUB", "CN")
+	db.zone("SYN-NODE-SZX-GATE", "CN")
+	db.zone("SYN-NODE-SIN-HUB", "SG")
+	db.zone("SYN-NODE-SIN-LM", "SG")
+	db.inUnit()
+	db.fixture.seed(db.t,
+		`INSERT INTO customs_compliance.jurisdiction_coverage (tenant_id, jurisdiction_ref, applies_from, countries, basis, registered_at)
+		 VALUES ($1, 'SYN-JUR-CN', $2, '{CN}', 'SYN-BASIS-JUR-COVERAGE-01', $2)`,
+		admissionTenant, admissionDBAt.Add(-72*time.Hour))
+
+	_, abroad, _ := db.judge("SYN-NODE-SIN-HUB", "SYN-NODE-SIN-LM")
+	finding := admissionFinding(t, abroad, domain.LoadingDeparture)
+	expectAdmission(t, finding, domain.AdmissionNotGuarded, domain.CauseOutsideCaseJurisdiction)
+	if strings.Join(finding.Bases[0].Sources, ",") != "SG,SYN-JUR-CN,SYN-NODE-SIN-HUB" || finding.Bases[0].Scope.String() != admissionUnitRef {
+		t.Fatalf("依据要指回单元、辖区、网点与区域：%+v", finding.Bases[0])
+	}
+
+	_, domestic, _ := db.judge("SYN-NODE-SHA-HUB", "SYN-NODE-SZX-GATE")
+	expectAdmission(t, admissionFinding(t, domestic, domain.LoadingDeparture), domain.AdmissionNotConfigured, domain.CauseGateCatalogNotRegistered)
 }

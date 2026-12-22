@@ -46,3 +46,15 @@ type CrossBorderAcceptedParcelListing interface {
 		limit int,
 	) ([]CrossBorderAcceptedParcel, error)
 }
+
+// AcceptedParcelCountries 是一件包裹所在当前已接受委托的寄件国与收件国（去空白、转大写；没报的那一端为空）。
+type AcceptedParcelCountries struct {
+	SenderCountry   string
+	DeliveryCountry string
+}
+
+// AcceptedParcelCountryView 按（租户，包裹）答它所在的当前已接受委托报的寄收两国。found=false 即这件包裹不在任何当前已接受委托里，
+// 或同时在不止一份里——后者是本上下文自己的坏状态，说不出是哪一份的国家，答不出比替它挑一份诚实。只答不判。
+type AcceptedParcelCountryView interface {
+	FindAcceptedParcelCountries(ctx context.Context, tenant domain.TenantID, parcel string) (AcceptedParcelCountries, bool, error)
+}

@@ -23,6 +23,11 @@ import {
   lineCostBasisVerdict,
   nodeCalendarVerdict,
   nodeZoneVerdict,
+  borderSidesInUse,
+  caseRequirementSidesVerdict,
+  declarationPathSidesVerdict,
+  importJurisdictionVerdict,
+  releaseReadingVerdict,
   operatingConversionVerdict,
   policyInForceVerdict,
   prepaidBalanceVerdict,
@@ -164,11 +169,14 @@ test('第 6、7、8、9 步各补的判据：方案单版、金额取整与择�
     ['在用线路经过的每条运输连接都已登记运输时长', 'network-catalog', false],
     ['每条在用线路的各段都已关联成本依据', 'network-catalog', false],
   ]);
-  deepEqual(labelsOf(8).slice(3), [
-    ['「海关回执怎么读」规则已登记', 'compliance-rules', false],
+  deepEqual(labelsOf(8), [
+    ['在用线路跨境的每一侧都有生效的申报路径', 'customs-ports-paths', false],
+    ['在用线路跨境的每一侧都已登记「何时要立清关单」', 'compliance-rules', false],
+    ['要立清关单的每个辖区都已登记放行结果的读法', 'compliance-rules', false],
     ['放行检查目录已登记', 'customs-restrictions', false],
     ['需等待放行的每个作业步骤都已登记税费付款规则与毛重差异规则', 'customs-restrictions', false],
     ['在用线路经过的每个网点都已登记关务区域', 'customs-ports-paths', false],
+    ['有进口清关时，网点关务区域写国家码、进口辖区登了覆盖', 'customs-ports-paths', false],
   ]);
   // 关务区域与两条规则有了读口，不再留给人核。
   equal(stepNumbered(8).manual, undefined);
@@ -733,4 +741,132 @@ test('汇率与费率有没有过期：先说该登的，没定公布周期的�
   deepEqual(seriesFreshnessVerdict([{ standing: 'NOT_IN_FORCE', needsRegistration: false, unreviewedVersionCount: 1 }]), waiting);
   deepEqual(seriesFreshnessVerdict([{ standing: 'OVERDUE', needsRegistration: false, unreviewedVersionCount: 1 }]), waiting);
   deepEqual(seriesFreshnessVerdict([{ kind: 'FUEL_RATE', standing: 'OUT_OF_PERIOD', needsRegistration: false }]), { met: false, fact: '1 项现在没有可用的数值' });
+});
+
+// 两条线：上海→新加坡（CN-SG）与深圳→洛杉矶→美国末端（CN-US）。起讫网点在哪国看服务区域登的揽收 / 派送网点。
+function crossBorderNetwork() {
+  const at = '2026-01-01T00:00:00Z';
+  const connection = (code: string, fromNode: string, toNode: string): NetworkVersionRecord => ({ code, version: 1, effectiveFrom: at, fromNode, toNode });
+  const lines: NetworkVersionRecord[] = [
+    { code: 'SYN-LINE-CN-SG', version: 1, effectiveFrom: at, segments: ['C-SHA-SIN'] },
+    { code: 'SYN-LINE-CN-US', version: 1, effectiveFrom: at, segments: ['C-SZX-LAX', 'C-LAX-LM'] },
+  ];
+  const connections = [connection('C-SHA-SIN', 'SHA', 'SIN'), connection('C-SZX-LAX', 'SZX', 'LAX'), connection('C-LAX-LM', 'LAX', 'US-LM')];
+  const area = (code: string, country: string, nodes: { originNodes?: string[]; destinationNodes?: string[] }): NetworkVersionRecord => ({
+    code,
+    version: 1,
+    effectiveFrom: at,
+    coverage: { country, ...nodes },
+  });
+  const areas = [
+    area('CN-EAST', 'CN', { originNodes: ['SHA'] }),
+    area('CN-SOUTH', 'CN', { originNodes: ['SZX'] }),
+    area('SG', 'SG', { destinationNodes: ['SIN'] }),
+    area('US', 'US', { destinationNodes: ['US-LM'] }),
+  ];
+  return { lines, connections, areas };
+}
+
+test('跨境的两侧从在用线路与服务区域推出：起点国出口、终点国进口，去重排好', () => {
+  const now = new Date('2026-12-22T00:00:00Z');
+  const { lines, connections, areas } = crossBorderNetwork();
+  deepEqual(borderSidesInUse(lines, connections, areas, now), [
+    { country: 'CN', direction: 'EXPORT' },
+    { country: 'SG', direction: 'IMPORT' },
+    { country: 'US', direction: 'IMPORT' },
+  ]);
+  // 起点网点没被任何服务区域登为揽收网点：说不出在哪国，不算。
+  deepEqual(borderSidesInUse(lines, connections, areas.slice(2), now), []);
+});
+
+test('每一侧都要有覆盖到这一国的辖区登了同方向的「何时要立清关单」，不用立也算', () => {
+  const sides = [
+    { country: 'CN', direction: 'EXPORT' },
+    { country: 'US', direction: 'IMPORT' },
+  ] as const;
+  const coverages = [
+    { jurisdiction: 'JUR-CN', countries: ['CN'], inForce: true },
+    { jurisdiction: 'JUR-US', countries: ['US'], inForce: true },
+  ];
+  deepEqual(caseRequirementSidesVerdict(sides, [{ jurisdiction: 'JUR-CN', direction: 'EXPORT' }], coverages), { met: false, fact: '缺：US 进口' });
+  deepEqual(
+    caseRequirementSidesVerdict(sides, [
+      { jurisdiction: 'JUR-CN', direction: 'EXPORT' },
+      { jurisdiction: 'JUR-US', direction: 'IMPORT' },
+    ], coverages),
+    { met: true, fact: '2 个跨境的一侧均已齐备' },
+  );
+  // 辖区没登覆盖：说不出管哪国，这一侧不算定了。
+  deepEqual(
+    caseRequirementSidesVerdict(sides, [
+      { jurisdiction: 'JUR-CN', direction: 'EXPORT' },
+      { jurisdiction: 'JUR-US', direction: 'IMPORT' },
+    ], coverages.slice(0, 1)),
+    { met: false, fact: '缺：US 进口' },
+  );
+  deepEqual(caseRequirementSidesVerdict([], [], coverages), { met: false, fact: '暂无跨境的在用线路' });
+});
+
+test('每一侧都要有方向对得上、口岸在这一国的生效申报路径', () => {
+  const now = new Date('2026-12-22T00:00:00Z');
+  const sides = [
+    { country: 'CN', direction: 'EXPORT' },
+    { country: 'US', direction: 'IMPORT' },
+  ] as const;
+  const ports = [
+    { port: 'P-SZX', country: 'CN', appliesFrom: '2026-01-01T00:00:00Z' },
+    { port: 'P-LAX', country: 'US', appliesFrom: '2026-01-01T00:00:00Z' },
+  ];
+  const paths = [
+    { port: 'P-SZX', direction: 'EXPORT', appliesFrom: '2026-01-01T00:00:00Z' },
+    { port: 'P-LAX', direction: 'EXPORT', appliesFrom: '2026-01-01T00:00:00Z' },
+  ];
+  deepEqual(declarationPathSidesVerdict(sides, ports, paths, now), { met: false, fact: '缺：US 进口' });
+  deepEqual(declarationPathSidesVerdict(sides, ports, [...paths, { port: 'P-LAX', direction: 'IMPORT', appliesFrom: '2026-01-01T00:00:00Z' }], now), {
+    met: true,
+    fact: '2 个跨境的一侧均已齐备',
+  });
+});
+
+test('要立清关单的辖区都要有生效的放行结果读法；没有要立的规则算做到', () => {
+  const now = new Date('2026-12-22T00:00:00Z');
+  const rules = [
+    { jurisdiction: 'JUR-CN', required: true },
+    { jurisdiction: 'JUR-US', required: true },
+    { jurisdiction: 'JUR-SG', required: false },
+  ];
+  const readings = [
+    { layer: 'RELEASE_RESULT', jurisdiction: 'JUR-CN', appliesFrom: '2026-01-01T00:00:00Z' },
+    { layer: 'REGULATORY_RECEIPT', jurisdiction: 'JUR-US', appliesFrom: '2026-01-01T00:00:00Z' },
+  ];
+  deepEqual(releaseReadingVerdict(rules, readings, now), { met: false, fact: '缺：JUR-US' });
+  deepEqual(releaseReadingVerdict(rules.slice(2), readings, now), { met: true, fact: '没有要立清关单的辖区' });
+});
+
+test('有要立的进口单时，在用网点区域要写国家目录里的码、进口辖区要登覆盖；没有时不涉及', () => {
+  const now = new Date('2026-12-22T00:00:00Z');
+  const countries = new Set(['CN', 'GB', 'US']);
+  const rules = [
+    { jurisdiction: 'JUR-CN', direction: 'EXPORT', required: true },
+    { jurisdiction: 'JUR-US', direction: 'IMPORT', required: true },
+  ];
+  const zones = [
+    { node: 'SZX', zone: 'CN', appliesFrom: '2026-01-01T00:00:00Z' },
+    { node: 'LAX', zone: 'ZONE-US', appliesFrom: '2026-01-01T00:00:00Z' },
+  ];
+  deepEqual(importJurisdictionVerdict(rules, [], ['LAX', 'SZX'], zones, countries, now), {
+    met: false,
+    fact: '缺：JUR-US（辖区没登覆盖）、LAX（区域不是国家 / 地区码）',
+  });
+  const coverage = [{ jurisdiction: 'JUR-US', countries: ['US'], inForce: true }];
+  deepEqual(importJurisdictionVerdict(rules, coverage, ['LAX', 'SZX'], [zones[0], { ...zones[1], zone: 'US' }], countries, now), {
+    met: true,
+    fact: '1 个进口辖区、2 个在用网点均已齐备',
+  });
+  // 两个字母却不在目录里的码（英国写成 UK、欧盟 EU）后端认不出是哪国，照样算缺。
+  deepEqual(importJurisdictionVerdict(rules, coverage, ['LHR', 'SZX'], [zones[0], { node: 'LHR', zone: 'UK', appliesFrom: '2026-01-01T00:00:00Z' }], countries, now), {
+    met: false,
+    fact: '缺：LHR（区域不是国家 / 地区码）',
+  });
+  deepEqual(importJurisdictionVerdict(rules.slice(0, 1), [], ['LAX'], zones, countries, now), { met: true, fact: '没有要立进口清关单的规则，不涉及' });
 });

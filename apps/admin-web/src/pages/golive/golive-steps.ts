@@ -27,6 +27,12 @@ import {
   inForceCountVerdict,
   nodeCalendarVerdict,
   nodeZoneVerdict,
+  borderSidesInUse,
+  caseRequirementSidesVerdict,
+  declarationPathSidesVerdict,
+  importJurisdictionVerdict,
+  nodesInUse,
+  releaseReadingVerdict,
   operatingConversionVerdict,
   policyInForceVerdict,
   type PolicyWindow,
@@ -394,6 +400,127 @@ const weightDiscrepancyGateRules = shared(async () => {
     (body) => body.page?.next,
   );
 });
+
+const caseRequirementRules = shared(async () => {
+  const api = await import('../customs/api');
+  return collect(
+    (after) => api.listComplianceRules(api.registryConditions('case-requirement', allRows), after),
+    (body) => body.rules,
+    (body) => body.page?.next,
+  );
+});
+
+const interpretationRules = shared(async () => {
+  const api = await import('../customs/api');
+  return collect(
+    (after) => api.listComplianceRules(api.registryConditions('interpretation', allRows), after),
+    (body) => body.rules,
+    (body) => body.page?.next,
+  );
+});
+
+// 覆盖口不翻页（一次列全，册大到截断时按列出的判）。
+const jurisdictionCoverages = shared(async () => {
+  const api = await import('../customs/api');
+  return collect(
+    () => api.listJurisdictionCoverages(),
+    (body) => body.coverages,
+    () => null,
+  );
+});
+
+// 产品内置的国家 / 地区目录（不翻页）：网点区域要写成这本目录里的码，后端才认得出这一步在哪国——「EU」「UK」这类两个字母的
+// 码不在目录里（UK 的码是 GB），照格式判会放过。
+const countryCatalogue = shared(async () => {
+  const api = await import('../reference-data/api');
+  return collect(
+    () => api.listCountries(),
+    (body) => body.countries,
+    () => null,
+  );
+});
+
+const candidatePorts = shared(async () => {
+  const api = await import('../customs/api');
+  return collect(
+    (after) => api.listPortsPaths(api.registryConditions('candidate-port', allRows), after),
+    (body) => body.ports,
+    (body) => body.page?.next,
+  );
+});
+
+const declarationPaths = shared(async () => {
+  const api = await import('../customs/api');
+  return collect(
+    (after) => api.listPortsPaths(api.registryConditions('declaration-path', allRows), after),
+    (body) => body.paths,
+    (body) => body.page?.next,
+  );
+});
+
+/** 在用线路跨境的各侧；网络三本册有一本读不出就照它答。 */
+async function borderSides(): Promise<Collected<import('./golive-verdicts').BorderSide>> {
+  const [lines, connections, areas] = await Promise.all([networkLines(), networkConnections(), serviceAreas()]);
+  for (const part of [lines, connections, areas]) if (part.kind === 'state') return part;
+  const rowsOf = <Row,>(part: Collected<Row>): Row[] => (part.kind === 'rows' ? part.rows : []);
+  return { kind: 'rows', rows: borderSidesInUse(rowsOf(lines), rowsOf(connections), rowsOf(areas), new Date()) };
+}
+
+const declarationPathSidesCheck: GoLiveCheck = {
+  label: '在用线路跨境的每一侧都有生效的申报路径',
+  page: 'customs-ports-paths',
+  judge: async () =>
+    fromAll(await Promise.all([borderSides(), candidatePorts(), declarationPaths()]), ([sides, ports, paths]) =>
+      declarationPathSidesVerdict(sides, ports, paths, new Date()),
+    ),
+};
+
+const caseRequirementSidesCheck: GoLiveCheck = {
+  label: '在用线路跨境的每一侧都已登记「何时要立清关单」',
+  page: 'compliance-rules',
+  judge: async () =>
+    fromAll(await Promise.all([borderSides(), caseRequirementRules(), jurisdictionCoverages()]), ([sides, rules, coverages]) =>
+      caseRequirementSidesVerdict(sides, rules, coverages),
+    ),
+};
+
+const releaseReadingCheck: GoLiveCheck = {
+  label: '要立清关单的每个辖区都已登记放行结果的读法',
+  page: 'compliance-rules',
+  judge: async () =>
+    fromAll(await Promise.all([caseRequirementRules(), interpretationRules()]), ([rules, readings]) =>
+      releaseReadingVerdict(rules, readings, new Date()),
+    ),
+};
+
+const importJurisdictionCheck: GoLiveCheck = {
+  label: '有进口清关时，网点关务区域写国家码、进口辖区登了覆盖',
+  page: 'customs-ports-paths',
+  judge: async () => {
+    const [lines, connections, rules, coverages, zones, countries] = await Promise.all([
+      networkLines(),
+      networkConnections(),
+      caseRequirementRules(),
+      jurisdictionCoverages(),
+      customsNodeZones(),
+      countryCatalogue(),
+    ]);
+    for (const part of [lines, connections, rules, coverages, zones, countries]) if (part.kind === 'state') return part.state;
+    const rowsOf = <Row,>(part: Collected<Row>): Row[] => (part.kind === 'rows' ? part.rows : []);
+    const now = new Date();
+    const known = new Set(rowsOf(countries).map((country) => country.code));
+    return verdictState(
+      importJurisdictionVerdict(
+        rowsOf(rules),
+        rowsOf(coverages),
+        nodesInUse(rowsOf(lines), rowsOf(connections), now),
+        rowsOf(zones),
+        known,
+        now,
+      ),
+    );
+  },
+};
 
 const nodeZoneCheck: GoLiveCheck = {
   label: '在用线路经过的每个网点都已登记关务区域',
@@ -1033,42 +1160,9 @@ const steps: GoLiveStep[] = [
     owner: '关务',
     pages: ['customs-ports-paths', 'compliance-rules', 'customs-restrictions'],
     checks: [
-      check({
-        label: '至少一个可用口岸',
-        page: 'customs-ports-paths',
-        load: async () => {
-          const api = await import('../customs/api');
-          return api.listPortsPaths(api.registryConditions('candidate-port', firstPage));
-        },
-        judge: (body) => atLeastOne(body.ports, body.page, '个'),
-      }),
-      check({
-        label: '至少一条申报路径',
-        page: 'customs-ports-paths',
-        load: async () => {
-          const api = await import('../customs/api');
-          return api.listPortsPaths(api.registryConditions('declaration-path', firstPage));
-        },
-        judge: (body) => atLeastOne(body.paths, body.page, '条'),
-      }),
-      check({
-        label: '「何时要立清关单」规则已登记',
-        page: 'compliance-rules',
-        load: async () => {
-          const api = await import('../customs/api');
-          return api.listComplianceRules(api.registryConditions('case-requirement', firstPage));
-        },
-        judge: (body) => atLeastOne(body.rules, body.page, '条'),
-      }),
-      check({
-        label: '「海关回执怎么读」规则已登记',
-        page: 'compliance-rules',
-        load: async () => {
-          const api = await import('../customs/api');
-          return api.listComplianceRules(api.registryConditions('interpretation', firstPage));
-        },
-        judge: (body) => atLeastOne(body.rules, body.page, '条'),
-      }),
+      declarationPathSidesCheck,
+      caseRequirementSidesCheck,
+      releaseReadingCheck,
       check({
         label: '放行检查目录已登记',
         page: 'customs-restrictions',
@@ -1077,6 +1171,7 @@ const steps: GoLiveStep[] = [
       }),
       gateRulesCheck,
       nodeZoneCheck,
+      importJurisdictionCheck,
     ],
   },
   {

@@ -149,7 +149,10 @@ export function customsRegistrationForm(kind: CustomsFormKind, choices: CustomsF
       return {
         fields: [
           text('nodeRef', '网点', { suggestions: choices.nodes }),
-          text('zoneRef', '关务区域', { suggestions: choices.countries, hint: '通常按国家 / 地区分，如 CN、SG' }),
+          text('zoneRef', '关务区域', {
+            suggestions: choices.countries,
+            hint: '填国家 / 地区码，如 CN、US。清关单只管它辖区里的动作，系统靠这一格认出网点在哪国；写成别的码，进口清关单在出口国也会卡货',
+          }),
           { ...appliesFrom, label: '从何时起', hint: '填网点实际归入的时间。放行检查按货动的那一刻找区域，起点登晚了，之前做过的动作重新检查也过不了' },
         ],
       };

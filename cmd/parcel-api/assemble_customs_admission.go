@@ -10,8 +10,10 @@ import (
 
 	customshttp "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/http"
 	ccnodeops "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/nodeoperations"
+	ccparcelshipment "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/parcelshipment"
 	ccpostgres "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	customsapp "go.idp.xyz/idp-parcel/internal/customscompliance/application"
+	pspostgres "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
 )
 
 // 关务动作准入判断与节点关务区域登记的生产装配（ADR-0206）。另立文件而不并进 assemble_customs_registration.go：
@@ -150,10 +152,25 @@ func buildCustomsAdmissionOrchestration(db *bentopg.DB) (customsAdmissionOrchest
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: customs case requirement view: %w", err)
 	}
+	coverages, err := ccpostgres.NewJurisdictionCoverages(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: customs jurisdiction coverages: %w", err)
+	}
+	shipmentRequests, err := pspostgres.NewShipmentRequests(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: shipment requests: %w", err)
+	}
+	parcelCountries, err := ccparcelshipment.NewParcelCountries(shipmentRequests)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: parcel countries: %w", err)
+	}
 	judge, err := customsapp.NewJudgeActionAdmissionHandler(customsapp.JudgeActionAdmissionDeps{
 		Zones:                zoneView,
 		CaseRequirements:     caseRequirements,
+		RequiredRules:        caseRequirements,
 		Scopes:               scopes,
+		Coverages:            coverages,
+		ParcelCountries:      parcelCountries,
 		Restrictions:         restrictions,
 		InternalRestrictions: internalRestrictions,
 		Conditions:           gates,

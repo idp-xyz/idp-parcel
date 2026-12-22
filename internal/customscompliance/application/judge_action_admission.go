@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,6 +69,8 @@ const (
 	ReleaseOutcomeViewUnavailable
 	ActionAdmissionStoreUnavailable
 	CaseRequirementDeclarationUnavailable
+	JurisdictionCoverageViewUnavailable
+	ParcelCountryViewUnavailable
 )
 
 func (reason ActionAdmissionUnreadableReason) String() string {
@@ -98,6 +101,10 @@ func (reason ActionAdmissionUnreadableReason) String() string {
 		return "ACTION_ADMISSION_STORE_UNAVAILABLE"
 	case CaseRequirementDeclarationUnavailable:
 		return "CASE_REQUIREMENT_DECLARATION_UNAVAILABLE"
+	case JurisdictionCoverageViewUnavailable:
+		return "JURISDICTION_COVERAGE_VIEW_UNAVAILABLE"
+	case ParcelCountryViewUnavailable:
+		return "PARCEL_COUNTRY_VIEW_UNAVAILABLE"
 	default:
 		return ""
 	}
@@ -142,8 +149,16 @@ type JudgeActionAdmissionDeps struct {
 	// CaseRequirements 答租户登没登过要建案的规则，起讫两端都没登区域、租户也一条区域都没登时才问（领域的
 	// TenantCaseRequired）。生产上接建案要求规则册那一只读口。
 	CaseRequirements ports.CaseRequirementDeclarationView
-	Scopes           ports.ObjectCustomsScopeView
-	Restrictions     ports.RestrictionScopeView
+	// RequiredRules 列答要建案的规则：网点在包裹收件国时，拿那一国的进口规则判要不要等进口单（领域的 ImportCaseRequirement）。
+	// 生产上与 CaseRequirements 接同一本册。
+	RequiredRules ports.RequiredCaseRuleView
+	Scopes        ports.ObjectCustomsScopeView
+	// Coverages 答各辖区在动作时点生效的覆盖：对象在案时拿它与这一步所在网点的区域对，辖区外的清关单不读门禁
+	// （领域的 ObjectCustomsScope.LocalizeTo）。
+	Coverages ports.JurisdictionCoverageInForce
+	// ParcelCountries 答对象的寄收两国：一张单的辖区还包括这件包裹在那个方向上的那一国（覆盖名单说不全的海外属地）。
+	ParcelCountries ports.ParcelCountryView
+	Restrictions    ports.RestrictionScopeView
 	// InternalRestrictions 是内部合规限制册的读口，与监管限制册是两本（ADR-0334）；漏接在构造时炸出来，不静默当空册。
 	InternalRestrictions ports.InternalRestrictionScopeView
 	Conditions           ports.GateConditionView
@@ -171,6 +186,9 @@ func NewJudgeActionAdmissionHandler(deps JudgeActionAdmissionDeps) (*JudgeAction
 		{"node customs zone view", deps.Zones == nil},
 		{"case requirement declaration view", deps.CaseRequirements == nil},
 		{"object customs scope view", deps.Scopes == nil},
+		{"jurisdiction coverage view", deps.Coverages == nil},
+		{"parcel country view", deps.ParcelCountries == nil},
+		{"required case rule view", deps.RequiredRules == nil},
 		{"restriction scope view", deps.Restrictions == nil},
 		{"internal restriction scope view", deps.InternalRestrictions == nil},
 		{"gate condition view", deps.Conditions == nil},
@@ -247,6 +265,50 @@ func (handler *JudgeActionAdmissionHandler) Handle(
 	if err != nil {
 		return admissionUnreadable(ObjectScopeViewUnavailable), nil
 	}
+	// 这一步所在网点的区域当得成国家码时，才问这件包裹从哪国寄、往哪国收：在案的据此把辖区外的单挪开（LocalizeTo），网点在收件
+	// 国的再问那一国的进口要不要建案（ImportCaseRequirement）。区域当不成国家码时一口都不读——多读一口只多一处读不动，没用这套
+	// 登法的租户不该被它挡住。
+	at, found := domain.NodeZoneReading{}, false
+	for _, reading := range zones {
+		if reading.Node == command.Intent.Node() {
+			at, found = reading, true
+		}
+	}
+	if !found {
+		entry, registered, err := handler.deps.Zones.LoadNodeCustomsZone(ctx, command.TenantID, command.Intent.Node(), command.At)
+		if err != nil {
+			return admissionUnreadable(NodeZoneViewUnavailable), nil
+		}
+		at = domain.NodeZoneReading{Node: command.Intent.Node()}
+		if registered {
+			at.Zone, at.Registered = entry.Zone, true
+		}
+	}
+	importRequired := domain.ImportCaseRequirement{}
+	if country, known := at.ZoneCountry(); known {
+		parcel, parcelKnown, err := handler.deps.ParcelCountries.LoadParcelCountries(ctx, command.TenantID, command.Object)
+		if err != nil {
+			return admissionUnreadable(ParcelCountryViewUnavailable), nil
+		}
+		inBooks := len(scope.Units) > 0 || len(scope.CasesWithoutUnit) > 0
+		importing := parcelKnown && parcel.Delivery == country && parcel.Sender != country
+		if inBooks || importing {
+			coverages, err := handler.deps.Coverages.JurisdictionCoveragesInForce(ctx, command.TenantID, command.At)
+			if err != nil {
+				return admissionUnreadable(JurisdictionCoverageViewUnavailable), nil
+			}
+			if inBooks {
+				scope = scope.LocalizeTo(at, coverages, parcel, parcelKnown)
+			}
+			if importing {
+				rules, err := handler.deps.RequiredRules.ListRequiredCaseRules(ctx, command.TenantID)
+				if err != nil {
+					return admissionUnreadable(CaseRequirementDeclarationUnavailable), nil
+				}
+				importRequired = importCaseRequirement(country, rules, coverages)
+			}
+		}
+	}
 
 	restrictionScopes := []domain.DecisionScopeReference{}
 	objectScope, err := domain.NewDecisionScopeReference(command.Object.String())
@@ -256,6 +318,11 @@ func (handler *JudgeActionAdmissionHandler) Handle(
 	restrictionScopes = append(restrictionScopes, objectScope)
 	for _, unit := range scope.Units {
 		restrictionScopes = append(restrictionScopes, unit.Scope)
+	}
+	for _, elsewhere := range scope.Elsewhere {
+		if elsewhere.Scope.String() != "" {
+			restrictionScopes = append(restrictionScopes, elsewhere.Scope)
+		}
 	}
 	var restrictions []domain.RegulatoryRestriction
 	for _, decisionScope := range distinctScopes(restrictionScopes) {
@@ -323,6 +390,7 @@ func (handler *JudgeActionAdmissionHandler) Handle(
 		TenantZonesInForce:   tenantZonesInForce,
 		TenantCaseRequired:   tenantCaseRequired,
 		Scope:                scope,
+		ImportCaseRequired:   importRequired,
 		Restrictions:         restrictions,
 		InternalRestrictions: internalRestrictions,
 		Gates:                gates,
@@ -432,4 +500,26 @@ func distinctScopes(scopes []domain.DecisionScopeReference) []domain.DecisionSco
 		distinct = append(distinct, scope)
 	}
 	return distinct
+}
+
+// importCaseRequirement 挑出某国进口一侧答要建案的规则，收窄法与待建清关单（pendingCaseCandidates.forSide）一致：辖区登了覆盖的，
+// 覆盖到这一国才算；没登覆盖的无从排除，照旧算——宁可多等一张单，不放过一道。
+func importCaseRequirement(
+	country string,
+	rules []ports.CaseRequirementRuleEntry,
+	coverages map[string]domain.JurisdictionCoverage,
+) domain.ImportCaseRequirement {
+	required := domain.ImportCaseRequirement{Country: country}
+	for _, rule := range rules {
+		if rule.Direction != domain.ImportManifest {
+			continue
+		}
+		if coverage, registered := coverages[rule.Jurisdiction.String()]; registered && !coverage.Covers(country) {
+			continue
+		}
+		if !slices.Contains(required.Jurisdictions, rule.Jurisdiction) {
+			required.Jurisdictions = append(required.Jurisdictions, rule.Jurisdiction)
+		}
+	}
+	return required
 }

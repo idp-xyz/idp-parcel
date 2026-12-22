@@ -255,7 +255,7 @@ func TestGateStopsFoldIntoNotConfiguredOrUndecided(t *testing.T) {
 // 已在案却未成单元：对象受关务管，只是范围还没成形——不是「不受门禁」。
 func TestCaseWithoutUnitIsUndecided(t *testing.T) {
 	c := newAdmissionCase(t)
-	c.input.Scope.CasesWithoutUnit = []domain.CustomsProcedureReference{mustValue(t, domain.NewCustomsProcedureReference, admissionProcedure)}
+	c.input.Scope.CasesWithoutUnit = []domain.CaseScope{{Procedure: mustValue(t, domain.NewCustomsProcedureReference, admissionProcedure)}}
 	assertFinding(t, findingOf(t, c.judge(), domain.LoadingDeparture), domain.AdmissionUndecided, domain.CauseDeclarationUnitNotFormed)
 }
 
@@ -370,7 +370,7 @@ func TestAZonedTenantStillLeavesTheCrossZoneLineOutForBookedObjects(t *testing.T
 
 	caseWithoutUnit := newAdmissionCase(t).unzonedDestination()
 	caseWithoutUnit.input.TenantZonesInForce = true
-	caseWithoutUnit.input.Scope.CasesWithoutUnit = []domain.CustomsProcedureReference{mustValue(t, domain.NewCustomsProcedureReference, admissionProcedure)}
+	caseWithoutUnit.input.Scope.CasesWithoutUnit = []domain.CaseScope{{Procedure: mustValue(t, domain.NewCustomsProcedureReference, admissionProcedure)}}
 	judgement := caseWithoutUnit.judge()
 	if len(judgement.Findings()) != 1 || judgement.Answer() != domain.AdmissionUndecided {
 		t.Fatalf("在案未成单元：%s %+v", judgement.Answer(), judgement.Findings())

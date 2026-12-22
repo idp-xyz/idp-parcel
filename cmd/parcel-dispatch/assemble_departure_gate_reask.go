@@ -11,9 +11,11 @@ import (
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
 	ccnodeops "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/nodeoperations"
+	ccparcelshipment "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/parcelshipment"
 	ccpostgres "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	ccapplication "go.idp.xyz/idp-parcel/internal/customscompliance/application"
 	nopostgres "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
+	pspostgres "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/platform/dispatch"
 	tfcustoms "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/customscompliance"
 	tfinbox "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/inbox"
@@ -130,10 +132,25 @@ func departureGateCustomsView(db *bentopg.DB, clock systemClock) (*tfcustoms.Dep
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: reask customs case requirement view: %w", err)
 	}
+	coverages, err := ccpostgres.NewJurisdictionCoverages(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: reask customs jurisdiction coverages: %w", err)
+	}
+	shipmentRequests, err := pspostgres.NewShipmentRequests(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: reask shipment requests: %w", err)
+	}
+	parcelCountries, err := ccparcelshipment.NewParcelCountries(shipmentRequests)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: reask parcel countries: %w", err)
+	}
 	judge, err := ccapplication.NewJudgeActionAdmissionHandler(ccapplication.JudgeActionAdmissionDeps{
 		Zones:                zoneView,
 		CaseRequirements:     caseRequirements,
+		RequiredRules:        caseRequirements,
 		Scopes:               scopes,
+		Coverages:            coverages,
+		ParcelCountries:      parcelCountries,
 		Restrictions:         restrictions,
 		InternalRestrictions: internalRestrictions,
 		Conditions:           gates,

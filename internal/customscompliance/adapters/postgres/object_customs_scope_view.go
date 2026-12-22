@@ -43,10 +43,11 @@ func (view *ObjectCustomsScopeView) LoadObjectCustomsScope(
 
 	rows, err := querier.Query(ctx,
 		`WITH `+currentDeclarationUnitCTE+`
-		 SELECT 'UNIT' AS kind, cu.unit_id AS ref, cu.procedure_ref
+		 SELECT 'UNIT' AS kind, cu.unit_id AS ref, cu.procedure_ref, uc.jurisdiction_ref, uc.direction
 		   FROM current_unit cu
+		   JOIN customs_compliance.customs_case uc ON uc.tenant_id = $1 AND uc.case_id = cu.case_id
 		 UNION ALL
-		 SELECT 'CASE' AS kind, c.case_id AS ref, c.procedure_ref
+		 SELECT 'CASE' AS kind, c.case_id AS ref, c.procedure_ref, c.jurisdiction_ref, c.direction
 		   FROM customs_compliance.customs_case c
 		  WHERE c.tenant_id = $1
 		    AND c.parcels @> jsonb_build_array(jsonb_build_object('parcel', $2::text))
@@ -61,23 +62,29 @@ func (view *ObjectCustomsScopeView) LoadObjectCustomsScope(
 
 	var scope domain.ObjectCustomsScope
 	for rows.Next() {
-		var kind, ref, procedureRaw string
-		if err := rows.Scan(&kind, &ref, &procedureRaw); err != nil {
+		var kind, ref, procedureRaw, jurisdictionRaw, directionRaw string
+		if err := rows.Scan(&kind, &ref, &procedureRaw, &jurisdictionRaw, &directionRaw); err != nil {
 			return none, fmt.Errorf("load object customs scope: %w", err)
 		}
 		procedure, err := domain.NewCustomsProcedureReference(procedureRaw)
 		if err != nil {
 			return none, fmt.Errorf("load object customs scope: %w", err)
 		}
+		jurisdiction, err := domain.NewRegulatoryJurisdictionReference(jurisdictionRaw)
+		if err != nil {
+			return none, fmt.Errorf("load object customs scope: %w", err)
+		}
+		// 方向读不出（词表外）不报错：零值方向让 LocalizeTo 照旧算在辖区内，判断照样形成。
+		direction := map[string]domain.ManifestDirection{"IMPORT": domain.ImportManifest, "EXPORT": domain.ExportManifest}[directionRaw]
 		switch kind {
 		case "UNIT":
 			unit, err := domain.NewDecisionScopeReference(ref)
 			if err != nil {
 				return none, fmt.Errorf("load object customs scope: %w", err)
 			}
-			scope.Units = append(scope.Units, domain.UnitScope{Scope: unit, Procedure: procedure})
+			scope.Units = append(scope.Units, domain.UnitScope{Scope: unit, Procedure: procedure, Jurisdiction: jurisdiction, Direction: direction})
 		case "CASE":
-			scope.CasesWithoutUnit = append(scope.CasesWithoutUnit, procedure)
+			scope.CasesWithoutUnit = append(scope.CasesWithoutUnit, domain.CaseScope{Procedure: procedure, Jurisdiction: jurisdiction, Direction: direction})
 		}
 	}
 	if err := rows.Err(); err != nil {

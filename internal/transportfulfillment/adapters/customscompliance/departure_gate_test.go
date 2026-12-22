@@ -98,8 +98,10 @@ func newDepartureGateDB(t *testing.T) *departureGateDB {
 	must(err)
 	caseRequirements, err := ccpostgres.NewCaseRequirementView(db)
 	must(err)
+	coverages, err := ccpostgres.NewJurisdictionCoverages(db)
+	must(err)
 	handler, err := ccapp.NewJudgeActionAdmissionHandler(ccapp.JudgeActionAdmissionDeps{
-		Zones: zones, CaseRequirements: caseRequirements, Scopes: scopes, Restrictions: restrictions, InternalRestrictions: internalRestrictions, Conditions: gates, DutyRules: gates,
+		Zones: zones, CaseRequirements: caseRequirements, RequiredRules: caseRequirements, Scopes: scopes, Coverages: coverages, ParcelCountries: departureParcelCountries{}, Restrictions: restrictions, InternalRestrictions: internalRestrictions, Conditions: gates, DutyRules: gates,
 		DutyVerifications: duty, WeightRules: gates, Submissions: submissions, MemberWeights: departureMemberWeights{},
 		Releases: releases, Store: store, Clock: fixedClock{at: departureGateAt.Add(time.Minute)},
 	})
@@ -127,6 +129,15 @@ func newDepartureGateDB(t *testing.T) *departureGateDB {
 		}
 	}
 	return fixture
+}
+
+// departureParcelCountries 答不出寄收两国：这里的网点区域不当国家码用，辖区判法不参与。
+type departureParcelCountries struct{}
+
+func (departureParcelCountries) LoadParcelCountries(
+	context.Context, ccdomain.TenantID, ccdomain.DeclaredParcelReference,
+) (ccdomain.ParcelCountries, bool, error) {
+	return ccdomain.ParcelCountries{}, false, nil
 }
 
 type departureMemberWeights struct{}

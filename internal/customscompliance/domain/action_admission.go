@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sort"
 	"time"
+
+	"go.idp.xyz/idp-parcel/internal/platform/refdata"
 )
 
 // 本文件是「动作准入判断」的领域折叠（ADR-0206）：对一个对象、一次动作意图、一个动作时点，逐适用动作把
@@ -76,6 +78,8 @@ const (
 	// 不受门禁
 	CauseGateNotApplicable
 	CauseOutsideCustomsBooks
+	// CauseOutsideCaseJurisdiction 是这张清关单的辖区覆盖不到这一步所在的网点（见 ObjectCustomsScope.LocalizeTo）。
+	CauseOutsideCaseJurisdiction
 
 	// 放行
 	CauseReleasedInFull
@@ -95,6 +99,9 @@ const (
 	// 所以是两种依据（ADR-0334 决定四）。
 	CauseInternalRestrictionUnconfirmed
 	CauseInternalRestrictionConflicting
+	// CauseImportCaseNotEstablished 是包裹已在收件国境内、那一国的进口答要建案，它却还不在那一侧的任何清关单里（见
+	// ImportCaseRequirement）：进口国海关放行要凭进口申报，没立单就没有可等的放行。续办是去建单，不是去配置。
+	CauseImportCaseNotEstablished
 
 	// 未配置
 	CauseNodeZoneNotRegistered
@@ -117,7 +124,7 @@ const (
 // Answer 是这种依据所属的那一格。
 func (cause AdmissionCause) Answer() AdmissionAnswer {
 	switch cause {
-	case CauseGateNotApplicable, CauseOutsideCustomsBooks:
+	case CauseGateNotApplicable, CauseOutsideCustomsBooks, CauseOutsideCaseJurisdiction:
 		return AdmissionNotGuarded
 	case CauseReleasedInFull:
 		return AdmissionAdmitted
@@ -125,7 +132,7 @@ func (cause AdmissionCause) Answer() AdmissionAnswer {
 		CauseDutyVerificationAbsent, CauseDutyVerificationPending,
 		CauseDeclarationSubmissionAbsent, CauseMemberMeasurementAbsent, CauseMemberMeasurementUndetermined,
 		CauseReleasePartialOnly, CauseReleaseConditionalOnly, CauseGateReleaseDiscrepancy,
-		CauseInternalRestrictionUnconfirmed, CauseInternalRestrictionConflicting:
+		CauseInternalRestrictionUnconfirmed, CauseInternalRestrictionConflicting, CauseImportCaseNotEstablished:
 		return AdmissionUndecided
 	case CauseNodeZoneNotRegistered, CauseGateCatalogNotRegistered,
 		CauseDutyPaymentRuleNotRegistered, CauseDutyPaymentFindingBesideRule,
@@ -145,6 +152,8 @@ func (cause AdmissionCause) String() string {
 		return "GATE_NOT_APPLICABLE"
 	case CauseOutsideCustomsBooks:
 		return "OUTSIDE_CUSTOMS_BOOKS"
+	case CauseOutsideCaseJurisdiction:
+		return "OUTSIDE_CASE_JURISDICTION"
 	case CauseReleasedInFull:
 		return "RELEASED_IN_FULL"
 	case CauseCustomsScopeUnresolved:
@@ -167,6 +176,8 @@ func (cause AdmissionCause) String() string {
 		return "RELEASE_CONDITIONAL_ONLY"
 	case CauseGateReleaseDiscrepancy:
 		return "GATE_RELEASE_DISCREPANCY"
+	case CauseImportCaseNotEstablished:
+		return "IMPORT_CASE_NOT_ESTABLISHED"
 	case CauseNodeZoneNotRegistered:
 		return "NODE_ZONE_NOT_REGISTERED"
 	case CauseGateCatalogNotRegistered:
@@ -216,22 +227,152 @@ func newBasis(cause AdmissionCause, scope DecisionScopeReference, procedure Cust
 	return AdmissionBasis{Cause: cause, Scope: scope, Procedure: procedure, Sources: sorted}
 }
 
-// UnitScope 是对象当前所在的一个申报单元：单元即门禁与放行所说的「明确申报范围」，程序取单元自己的。
+// UnitScope 是对象当前所在的一个申报单元：单元即门禁与放行所说的「明确申报范围」，程序取单元自己的，辖区与方向取所属案件的。
+// 辖区或方向为零值即读回时没给，LocalizeTo 不拿它判辖区内外。
 type UnitScope struct {
-	Scope     DecisionScopeReference
-	Procedure CustomsProcedureReference
+	Scope        DecisionScopeReference
+	Procedure    CustomsProcedureReference
+	Jurisdiction RegulatoryJurisdictionReference
+	Direction    ManifestDirection
+}
+
+// CaseScope 是对象已在案、却还不在该案任何当前单元里的一张案件：程序、辖区与方向都取案件的。
+type CaseScope struct {
+	Procedure    CustomsProcedureReference
+	Jurisdiction RegulatoryJurisdictionReference
+	Direction    ManifestDirection
+}
+
+// ParcelCountries 是对象的寄件国与收件国（码原样，没报的一端为空）。
+type ParcelCountries struct {
+	Sender   string
+	Delivery string
+}
+
+// ownCountry 是这件包裹在某个方向上的那一国：出口是寄件国，进口是收件国。
+func (countries ParcelCountries) ownCountry(direction ManifestDirection) string {
+	switch direction {
+	case ExportManifest:
+		return countries.Sender
+	case ImportManifest:
+		return countries.Delivery
+	default:
+		return ""
+	}
+}
+
+// ImportCaseRequirement 是这一步所在之处要立进口清关单的声明：网点在包裹的收件国（不是寄件国），那一国的进口有答要建案的
+// 规则——哪些规则管得到这一国，与待建清关单同一个收窄法（辖区登了覆盖的要覆盖到）。Jurisdictions 为空即不要求。
+//
+// 只看进口一侧：出口国境内的段（揽收、干线到口岸）不等出口申报，离境那一道跨区已经要这一侧有案可依；货一进进口国就在海关
+// 监管之下，没有进口申报就没有放行，在那一国的每一步都该停下等单。
+type ImportCaseRequirement struct {
+	Country       string
+	Jurisdictions []RegulatoryJurisdictionReference
+}
+
+// hasImportCase 是对象在这一步所在之处有没有一张进口方向的单：方向没读回的也算——它自己的门禁照样读，不另扣一道。
+func (scope ObjectCustomsScope) hasImportCase() bool {
+	for _, unit := range scope.Units {
+		if unit.Direction != ExportManifest {
+			return true
+		}
+	}
+	for _, pending := range scope.CasesWithoutUnit {
+		if pending.Direction != ExportManifest {
+			return true
+		}
+	}
+	return false
+}
+
+// ZoneCountry 是这一步所在网点登的区域当国家 / 地区码读：网点登了区域、码在产品的国家 / 地区目录里才答 true。
+func (reading NodeZoneReading) ZoneCountry() (string, bool) {
+	if !reading.Registered {
+		return "", false
+	}
+	country := reading.Zone.String()
+	_, known := refdata.Country(country)
+	return country, known
+}
+
+// ElsewhereScope 是对象所在、但辖区覆盖不到这一步所在网点的一个单元或一张未成单元的案件（后者 Scope 为零值），连同判出
+// 「在辖区外」的那个网点与它登的区域——依据指得回去。
+type ElsewhereScope struct {
+	Scope        DecisionScopeReference
+	Procedure    CustomsProcedureReference
+	Jurisdiction RegulatoryJurisdictionReference
+	Node         NetworkNodeReference
+	Zone         CustomsZoneReference
 }
 
 // ObjectCustomsScope 是本上下文按对象引用从自己的册子里解析出的关务范围（ADR-0206 决定四）：对象当前所在
-// 的申报单元（被替代的不算），以及对象已在案、却还不在该案任何当前单元里的那些案件的程序——后者说明对象
-// 受关务管、只是范围还没成形。两格皆空即对象不在本上下文任何案件与单元里。
+// 的申报单元（被替代的不算），以及对象已在案、却还不在该案任何当前单元里的那些案件——后者说明对象
+// 受关务管、只是范围还没成形。Elsewhere 只由 LocalizeTo 填。三格皆空即对象不在本上下文任何案件与单元里。
 type ObjectCustomsScope struct {
 	Units            []UnitScope
-	CasesWithoutUnit []CustomsProcedureReference
+	CasesWithoutUnit []CaseScope
+	Elsewhere        []ElsewhereScope
 }
 
+// inBooks 是对象在这一步所在之处有案可依：只数辖区里的单元与案件。只在别国辖区里有案的对象，跨区移动照「不在册」答未决——
+// 过关务边界要有这一侧的案可依；进口单立了、出口单还没立的包裹不能因为有一张外国的单就出境。
 func (scope ObjectCustomsScope) inBooks() bool {
 	return len(scope.Units) > 0 || len(scope.CasesWithoutUnit) > 0
+}
+
+// LocalizeTo 把辖区覆盖不到这一步所在网点的单元与案件挪进 Elsewhere：一张清关单只管它辖区里的动作。出口单管到货离境
+// 为止（离境那一步的跨区移动仍在出口国网点上问，照旧受它管）；进口单从货进了进口国才管——包裹还在出口国时就立好的进口
+// 单，若照旧逐单元读门禁，出口国里每一步都要等进口国海关放行，而进口国只在货到之后才放行，包裹就永远出不了境。
+//
+// 辖区是覆盖名单加上这件包裹在这张单方向上的那一国（进口看收件国，出口看寄件国）：覆盖只收窄待建清关单的候选，建案可以对着
+// 名单之外的国家建（海外属地、过渡期安排），那一国照样在这张单的辖区里。
+//
+// 只在说得准的时候挪：网点登了区域、区域写的是国家 / 地区码、包裹的寄收两国读得出、案件辖区登了此刻生效的覆盖，且这一国
+// 既不在覆盖里、也不是包裹在这个方向上的那一国。区域写的不是国家码（如保税区一类更细的区域）、辖区没登覆盖、包裹国家读不出、
+// 案件辖区或方向没读回，都照旧算在辖区内——宁可多问一道门，不放过一道。限制不按辖区挪：监管限制与内部合规限制自己写明约束
+// 哪些动作（对方海关的「不得装载」就是在出口国生效的），由 restrictionBases 照旧读 Elsewhere 里的单元。
+func (scope ObjectCustomsScope) LocalizeTo(
+	at NodeZoneReading,
+	coverages map[string]JurisdictionCoverage,
+	parcel ParcelCountries,
+	parcelKnown bool,
+) ObjectCustomsScope {
+	country, known := at.ZoneCountry()
+	if !known || !parcelKnown {
+		return scope
+	}
+	outside := func(jurisdiction RegulatoryJurisdictionReference, direction ManifestDirection) bool {
+		if !jurisdiction.valid() || !direction.valid() {
+			return false
+		}
+		own := parcel.ownCountry(direction)
+		if own == "" || own == country {
+			return false
+		}
+		coverage, registered := coverages[jurisdiction.String()]
+		return registered && !coverage.Covers(country)
+	}
+	localized := ObjectCustomsScope{Elsewhere: slices.Clone(scope.Elsewhere)}
+	for _, unit := range scope.Units {
+		if outside(unit.Jurisdiction, unit.Direction) {
+			localized.Elsewhere = append(localized.Elsewhere, ElsewhereScope{
+				Scope: unit.Scope, Procedure: unit.Procedure, Jurisdiction: unit.Jurisdiction, Node: at.Node, Zone: at.Zone,
+			})
+			continue
+		}
+		localized.Units = append(localized.Units, unit)
+	}
+	for _, pending := range scope.CasesWithoutUnit {
+		if outside(pending.Jurisdiction, pending.Direction) {
+			localized.Elsewhere = append(localized.Elsewhere, ElsewhereScope{
+				Procedure: pending.Procedure, Jurisdiction: pending.Jurisdiction, Node: at.Node, Zone: at.Zone,
+			})
+			continue
+		}
+		localized.CasesWithoutUnit = append(localized.CasesWithoutUnit, pending)
+	}
+	return localized
 }
 
 // GateReadingState 是某申报范围在某程序下对某动作的门禁读法。除「已形成」外的各格都是门禁编排自己的诚实
@@ -315,6 +456,8 @@ type ActionAdmissionInput struct {
 	TenantZonesInForce bool
 	TenantCaseRequired bool
 	Scope              ObjectCustomsScope
+	// ImportCaseRequired 是这一步所在之处要不要立进口清关单（见 ImportCaseRequirement）；零值即不要求。
+	ImportCaseRequired ImportCaseRequirement
 	Restrictions       []RegulatoryRestriction
 	// InternalRestrictions 是内部合规限制册上的限制（另一本册，不与 Restrictions 混用，ADR-0334）。空册不产生依据，
 	// 也不是「无内部限制」的结论。
@@ -463,8 +606,13 @@ func (input ActionAdmissionInput) validateSources() error {
 			return ErrInvalidAdmissionInput
 		}
 	}
-	for _, procedure := range input.Scope.CasesWithoutUnit {
-		if !procedure.valid() {
+	for _, pending := range input.Scope.CasesWithoutUnit {
+		if !pending.Procedure.valid() {
+			return ErrInvalidAdmissionInput
+		}
+	}
+	for _, elsewhere := range input.Scope.Elsewhere {
+		if !elsewhere.Procedure.valid() || !elsewhere.Jurisdiction.valid() || !elsewhere.Node.valid() || !elsewhere.Zone.valid() {
 			return ErrInvalidAdmissionInput
 		}
 	}
@@ -499,6 +647,11 @@ func (input ActionAdmissionInput) restrictionBases(action GuardedAction) ([]Admi
 	scopes := []DecisionScopeReference{input.objectScope()}
 	for _, unit := range input.Scope.Units {
 		scopes = append(scopes, unit.Scope)
+	}
+	for _, elsewhere := range input.Scope.Elsewhere {
+		if elsewhere.Scope.valid() {
+			scopes = append(scopes, elsewhere.Scope)
+		}
 	}
 	seen := make(map[DecisionScopeReference]bool, len(scopes))
 	var bases []AdmissionBasis
@@ -645,14 +798,27 @@ func (input ActionAdmissionInput) allBases(action GuardedAction) ([]AdmissionBas
 		return nil, err
 	}
 	if !input.Scope.inBooks() {
-		if action == CrossCustomsMovement {
+		switch {
+		case action == CrossCustomsMovement:
 			bases = append(bases, newBasis(CauseCustomsScopeUnresolved, DecisionScopeReference{}, CustomsProcedureReference{}))
-		} else {
+		case len(input.Scope.Elsewhere) == 0:
+			// 只在别国辖区里有案的，不受门禁的依据由下面逐张指名辖区，不说「不在关务范围内」。
 			bases = append(bases, newBasis(CauseOutsideCustomsBooks, DecisionScopeReference{}, CustomsProcedureReference{}))
 		}
 	}
-	for _, procedure := range input.Scope.CasesWithoutUnit {
-		bases = append(bases, newBasis(CauseDeclarationUnitNotFormed, DecisionScopeReference{}, procedure))
+	if required := input.ImportCaseRequired; len(required.Jurisdictions) > 0 && !input.Scope.hasImportCase() {
+		sources := []string{required.Country}
+		for _, jurisdiction := range required.Jurisdictions {
+			sources = append(sources, jurisdiction.String())
+		}
+		bases = append(bases, newBasis(CauseImportCaseNotEstablished, DecisionScopeReference{}, CustomsProcedureReference{}, sources...))
+	}
+	for _, pending := range input.Scope.CasesWithoutUnit {
+		bases = append(bases, newBasis(CauseDeclarationUnitNotFormed, DecisionScopeReference{}, pending.Procedure))
+	}
+	for _, elsewhere := range input.Scope.Elsewhere {
+		bases = append(bases, newBasis(CauseOutsideCaseJurisdiction, elsewhere.Scope, elsewhere.Procedure,
+			elsewhere.Jurisdiction.String(), elsewhere.Node.String(), elsewhere.Zone.String()))
 	}
 	for _, unit := range input.Scope.Units {
 		unitBases, err := input.unitBases(action, unit)

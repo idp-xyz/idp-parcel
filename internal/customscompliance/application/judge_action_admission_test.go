@@ -129,16 +129,25 @@ func (double *admissionStoreDouble) FindActionAdmissionJudgedAt(
 	return judgedAt, ok, nil
 }
 
-// caseRequiredDouble 是「租户登没登过要建案的规则」那一问：required 即答案，asked 数它被问了几次。
+// caseRequiredDouble 是建案要求规则册的两问：「租户登没登过要建案的规则」（required 即答案，asked 数它被问了几次）与「答要
+// 建案的规则有哪些」（rules 即答案，rulesErr 是它读不动，rulesAsked 数次数）。
 type caseRequiredDouble struct {
-	required bool
-	err      error
-	asked    int
+	required   bool
+	err        error
+	asked      int
+	rules      []ports.CaseRequirementRuleEntry
+	rulesErr   error
+	rulesAsked int
 }
 
 func (double *caseRequiredDouble) AnyCaseRequiredRule(context.Context, domain.TenantID) (bool, error) {
 	double.asked++
 	return double.required, double.err
+}
+
+func (double *caseRequiredDouble) ListRequiredCaseRules(context.Context, domain.TenantID) ([]ports.CaseRequirementRuleEntry, error) {
+	double.rulesAsked++
+	return double.rules, double.rulesErr
 }
 
 type mutableClock struct{ at time.Time }
@@ -149,6 +158,8 @@ type admissionFixture struct {
 	zones         *zoneViewDouble
 	caseRequired  *caseRequiredDouble
 	scopes        *objectScopeViewDouble
+	coverages     *coverageViewDouble
+	parcels       *parcelCountryDouble
 	restrictions  *restrictionViewDouble
 	internal      *internalRestrictionViewDouble
 	conditions    *gateConditionViewDouble
@@ -169,6 +180,8 @@ func newAdmissionFixture() *admissionFixture {
 		}},
 		caseRequired:  &caseRequiredDouble{},
 		scopes:        &objectScopeViewDouble{},
+		coverages:     &coverageViewDouble{},
+		parcels:       &parcelCountryDouble{},
 		restrictions:  &restrictionViewDouble{},
 		internal:      &internalRestrictionViewDouble{},
 		conditions:    &gateConditionViewDouble{configured: true},
@@ -188,7 +201,10 @@ func (fixture *admissionFixture) handler(t *testing.T) *application.JudgeActionA
 	handler, err := application.NewJudgeActionAdmissionHandler(application.JudgeActionAdmissionDeps{
 		Zones:                fixture.zones,
 		CaseRequirements:     fixture.caseRequired,
+		RequiredRules:        fixture.caseRequired,
 		Scopes:               fixture.scopes,
+		Coverages:            fixture.coverages,
+		ParcelCountries:      fixture.parcels,
 		Restrictions:         fixture.restrictions,
 		InternalRestrictions: fixture.internal,
 		Conditions:           fixture.conditions,

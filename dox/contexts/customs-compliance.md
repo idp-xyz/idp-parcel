@@ -78,13 +78,13 @@
 |---|---|
 | `ADMITTED` 放行 | 没有有效限制约束本动作，门禁满足，且动作时点前已有全部放行 |
 | `BLOCKED` 阻断 | 监管限制或内部合规限制有效且约束本动作；或门禁未满足、部分满足、冲突；或未收到放行 |
-| `NOT_GUARDED` 不受门禁 | 对象不在任何案件与单元里（跨关务区域移动除外），或门禁目录明说这一步不受门禁 |
-| `UNDECIDED` 未决 | 在案而未成单元；只有部分或附条件放行；门禁与放行对不上；内部限制适用性待确认或冲突；税费付款核对缺或待确认；毛重差异规则要读而提交版本未形成、成员无实测或实测定不下 |
+| `NOT_GUARDED` 不受门禁 | 对象不在任何案件与单元里（跨关务区域移动除外），或门禁目录明说这一步不受门禁，或这一步不在那张清关单的辖区里 |
+| `UNDECIDED` 未决 | 在案而未成单元；货已在收件国而要立的进口清关单没立；只有部分或附条件放行；门禁与放行对不上；内部限制适用性待确认或冲突；税费付款核对缺或待确认；毛重差异规则要读而提交版本未形成、成员无实测或实测定不下 |
 | `NOT_CONFIGURED` 未配置 | 门禁目录、税费付款门禁规则、毛重差异门禁规则未登记，或跨区所需的节点关务区域未登记 |
 
 五格不得互相替代。任一来源读不动时判断不形成，不折进任何一格。
 
-成因码：`GATE_NOT_APPLICABLE` `OUTSIDE_CUSTOMS_BOOKS` `RELEASED_IN_FULL` `CUSTOMS_SCOPE_UNRESOLVED` `DECLARATION_UNIT_NOT_FORMED` `DUTY_VERIFICATION_ABSENT` `DUTY_VERIFICATION_PENDING` `DECLARATION_SUBMISSION_ABSENT` `MEMBER_MEASUREMENT_ABSENT` `MEMBER_MEASUREMENT_UNDETERMINED` `RELEASE_PARTIAL_ONLY` `RELEASE_CONDITIONAL_ONLY` `GATE_RELEASE_DISCREPANCY` `INTERNAL_RESTRICTION_UNCONFIRMED` `INTERNAL_RESTRICTION_CONFLICTING` `NODE_ZONE_NOT_REGISTERED` `GATE_CATALOG_NOT_REGISTERED` `DUTY_PAYMENT_RULE_NOT_REGISTERED` `DUTY_PAYMENT_FINDING_BESIDE_RULE` `WEIGHT_DISCREPANCY_RULE_NOT_REGISTERED` `WEIGHT_DISCREPANCY_FINDING_BESIDE_RULE` `RESTRICTION_IN_FORCE` `INTERNAL_RESTRICTION_IN_FORCE` `GATE_UNMET` `GATE_PARTIALLY_MET` `GATE_CONFLICTING` `RELEASE_NOT_RECEIVED`。
+成因码：`GATE_NOT_APPLICABLE` `OUTSIDE_CUSTOMS_BOOKS` `OUTSIDE_CASE_JURISDICTION` `RELEASED_IN_FULL` `CUSTOMS_SCOPE_UNRESOLVED` `DECLARATION_UNIT_NOT_FORMED` `DUTY_VERIFICATION_ABSENT` `DUTY_VERIFICATION_PENDING` `DECLARATION_SUBMISSION_ABSENT` `MEMBER_MEASUREMENT_ABSENT` `MEMBER_MEASUREMENT_UNDETERMINED` `RELEASE_PARTIAL_ONLY` `RELEASE_CONDITIONAL_ONLY` `GATE_RELEASE_DISCREPANCY` `INTERNAL_RESTRICTION_UNCONFIRMED` `INTERNAL_RESTRICTION_CONFLICTING` `IMPORT_CASE_NOT_ESTABLISHED` `NODE_ZONE_NOT_REGISTERED` `GATE_CATALOG_NOT_REGISTERED` `DUTY_PAYMENT_RULE_NOT_REGISTERED` `DUTY_PAYMENT_FINDING_BESIDE_RULE` `WEIGHT_DISCREPANCY_RULE_NOT_REGISTERED` `WEIGHT_DISCREPANCY_FINDING_BESIDE_RULE` `RESTRICTION_IN_FORCE` `INTERNAL_RESTRICTION_IN_FORCE` `GATE_UNMET` `GATE_PARTIALLY_MET` `GATE_CONFLICTING` `RELEASE_NOT_RECEIVED`。
 
 ## 规则
 
@@ -142,7 +142,7 @@
 
 **动作准入判断**
 
-- 适用哪些受门禁动作由本上下文定：出发对应装载出发，交出对应出库，交付对应交付；起讫节点关务区域不同时另加跨关务区域移动。消费方只交意图。
+- 适用哪些受门禁动作由本上下文定：出发对应装载出发，交出对应出库，交付对应交付；起讫节点关务区域不同时另加跨关务区域移动。消费方只交意图。一张清关单只管它辖区里的动作：辖区是覆盖名单加上包裹在这张单方向上的那一国（出口看寄件国，进口看收件国——覆盖说不全的海外属地照样算）；这一步所在网点的区域是国家 / 地区码而不在辖区里时，这张单的门禁、放行与「未成单元」都不读，答不受门禁并指名辖区、网点与区域。出口单因此管到离境那一步为止，进口单从货进了进口国才管；只在别国辖区有案的包裹过关务边界，与不在册的一样答未决；货进了收件国、那一国的进口答要建案（收窄同待建清关单）而它还没有进口单时，在那一国的每一步答未决（`IMPORT_CASE_NOT_ESTABLISHED`），出口国境内的段不这样等。判不准（区域不是国家码、辖区没登覆盖、包裹国家读不出）照旧读。限制不按辖区挪，照它自己写明约束的动作读。
 - 起讫有一端没登区域时：对象带着跨区的门，或租户已有节点登了区域，或租户登过一条答要建案的建案要求规则，跨区那一道答未配置并指名节点；租户一条区域都没登、也没有答要建案的规则，这一道不列。
 - 限制、门禁、放行三源逐动作折叠，都按动作时点读。门禁满足不等于放行，须有全部放行；门禁未满足而已全部放行答未决。
 - 判断按内容派生标识记下，不覆盖；答复或依据变了才另记一份，来源变化不后台重算。补了配置之后，由人在卡关清单上「重新检查」：照册上那一份的对象、意图与动作时点再问一遍，过了就不再列为卡关，事后才解除的限制、才到的放行救不回它；认放行门禁核对那一种决定，不改运输侧已记的事。再问也过不了的（货已送到、退回、作废），凭同一种决定写明原因「了结」：只把那一份移出清单、记下谁与为什么，一份至多一条、不可撤销，不放行、不解除限制；同一对象之后另有不过门的新判断，照样回到清单。

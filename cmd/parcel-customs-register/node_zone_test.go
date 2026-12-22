@@ -20,6 +20,15 @@ import (
 
 type nodeZoneClock struct{}
 
+// registerParcelCountries 答不出寄收两国：这里的网点区域不当国家码用，辖区判法不参与。
+type registerParcelCountries struct{}
+
+func (registerParcelCountries) LoadParcelCountries(
+	context.Context, domain.TenantID, domain.DeclaredParcelReference,
+) (domain.ParcelCountries, bool, error) {
+	return domain.ParcelCountries{}, false, nil
+}
+
 type registerMemberWeights struct{}
 
 func (registerMemberWeights) LoadMemberMeasuredWeight(
@@ -144,8 +153,10 @@ func admissionHandlerOn(t *testing.T, db *bentopg.DB) *application.JudgeActionAd
 	must(err)
 	caseRequirements, err := adapter.NewCaseRequirementView(db)
 	must(err)
+	coverages, err := adapter.NewJurisdictionCoverages(db)
+	must(err)
 	handler, err := application.NewJudgeActionAdmissionHandler(application.JudgeActionAdmissionDeps{
-		Zones: zones, CaseRequirements: caseRequirements, Scopes: scopes, Restrictions: restrictions, InternalRestrictions: internalRestrictions, Conditions: gates, DutyRules: gates,
+		Zones: zones, CaseRequirements: caseRequirements, RequiredRules: caseRequirements, Scopes: scopes, Coverages: coverages, ParcelCountries: registerParcelCountries{}, Restrictions: restrictions, InternalRestrictions: internalRestrictions, Conditions: gates, DutyRules: gates,
 		DutyVerifications: duty, WeightRules: gates, Submissions: submissions, MemberWeights: registerMemberWeights{},
 		Releases: releases, Store: store, Clock: nodeZoneClock{},
 	})

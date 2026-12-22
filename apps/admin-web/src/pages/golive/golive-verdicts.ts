@@ -1,5 +1,14 @@
 import type { CheckVerdict } from './golive-judge';
-import type { GateConditionCatalogueRecord, GateRuleKeyRecord, NodeCustomsZoneRecord } from '../customs/api';
+import type {
+  CandidatePortRecord,
+  CaseRequirementRuleRecord,
+  DeclarationPathRecord,
+  GateConditionCatalogueRecord,
+  GateRuleKeyRecord,
+  InterpretationRuleRecord,
+  JurisdictionCoverageRecord,
+  NodeCustomsZoneRecord,
+} from '../customs/api';
 import type { HeldGrants } from '../operator-grants';
 import type { NetworkVersionRecord } from '../network/api';
 import { chargeReasonLabels, type ChargeConditionPayload } from '../party/charge-conditions';
@@ -168,6 +177,149 @@ export function nodeZoneVerdict(
 ): CheckVerdict {
   const covered = new Set(zones.filter((zone) => inForce(zone.appliesFrom, zone.appliesUntil, now)).map((zone) => zone.node));
   return everyCovered(nodesInUse(lines, connections, now), (node) => (covered.has(node) ? null : node), '个在用线路经过的网点', '暂无在用的线路');
+}
+
+// —— 第 8 步：在用线路跨境的两侧。一条线从起点网点出发、到终点网点交付：起点是哪国的揽收网点、终点是哪国的派送网点，看服务
+// 区域登的覆盖；两国不同就跨境，起点那一国是出口一侧，终点那一国是进口一侧。
+
+/** 跨境的一侧：哪一国、出口还是进口。 */
+export interface BorderSide {
+  country: string;
+  direction: 'EXPORT' | 'IMPORT';
+}
+
+const sideKey = (side: BorderSide): string => `${side.country} ${side.direction === 'EXPORT' ? '出口' : '进口'}`;
+
+/**
+ * 在用线路跨境的各侧，去重后按国家排。起点或终点网点没被任何在用服务区域登为揽收 / 派送网点的线路说不出两端在哪国，不算——
+ * 那条线本就排不出路线（路线规划按服务区域找起讫网点）。
+ */
+export function borderSidesInUse(
+  lines: readonly NetworkVersionRecord[],
+  connections: readonly NetworkVersionRecord[],
+  areas: readonly NetworkVersionRecord[],
+  now: Date,
+): BorderSide[] {
+  const liveConnections = inForceByKey(connections, (row) => row.code, now);
+  const liveAreas = [...inForceByKey(areas, (row) => row.code, now).values()];
+  const countriesOf = (node: string | undefined, nodesOf: (area: NetworkVersionRecord) => readonly string[] | undefined): string[] =>
+    node === undefined ? [] : unique(liveAreas.filter((area) => nodesOf(area)?.includes(node)).map((area) => area.coverage?.country));
+  const sides = new Map<string, BorderSide>();
+  for (const line of inForceByKey(lines, (row) => row.code, now).values()) {
+    const segments = line.segments ?? [];
+    const first = line.soleNode ?? liveConnections.get(segments[0] ?? '')?.fromNode;
+    const last = line.soleNode ?? liveConnections.get(segments[segments.length - 1] ?? '')?.toNode;
+    for (const origin of countriesOf(first, (area) => area.coverage?.originNodes)) {
+      for (const destination of countriesOf(last, (area) => area.coverage?.destinationNodes)) {
+        if (origin === destination) continue;
+        for (const side of [
+          { country: origin, direction: 'EXPORT' },
+          { country: destination, direction: 'IMPORT' },
+        ] as const) {
+          sides.set(sideKey(side), side);
+        }
+      }
+    }
+  }
+  return [...sides.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([, side]) => side);
+}
+
+type CoverageRow = Pick<JurisdictionCoverageRecord, 'jurisdiction' | 'countries' | 'inForce'>;
+
+/** 此刻覆盖到这一国的辖区。 */
+function jurisdictionsCovering(country: string, coverages: readonly CoverageRow[]): Set<string> {
+  return new Set(coverages.filter((row) => row.inForce && row.countries.includes(country)).map((row) => row.jurisdiction));
+}
+
+/**
+ * 跨境的每一侧都登了「何时要立清关单」：覆盖到这一国的辖区里，有一条同方向的规则（要立、不用立都算——「不用立」也是带依据的
+ * 决定，没登才是未决）。辖区要登覆盖：没登覆盖的辖区说不出管哪国，待建清关单把它的规则列给所有国家由人核，算不上这一侧定了。
+ */
+export function caseRequirementSidesVerdict(
+  sides: readonly BorderSide[],
+  rules: readonly Pick<CaseRequirementRuleRecord, 'jurisdiction' | 'direction'>[],
+  coverages: readonly CoverageRow[],
+): CheckVerdict {
+  return everyCovered(
+    sides.map(sideKey),
+    (key) => {
+      const side = sides.find((candidate) => sideKey(candidate) === key) as BorderSide;
+      const covering = jurisdictionsCovering(side.country, coverages);
+      return rules.some((rule) => rule.direction === side.direction && covering.has(rule.jurisdiction)) ? null : key;
+    },
+    '个跨境的一侧',
+    '暂无跨境的在用线路',
+  );
+}
+
+/**
+ * 跨境的每一侧都有此刻生效的申报路径：方向对得上，经的口岸此刻在册、登的国家就是这一国。关务适用性判断就是这样两级对的，缺了
+ * 这一侧，经它的候选路线答不可用。
+ */
+export function declarationPathSidesVerdict(
+  sides: readonly BorderSide[],
+  ports: readonly Pick<CandidatePortRecord, 'port' | 'country' | 'appliesFrom' | 'appliesUntil'>[],
+  paths: readonly Pick<DeclarationPathRecord, 'port' | 'direction' | 'appliesFrom' | 'appliesUntil'>[],
+  now: Date,
+): CheckVerdict {
+  const portCountry = new Map(
+    ports.filter((port) => inForce(port.appliesFrom, port.appliesUntil, now)).map((port) => [port.port, port.country] as const),
+  );
+  const livePaths = paths.filter((path) => inForce(path.appliesFrom, path.appliesUntil, now));
+  return everyCovered(
+    sides.map(sideKey),
+    (key) => {
+      const side = sides.find((candidate) => sideKey(candidate) === key) as BorderSide;
+      return livePaths.some((path) => path.direction === side.direction && portCountry.get(path.port) === side.country) ? null : key;
+    },
+    '个跨境的一侧',
+    '暂无跨境的在用线路',
+  );
+}
+
+/**
+ * 答要立清关单的每个辖区都登了此刻生效的「放行结果」读法：海关回执逐层按读法判读，放行结果那一层读不出，清关单就等不到放行，
+ * 等放行的那几步一直卡着。没有要立的规则时没有要判的辖区，算做到。
+ */
+export function releaseReadingVerdict(
+  rules: readonly Pick<CaseRequirementRuleRecord, 'jurisdiction' | 'required'>[],
+  readings: readonly Pick<InterpretationRuleRecord, 'layer' | 'jurisdiction' | 'appliesFrom' | 'appliesUntil'>[],
+  now: Date,
+): CheckVerdict {
+  const required = unique(rules.filter((rule) => rule.required).map((rule) => rule.jurisdiction));
+  if (required.length === 0) return { met: true, fact: '没有要立清关单的辖区' };
+  const read = new Set(
+    readings
+      .filter((reading) => reading.layer === 'RELEASE_RESULT' && inForce(reading.appliesFrom, reading.appliesUntil, now))
+      .map((reading) => reading.jurisdiction),
+  );
+  return everyCovered(required, (jurisdiction) => (read.has(jurisdiction) ? null : jurisdiction), '个要立清关单的辖区', '');
+}
+
+/**
+ * 有进口清关时，清关单要认得出这一步在不在自己辖区里：在用网点的关务区域写产品国家 / 地区目录里的码（countries），答要立进口单
+ * 的辖区登了覆盖。认不出时放行检查照旧逐单读门禁，进口单会在出口国就把货卡住（进口国海关只在货到之后才放行）。没有要立的进口
+ * 规则时不涉及。
+ */
+export function importJurisdictionVerdict(
+  rules: readonly Pick<CaseRequirementRuleRecord, 'jurisdiction' | 'direction' | 'required'>[],
+  coverages: readonly CoverageRow[],
+  nodes: readonly string[],
+  zones: readonly Pick<NodeCustomsZoneRecord, 'node' | 'zone' | 'appliesFrom' | 'appliesUntil'>[],
+  countries: ReadonlySet<string>,
+  now: Date,
+): CheckVerdict {
+  const importing = unique(rules.filter((rule) => rule.required && rule.direction === 'IMPORT').map((rule) => rule.jurisdiction));
+  if (importing.length === 0) return { met: true, fact: '没有要立进口清关单的规则，不涉及' };
+  const covered = new Set(coverages.filter((row) => row.inForce).map((row) => row.jurisdiction));
+  const zoneOf = new Map(zones.filter((zone) => inForce(zone.appliesFrom, zone.appliesUntil, now)).map((zone) => [zone.node, zone.zone] as const));
+  const missing = [
+    ...importing.filter((jurisdiction) => !covered.has(jurisdiction)).map((jurisdiction) => `${jurisdiction}（辖区没登覆盖）`),
+    ...nodes.filter((node) => !countries.has(zoneOf.get(node) ?? '')).map((node) => `${node}（区域不是国家 / 地区码）`),
+  ];
+  return missing.length === 0
+    ? { met: true, fact: `${importing.length} 个进口辖区、${nodes.length} 个在用网点均已齐备` }
+    : { met: false, fact: `缺：${listed(missing)}` };
 }
 
 type GateKey = Pick<GateRuleKeyRecord, 'scope' | 'action' | 'boundary'>;

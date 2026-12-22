@@ -106,3 +106,51 @@ func (repository *ShipmentRequests) ListCrossBorderAcceptedParcelsNewestFirst(
 	}
 	return listed, nil
 }
+
+var _ ports.AcceptedParcelCountryView = (*ShipmentRequests)(nil)
+
+// FindAcceptedParcelCountries 实现 ports.AcceptedParcelCountryView：与按包裹反查同一投影列，国家取法同上。取两行看唯一性——
+// 两份已接受委托都声明了这件包裹时答不出。
+func (repository *ShipmentRequests) FindAcceptedParcelCountries(
+	ctx context.Context,
+	tenant domain.TenantID,
+	parcel string,
+) (ports.AcceptedParcelCountries, bool, error) {
+	none := ports.AcceptedParcelCountries{}
+	if tenant.String() == "" {
+		return none, false, fmt.Errorf("find accepted parcel countries: the tenant is blank")
+	}
+	querier, err := repository.db.ReadExecutor(ctx)
+	if err != nil {
+		return none, false, fmt.Errorf("find accepted parcel countries: %w", err)
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT upper(btrim(COALESCE(r.snapshot #>> '{currentVersion,elements,sender,countryCode}', ''))),
+		        upper(btrim(COALESCE(r.snapshot #>> '{currentVersion,elements,delivery,countryCode}', '')))
+		   FROM parcel_shipment.shipment_request r
+		  WHERE r.tenant_id = $1
+		    AND r.state = $2
+		    AND r.declared_parcel_ids @> ARRAY[$3::text]
+		  LIMIT 2`,
+		tenant.String(), uint8(domain.ShipmentRequestAccepted), parcel,
+	)
+	if err != nil {
+		return none, false, fmt.Errorf("find accepted parcel countries: %w", err)
+	}
+	defer rows.Close()
+	var found []ports.AcceptedParcelCountries
+	for rows.Next() {
+		var row ports.AcceptedParcelCountries
+		if err := rows.Scan(&row.SenderCountry, &row.DeliveryCountry); err != nil {
+			return none, false, fmt.Errorf("find accepted parcel countries: %w", err)
+		}
+		found = append(found, row)
+	}
+	if err := rows.Err(); err != nil {
+		return none, false, fmt.Errorf("find accepted parcel countries: %w", err)
+	}
+	if len(found) != 1 {
+		return none, false, nil
+	}
+	return found[0], true, nil
+}

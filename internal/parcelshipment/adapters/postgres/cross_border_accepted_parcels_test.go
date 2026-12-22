@@ -207,3 +207,32 @@ func TestCrossBorderAcceptedParcelsCarryHowEachJourneyEnded(t *testing.T) {
 		}
 	}
 }
+
+// 按件答寄收两国：已接受委托里的包裹答两国（去空白转大写，没报的一端答空），待受理的、不存在的、他租户的答不在。
+func TestAcceptedParcelCountriesAreReadPerParcel(t *testing.T) {
+	repository, transactor, pool := newShipmentRequests(t)
+	crossBorderFixture(t, repository, transactor, "key-cn-us", "request-cn-us", "SYN-PCL-CN-US", " cn", "US ")
+	crossBorderFixture(t, repository, transactor, "key-no-dest", "request-no-dest", "SYN-PCL-NO-DEST", "CN", "")
+	crossBorderFixture(t, repository, transactor, "key-pending", "request-pending", "SYN-PCL-PENDING", "CN", "SG")
+	for _, key := range []string{"key-cn-us", "key-no-dest"} {
+		markRequestState(t, pool, key, domain.ShipmentRequestAccepted)
+	}
+	tenant := mustBuild(t, domain.NewTenantID, "tenant-1")
+
+	countries, found, err := repository.FindAcceptedParcelCountries(t.Context(), tenant, "SYN-PCL-CN-US")
+	if err != nil || !found || countries.SenderCountry != "CN" || countries.DeliveryCountry != "US" {
+		t.Fatalf("已接受的跨境件 = %+v %v %v", countries, found, err)
+	}
+	countries, found, err = repository.FindAcceptedParcelCountries(t.Context(), tenant, "SYN-PCL-NO-DEST")
+	if err != nil || !found || countries.SenderCountry != "CN" || countries.DeliveryCountry != "" {
+		t.Fatalf("收件国没报的答空 = %+v %v %v", countries, found, err)
+	}
+	for _, parcel := range []string{"SYN-PCL-PENDING", "SYN-PCL-NOWHERE"} {
+		if _, found, err := repository.FindAcceptedParcelCountries(t.Context(), tenant, parcel); err != nil || found {
+			t.Fatalf("%s 不在任何已接受委托里：%v %v", parcel, found, err)
+		}
+	}
+	if _, found, err := repository.FindAcceptedParcelCountries(t.Context(), mustBuild(t, domain.NewTenantID, "tenant-2"), "SYN-PCL-CN-US"); err != nil || found {
+		t.Fatalf("他租户不该看见：%v %v", found, err)
+	}
+}
