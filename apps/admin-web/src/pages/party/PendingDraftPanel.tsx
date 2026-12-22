@@ -1,5 +1,6 @@
 import { approvalLabel } from './pending-publications';
-import { AgreementReview, agreementStartHash } from './AgreementReview';
+import type { ReviewOrigin } from './agreement-detail-view';
+import { AgreementReview } from './AgreementReview';
 import { useState, useEffect } from 'react';
 import { releaseNotice } from './agreement-options';
 import { readSigningEvidences } from './signing-evidence';
@@ -74,11 +75,17 @@ export function PendingDraftPanel({
   target,
   onClose,
   onChanged,
+  origin = 'pending-publications',
+  standalone = false,
+  section,
 }: {
+  origin?: ReviewOrigin;
+  standalone?: boolean;
+  section?: string;
   target: PendingDraftIdentity;
   onClose: () => void;
   /** 批准或发布有结果之后叫一声，让页面重取列表。 */
-  onChanged: () => void;
+  onChanged?: () => void;
 }) {
   const [reason, setReason] = useState('');
   const [returning, setReturning] = useState(false);
@@ -133,7 +140,7 @@ export function PendingDraftPanel({
       setBusy(null);
       // 结果出来之后重读：状态变了、或内容被别人改过（已变更），栏都要显示现在的样子。
       setReloadKey((value) => value + 1);
-      onChanged();
+      onChanged?.();
     };
     if (which === 'approve') {
       void approvePublicationDraft({ ...reference, returnReason }).then((answer) => {
@@ -155,106 +162,111 @@ export function PendingDraftPanel({
 
   const actionable = draft !== undefined && (decisions.approve || decisions.publish);
 
+  const feedback = (
+    <>
+      {approval ? (
+        <DraftNote
+          answer={approval}
+          what={approval.kind === 'outcome' && approval.body.outcome === 'DRAFT_RETURNED' ? '退回' : '审批'}
+          labels={
+            draft?.kind === 'SUPPLIER_AGREEMENT'
+              ? {
+                  ...approveOutcomeLabels,
+                  DRAFT_APPROVED: '审批已通过。',
+                  DRAFT_ALREADY_APPROVED: '该版本已通过审批。',
+                  NEEDS_ANOTHER_APPROVER: '提交人不能审批本人提交的协议，请转交其他审批人。',
+                  APPROVER_NOT_QUALIFIED: '当前账号没有此协议的审批权限，请联系管理员。',
+                }
+              : approveOutcomeLabels
+          }
+        />
+      ) : null}
+      {publication ? <PublicationNote answer={publication} /> : null}
+    </>
+  );
   return (
     <div className="flex h-full w-full flex-col bg-idpxyz-bg" aria-label={`改动 ${target.objectId} ${target.version}`}>
-      <div className="space-y-2 border-b border-idpxyz-border px-5 pb-3 pt-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h2 className="truncate font-mono type-title font-semibold text-idpxyz-textBright">{target.objectId}</h2>
-            <span className="font-mono type-body leading-4 text-idpxyz-textMuted">{target.version}</span>
-            {draft?.returnReason ? (
-              <span className="text-idpxyz-breadcrumb type-body">已退回</span>
-            ) : draft ? (
-              <StatusPill code={draft.status} label={draft.kind === 'SUPPLIER_AGREEMENT' ? approvalLabel(draft) : undefined} />
-            ) : null}
-          </div>
-          <Button
-            className="shrink-0 text-idpxyz-breadcrumb"
-            variant="ghost"
-            size="icon"
-            onClick={onClose}
-            aria-label="关闭详情"
-            title="关闭（Esc）"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        </div>
-        <p className="type-body text-idpxyz-textMuted">{publicationKindLabels[target.kind] ?? target.kind}</p>
-        {draft?.kind === 'SUPPLIER_AGREEMENT' && draft.readable ? (
-          <p className="type-body">
-            {draft.returnReason
-              ? '请按退回意见修改后重新提交。'
-              : decisions.approve
-                ? '请核对签约双方、有效期和采购条款。'
-                : decisions.publish
-                  ? hold || '发布前请核对签署凭证及生效时间。'
-                  : ''}
-          </p>
-        ) : null}
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
-        {readback === null ? (
-          <p className="py-3 type-body text-idpxyz-textMuted">正在读取这份改动…</p>
-        ) : (
-          <FlowAnswerNote answer={readback} what="读取这份改动">
-            {(body) =>
-              body.draft === undefined ? (
-                <p className="py-3 type-body text-idpxyz-textMuted">找不到这份改动：它可能已被替换或从未存过。请回到列表刷新后再看。</p>
+      {draft?.kind === 'SUPPLIER_AGREEMENT' && draft.readable ? (
+        <>
+          <AgreementReview {...{ draft, onClose, section, origin, standalone, hold, operators: names }} />
+          {approval || publication ? (
+            <div className="max-h-28 shrink-0 overflow-auto border-t border-idpxyz-border px-5 py-2">{feedback}</div>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <div className="space-y-2 border-b border-idpxyz-border px-5 pb-3 pt-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h2 className="truncate font-mono type-title font-semibold text-idpxyz-textBright">{target.objectId}</h2>
+                <span className="font-mono type-body leading-4 text-idpxyz-textMuted">{target.version}</span>
+                {draft?.returnReason ? (
+                  <span className="text-idpxyz-breadcrumb type-body">已退回</span>
+                ) : draft ? (
+                  <StatusPill code={draft.status} label={draft.kind === 'SUPPLIER_AGREEMENT' ? approvalLabel(draft) : undefined} />
+                ) : null}
+              </div>
+              {standalone ? (
+                <Button variant="outline" size="sm" onClick={onClose}>
+                  返回列表
+                </Button>
               ) : (
-                <div className="flex flex-col gap-4 py-2">
-                  <FactList facts={draftFacts(body.draft, timeZone, names)} />
-                  {body.draft.returnReason ? (
-                    <p className="rounded border border-idpxyz-border p-2 text-idpxyz-breadcrumb type-body">
-                      退回意见 · {body.draft.returnReason}
-                    </p>
-                  ) : null}
-                  {body.draft.kind === 'SUPPLIER_AGREEMENT' && body.draft.readable ? <AgreementReview draft={body.draft} /> : null}
-                  {body.draft.kind === 'SUPPLIER_AGREEMENT' && body.draft.readable && mayWrite && body.draft.status === 'PENDING_APPROVAL' ? (
-                    <a className="text-idpxyz-breadcrumb type-body" href={agreementStartHash('revise', body.draft)}>
-                      修改并重新提交 →
-                    </a>
-                  ) : null}
-                  {body.draft.readable ? null : <UnreadableNote draft={body.draft} />}
-                  {approval ? (
-                    <DraftNote
-                      answer={approval}
-                      what={approval.kind === 'outcome' && approval.body.outcome === 'DRAFT_RETURNED' ? '退回' : '审批'}
-                      labels={
-                        body.draft.kind === 'SUPPLIER_AGREEMENT'
-                          ? {
-                              ...approveOutcomeLabels,
-                              DRAFT_APPROVED: '审批已通过。',
-                              DRAFT_ALREADY_APPROVED: '该版本已通过审批。',
-                              NEEDS_ANOTHER_APPROVER: '提交人不能审批本人提交的协议，请转交其他审批人。',
-                              APPROVER_NOT_QUALIFIED: '当前账号没有此协议的审批权限，请联系管理员。',
-                            }
-                          : approveOutcomeLabels
-                      }
-                    />
-                  ) : null}
-                  {publication ? <PublicationNote answer={publication} /> : null}
-                  {body.draft.readable && body.draft.kind !== 'SUPPLIER_AGREEMENT' && body.draft.status === 'PENDING_APPROVAL' ? (
-                    <p className="type-body leading-4 text-idpxyz-textMuted">
-                      批准的是下面这份内容。如果在你批准之前有人改过它，这次不会批准，页面会换成改过的内容让你重新核对。
-                    </p>
-                  ) : null}
-                  {body.draft.readable ? (
-                    <details open={body.draft.kind !== 'SUPPLIER_AGREEMENT'} className="flex flex-col gap-1">
-                      <summary className="cursor-pointer type-body font-medium text-idpxyz-text">
-                        {body.draft.kind === 'SUPPLIER_AGREEMENT' ? '技术详情 · 提交原文' : '提交的内容'}
-                      </summary>
-                      <pre className="max-h-[50vh] overflow-auto rounded border border-idpxyz-border bg-idpxyz-inputBg p-3 font-mono type-body text-idpxyz-text whitespace-pre-wrap break-all">
-                        {canonicalDocumentText(body.draft.content)}
-                      </pre>
-                    </details>
-                  ) : null}
-                  <TechnicalDetails rows={draftTechnicalRows(body.draft)} />
-                </div>
-              )
-            }
-          </FlowAnswerNote>
-        )}
-      </div>
+                <Button
+                  className="shrink-0 text-idpxyz-breadcrumb"
+                  variant="ghost"
+                  size="icon"
+                  onClick={onClose}
+                  aria-label="关闭详情"
+                  title="关闭（Esc）"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              )}
+            </div>
+            <p className="type-body text-idpxyz-textMuted">{publicationKindLabels[target.kind] ?? target.kind}</p>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
+            {readback === null ? (
+              <p className="py-3 type-body text-idpxyz-textMuted">正在读取这份改动…</p>
+            ) : (
+              <FlowAnswerNote answer={readback} what="读取这份改动">
+                {(body) =>
+                  body.draft === undefined ? (
+                    <p className="py-3 type-body text-idpxyz-textMuted">找不到这份改动：它可能已被替换或从未存过。请回到列表刷新后再看。</p>
+                  ) : (
+                    <div className="flex flex-col gap-4 py-2">
+                      <FactList facts={draftFacts(body.draft, timeZone, names)} />
+                      {body.draft.returnReason ? (
+                        <p className="rounded border border-idpxyz-border p-2 text-idpxyz-breadcrumb type-body">
+                          退回意见 · {body.draft.returnReason}
+                        </p>
+                      ) : null}
+                      {body.draft.readable ? null : <UnreadableNote draft={body.draft} />}
+                      {feedback}
+                      {body.draft.readable && body.draft.kind !== 'SUPPLIER_AGREEMENT' && body.draft.status === 'PENDING_APPROVAL' ? (
+                        <p className="type-body leading-4 text-idpxyz-textMuted">
+                          批准的是下面这份内容。如果在你批准之前有人改过它，这次不会批准，页面会换成改过的内容让你重新核对。
+                        </p>
+                      ) : null}
+                      {body.draft.readable ? (
+                        <details open={body.draft.kind !== 'SUPPLIER_AGREEMENT'} className="flex flex-col gap-1">
+                          <summary className="cursor-pointer type-body font-medium text-idpxyz-text">
+                            {body.draft.kind === 'SUPPLIER_AGREEMENT' ? '技术详情 · 提交原文' : '提交的内容'}
+                          </summary>
+                          <pre className="max-h-[50vh] overflow-auto rounded border border-idpxyz-border bg-idpxyz-inputBg p-3 font-mono type-body text-idpxyz-text whitespace-pre-wrap break-all">
+                            {canonicalDocumentText(body.draft.content)}
+                          </pre>
+                        </details>
+                      ) : null}
+                      <TechnicalDetails rows={draftTechnicalRows(body.draft)} />
+                    </div>
+                  )
+                }
+              </FlowAnswerNote>
+            )}
+          </div>
+        </>
+      )}
       {/* 栏底动作行：有可做的决定才摆；没有写授予的人看到的是一句说明，不是一排灰按钮。 */}
       {actionable ? (
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-idpxyz-border px-5 py-3">

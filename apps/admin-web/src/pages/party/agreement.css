@@ -1,5 +1,4 @@
-.sa-page,
-.sa-detail {
+.sa-page {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -62,93 +61,6 @@
   font-weight: 550;
   white-space: nowrap;
 }
-.sa-detail {
-  font-size: 13px;
-  line-height: 1.55;
-  background: var(--idpxyz-bg);
-  container-type: inline-size;
-}
-.sa-detail > header {
-  padding: 10px 16px;
-  position: relative;
-  z-index: 4;
-  border-bottom: 1px solid var(--idpxyz-border);
-}
-.sa-detail.sa-standalone > header {
-  padding-block: 15px;
-}
-.sa-detail.sa-standalone > header,
-.sa-standalone [role='tablist'],
-.sa-detail .sa-section {
-  margin-inline: auto;
-  max-width: 980px;
-  width: 100%;
-}
-.sa-detail .sa-section {
-  padding: 17px;
-  margin-top: 0;
-  overflow-wrap: anywhere;
-}
-.sa-terms {
-  display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
-  gap: 12px 10px;
-  font-size: 13px;
-}
-.sa-terms dt {
-  color: var(--idpxyz-textMuted);
-}
-.sa-terms dd {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.sa-group {
-  margin: 16px 0;
-  border-top: 1px solid var(--idpxyz-border);
-  padding-top: 14px;
-}
-.sa-jump {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  color: var(--idpxyz-text);
-  font-weight: 550;
-}
-.sa-jump span {
-  color: var(--idpxyz-breadcrumb);
-  font-weight: 400;
-}
-.sa-group h3,
-.sa-section > h3 {
-  font-size: 14px;
-  font-weight: 550;
-  margin-bottom: 8px;
-}
-.sa-actions {
-  position: absolute;
-  top: calc(100% + 5px);
-  right: 0;
-  min-width: 180px;
-  max-width: 260px;
-  background: var(--idpxyz-bg);
-  border: 1px solid var(--idpxyz-border);
-  box-shadow: 0 6px 22px #12244c20;
-  border-radius: 7px;
-  padding: 4px;
-  z-index: 10;
-}
-.sa-actions button {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 7px 12px;
-  border-radius: 4px;
-}
-.sa-actions button:hover {
-  background: var(--idpxyz-hover);
-}
 .sa-diff table :is(th, td) {
   padding: 8px;
   border-bottom: 1px solid var(--idpxyz-border);
@@ -161,12 +73,6 @@
 }
 .sa-diff table td:last-child {
   background: color-mix(in srgb, var(--idpxyz-accent) 5%, transparent);
-}
-@container (min-width:750px) {
-  .sa-detail .sa-terms {
-    grid-template-columns: 96px minmax(0, 1fr) 96px minmax(0, 1fr);
-    column-gap: 18px;
-  }
 }
 .sa-work,
 .sa-receipt {

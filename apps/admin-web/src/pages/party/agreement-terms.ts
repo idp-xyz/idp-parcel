@@ -16,9 +16,12 @@ export const billingUnits: Record<string, string> = {
   PER_BOOKING: '按订舱单',
   PER_DECLARATION: '按报关批次（票）',
 };
-export function chargeText(c: ChargeConditionPayload) {
+export function chargeUnit(c: ChargeConditionPayload) {
   const unit = c.quantityForm ?? '';
-  return (chargeEvents[c.reason] ?? c.reason) + ' · ' + (!c.charged ? '不计费' : (billingUnits[unit] ?? unit));
+  return !c.charged ? '不计费' : (billingUnits[unit] ?? unit);
+}
+export function chargeText(c: ChargeConditionPayload) {
+  return (chargeEvents[c.reason] ?? c.reason) + ' · ' + chargeUnit(c);
 }
 export function chargeSummary(r: Pick<SupplierAgreementRecord, 'chargeConditions' | 'profile'>) {
   if (r.chargeConditions?.length) return r.chargeConditions.map(chargeText).join('，');

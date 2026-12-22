@@ -3,7 +3,7 @@ import { downloadTextFile } from '../../templates/download-text-file';
 import { rowsToCsv } from '../../templates/list-selection';
 import type { WorkbenchColumn } from '../../templates';
 import { statusWordBadge } from './detail-primitives';
-import { agreementStartHash } from './AgreementReview';
+import { agreementStartHash } from './agreement-detail-view';
 import { planRefs, chargeText } from './agreement-terms';
 import { supplierAgreementColumns, type SupplierAgreementRow as Row } from './supplier-agreement-rows';
 import { agreementDue } from './agreement-management';

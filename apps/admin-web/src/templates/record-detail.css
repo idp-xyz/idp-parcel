@@ -1,0 +1,14 @@
+.record-detail-tabs {
+  container: record-detail-tabs / inline-size;
+}
+
+/* 详情栏可拖动，页签的间隔随栏宽收紧。更窄时保留横向滚动和方向键导航。 */
+@container record-detail-tabs (max-width: 32rem) {
+  .record-detail-tabs [role='tablist'] {
+    column-gap: 0.625rem;
+    margin-inline: 1rem;
+  }
+  .record-detail-tabs [role='tab'] {
+    gap: 0.25rem;
+  }
+}

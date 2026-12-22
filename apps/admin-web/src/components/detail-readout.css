@@ -1,0 +1,50 @@
+.detail-readout-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 2rem;
+  row-gap: 0.5rem;
+}
+
+/* 字段布局跟随卡片宽度，同一张卡在右栏和全屏之间切换时不依赖视口宽度。 */
+.detail-readout-card,
+.legal-entity-readout-card {
+  container: detail-readout-card / inline-size;
+}
+
+.detail-readout-field {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  align-items: start;
+  column-gap: 0.75rem;
+}
+
+.detail-readout-field dt {
+  white-space: nowrap;
+}
+
+@container detail-readout-card (width < 28rem) {
+  .detail-readout-field {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.125rem;
+  }
+
+  .detail-readout-field dt {
+    white-space: normal;
+    font-size: 12px;
+    line-height: 1.25rem;
+  }
+}
+
+.detail-readout-field-wide {
+  grid-column: 1 / -1;
+}
+
+.detail-readout-field dd {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+@container detail-readout-card (min-width:48rem) {
+  .detail-readout-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

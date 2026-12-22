@@ -2,31 +2,38 @@ import { chargeSummary, planBrief, planRefs } from './agreement-terms';
 import './agreement.css';
 import { AgreementDetails } from './AgreementDetails';
 import { AgreementBatch, compactColumns, type BatchItem } from './AgreementList';
-import { agreementStartHash } from './AgreementReview';
+import { agreementStartHash, agreementDetailHash, reviewOrigin } from './agreement-detail-view';
 import { StateSlot } from '../../templates/state-slot';
-import { agreementDue, agreementMatches } from './agreement-management';
+import {
+  agreementDue,
+  agreementMatches,
+  agreementStart,
+  agreementChoices,
+  agreementEnd,
+  agreementPricing,
+  agreementState,
+  termination,
+  serviceNames,
+} from './agreement-management';
 import { startLabel, endLabel, lastDay, localClock } from './agreement-period';
 import { shortName } from './agreement-options';
-import { agreementStart } from './agreement-management';
 import { pendingPublicationsHash } from './publication-draft-flow';
 import { useAgreementData } from './use-agreement-data';
 import { AgreementEditor } from './AgreementEditor';
 import { PendingDraftPanel } from './PendingDraftPanel';
 import { listOpenPublicationDrafts } from './publication-draft-api';
 import { readWholeRegister, everySupplierAgreement } from './whole-register';
-import { agreementChoices, agreementEnd, agreementPricing, agreementState, termination, serviceNames } from './agreement-management';
 import { partyServiceCategoryLabels } from './presentation';
-import { toggleWorkbenchSort, type WorkbenchSort } from '../../templates';
+import { toggleWorkbenchSort, type WorkbenchSort, WorkbenchPageTemplate } from '../../templates';
 import { hashQueryValue } from '../../templates/address-query';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState } from 'react';
 import { useAnswer } from '../../query/answers';
 import { partyAnswersDomain } from './party-writes';
 import { commercialVersionReadbackEndpointNote, readCommercialVersion, readVersionOf } from './commercial-version-api';
-import { versionObjectHash, versionObjectOf, type VersionObjectAddress } from './version-object-address';
-import { ADDRESS_KEYWORD_PARAM, hashWithQueryValue } from '../../templates/address-query';
+import { versionObjectOf, type VersionObjectAddress } from './version-object-address';
+import { useTabReturn } from '../../templates/tab-return-context';
 import { Button, ConfirmDialog } from '@idpxyz/ui-primitives';
-import { WorkbenchPageTemplate } from '../../templates';
 import { moduleInfoById } from '../../navigation';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 import { primaryActionClass } from '../../components/primary-action';
@@ -374,7 +381,10 @@ function SupplierAgreementWorkbench({ onOpenPublish, start }: { onOpenPublish: (
           const row = pool.find((r) => r.key === key);
           if (!row) return null;
           const d = pendingByKey.get(key);
-          if (d) return <PendingDraftPanel key={key} target={d} onClose={() => setSelectedKey(null)} onChanged={refresh} />;
+          if (d)
+            return (
+              <PendingDraftPanel origin="supplier-agreements" key={key} target={d} onClose={() => setSelectedKey(null)} onChanged={refresh} />
+            );
           return (
             <AgreementDetails
               key={key}
@@ -388,7 +398,7 @@ function SupplierAgreementWorkbench({ onOpenPublish, start }: { onOpenPublish: (
               onSelect={(v) => {
                 const next = row.source.objectId + '@' + v;
                 if (rows.some((r) => r.key === next)) setSelectedKey(next);
-                else window.location.hash = versionObjectHash('supplier-agreements', row.source.objectId, v);
+                else window.location.hash = agreementDetailHash({ objectId: row.source.objectId, version: v }, 'history');
               }}
             />
           );
@@ -407,7 +417,8 @@ function SupplierAgreementWorkbench({ onOpenPublish, start }: { onOpenPublish: (
   );
 }
 
-function SupplierAgreementObjectPage({ objectId, version }: VersionObjectAddress) {
+function SupplierAgreementObjectPage({ objectId, version, section, compare }: VersionObjectAddress & { section: string; compare: string }) {
+  const tabReturn = useTabReturn();
   const mayWrite = useMayWriteRegistry();
   const directory = useCommercialNameDirectory();
   const readback = useAnswer(
@@ -457,7 +468,7 @@ function SupplierAgreementObjectPage({ objectId, version }: VersionObjectAddress
     pending.retry();
   };
   const back = () => {
-    window.location.hash = hashWithQueryValue('#/supplier-agreements', ADDRESS_KEYWORD_PARAM, objectId);
+    tabReturn.returnTo('supplier-agreements');
   };
   const readState = catalogueViewState(readback.answer, 0, readback.retry, {
     module: info,
@@ -481,6 +492,8 @@ function SupplierAgreementObjectPage({ objectId, version }: VersionObjectAddress
         key={version}
         {...{ row, records: historyPool, mayWrite, refresh, pendingIds, now }}
         standalone
+        section={section}
+        compare={compare}
         onClose={back}
         onCloseOld={
           record && closable.has(closureKeyOf(record))
@@ -488,7 +501,7 @@ function SupplierAgreementObjectPage({ objectId, version }: VersionObjectAddress
             : undefined
         }
         onSelect={(v) => {
-          window.location.hash = versionObjectHash('supplier-agreements', objectId, v);
+          window.location.hash = agreementDetailHash({ objectId, version: v }, 'history');
         }}
       />
       <VersionClosureDialog target={closing} onClose={() => setClosing(null)} onClosed={refresh} />
@@ -504,6 +517,7 @@ export function SupplierAgreementsPage() {
   const [hash, setHash] = useState(() => window.location.hash);
   useOwnAddressChange(() => setHash(window.location.hash));
   // 对象地址先认（票 commercial-version-object-pages/02）。
+  const returnToList = useTabReturn();
   const object = versionObjectOf(hash, 'supplier-agreements');
   const requested = supplierAgreementsViewOf(hash);
   // 答案到达之前入口照摆，到达后才知道没有登记写授予：停在登记视图上的话落回目录，不留一块空白。
@@ -568,7 +582,27 @@ export function SupplierAgreementsPage() {
         </Button>
       </div>
     ) : undefined;
-  if (object) return <SupplierAgreementObjectPage key={`${object.objectId}@${object.version}`} {...object} />;
+  const origin = reviewOrigin(hashQueryValue(hash, 'stage'));
+  if (object && origin)
+    return (
+      <PendingDraftPanel
+        key={object.objectId + '@' + object.version}
+        standalone
+        section={hashQueryValue(hash, 'section')}
+        origin={origin}
+        target={{ ...object, kind: 'SUPPLIER_AGREEMENT' }}
+        onClose={() => returnToList.returnTo(origin)}
+      />
+    );
+  if (object)
+    return (
+      <SupplierAgreementObjectPage
+        key={`${object.objectId}@${object.version}`}
+        {...object}
+        section={hashQueryValue(hash, 'section')}
+        compare={hashQueryValue(hash, 'compare')}
+      />
+    );
 
   if (view === 'publish') {
     return (

@@ -1,6 +1,4 @@
-import { FieldLabel } from '../../components/FieldHelp';
 import { Fragment, type ReactNode } from 'react';
-import type { LucideIcon } from 'lucide-react';
 import type { RegisteredAddressRecord } from './api';
 import { countryLabel } from '../refdata-names';
 import { useRefdataNames } from '../use-refdata-names';
@@ -10,92 +8,34 @@ import { statusToneText } from '../../components/status-tone';
 import { addressCopyText, addressLinesOf, glueBracketGroups } from './legal-entity-profile';
 import './legal-entity-profile-readout.css';
 
-/**
- * 读出的一张卡（票 company-subject-ux/09，照 WMS「ASN 管理」详情栏的「供应商与来源 / 物流与预约」）：细边框、浅底标题条
- * （图标 + 半粗标题），卡内才是标签 / 值网格或表。此前各组只靠标题与间距分开，宽屏上几组读出摊成一面，眼睛找不到组的
- * 边界；卡把边界画出来，标题条的浅底与图标让人一眼认出这一块讲什么。图标与头区 LegalEntityHeaderParts 同一套画法
- * （lucide、3.5 单位、弱显）。标题条取工作区那层冷灰（bg-idpxyz-editor），不取 hover 色——浅色主题里 hover 色就是选中蓝，
- * 会把标题条读成被选中的一行。不用 ui-primitives 的 Card：它带悬停投影与过渡，是给可点的卡的；读出卡不可点。
- */
-export function ProfileReadoutCard({
-  icon: Icon,
-  title,
-  help,
-  extra,
-  actions,
-  children,
-}: {
-  icon: LucideIcon;
-  title: string;
-  help?: string;
-  /** 标题后的小字（「2 个」「4 位」），弱显。 */
-  extra?: string;
-  /** 标题条右端的动作（「编辑」「添加…」，票 company-subject-section-edit/01）；只读的读出不给。 */
-  actions?: ReactNode;
-  children: ReactNode;
-}) {
-  // 读出的字号（票 company-subject-ux/13 第 3 条）：值 14 / 标签 13 / 等宽 13 / 卡标题 14，行高 6；联系人卡与收款账户表同一把尺。
-  // 卡自己是容器（legal-entity-readout-card）：窄于 28rem 时字段的标签改到值上面，规则在 legal-entity-profile-readout.css。
-  return (
-    <section className="legal-entity-readout-card overflow-hidden rounded-lg border border-idpxyz-border bg-idpxyz-bg">
-      <div className="flex items-center gap-2 border-b border-idpxyz-border bg-idpxyz-editor px-4 py-2">
-        <Icon className="h-3.5 w-3.5 shrink-0 text-idpxyz-breadcrumb" aria-hidden="true" />
-        <h4 className="type-section font-semibold leading-5 text-idpxyz-textBright"><FieldLabel label={title} help={help} /></h4>
-        {extra ? <span className="type-body leading-5 text-idpxyz-breadcrumb">{extra}</span> : null}
-        {actions ? <div className="ml-auto flex shrink-0 items-center gap-1">{actions}</div> : null}
-      </div>
-      <div className="px-4 py-3">{children}</div>
-    </section>
-  );
-}
+import { absentValueMark } from '../../components/DetailReadout';
+export {
+  DetailReadoutCard as ProfileReadoutCard,
+  DetailReadoutGrid as ProfileReadoutGrid,
+  DetailReadoutField as ProfileReadoutField,
+  absentValueMark,
+} from '../../components/DetailReadout';
 
 /**
  * 概要的卡的摆法：左右两摞各自往下排，其余的（联系人卡、提示）跟在下面占整行；怎么分栏在
  * legal-entity-profile-readout.css 的 legal-entity-readout-cards。读出与整版表单共用——两边是同一副骨架。
  */
-export function ProfileCardColumns({ left, right, children, className }: { left: ReactNode; right: ReactNode; children?: ReactNode; className?: string }) {
+export function ProfileCardColumns({
+  left,
+  right,
+  children,
+  className,
+}: {
+  left: ReactNode;
+  right: ReactNode;
+  children?: ReactNode;
+  className?: string;
+}) {
   return (
     <div className={`legal-entity-readout-cards ${className ?? ''}`}>
       <div className="legal-entity-readout-column">{left}</div>
       <div className="legal-entity-readout-column">{right}</div>
       {children}
-    </div>
-  );
-}
-
-export function ProfileReadoutGrid({ children }: { children: ReactNode }) {
-  return <dl className="legal-entity-readout-grid">{children}</dl>;
-}
-
-/** 空格一律显「—」（spec 公司主体 UX「统一用语」）：只有结论句才用文字，「未配置」一词留给资料状态那种句子。 */
-export const absentValueMark = '—';
-
-export function ProfileReadoutField({
-  label,
-  title,
-  value,
-  mono = false,
-  emphasized = false,
-  wide = false,
-}: {
-  label: string;
-  /** 标签的悬停说明：标签列固定宽、不折行，放不下的限定语（「税务 / 海关」）进这里。 */
-  title?: string;
-  /** 字串或已排好版的节点（如 ProfileReadoutAddress）；空串、undefined 与旧写法的「未配置」都算没有。 */
-  value?: ReactNode;
-  mono?: boolean;
-  emphasized?: boolean;
-  wide?: boolean;
-}) {
-  const absent = value === undefined || value === null || value === '' || value === '未配置';
-  return (
-    <div className={`legal-entity-readout-field ${wide ? 'legal-entity-readout-field-wide' : ''}`}>
-      <dt className="type-body leading-6 text-idpxyz-breadcrumb" title={title}>
-        {label}
-      </dt>
-      <dd className={`min-w-0 leading-6 ${mono ? 'font-mono type-body' : 'type-value'} ${absent ? 'text-idpxyz-breadcrumb' : 'text-idpxyz-text'} ${emphasized && !absent ? 'font-medium text-idpxyz-textBright' : ''}`}>
-        {absent ? absentValueMark : value}
-      </dd>
     </div>
   );
 }
@@ -138,11 +78,7 @@ export function ProfileReadoutAddress({ address, name = '地址' }: { address: R
  * 之后一格就有三四行高，再塞进「标签在左」的两列网格，半列宽的地址行行折、左边的标签孤零零悬在第一行；标签在上让
  * 每栏自成一块，三个地址对着读也齐。没有的地址不画栏：画出来是一栏「—」，占掉另两栏的宽却没有信息。
  */
-export function ProfileReadoutAddresses({
-  items,
-}: {
-  items: readonly { key: string; label: string; address?: RegisteredAddressRecord }[];
-}) {
+export function ProfileReadoutAddresses({ items }: { items: readonly { key: string; label: string; address?: RegisteredAddressRecord }[] }) {
   return (
     <dl className="legal-entity-readout-addresses">
       {items.map((item) => (
@@ -165,7 +101,13 @@ export function ReadoutText({ text }: { text: string }) {
   return (
     <>
       {glueBracketGroups(text).map((segment, index) =>
-        segment.glue ? <span key={`${index}-${segment.text}`} className="whitespace-nowrap">{segment.text}</span> : <Fragment key={`${index}-${segment.text}`}>{segment.text}</Fragment>,
+        segment.glue ? (
+          <span key={`${index}-${segment.text}`} className="whitespace-nowrap">
+            {segment.text}
+          </span>
+        ) : (
+          <Fragment key={`${index}-${segment.text}`}>{segment.text}</Fragment>
+        ),
       )}
     </>
   );
@@ -215,7 +157,9 @@ export function TaxNumberValue({ number, typeName, validUntil }: { number: strin
       {validUntil ? (
         <span className="ml-2 whitespace-nowrap font-sans type-body text-idpxyz-breadcrumb">
           有效期至 {validUntil}
-          {due ? <span className={`ml-1.5 font-medium ${validity.kind === 'expired' ? statusToneText.danger : statusToneText.warning}`}>{due}</span> : null}
+          {due ? (
+            <span className={`ml-1.5 font-medium ${validity.kind === 'expired' ? statusToneText.danger : statusToneText.warning}`}>{due}</span>
+          ) : null}
         </span>
       ) : null}
     </>

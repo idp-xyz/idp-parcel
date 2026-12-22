@@ -11,7 +11,7 @@ import { draftRecord, revisedDraft, agreementEnd, agreementStart } from './agree
 import { currentDisplayTimeZone, wallTimeOf } from '../moment';
 import { useCommercialNameDirectory } from './RefLink';
 import type { SupplierAgreementRecord } from './api';
-import type { AgreementMode } from './AgreementReview';
+import type { AgreementMode } from './agreement-detail-view';
 
 export function AgreementEditor({
   mode,

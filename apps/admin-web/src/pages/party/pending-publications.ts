@@ -77,12 +77,15 @@ export function draftFacts(
   record: PublicationDraftRecord,
   timeZone: string,
   names: ReadonlyMap<string, string> = new Map(),
+  presentation: 'full' | 'panel' = 'full',
 ): PublicationFact[] {
   const person = (reference: string) => names.get(reference) ?? shortPrincipalRef(reference);
   const agreement = record.kind === 'SUPPLIER_AGREEMENT';
   const timestamp = (s: string) => (agreement ? formatInstant(s, { timeZone }) : momentText(s, timeZone));
   const facts: PublicationFact[] = agreement
-    ? [{ label: '有效期', value: periodText(record.effectiveStartsAt, record.effectiveEndsAt, timeZone) }]
+    ? presentation === 'panel'
+      ? []
+      : [{ label: '有效期', value: periodText(record.effectiveStartsAt, record.effectiveEndsAt, timeZone) }]
     : publicationSummary(record, timeZone).filter((fact) => fact.label !== '适用范围');
   // 指名引用在壳上、不在内容里：批准的是它们连同生效期一起，详情里要看得见。
   for (const reference of record.references) {
@@ -91,11 +94,12 @@ export function draftFacts(
       value: reference.objectId,
     });
   }
-  facts.push(
-    { label: '状态', value: agreement ? approvalLabel(record) : labelFor(record.status) },
-    { label: '提交人', value: person(record.submitter) },
-    { label: '提交时间', value: timestamp(record.submittedAt) },
-  );
+  if (presentation === 'full')
+    facts.push(
+      { label: '状态', value: agreement ? approvalLabel(record) : labelFor(record.status) },
+      { label: '提交人', value: person(record.submitter) },
+    );
+  facts.push({ label: '提交时间', value: timestamp(record.submittedAt) });
   if (record.approver) facts.push({ label: '批准人', value: person(record.approver) });
   if (record.approvedAt) facts.push({ label: '批准时间', value: timestamp(record.approvedAt) });
   if (record.publishedAt) facts.push({ label: '发布时间', value: timestamp(record.publishedAt) });

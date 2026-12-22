@@ -1,6 +1,24 @@
 import { pricingAnswersDomain } from '../pricing/pricing-writes';
-import { useState, useRef, useEffect } from 'react';
-import { Button, ConfirmDialog } from '@idpxyz/ui-primitives';
+import { useState } from 'react';
+import {
+  MoreHorizontal,
+  Copy,
+  CopyPlus,
+  Ban,
+  PenLine,
+  CalendarCheck,
+  History,
+  Files,
+  ListChecks,
+  GitCompare,
+  Paperclip,
+  FileSignature,
+} from 'lucide-react';
+import { DropdownMenu, MenuItem, MenuSeparator, MenuLabel, Button, ConfirmDialog } from '@idpxyz/ui-primitives';
+import { useCopyToClipboard } from './detail-primitives';
+import { DetailReadoutCard as Card } from '../../components/DetailReadout';
+import { SigningEvidenceSection } from './SigningEvidenceSection';
+import { type AgreementDocument, agreementState, attachmentLabels } from './agreement-management';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 import { hashWithQueryValue, ADDRESS_KEYWORD_PARAM } from '../../templates/address-query';
 import { postMasterData } from '../catalogue-api';
@@ -8,8 +26,7 @@ import { formatInstant } from '../moment';
 import { operatorLabel } from '../operator-access/operator-names';
 import { useOperatorNames } from '../operator-access/use-operator-names';
 import type { SupplierAgreementRecord } from './api';
-import { agreementStartHash } from './AgreementReview';
-import { agreementState, attachmentLabels } from './agreement-management';
+import { agreementStartHash } from './agreement-detail-view';
 import { AgreementDiff } from './AgreementDiff';
 import { useLoaded } from './PublicationFormFields';
 import { everyChannelProduct, everyPriceCard } from './whole-register';
@@ -32,7 +49,8 @@ export function AgreementActions({
   issue,
   hasPending,
   latest,
-}: RecordProps & { refresh: () => void; onCloseOld?: () => void; issue: string; hasPending: boolean; latest: boolean }) {
+  mayWrite,
+}: RecordProps & { refresh: () => void; onCloseOld?: () => void; issue: string; hasPending: boolean; latest: boolean; mayWrite: boolean }) {
   const [modal, show] = useState(false);
   const [basis, setBasis] = useState('');
   const [failure, setFailure] = useState('');
@@ -56,72 +74,63 @@ export function AgreementActions({
     setFailure(result.kind === 'outcome' ? (result.body.cause ?? '终止失败，请刷新记录。') : '未确认终止结果，请刷新后核对。');
   };
 
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const dismiss = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('pointerdown', dismiss);
-    return () => document.removeEventListener('pointerdown', dismiss);
-  }, [open]);
+  const copy = useCopyToClipboard();
   const jump = (action: 'copy' | 'renew' | 'amend') => {
-    setOpen(false);
     window.location.hash = agreementStartHash(action, r);
   };
+  const active = agreementState(r, Date.now()) === '已生效';
   return (
-    <div
-      ref={root}
-      className="relative flex shrink-0 items-center gap-1.5"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && open) {
-          e.stopPropagation();
-          setOpen(false);
-        }
-      }}
-    >
-      {!issue ? (
-        <Button variant="default" size="sm" onClick={() => jump('renew')}>
+    <>
+      {mayWrite && !issue ? (
+        <Button variant="outline" size="sm" className="type-body text-idpxyz-breadcrumb" onClick={() => jump('renew')}>
+          <CalendarCheck className="mr-1.5 h-3.5 w-3.5" aria-hidden />
           续签
         </Button>
       ) : null}
-      <Button variant="outline" size="sm" onClick={() => jump('copy')}>
-        复制为新协议
-      </Button>
-      <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        更多操作 ⌄
-      </Button>
-      {open ? (
-        <div className="sa-actions">
-          {latest && !hasPending && agreementState(r, Date.now()) === '已生效' ? (
-            <button onClick={() => jump('amend')}>变更条款并发新版</button>
-          ) : null}
-          {onCloseOld ? (
-            <button
-              onClick={() => {
-                setOpen(false);
-                onCloseOld();
-              }}
-            >
-              按后继版本结束旧版
-            </button>
-          ) : null}
-          {agreementState(r, Date.now()) === '已生效' ? (
-            <button
-              className="text-idpxyz-danger"
-              onClick={() => {
-                setOpen(false);
-                setFailure('');
-                show(true);
-              }}
-            >
-              提前终止
-            </button>
-          ) : null}
-          {issue ? <p className="px-3 py-1 type-caption text-idpxyz-textMuted">{issue}</p> : null}
-        </div>
-      ) : null}
+      <DropdownMenu
+        align="right"
+        trigger={
+          <Button variant="outline" className="px-2 text-idpxyz-breadcrumb" size="sm" aria-label="更多动作" title="更多动作">
+            <MoreHorizontal className="h-4 w-4" aria-hidden />
+          </Button>
+        }
+      >
+        {mayWrite && issue ? <MenuLabel>{issue}</MenuLabel> : null}
+        <MenuItem onSelect={() => copy('协议编号', r.objectId)}>
+          <Copy className="mr-2 h-3.5 w-3.5" aria-hidden />
+          复制协议编号
+        </MenuItem>
+        {mayWrite ? (
+          <MenuItem onSelect={() => jump('copy')}>
+            <CopyPlus className="mr-2 h-3.5 w-3.5" aria-hidden />
+            复制为新协议
+          </MenuItem>
+        ) : null}
+        {mayWrite && latest && !hasPending && active ? (
+          <MenuItem onSelect={() => jump('amend')}>
+            <PenLine className="mr-2 h-3.5 w-3.5" aria-hidden />
+            变更条款并发新版
+          </MenuItem>
+        ) : null}
+        {mayWrite && onCloseOld ? (
+          <MenuItem onSelect={onCloseOld}>
+            <History className="mr-2 h-3.5 w-3.5" aria-hidden />
+            按后继版本结束旧版
+          </MenuItem>
+        ) : null}
+        {mayWrite && active ? <MenuSeparator /> : null}
+        {mayWrite && active ? (
+          <MenuItem
+            onSelect={() => {
+              setFailure('');
+              show(true);
+            }}
+          >
+            <Ban className="mr-2 h-3.5 w-3.5 text-idpxyz-danger" aria-hidden />
+            <span className="text-idpxyz-danger">提前终止…</span>
+          </MenuItem>
+        ) : null}
+      </DropdownMenu>
       <ConfirmDialog
         open={modal}
         renderFooter={confirmDialogFooter}
@@ -156,14 +165,13 @@ export function AgreementActions({
         confirmLabel={busy ? '终止中…' : '确认终止'}
         cancelLabel="取消"
       />
-    </div>
+    </>
   );
 }
 export function AgreementTimeline({ record: r }: RecordProps) {
   const names = useOperatorNames();
   return (
     <section className="space-y-2">
-      <h3 className="font-medium">操作记录</h3>
       {r.events?.length ? (
         r.events.map((e, i) => (
           <div key={i} className="flex flex-col gap-0.5 break-words border-l-2 border-idpxyz-border pl-3">
@@ -193,18 +201,19 @@ export function AgreementHistory({
   record: r,
   records,
   onSelect,
-}: RecordProps & { records: SupplierAgreementRecord[]; onSelect: (v: string) => void }) {
+  base,
+  select,
+}: RecordProps & { base: string; select: (value: string) => void; records: SupplierAgreementRecord[]; onSelect: (v: string) => void }) {
   const related = records
     .filter((o) => o.objectId === r.objectId && o.version !== r.version)
     .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
-  const [base, select] = useState('');
+
   const previous =
     related.find((o) => o.version === base) ?? related.find((o) => Date.parse(o.publishedAt) <= Date.parse(r.publishedAt)) ?? related[0];
 
   return (
-    <div className="space-y-4">
-      <section>
-        <h3 className="mb-2 font-medium">版本历史</h3>
+    <div className="space-y-3">
+      <Card icon={Files} title="版本历史">
         {[r, ...related]
           .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
           .map((item) => (
@@ -221,10 +230,9 @@ export function AgreementHistory({
               <span>{formatInstant(item.publishedAt)} 发布</span>
             </button>
           ))}
-      </section>
+      </Card>
       {previous ? (
-        <details>
-          <summary className="cursor-pointer font-medium">版本差异</summary>
+        <Card icon={GitCompare} title="版本差异">
           <select
             className="my-2 max-w-full rounded border border-idpxyz-border bg-idpxyz-inputBg p-1"
             value={previous.version}
@@ -238,19 +246,49 @@ export function AgreementHistory({
             ))}
           </select>
           <AgreementDiff previous={previous} current={r} />
-        </details>
+        </Card>
       ) : null}
 
-      <AgreementTimeline record={r} />
+      <Card icon={ListChecks} title="操作记录">
+        <AgreementTimeline record={r} />
+      </Card>
     </div>
   );
 }
-export function AgreementFiles({ record: r }: RecordProps) {
+export function agreementFilesTab(
+  record: Pick<SupplierAgreementRecord, 'objectId' | 'version'>,
+  documents: AgreementDocument[] | undefined,
+  mayWrite: boolean,
+  showRequirement: boolean,
+) {
+  return {
+    id: 'files' as const,
+    icon: 'documents' as const,
+    label: '凭证与附件',
+    count: documents?.length ?? 0,
+    countTitle: '归档附件数量',
+    content: (
+      <div className="space-y-3">
+        <Card icon={Paperclip} title="归档附件">
+          <AgreementFiles documents={documents} />
+        </Card>
+        <Card icon={FileSignature} title="签署凭证">
+          <SigningEvidenceSection
+            kind="SUPPLIER_AGREEMENT"
+            objectId={record.objectId}
+            version={record.version}
+            {...{ documents, mayWrite, showRequirement }}
+          />
+        </Card>
+      </div>
+    ),
+  };
+}
+function AgreementFiles({ documents }: { documents?: AgreementDocument[] }) {
   return (
     <section className="space-y-2">
-      <h3 className="font-medium">凭证附件</h3>
-      {r.profile?.documents?.length ? (
-        r.profile.documents.map((d) => (
+      {documents?.length ? (
+        documents.map((d) => (
           <details key={d.libraryIndex}>
             <summary className="cursor-pointer break-all">
               {attachmentLabels[d.kind]} · {d.fileName}
@@ -273,7 +311,6 @@ export function AgreementRelated({ record: r }: RecordProps) {
   const plans = planRefs(r);
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="font-medium">关联业务</h3>
       {plans.map((plan) => (
         <a key={plan} className="break-all text-idpxyz-breadcrumb" href={link('price-card-catalog', plan.split('@')[0])}>
           采购价格表 · {plan} ↗

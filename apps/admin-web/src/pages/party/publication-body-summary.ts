@@ -124,7 +124,12 @@ function contractFacts(body: CustomerContractBodyPayload | undefined, names: Nam
   return [...facts, ...deliveryConditionFacts(body.deliveryConditions, '合同单独约定的交付条件', names)];
 }
 
-function agreementFacts(payload: CommercialPublicationPayload, timeZone: string, names: NameDirectory): PublicationFact[] {
+export function agreementFacts(
+  payload: CommercialPublicationPayload,
+  timeZone: string,
+  names: NameDirectory,
+  presentation: 'preview' | 'panel' = 'preview',
+): PublicationFact[] {
   const body = payload.supplierAgreement;
   if (!body) return [{ label: '协议内容', value: '未填' }];
   // 表单上范围与有效期只填一次，版本那几行已经说过；受控批文分开写、两处不一样时才另列，算成本与委托运输认的是这两行。
@@ -133,14 +138,18 @@ function agreementFacts(payload: CommercialPublicationPayload, timeZone: string,
   return [
     ...(body.profile
       ? [
-          { label: '协议名称', value: body.profile.name },
-          { label: '外部合同号', value: body.profile.contractNumber || '未填写' },
+          ...(presentation === 'panel'
+            ? []
+            : [
+                { label: '协议名称', value: body.profile.name },
+                { label: '外部合同号', value: body.profile.contractNumber || '未填写' },
+              ]),
           { label: '采购服务', value: serviceNames(body.profile.services) },
           {
             label: '到期提醒',
             value: body.effectiveEndsAt ? (body.profile.reminderDays ? '提前 ' + body.profile.reminderDays + ' 天' : '已关闭') : '长期有效',
           },
-          ...(body.profile.documents ?? []).map((d, i) => ({
+          ...(presentation === 'panel' ? [] : (body.profile.documents ?? [])).map((d, i) => ({
             label: attachmentLabels[d.kind] + ' ' + (i + 1),
             value: [d.fileName, d.libraryIndex, d.sha256].join(' · '),
           })),
