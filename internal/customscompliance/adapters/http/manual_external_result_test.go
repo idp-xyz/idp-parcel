@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,5 +62,40 @@ func TestTheManualResultFaceAuthenticatesItsOwnKindAndRecordsWhoEnteredFromWhich
 	}
 	if len(handler.commands) != 1 {
 		t.Fatalf("坏报文到了编排：%d 次", len(handler.commands))
+	}
+}
+
+// correctionGrantAuthenticator 只对录入放行；更正接口结果那一种按 correction 答。
+type correctionGrantAuthenticator struct{ correction error }
+
+func (fake correctionGrantAuthenticator) AuthenticateOperatorDecision(ctx context.Context, token string, decision customshttp.OperatorDecision) (customshttp.OperatorIdentity, error) {
+	if decision == customshttp.OperatorDecisionCustomsInterfaceResultCorrection && fake.correction != nil {
+		return customshttp.OperatorIdentity{}, fake.correction
+	}
+	return decisionAuthenticator{}.AuthenticateOperatorDecision(ctx, token, decision)
+}
+
+// Covers: 带更正指向的录入另问「更正接口送来的海关结果」：有就带过去，没有照样交给编排、由它看所指那份再判；问不出来不当成没有。
+func TestAManualCorrectionCarriesWhetherTheClerkMayCorrectInterfaceResults(t *testing.T) {
+	body := strings.Replace(manualResultBody, `"attempt":1`, `"attempt":1,"correctsSourceId":"SYN-FEED-1"`, 1)
+	for name, probe := range map[string]struct {
+		answer error
+		calls  int
+		may    bool
+	}{
+		"有":    {nil, 1, true},
+		"没有":   {customshttp.ErrOperatorNotGranted, 1, false},
+		"不在区间": {customshttp.ErrOutsideAdmissionScope, 1, false},
+		"问不出来": {customshttp.ErrIdentityDependencyUnavailable, 0, false},
+	} {
+		intake, err := customshttp.NewOperatorDecisionIntake(correctionGrantAuthenticator{correction: probe.answer})
+		if err != nil {
+			t.Fatal(err)
+		}
+		handler := &capturingResultHandler{}
+		customshttp.NewReceiveExternalResultEndpoint(customshttp.ManualResultIntake(intake, time.Now), handler).ServeHTTP(httptest.NewRecorder(), post("/probe", body))
+		if len(handler.commands) != probe.calls || (probe.calls == 1 && handler.commands[0].MayCorrectInterfaceResults != probe.may) {
+			t.Errorf("%s：%+v", name, handler.commands)
+		}
 	}
 }

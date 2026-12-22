@@ -98,6 +98,7 @@ export const decisionBundles: readonly DecisionBundle[] = [
       // 没有对接报关行与承运商接口时，线下递交、照回执录海关结果、录舱单引用都是关务岗位上手做的；监管限制的建与解
       // 也是关务人员依据海关结果做的。落在「其他」里，照组整勾就授不到。
       'CUSTOMS_MANUAL_LODGEMENT',
+      // CUSTOMS_INTERFACE_RESULT_CORRECTION 不进本组：它特意与录入分开，照组整勾时不能顺带给出去，要单独点名。
       'CUSTOMS_EXTERNAL_RESULT_ENTRY',
       'EXTERNAL_MANIFEST_ENTRY',
       'REGULATORY_RESTRICTION_ESTABLISHMENT',

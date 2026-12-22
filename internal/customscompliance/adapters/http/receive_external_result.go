@@ -99,6 +99,9 @@ type resultResponse struct {
 // OperatorDecisionCustomsExternalResultEntry 是关务人员照海关回执人工录入一条外部监管结果（dox/decisions.md「产品形态」）。
 const OperatorDecisionCustomsExternalResultEntry OperatorDecision = "CUSTOMS_EXTERNAL_RESULT_ENTRY"
 
+// OperatorDecisionCustomsInterfaceResultCorrection 是用人工录入更正一条接口送来的结果，与录入分开授予。
+const OperatorDecisionCustomsInterfaceResultCorrection OperatorDecision = "CUSTOMS_INTERFACE_RESULT_CORRECTION"
+
 // ManualSourcePrefix 是人工录入的外部结果在来源标识上的前缀。要更正一条人工录入的结果，correctsSourceId 填带前缀的
 // 那一个；更正接口送来的结果，照填接口的标识。
 const ManualSourcePrefix = "MANUAL/"
@@ -145,6 +148,15 @@ func (manual manualResultIntake) IntakeResult(ctx context.Context, request *http
 	command.SourceID = ManualSourcePrefix + strings.TrimSpace(command.SourceID)
 	command.EnteredBy = "OPERATOR/" + operator.Operator
 	command.Original = strings.TrimSpace(document.Original)
+	// 要更正的那一份是不是接口送来的，编排读到它才知道；这里只把录入人此刻能不能做那一种带过去。
+	// 没有授予与不在准入区间都是不能，不挡他更正人录的结果。
+	if command.Corrects != "" {
+		_, err := manual.intake.authenticator.AuthenticateOperatorDecision(ctx, httpapi.BearerToken(request), OperatorDecisionCustomsInterfaceResultCorrection)
+		if err != nil && !errors.Is(err, ErrOperatorNotGranted) && !errors.Is(err, ErrOutsideAdmissionScope) {
+			return none, err
+		}
+		command.MayCorrectInterfaceResults = err == nil
+	}
 	return command, nil
 }
 

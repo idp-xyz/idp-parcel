@@ -891,7 +891,8 @@ export function listExternalResults(
 
 /**
  * 一份外部监管舱单在册的那一版。priorVersion 首版缺席；associationUnit 尚未关联到报关批次即缺席；
- * manualEntry 只在在册的这一版是人工录入的时在场，缺席即承运方系统声明的。
+ * manualEntry 只在在册的这一版是人工录入的时在场，缺席即承运方系统声明的；supersededManualEntry 是最近一份被承运方系统的声明
+ * 取代的人工录入，没有即缺席。
  */
 export interface ExternalManifestReferenceBody {
   carrier: string;
@@ -905,6 +906,13 @@ export interface ExternalManifestReferenceBody {
   priorVersion?: string;
   associationUnit?: string;
   manualEntry?: ManualEntryRecord;
+  supersededManualEntry?: ManualEntryRecord & {
+    version: string;
+    procedure: string;
+    direction: string;
+    scope: string;
+    supersededAt: string;
+  };
 }
 
 export interface ExternalManifestReferenceListResponseBody {

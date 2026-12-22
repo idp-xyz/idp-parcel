@@ -194,7 +194,7 @@ const forms: Record<CustomsDecisionKind, GuidedFormDefinition> = {
       text('scope', '申报范围（报关批次）'),
       { path: 'occurredAt', label: '回执上的业务时间', kind: 'datetime', required: true },
       text('original', '所凭原件', { hint: originalHint }),
-      text('correctsSourceId', '更正哪一条', { required: false, hint: '更正人工录入的结果时带上 MANUAL/' }),
+      text('correctsSourceId', '更正哪一条', { required: false, hint: '更正人工录入的结果时带上 MANUAL/；更正接口送来的结果要另有「更正接口送来的海关结果」授予' }),
       releaseKind,
       text('release.authority', '放行机构', { required: false }),
       text('release.condition', '放行条件', { required: false, hint: '附条件放行时填写' }),

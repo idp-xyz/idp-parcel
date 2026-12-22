@@ -92,6 +92,17 @@ func (handler *RegisterChargeOccurrenceHandler) bookingFact(
 		// 三件事实各按身份读回却彼此对不上（订舱指名的委托不是读回的那一份）是读口缺陷，不是请求有错。
 		return chargeOccurrenceFact{}, RegisterChargeOccurrenceResult{}, false, fmt.Errorf("register charge occurrence: booking fact: %w", err)
 	}
+	// 承运答复是订舱费的门：答复由谁手工录的，谁就不能再登这张订舱的费用，否则一个人就能录出一份「已接受」再凭它计一笔
+	// 应付。按这一张订舱判，不限制一个人同时持有两种授予；承运系统交来的答复没有录入人，不受此限。
+	if answered {
+		enteredBy, manual, err := handler.deps.AnswerEntrants.BookingAnswerEnteredBy(ctx, key, answer.Acceptance.Acceptance())
+		if err != nil {
+			return chargeOccurrenceFact{}, chargeUndecided(FactSourceUnavailable, continuation), true, nil
+		}
+		if manual && enteredBy == "OPERATOR/"+strings.TrimSpace(command.Registrant) {
+			return chargeOccurrenceFact{}, chargeNotAccepted(BookingAnswerEnteredByRegistrant), true, nil
+		}
+	}
 	return chargeOccurrenceFact{
 		basis:         basis,
 		scope:         scope,

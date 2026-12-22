@@ -802,12 +802,20 @@ func (views *OperationsRecordViews) ListExternalManifestReferences(
 	rows, err := page.rows(ctx,
 		`m.carrier_ref, m.manifest_id, m.version_id, m.procedure_ref, m.direction, m.scope_ref, m.source_fact,
 		        m.accepted_at, COALESCE(m.prior_version, ''), COALESCE(m.association_unit, ''),
-		        COALESCE(entry.entered_by, ''), COALESCE(entry.original_ref, '')`,
+		        COALESCE(entry.entered_by, ''), COALESCE(entry.original_ref, ''), replaced.entry`,
 		source+`
 		   LEFT JOIN customs_compliance.external_manifest_manual_entry AS entry
 		     ON entry.tenant_id = m.tenant_id AND entry.carrier_ref = m.carrier_ref
 		    AND entry.manifest_id = m.manifest_id AND entry.version_id = m.version_id
-		    AND entry.entered_at = m.accepted_at`)
+		    AND entry.entered_at = m.accepted_at AND entry.superseded_at IS NULL
+		   LEFT JOIN LATERAL (
+		        SELECT jsonb_build_object('enteredBy', past.entered_by, 'original', past.original_ref, 'version', past.version_id,
+		                                  'procedure', past.entered_procedure, 'direction', past.entered_direction,
+		                                  'scope', past.entered_scope, 'supersededAt', past.superseded_at) AS entry
+		          FROM customs_compliance.external_manifest_manual_entry AS past
+		         WHERE past.tenant_id = m.tenant_id AND past.carrier_ref = m.carrier_ref AND past.manifest_id = m.manifest_id
+		           AND past.superseded_at IS NOT NULL
+		         ORDER BY past.superseded_at DESC LIMIT 1) AS replaced ON TRUE`)
 	if err != nil {
 		return fail(err)
 	}
@@ -816,10 +824,16 @@ func (views *OperationsRecordViews) ListExternalManifestReferences(
 	records := make([]ports.ExternalManifestReferenceRecord, 0, limit+1)
 	for rows.Next() {
 		var record ports.ExternalManifestReferenceRecord
+		var superseded []byte
 		if err := rows.Scan(&record.Carrier, &record.Manifest, &record.Version, &record.Procedure, &record.Direction,
 			&record.Scope, &record.SourceFact, &record.AcceptedAt, &record.PriorVersion, &record.AssociationUnit,
-			&record.EnteredBy, &record.Original); err != nil {
+			&record.EnteredBy, &record.Original, &superseded); err != nil {
 			return fail(err)
+		}
+		if superseded != nil {
+			if err := json.Unmarshal(superseded, &record.Superseded); err != nil {
+				return fail(err)
+			}
 		}
 		record.AcceptedAt = record.AcceptedAt.UTC()
 		records = append(records, record)

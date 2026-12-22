@@ -139,6 +139,8 @@ const (
 	// 未受理，但续办不是改请求：指名的那件对象在那次尝试里的结果还是待确认，还不知道失败没有。等它以更正或新尝试确定之后
 	// 再登。与 AttemptDidNotFail 分格——那一格说这次没有失败、不必再登（ADR-0029 按恢复动作分格）。
 	AttemptResultPendingConfirmation
+	// 未受理：这张订舱的承运答复就是登记的人自己手工录的。续办是换一个人登，不是改请求。
+	BookingAnswerEnteredByRegistrant
 )
 
 func (detail ChargeOccurrenceDetail) String() string {
@@ -191,6 +193,8 @@ func (detail ChargeOccurrenceDetail) String() string {
 		return "BOOKING_NOT_ANSWERED"
 	case BookingNotAccepted:
 		return "BOOKING_NOT_ACCEPTED"
+	case BookingAnswerEnteredByRegistrant:
+		return "BOOKING_ANSWER_ENTERED_BY_REGISTRANT"
 	case BookingNotCancelled:
 		return "BOOKING_NOT_CANCELLED"
 	case CancelledAfterTransportStart:
@@ -309,6 +313,7 @@ type RegisterChargeOccurrenceDeps struct {
 	Commissions      ports.TransportCommissionView
 	Bookings         ports.BookingView
 	BookingAnswers   ports.BookingAnswerView
+	AnswerEntrants   ports.BookingAnswerEntrantView
 	Agreements       ports.SupplierAgreementSource
 	Occurrences      ports.ChargeOccurrenceRegistry
 	Handoff          ports.ChargeOccurrenceHandoff

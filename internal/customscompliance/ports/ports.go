@@ -521,6 +521,9 @@ type ManualManifestEntry struct {
 	Carrier   domain.CarrierResponsibilityReference
 	Manifest  domain.ExternalManifestID
 	Version   domain.ManifestSourceVersion
+	Procedure domain.CustomsProcedureReference
+	Direction domain.ManifestDirection
+	Scope     domain.DecisionScopeReference
 	EnteredBy string
 	Original  string
 	EnteredAt time.Time
@@ -548,6 +551,16 @@ type ManifestStore interface {
 		tenant domain.TenantID,
 		reference domain.ExternalManifestReference,
 	) (ManifestUpdateOutcome, error)
+	// ConfirmDeclaredByCarrier 记下承运商系统完整声明过在册的这一份：它送来的与在册相同。已记过的不动。
+	ConfirmDeclaredByCarrier(ctx context.Context, tenant domain.TenantID, reference domain.ExternalManifestReference) error
+	// SupersedeManual 用承运商系统完整声明的 declared 换掉在册的 entered，并在最近那条人工留痕上记下取代时刻。只在在册的仍是
+	// entered 时换，且下面三件至少成立两件：在册这一版是人录的、两边版本号相同、承运商系统从没完整声明过这份舱单。
+	// 声明过之后人推进了版本，来的旧版是重发；没声明过而承运商推进了版本，来的旧版是迟到——都不退回去。否则答 false。
+	SupersedeManual(
+		ctx context.Context,
+		tenant domain.TenantID,
+		entered, declared domain.ExternalManifestReference,
+	) (bool, error)
 }
 
 // ManifestHandoffIntent 把舱单引用的接受、关联与版本推进交给适用下游（案件视图与
@@ -555,6 +568,8 @@ type ManifestStore interface {
 type ManifestHandoffIntent struct {
 	TenantID  domain.TenantID
 	Reference domain.ExternalManifestReference
+	// SupersedesManual 说这一版取代了人录的那一份。版本号可以与人录的相同，只凭版本认领的意图会被当成重发吞掉。
+	SupersedesManual bool
 }
 
 // ManifestHandoff 把舱单引用写入 Outbox（`OutboxManifestHandoff`）。信封 ID 由舱单

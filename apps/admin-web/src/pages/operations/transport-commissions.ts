@@ -426,6 +426,7 @@ export const occurrenceRegistrationDetailLabels: Record<string, string> = {
   PROCUREMENT_SOURCE_CHANGED: '登记过程中这一段的采用变了，原样再交一次',
   BOOKING_NOT_ANSWERED: '订舱还没答复',
   BOOKING_NOT_ACCEPTED: '订舱没成约',
+  BOOKING_ANSWER_ENTERED_BY_REGISTRANT: '这张订舱的承运答复是你录的，费用要换一个人登',
   BOOKING_NOT_CANCELLED: '订舱没取消',
   CANCELLED_AFTER_TRANSPORT_START: '取消晚于运输开始',
   OBJECT_NOT_IN_COMMISSION: '有的货不在委托里',

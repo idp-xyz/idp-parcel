@@ -640,3 +640,41 @@ func TestAnUnreadableAdoptionOrCommissionIsUndecided(t *testing.T) {
 	}
 	assertNothingWritten(t, rig)
 }
+
+// answerEntrantDouble 缺省答「承运系统交来的」；enteredBy 非空即那份答复是这个人手工录的。
+type answerEntrantDouble struct {
+	enteredBy string
+	err       error
+}
+
+func (double answerEntrantDouble) BookingAnswerEnteredBy(context.Context, ports.BookingKey, domain.CarrierAcceptanceReference) (string, bool, error) {
+	return double.enteredBy, double.enteredBy != "", double.err
+}
+
+// Covers: 手工录了承运答复的人登不了这张订舱的订舱费与取消费，换一个人登得上；录入人读不动答未决，不当成没有录入人放过去。
+func TestWhoeverEnteredTheCarrierAnswerCannotRegisterThatBookingsCharges(t *testing.T) {
+	cancelledRig := func() *occurrenceRig {
+		booking := trunkBooking(t, bkRequestedAt, bkCancelledAt)
+		answer := trunkAnswer(t, booking, domain.BookingAccepted, bkAcceptedAt)
+		return bookingRig(t, trunkCommission(t, commissionShape{}), booking, &answer)
+	}
+	for reason, rigOf := range map[domain.ChargeOccurrenceReason]func() *occurrenceRig{
+		domain.BookingOccurrence:      func() *occurrenceRig { return acceptedBookingRig(t) },
+		domain.CancellationOccurrence: cancelledRig,
+	} {
+		own := rigOf()
+		own.entrants.enteredBy = "OPERATOR/" + registrant
+		if result := own.register(t, bookingCommand(t, reason)); result.Outcome() != application.ChargeOccurrenceInputNotAccepted ||
+			result.Detail() != application.BookingAnswerEnteredByRegistrant || len(own.handoff.intents) != 0 {
+			t.Errorf("%s 自己录的答复：%q/%q，意图 %d 份", reason, result.Outcome(), result.Detail(), len(own.handoff.intents))
+		}
+		other := rigOf()
+		other.entrants.enteredBy = "OPERATOR/https://issuer#someone-else"
+		registeredOccurrence(t, other.register(t, bookingCommand(t, reason)))
+		unread := rigOf()
+		unread.entrants.err = errors.New("entrants unavailable")
+		if result := unread.register(t, bookingCommand(t, reason)); result.Outcome() != application.ChargeOccurrenceUndecided {
+			t.Errorf("%s 录入人读不动：%q/%q", reason, result.Outcome(), result.Detail())
+		}
+	}
+}

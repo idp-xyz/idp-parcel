@@ -248,3 +248,11 @@ func TestManifestFacesGradeTheirRefusals(t *testing.T) {
 		})
 	}
 }
+
+func (*manifestStoreStub) SupersedeManual(context.Context, domain.TenantID, domain.ExternalManifestReference, domain.ExternalManifestReference) (bool, error) {
+	return false, nil
+}
+
+func (*manifestStoreStub) ConfirmDeclaredByCarrier(context.Context, domain.TenantID, domain.ExternalManifestReference) error {
+	return nil
+}

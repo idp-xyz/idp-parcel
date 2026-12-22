@@ -190,3 +190,21 @@ func TestCaseAggregateWritesRefuseToRunOutsideATransaction(t *testing.T) {
 		t.Errorf("无事务保存案件关闭应返回 ErrTransactionRequired，实得：%v", err)
 	}
 }
+
+// Covers: 取代人录的舱单引用动引用与留痕两处，事务外一处都不写。
+func TestSupersedingAManualManifestRefusesToRunOutsideATransaction(t *testing.T) {
+	db, err := bentopg.NewDB(pgtest.Pool(t), bentopg.WithSchema(migrate.SchemaBento))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifests, err := adapter.NewManifests(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manifests.SupersedeManual(t.Context(), domain.TenantID{}, domain.ExternalManifestReference{}, domain.ExternalManifestReference{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Fatalf("事务外取代：%v，want ErrTransactionRequired", err)
+	}
+	if err := manifests.ConfirmDeclaredByCarrier(t.Context(), domain.TenantID{}, domain.ExternalManifestReference{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Fatalf("事务外记承运商声明过：%v，want ErrTransactionRequired", err)
+	}
+}

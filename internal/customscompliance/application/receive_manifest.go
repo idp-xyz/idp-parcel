@@ -27,7 +27,7 @@ const (
 	ManifestNotFound
 	ManifestNotAccepted
 	ManifestUndecided
-	// ManifestContentConflict：同一来源身份与版本再次到达，程序、方向或范围却与在册的不同。不按后到的覆盖，也不当重放
+	// ManifestContentConflict：同一来源身份与版本再次到达，程序、方向或范围却与在册的不同。在册的不是人录的、或来的是人工录入时答它：不按后到的覆盖，也不当重放
 	// 答已有——来源要么走版本推进口声明变更关系，要么由人复核。
 	ManifestContentConflict
 )
@@ -100,6 +100,7 @@ func (handler *ReceiveManifestHandler) manualEntry(enteredBy, original string) (
 func (handler *ReceiveManifestHandler) recordManualEntry(ctx context.Context, tenant domain.TenantID, reference domain.ExternalManifestReference, enteredBy, original string) bool {
 	return handler.deps.ManualEntries.RecordManualManifestEntry(ctx, ports.ManualManifestEntry{
 		Tenant: tenant, Carrier: reference.Carrier(), Manifest: reference.Manifest(), Version: reference.Version(),
+		Procedure: reference.Procedure(), Direction: reference.Direction(), Scope: reference.Scope(),
 		EnteredBy: strings.TrimSpace(enteredBy), Original: strings.TrimSpace(original),
 		// 取引用上的接受时刻：留痕凭它与在册的那一版对上，同一个版本号被别的来源重新立起来之后不会被读成人录的。
 		EnteredAt: reference.AcceptedAt(),
@@ -173,7 +174,7 @@ func (handler *ReceiveManifestHandler) Receive(
 		return ManifestResult{outcome: ManifestUndecided}, nil
 	}
 	if found {
-		return answerRecordedManifest(existing, reference), nil
+		return handler.answerRecorded(ctx, command.TenantID, manual, existing, reference)
 	}
 
 	associated, outcome, err := handler.associate(ctx, command.TenantID, reference, reference.Procedure())
@@ -198,7 +199,7 @@ func (handler *ReceiveManifestHandler) Receive(
 		if err != nil || !found {
 			return ManifestResult{outcome: ManifestUndecided}, nil
 		}
-		return answerRecordedManifest(winner, reference), nil
+		return handler.answerRecorded(ctx, command.TenantID, manual, winner, reference)
 	default:
 		return ManifestResult{}, fmt.Errorf("%w: %d", ErrUnexpectedManifestSave, saved)
 	}
@@ -229,9 +230,9 @@ func (handler *ReceiveManifestHandler) Revise(
 	}
 	if current.Version() == command.Version {
 		if current.Scope() != command.Scope {
-			// 同一版、范围却不同：不当重放答已在册。人工录入与承运商系统共用这一条引用之后，这一格可能是两方对同一版各说
-			// 各的——答已在册会让后到的一方以为自己那一份落了，而在册的还是先到的那一份。与首登口同一条判法：内容冲突，
-			// 不覆盖，由人复核。
+			// 同一版、范围却不同：不当重放答已在册，答已在册会让后到的一方以为自己那一份落了。与首登口同一条判法：内容冲突，
+			// 不覆盖。来的是承运商系统也不在这里取代人录的：本口不带程序与方向，取代下去人录的那两格就成了它声明的；承运商
+			// 从首登口送完整的一份来取代。
 			return ManifestResult{outcome: ManifestContentConflict}, nil
 		}
 		return ManifestResult{outcome: ManifestExisting, reference: current, hasRecord: true}, nil
@@ -264,6 +265,47 @@ func (handler *ReceiveManifestHandler) Revise(
 	}
 	result := ManifestResult{outcome: ManifestRevised, reference: associated, hasRecord: true}
 	result.handoffRef = handler.handOffManifest(ctx, command.TenantID, associated)
+	return result, nil
+}
+
+// answerRecorded 对一份已在册的舱单作答。承运商系统的声明与在册内容不同、而在册的是人录的，以承运商系统为准：取代它、重新
+// 匹配、照首登答，人录的内容留在留痕上。反过来不成立，人录的盖不掉承运商系统声明的。
+//
+// 哪些情形取代、哪些是旧版重发，见 ports.ManifestStore 的 SupersedeManual：要看承运商系统完整声明过没有，由库在同一句里判。
+func (handler *ReceiveManifestHandler) answerRecorded(
+	ctx context.Context,
+	tenant domain.TenantID,
+	manual bool,
+	recorded, arrived domain.ExternalManifestReference,
+) (ManifestResult, error) {
+	answer := answerRecordedManifest(recorded, arrived)
+	if manual {
+		return answer, nil
+	}
+	if answer.outcome == ManifestExisting {
+		if err := handler.deps.Store.ConfirmDeclaredByCarrier(ctx, tenant, recorded); err != nil {
+			return ManifestResult{outcome: ManifestUndecided}, nil
+		}
+		return answer, nil
+	}
+	declared, err := domain.SupersedeManualReference(recorded, arrived)
+	if err != nil {
+		return ManifestResult{outcome: ManifestNotAccepted}, nil
+	}
+	associated, outcome, err := handler.associate(ctx, tenant, declared, declared.Procedure())
+	if err != nil {
+		return ManifestResult{outcome: ManifestUndecided}, nil
+	}
+	superseded, err := handler.deps.Store.SupersedeManual(ctx, tenant, recorded, associated)
+	if err != nil {
+		// 引用与留痕是两笔写，只落了一半不能提交：上抛，由装配点整笔回滚。
+		return ManifestResult{}, fmt.Errorf("receive manifest: %w", err)
+	}
+	if !superseded {
+		return answer, nil
+	}
+	result := ManifestResult{outcome: outcome, reference: associated, hasRecord: true}
+	result.handoffRef = handler.handOff(ctx, ports.ManifestHandoffIntent{TenantID: tenant, Reference: associated, SupersedesManual: true})
 	return result, nil
 }
 
@@ -302,17 +344,18 @@ func (handler *ReceiveManifestHandler) associate(
 	return associated, ManifestAssociated, nil
 }
 
-// handOffManifest 交发布意图。失败不翻结果，留续办引用重发同一份。
 func (handler *ReceiveManifestHandler) handOffManifest(
 	ctx context.Context,
 	tenant domain.TenantID,
 	reference domain.ExternalManifestReference,
 ) string {
-	if err := handler.deps.Downstream.HandOffManifest(ctx, ports.ManifestHandoffIntent{
-		TenantID:  tenant,
-		Reference: reference,
-	}); err == nil {
+	return handler.handOff(ctx, ports.ManifestHandoffIntent{TenantID: tenant, Reference: reference})
+}
+
+// handOff 交发布意图。失败不翻结果，留续办引用重发同一份。
+func (handler *ReceiveManifestHandler) handOff(ctx context.Context, intent ports.ManifestHandoffIntent) string {
+	if err := handler.deps.Downstream.HandOffManifest(ctx, intent); err == nil {
 		return ""
 	}
-	return "CONT-MANIFEST/" + reference.Manifest().String() + "/" + reference.Version().String()
+	return "CONT-MANIFEST/" + intent.Reference.Manifest().String() + "/" + intent.Reference.Version().String()
 }

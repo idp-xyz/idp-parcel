@@ -319,6 +319,19 @@ type ExternalManifestReferenceRecord struct {
 	// EnteredBy 与 Original 成对：都空即承运方系统声明的，都在即在册的这一版是人工录入的（谁录的、凭哪份原件）。
 	EnteredBy string
 	Original  string
+	// Superseded 是最近一份被承运方系统的声明取代的人工录入；没有被取代过的即 nil。
+	Superseded *SupersededManifestEntry
+}
+
+// SupersededManifestEntry 是一份被取代的人工录入：谁凭哪份原件录的、当时录的是什么、何时被取代。
+type SupersededManifestEntry struct {
+	EnteredBy    string    `json:"enteredBy"`
+	Original     string    `json:"original"`
+	Version      string    `json:"version"`
+	Procedure    string    `json:"procedure"`
+	Direction    string    `json:"direction"`
+	Scope        string    `json:"scope"`
+	SupersededAt time.Time `json:"supersededAt"`
 }
 
 // ExternalManifestReferenceRead 按租户上列外部监管舱单引用。

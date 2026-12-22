@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -32,6 +33,35 @@ func (double *manifestCandidateViewDouble) LoadAssociationCandidates(
 
 type manifestStoreDouble struct {
 	byManifest map[string]domain.ExternalManifestReference
+	// ledger 在场时，在册那一版有没有对得上的录入决定它是不是人录的。
+	ledger *manualManifestLedgerDouble
+	// declared 说承运商系统完整声明过。
+	declared bool
+}
+
+func (double *manifestStoreDouble) ConfirmDeclaredByCarrier(context.Context, domain.TenantID, domain.ExternalManifestReference) error {
+	double.declared = true
+	return nil
+}
+
+func (double *manifestStoreDouble) SupersedeManual(_ context.Context, _ domain.TenantID, entered, declared domain.ExternalManifestReference) (bool, error) {
+	if double.ledger == nil || len(double.ledger.entries) == 0 {
+		return false, nil
+	}
+	reasons := 0
+	for _, holds := range []bool{!double.declared, entered.Version() == declared.Version(),
+		slices.ContainsFunc(double.ledger.entries, func(entry ports.ManualManifestEntry) bool {
+			return entry.Version == entered.Version() && entry.EnteredAt.Equal(entered.AcceptedAt())
+		})} {
+		if holds {
+			reasons++
+		}
+	}
+	if reasons < 2 {
+		return false, nil
+	}
+	double.byManifest[manifestRow(entered.Carrier(), entered.Manifest())], double.declared = declared, true
+	return true, nil
 }
 
 // manifestRow 是替身的行键：承运商责任加舱单身份，与真库的键同形。
@@ -466,6 +496,7 @@ func (double *manualManifestLedgerDouble) RecordManualManifestEntry(_ context.Co
 func manualManifestFixture(t *testing.T, ledger *manualManifestLedgerDouble) *manifestFixture {
 	t.Helper()
 	fixture := newManifestFixture(t)
+	fixture.store.ledger = ledger
 	fixture.handler = application.NewReceiveManifestHandler(application.ReceiveManifestDeps{
 		Candidates: fixture.candidates, Store: fixture.store, Downstream: &manifestDownstreamDouble{},
 		Clock: fixedClock{at: manifestAt}, ManualEntries: ledger,
@@ -520,7 +551,7 @@ func TestAManuallyEnteredManifestReferenceIsTheSameReferenceWithAnEntryTrailPerV
 	fromCarrier.EnteredBy, fromCarrier.Original = "", ""
 	fromCarrier.Scope = mustValue(t, domain.NewDecisionScopeReference, "movement-other")
 	if conflict, err := fixture.handler.Revise(ctx, fromCarrier); err != nil || conflict.Outcome() != application.ManifestContentConflict || len(ledger.entries) != 2 {
-		t.Fatalf("承运商系统对同一版声明另一个范围：err=%v outcome=%q", err, conflict.Outcome())
+		t.Fatalf("承运商系统对人录的同一版声明另一个范围：err=%v outcome=%q", err, conflict.Outcome())
 	}
 	// 推回先前录过的版本号：是又一次录入，再记一条留痕。
 	back := revise
@@ -546,5 +577,54 @@ func TestAManuallyEnteredManifestReferenceIsTheSameReferenceWithAnEntryTrailPerV
 	}
 	if _, err := newManifestFixture(t).handler.Receive(ctx, manual); err == nil {
 		t.Fatal("没接留痕册的人工录入没有上抛")
+	}
+}
+
+// Covers: 在册的是人录的、承运商系统的首登内容不同（同版本异内容，或人当初录的版本号就不对）——以承运商系统为准，重新匹配、
+// 照首登答，不指回人录的版本。人录的若是接着承运商某一版推进的，承运商重发旧版不把它退回去；人录的盖不掉承运商系统声明的。
+func TestTheCarrierSystemSupersedesWhatWasEnteredByHand(t *testing.T) {
+	ctx, tenant := context.Background(), mustValue(t, domain.NewTenantID, "tenant-1")
+	receive := func(fixture *manifestFixture, version, scope string, byHand bool, at time.Time) application.ManifestOutcome {
+		t.Helper()
+		command := application.ReceiveManifestCommand{TenantID: tenant, Spec: manifestSpec(t, version)}
+		command.Spec.Scope, command.Spec.AcceptedAt = mustValue(t, domain.NewDecisionScopeReference, scope), at
+		if byHand {
+			command.EnteredBy, command.Original = "OPERATOR/https://issuer#alice", "SYN-MAIL"
+		}
+		result, err := fixture.handler.Receive(ctx, command)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.Outcome()
+	}
+	for _, version := range []string{"v1", "v0"} {
+		fixture := manualManifestFixture(t, &manualManifestLedgerDouble{})
+		receive(fixture, "v1", "movement-wrong", true, manifestAt)
+		fixture.candidates.candidates = []domain.AssociationCandidate{manifestCandidate(t, "unit-1", "movement-1")}
+		if outcome := receive(fixture, version, "movement-1", false, manifestAt.Add(time.Hour)); outcome != application.ManifestAssociated {
+			t.Fatalf("承运商系统送来 %s：%q", version, outcome)
+		}
+		for _, current := range fixture.store.byManifest {
+			_, hasPrior := current.PriorVersion()
+			if current.Version().String() != version || current.Scope().String() != "movement-1" || hasPrior {
+				t.Fatalf("在册的不是承运商系统那一份：%+v", current)
+			}
+		}
+		if outcome := receive(fixture, version, "movement-wrong", true, manifestAt.Add(2*time.Hour)); outcome != application.ManifestContentConflict {
+			t.Fatalf("人录的盖掉了承运商系统的：%q", outcome)
+		}
+	}
+
+	advanced := manualManifestFixture(t, &manualManifestLedgerDouble{})
+	receive(advanced, "v1", "movement-1", false, manifestAt)
+	receive(advanced, "v1", "movement-1", false, manifestAt)
+	if result, err := advanced.handler.Revise(ctx, application.ReviseManifestCommand{TenantID: tenant, Carrier: manifestSpec(t, "v1").Carrier,
+		Manifest: manifestSpec(t, "v1").Manifest, Version: mustValue(t, domain.NewManifestSourceVersion, "v2"),
+		Scope: mustValue(t, domain.NewDecisionScopeReference, "movement-2"), SourceFact: "SYN-MAIL", At: manifestAt.Add(time.Hour),
+		EnteredBy: "OPERATOR/https://issuer#alice", Original: "SYN-MAIL"}); err != nil || result.Outcome() != application.ManifestRevised {
+		t.Fatalf("人推进到 v2：%v %q", err, result.Outcome())
+	}
+	if outcome := receive(advanced, "v1", "movement-1", false, manifestAt.Add(2*time.Hour)); outcome != application.ManifestVersionConflict {
+		t.Fatalf("承运商重发 v1：%q，想要版本冲突", outcome)
 	}
 }

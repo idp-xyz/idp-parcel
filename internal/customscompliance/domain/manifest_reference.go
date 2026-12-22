@@ -236,3 +236,18 @@ func (reference ExternalManifestReference) Revise(
 	revised.association = DeclarationUnitID{}
 	return revised, nil
 }
+
+// SupersedeManualReference 以承运商系统的声明取代在册那一份人录的引用，交回取代之后的引用。人录的不是承运商的来源版本，所以不
+// 指回它；版本号相同时它的前版仍是这份舱单的前版，照旧保留。关联不搬移，重新走唯一匹配。
+func SupersedeManualReference(entered, declared ExternalManifestReference) (ExternalManifestReference, error) {
+	if entered.manifest != declared.manifest || entered.carrier != declared.carrier || !declared.version.valid() {
+		return ExternalManifestReference{}, ErrInvalidManifestReference
+	}
+	superseding := declared
+	superseding.association = DeclarationUnitID{}
+	superseding.priorVersion = ManifestSourceVersion{}
+	if entered.version == declared.version {
+		superseding.priorVersion = entered.priorVersion
+	}
+	return superseding, nil
+}

@@ -252,6 +252,10 @@ const (
 // 有对接的由外部系统推，没有对接的由人照原件录，录入人与原件记在结果上。
 const DecisionCustomsExternalResultEntry DecisionKind = "CUSTOMS_EXTERNAL_RESULT_ENTRY"
 
+// DecisionCustomsInterfaceResultCorrection 是用人工录入更正一条海关接口送来的结果。它与录入分开授予：照回执补录的人不因此能
+// 改掉接口送来的那一份；更正人工录入的结果只要录入那一种。
+const DecisionCustomsInterfaceResultCorrection DecisionKind = "CUSTOMS_INTERFACE_RESULT_CORRECTION"
+
 // DecisionExternalTrackingEntry 是操作员照承运商给的材料把轨迹录进来或批量导入。认领规则与轨迹源适配器那一路相同，
 // 录入人与原件另记一本留痕。
 const DecisionExternalTrackingEntry DecisionKind = "EXTERNAL_TRACKING_ENTRY"
@@ -491,7 +495,7 @@ var decisionKinds = []DecisionKind{
 	DecisionSupplierBillDisputeDecision,
 	DecisionStatementDisputeRegistration, DecisionStatementDisputeResolution,
 	DecisionChargeAdjustmentRegistration, DecisionStatementVoid, DecisionLateChargeInclusion, DecisionAdjustmentInclusion,
-	DecisionCustomsExternalResultEntry,
+	DecisionCustomsExternalResultEntry, DecisionCustomsInterfaceResultCorrection,
 	DecisionExternalTrackingEntry,
 	DecisionCustomsManualLodgement,
 	DecisionBookingAnswerEntry,

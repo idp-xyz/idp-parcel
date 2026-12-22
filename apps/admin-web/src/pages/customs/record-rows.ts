@@ -368,6 +368,12 @@ export function judgementRows(
   }));
 }
 
+/** 被承运方系统取代的那份人工录入：当时录的是什么、谁凭哪份原件录的、何时被取代。 */
+function supersededManifestText(past: ExternalManifestReferenceBody['supersededManualEntry']): string {
+  if (!past) return '';
+  return `${formatInstant(past.supersededAt)} 被承运方系统的声明取代；当时录的是版本 ${past.version}、${labelFor(past.direction)}、范围 ${past.scope}、监管程序 ${past.procedure}（${manualTrace(past.enteredBy, past.original)}）`;
+}
+
 /**
  * 舱单引用一行：一份舱单在册的那一版。来源一格只凭读面的留痕在不在场——在册这一版是人录的才说人工录入，
  * 人录过之后被承运方系统推到别的版本的不算。
@@ -384,6 +390,7 @@ export function manifestReferenceRows(manifests: ExternalManifestReferenceBody[]
       association: manifest.associationUnit ?? '尚未关联',
       entryWord: entrySourceWord(manifest.manualEntry),
       entry: entrySourceLine(manifest.manualEntry),
+      superseded: supersededManifestText(manifest.supersededManualEntry),
       procedure: manifest.procedure,
       sourceFact: manifest.sourceFact,
       priorVersion: manifest.priorVersion ?? '',

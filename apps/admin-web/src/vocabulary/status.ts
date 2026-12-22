@@ -414,6 +414,7 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   LATE_CHARGE_INCLUSION: muted('后到费用纳入后续账期'),
   ADJUSTMENT_INCLUSION: muted('调整纳入后续账期'),
   CUSTOMS_EXTERNAL_RESULT_ENTRY: muted('录入海关结果'),
+  CUSTOMS_INTERFACE_RESULT_CORRECTION: muted('更正接口送来的海关结果'),
   EXTERNAL_TRACKING_ENTRY: muted('录入承运商轨迹'),
   CUSTOMS_MANUAL_LODGEMENT: muted('标记申报已线下递交'),
   BOOKING_ANSWER_ENTRY: muted('录入承运方的订舱答复'),

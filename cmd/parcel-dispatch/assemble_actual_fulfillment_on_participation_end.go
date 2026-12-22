@@ -231,6 +231,10 @@ func actualFulfillmentFormerOver(
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: booking answers for actual fulfillment: %w", err)
 	}
+	answerEntrants, err := tfpostgres.NewBookingAnswerManualEntries(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: booking answer entrants for actual fulfillment: %w", err)
+	}
 	occurrences, err := tfpostgres.NewChargeOccurrences(db)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: charge occurrences for actual fulfillment: %w", err)
@@ -260,6 +264,7 @@ func actualFulfillmentFormerOver(
 		Commissions:      commissions,
 		Bookings:         bookings,
 		BookingAnswers:   answers,
+		AnswerEntrants:   answerEntrants,
 		Agreements:       agreements,
 		Occurrences:      occurrences,
 		Handoff:          handoff,

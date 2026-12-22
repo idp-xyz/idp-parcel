@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"go.idp.xyz/idp-bento-go/eventing"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
@@ -111,6 +112,11 @@ func (handoff *OutboxManifestHandoff) HandOffManifest(
 		intent.Reference.Manifest().String(),
 		intent.Reference.Version().String(),
 	)
+	if intent.SupersedesManual {
+		eventID = outboxintent.FingerprintEventID(manifestEventIDPort,
+			intent.TenantID.String(), intent.Reference.Carrier().String(), intent.Reference.Manifest().String(), intent.Reference.Version().String(),
+			"supersedes-manual", intent.Reference.AcceptedAt().UTC().Format(time.RFC3339Nano))
+	}
 	envelope := eventing.Envelope{
 		SpecVersion:  eventing.SpecVersion,
 		ID:           eventID,

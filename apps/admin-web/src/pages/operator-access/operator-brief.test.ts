@@ -63,6 +63,7 @@ test('关务组带上手工递交、录结果、录舱单与监管限制', () =>
     equal(customs?.kinds.includes(kind), true, kind);
   }
   equal(customs?.kinds.length, 14);
+  equal(customs?.kinds.includes('CUSTOMS_INTERFACE_RESULT_CORRECTION'), false);
 });
 
 test('数据查看、用户及权限管理、客服受理和看得见的范围按生效授予说', () => {

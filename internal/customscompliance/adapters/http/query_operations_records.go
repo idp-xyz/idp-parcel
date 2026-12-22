@@ -756,6 +756,17 @@ type externalManifestReferenceBody struct {
 	PriorVersion    string           `json:"priorVersion,omitempty"`
 	AssociationUnit string           `json:"associationUnit,omitempty"`
 	ManualEntry     *manualEntryBody `json:"manualEntry,omitempty"`
+	// SupersededManualEntry 是最近一份被承运方系统的声明取代的人工录入，没有即缺席。
+	SupersededManualEntry *supersededManifestEntryBody `json:"supersededManualEntry,omitempty"`
+}
+
+type supersededManifestEntryBody struct {
+	manualEntryBody
+	Version      string `json:"version"`
+	Procedure    string `json:"procedure"`
+	Direction    string `json:"direction"`
+	Scope        string `json:"scope"`
+	SupersededAt string `json:"supersededAt"`
 }
 
 // NewQueryExternalManifestReferencesEndpoint 交回外部监管舱单引用查阅的 HTTP 入口
@@ -775,6 +786,13 @@ func NewQueryExternalManifestReferencesEndpoint(intake CatalogueQueryIntake, rea
 			}
 			if record.EnteredBy != "" {
 				body.ManualEntry = &manualEntryBody{EnteredBy: record.EnteredBy, Original: record.Original}
+			}
+			if past := record.Superseded; past != nil {
+				body.SupersededManualEntry = &supersededManifestEntryBody{
+					manualEntryBody: manualEntryBody{EnteredBy: past.EnteredBy, Original: past.Original},
+					Version:         past.Version, Procedure: past.Procedure, Direction: past.Direction, Scope: past.Scope,
+					SupersededAt: instant(past.SupersededAt),
+				}
 			}
 			return body
 		})

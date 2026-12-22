@@ -108,6 +108,10 @@ func chargeOccurrenceDeps(db *bentopg.DB) (tfapp.RegisterChargeOccurrenceDeps, e
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: booking answers for charge occurrences: %w", err)
 	}
+	answerEntrants, err := tfpostgres.NewBookingAnswerManualEntries(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: booking answer entrants for charge occurrences: %w", err)
+	}
 	agreementVersions, err := pcpostgres.NewSupplierAgreementContents(db)
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: supplier agreement versions: %w", err)
@@ -138,6 +142,7 @@ func chargeOccurrenceDeps(db *bentopg.DB) (tfapp.RegisterChargeOccurrenceDeps, e
 		Commissions:      commissions,
 		Bookings:         bookings,
 		BookingAnswers:   answers,
+		AnswerEntrants:   answerEntrants,
 		Agreements:       agreements,
 		Occurrences:      occurrences,
 		Handoff:          handoff,

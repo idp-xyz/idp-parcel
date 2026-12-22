@@ -211,7 +211,18 @@ test('舱单引用行：来源只凭留痕在不在场，未关联写尚未关�
   const rows = manifestReferenceRows([
     { ...base, manifest: 'MF-1', version: 'v2', priorVersion: 'v1', associationUnit: 'UNIT-1', manualEntry: { enteredBy: 'SYN-OP-4', original: '舱单确认函.pdf' } },
     { ...base, manifest: 'MF-2', version: 'v1' },
+    {
+      ...base,
+      manifest: 'MF-3',
+      version: 'v1',
+      supersededManualEntry: {
+        enteredBy: 'SYN-OP-4', original: '舱单邮件.eml', version: 'v1', procedure: 'proc-1', direction: 'EXPORT', scope: 'SYN-SCOPE-WRONG', supersededAt: at,
+      },
+    },
   ]);
+  equal(rows[0].values.superseded, '');
+  equal(rows[2].values.entryWord, '接口送达');
+  ok(rows[2].values.superseded.includes('范围 SYN-SCOPE-WRONG') && rows[2].values.superseded.endsWith('（SYN-OP-4 录入，原件：舱单邮件.eml）'), rows[2].values.superseded);
   equal(rows[0].key, 'manifest:SYN-CARRIER-01:MF-1');
   equal(rows[0].values.entryWord, '人工录入');
   equal(rows[0].values.entry, '人工录入｜SYN-OP-4 录入，原件：舱单确认函.pdf');

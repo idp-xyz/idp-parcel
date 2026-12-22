@@ -785,6 +785,7 @@ const manifestColumns = recordColumns(
     ['监管程序', 'procedure'],
     ['来源事实', 'sourceFact'],
     ['录入来源', 'entry'],
+    ['被取代的人工录入', 'superseded'],
   ],
 );
 

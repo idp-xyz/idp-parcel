@@ -139,6 +139,8 @@ type ReceiveExternalResultCommand struct {
 	// 给了录入人就必须给原件——没有原件可查的人工录入等于让人凭记忆造一条监管事实。接口来的两格都空。
 	EnteredBy string
 	Original  string
+	// MayCorrectInterfaceResults 说录入人持有「更正接口送来的海关结果」。只对人工录入有意义；接口来的更正不看它。
+	MayCorrectInterfaceResults bool
 }
 
 type ReceiveExternalResultResult struct {
@@ -426,6 +428,15 @@ func (handler *ReceiveExternalResultHandler) Handle(
 		if target.Unattributable {
 			return resultNotAccepted("要更正的那一份没归属上任何提交，只是留存，没有监管事实可更正。", "correctsSourceId"), nil
 		}
+		if strings.TrimSpace(command.EnteredBy) != "" && !command.MayCorrectInterfaceResults {
+			delivered, err := handler.correctsInterfaceResult(ctx, target)
+			if err != nil {
+				return resultStoreUndecided(command.SourceID), nil
+			}
+			if delivered {
+				return resultNotAccepted("要更正的是海关接口送来的结果，你没有「更正接口送来的海关结果」这项授予。", "correctsSourceId"), nil
+			}
+		}
 	}
 
 	layerFacts, err := handler.deps.Results.LoadForSubmission(ctx, command.TenantID, version)
@@ -468,6 +479,32 @@ func (handler *ReceiveExternalResultHandler) Handle(
 	}
 
 	return handler.commit(ctx, record, outcome)
+}
+
+// correctsInterfaceResult 说更正 target 会不会改掉接口送来的结果：它自己是接口送来的，或它这条更正链往前指到了一条。只看
+// target 自己的话，有授予的人更正过一次之后，谁都能接着更正那一份，照样改掉了接口的结论。更正只指得到已在册的，链不成环。
+func (handler *ReceiveExternalResultHandler) correctsInterfaceResult(ctx context.Context, target ports.ExternalResultRecord) (bool, error) {
+	for {
+		if target.EnteredBy == "" {
+			return true, nil
+		}
+		previous, has := target.Result.Corrects()
+		if !has {
+			return false, nil
+		}
+		record, found, err := handler.deps.Results.FindByKey(ctx, ports.ExternalResultKey{TenantID: target.Key.TenantID, SourceID: previous})
+		if err != nil || !found {
+			return false, errors.Join(err, errCorrectedResultMissing(found, previous))
+		}
+		target = record
+	}
+}
+
+func errCorrectedResultMissing(found bool, source string) error {
+	if found {
+		return nil
+	}
+	return fmt.Errorf("customs compliance: corrected result %s is not on record", source)
 }
 
 func resultStoreUndecided(sourceID string) ReceiveExternalResultResult {

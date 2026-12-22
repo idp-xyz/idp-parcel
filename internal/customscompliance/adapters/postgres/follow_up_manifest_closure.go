@@ -697,6 +697,70 @@ func obligationStateFrom(value string) (domain.ObligationItemState, error) {
 	}
 }
 
+func (repository *Manifests) SupersedeManual(
+	ctx context.Context,
+	tenant domain.TenantID,
+	entered, declared domain.ExternalManifestReference,
+) (bool, error) {
+	executor, err := repository.db.RequireExecutor(ctx)
+	if err != nil {
+		return false, fmt.Errorf("supersede manual manifest reference: %w", err)
+	}
+	// 引用上的接受时刻就是那次录入的时刻，凭它认出在册这一版是不是人录的（见 ListExternalManifestReferences）。
+	tag, err := executor.Exec(ctx,
+		`UPDATE customs_compliance.external_manifest_reference AS m
+		    SET version_id = $6, procedure_ref = $7, direction = $8, scope_ref = $9, source_fact = $10,
+		        accepted_at = $11, prior_version = $12, association_unit = $13, carrier_declared = true
+		  WHERE m.tenant_id = $1 AND m.carrier_ref = $2 AND m.manifest_id = $3 AND m.version_id = $4 AND m.accepted_at = $5
+		    AND (NOT m.carrier_declared)::int + (m.version_id = $6)::int
+		      + (EXISTS (SELECT 1 FROM customs_compliance.external_manifest_manual_entry AS entry
+		                  WHERE entry.tenant_id = m.tenant_id AND entry.carrier_ref = m.carrier_ref AND entry.manifest_id = m.manifest_id
+		                    AND entry.version_id = m.version_id AND entry.entered_at = m.accepted_at AND entry.superseded_at IS NULL))::int >= 2`,
+		tenant.String(), entered.Carrier().String(), entered.Manifest().String(), entered.Version().String(), entered.AcceptedAt(),
+		declared.Version().String(), declared.Procedure().String(), declared.Direction().String(), declared.Scope().String(),
+		declared.SourceFact(), declared.AcceptedAt(), manifestPriorColumn(declared), manifestAssociationColumn(declared),
+	)
+	if err != nil {
+		return false, fmt.Errorf("supersede manual manifest reference: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+	tag, err = executor.Exec(ctx,
+		`UPDATE customs_compliance.external_manifest_manual_entry
+		    SET superseded_at = $4
+		  WHERE tenant_id = $1 AND carrier_ref = $2 AND manifest_id = $3
+		    AND (version_id, entered_at) = (
+		        SELECT latest.version_id, latest.entered_at FROM customs_compliance.external_manifest_manual_entry AS latest
+		         WHERE latest.tenant_id = $1 AND latest.carrier_ref = $2 AND latest.manifest_id = $3 AND latest.superseded_at IS NULL
+		         ORDER BY (latest.version_id = $5 AND latest.entered_at = $6) DESC, latest.entered_at DESC LIMIT 1)`,
+		tenant.String(), entered.Carrier().String(), entered.Manifest().String(), declared.AcceptedAt(),
+		entered.Version().String(), entered.AcceptedAt(),
+	)
+	if err != nil {
+		return false, fmt.Errorf("supersede manual manifest reference: mark the entry: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return false, fmt.Errorf("supersede manual manifest reference: %d entries matched", tag.RowsAffected())
+	}
+	return true, nil
+}
+
+func (repository *Manifests) ConfirmDeclaredByCarrier(ctx context.Context, tenant domain.TenantID, reference domain.ExternalManifestReference) error {
+	executor, err := repository.db.RequireExecutor(ctx)
+	if err != nil {
+		return fmt.Errorf("confirm carrier declared manifest: %w", err)
+	}
+	if _, err := executor.Exec(ctx,
+		`UPDATE customs_compliance.external_manifest_reference SET carrier_declared = true
+		  WHERE tenant_id = $1 AND carrier_ref = $2 AND manifest_id = $3 AND version_id = $4 AND NOT carrier_declared`,
+		tenant.String(), reference.Carrier().String(), reference.Manifest().String(), reference.Version().String(),
+	); err != nil {
+		return fmt.Errorf("confirm carrier declared manifest: %w", err)
+	}
+	return nil
+}
+
 var _ ports.ManualManifestLedger = (*Manifests)(nil)
 
 // RecordManualManifestEntry 记一版外部舱单引用是谁照着哪份原件录的。只在事务里写：与那一版引用同笔。一版至多一条，
@@ -708,10 +772,20 @@ func (repository *Manifests) RecordManualManifestEntry(ctx context.Context, entr
 	}
 	if _, err := executor.Exec(ctx,
 		`INSERT INTO customs_compliance.external_manifest_manual_entry
-			(tenant_id, carrier_ref, manifest_id, version_id, entered_by, original_ref, entered_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			(tenant_id, carrier_ref, manifest_id, version_id, entered_by, original_ref, entered_at,
+			 entered_procedure, entered_direction, entered_scope)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
 		entry.Tenant.String(), entry.Carrier.String(), entry.Manifest.String(), entry.Version.String(),
 		entry.EnteredBy, entry.Original, entry.EnteredAt.UTC(),
+		entry.Procedure.String(), entry.Direction.String(), entry.Scope.String(),
+	); err != nil {
+		return fmt.Errorf("record manual manifest entry: %w", err)
+	}
+	// 没有前版即这一次就是首登：承运商系统还没声明过它。
+	if _, err := executor.Exec(ctx,
+		`UPDATE customs_compliance.external_manifest_reference SET carrier_declared = false
+		  WHERE tenant_id = $1 AND carrier_ref = $2 AND manifest_id = $3 AND version_id = $4 AND prior_version IS NULL`,
+		entry.Tenant.String(), entry.Carrier.String(), entry.Manifest.String(), entry.Version.String(),
 	); err != nil {
 		return fmt.Errorf("record manual manifest entry: %w", err)
 	}

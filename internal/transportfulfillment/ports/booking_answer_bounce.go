@@ -73,6 +73,11 @@ type ManualBookingAnswerLedger interface {
 	RecordManualBookingAnswer(ctx context.Context, entry ManualBookingAnswer) error
 }
 
+// BookingAnswerEntrantView 答一份承运答复是谁手工录的（`OPERATOR/<发行方>#<sub>`）；承运系统交来的答 false。
+type BookingAnswerEntrantView interface {
+	BookingAnswerEnteredBy(ctx context.Context, key BookingKey, acceptance domain.CarrierAcceptanceReference) (string, bool, error)
+}
+
 // BookingAnswerBounceLedger 是承运答复挡回册的写口，与那一次答复同笔。
 type BookingAnswerBounceLedger interface {
 	// RecordBounce 记下一次挡回。同一（租户、答复方、订舱、答复标识、依据）再来一次不另起一行，只加次数、推后最近一次时刻。

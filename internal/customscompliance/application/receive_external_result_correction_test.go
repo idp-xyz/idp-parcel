@@ -213,3 +213,39 @@ func TestABrokenCorrectionPointerIsUndecidedOrNotAccepted(t *testing.T) {
 		notAccepted(t, fixture, assessedDuty(t, "duty-2", "USD-95.50", "duty-1"))
 	})
 }
+
+// Covers: 人工录入更正接口送来的结果要另一种授予；没有它不受理、什么都不落。更正链往前指到接口结果的那一份同样要；更正人工
+// 录入的结果不要；接口来的更正不看这一格。
+func TestCorrectingAnInterfaceResultByHandNeedsItsOwnGrant(t *testing.T) {
+	byHand := func(sourceID, amount, corrects string, may bool) application.ReceiveExternalResultCommand {
+		command := assessedDuty(t, sourceID, amount, corrects)
+		command.EnteredBy, command.Original, command.MayCorrectInterfaceResults = "OPERATOR/https://issuer#alice", "SYN-RECEIPT", may
+		return command
+	}
+	fixture := newResultFixture(t)
+	results := handleInOrder(t, fixture,
+		assessedDuty(t, "duty-1", "USD-120.00", ""),
+		byHand("MANUAL/2", "USD-95.50", "duty-1", false),
+		byHand("MANUAL/3", "USD-95.50", "duty-1", true),
+		byHand("MANUAL/4", "USD-90.00", "MANUAL/3", false),
+		assessedDuty(t, "duty-5", "USD-90.00", "MANUAL/3"),
+	)
+	for index, want := range []application.ExternalResultOutcome{application.ResultRecorded, application.ResultNotAccepted,
+		application.ResultRecorded, application.ResultNotAccepted, application.ResultRecorded} {
+		if results[index].Outcome() != want {
+			t.Fatalf("第 %d 笔 = %q（%s），想要 %q", index, results[index].Outcome(), results[index].Cause(), want)
+		}
+	}
+	for _, refused := range []int{1, 3} {
+		if results[refused].Field() != "correctsSourceId" || results[refused].Cause() == "" {
+			t.Errorf("第 %d 笔没说为什么：%q/%q", refused, results[refused].Field(), results[refused].Cause())
+		}
+	}
+	if len(fixture.store.records) != 3 {
+		t.Fatalf("在册 %d 条，拒掉的不该落", len(fixture.store.records))
+	}
+
+	manualOnly := newResultFixture(t)
+	requireOutcomes(t, handleInOrder(t, manualOnly, byHand("MANUAL/1", "USD-120.00", "", false), byHand("MANUAL/2", "USD-95.50", "MANUAL/1", false)),
+		application.ResultRecorded, application.ResultRecorded)
+}

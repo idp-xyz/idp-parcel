@@ -336,6 +336,7 @@ type occurrenceRig struct {
 	commissions commissionViewDouble
 	bookings    bookingViewDouble
 	answers     bookingAnswerViewDouble
+	entrants    answerEntrantDouble
 }
 
 func newOccurrenceRig(t *testing.T) *occurrenceRig {
@@ -358,6 +359,7 @@ func (rig *occurrenceRig) handler() *application.RegisterChargeOccurrenceHandler
 		Commissions:      rig.commissions,
 		Bookings:         rig.bookings,
 		BookingAnswers:   rig.answers,
+		AnswerEntrants:   rig.entrants,
 		Agreements:       rig.agreements,
 		Occurrences:      rig.registry,
 		Handoff:          rig.handoff,
