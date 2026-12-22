@@ -1,7 +1,7 @@
 import { useMasterRules } from '../document-numbering/use-master-rules';
 import { assignMasterCode } from '../document-numbering/master-api';
 import { masterIssue } from '../document-numbering/master-codes';
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { listScopeNames, registerScopeName } from './api';
 import { Field, SearchableSelect, useLoaded } from './PublicationFormFields';
@@ -32,6 +32,7 @@ export function ScopePicker({
   onChange,
   note,
   automatic = false,
+  suggest,
 }: {
   label: string;
   path: string;
@@ -44,8 +45,17 @@ export function ScopePicker({
   /** 挂在格下的一句，说这一格的范围管什么；不给就不占位。 */
   note?: string;
   automatic?: boolean;
+  suggest?: (scopes: import('./api').ScopeNameRecord[]) => { choices: import('./api').ScopeNameRecord[]; preferred: Set<string> };
 }) {
   const answer = useLoaded(listScopeNames);
+  // 切换主体会卸载当前选择器，晚到的登记结果不能写回另一主体。
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [registering, setRegistering] = useState(false);
   const [base, setDraft] = useState<ScopeRegistrationDraft>(emptyScopeRegistrationDraft);
   const [busy, setBusy] = useState(false);
@@ -82,13 +92,13 @@ export function ScopePicker({
       if (next.kind !== 'outcome') {
         setMessage({
           done: false,
-          text: next.kind === 'notGranted' ? '你的账号没有登记册授予，登记不了范围。' : '没有登上，请稍后重试。',
+          text: next.kind === 'notGranted' ? '当前账号无权登记业务范围。' : '登记失败，请稍后重试。',
         });
         return;
       }
       const noted = scopeRegistrationNote(next.body.outcome, draft);
       setMessage(noted);
-      if (noted.done) {
+      if (noted.done && mounted.current) {
         onChange(draft.scope.trim());
         setDraft(emptyScopeRegistrationDraft);
         reset(crypto.randomUUID());
@@ -109,13 +119,18 @@ export function ScopePicker({
           onChange={(event) => onChange(event.target.value)}
         />
         <span className="mt-1 block type-body text-idpxyz-breadcrumb">
-          {answer === null ? '正在读业务范围名册…' : '业务范围名册这会儿读不到，先手填范围编号；对不对由服务端在预览时检查。'}
+          {answer === null ? '正在读取业务范围…' : '暂时无法读取业务范围，可手动填写编号后预览校验。'}
         </span>
       </Field>
     );
   }
 
-  const options = scopeOptionsOf(answer.body.scopes);
+  const candidates = suggest?.(answer.body.scopes);
+  const options = scopeOptionsOf(candidates?.choices ?? answer.body.scopes);
+  if (candidates) {
+    for (const option of options) if (candidates.preferred.has(option.value)) option.label = '推荐 · ' + option.label;
+    options.sort((a, b) => Number(candidates.preferred.has(b.value)) - Number(candidates.preferred.has(a.value)));
+  }
   const showRegistration = !locked && (registering || options.length === 0);
   return (
     // 格里有登记按钮与两只输入框，用 div 不用 label：label 会把点标题读成点第一个控件。

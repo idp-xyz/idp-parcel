@@ -1,5 +1,8 @@
+import { approvalLabel } from './pending-publications';
 import { AgreementReview, agreementStartHash } from './AgreementReview';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { releaseNotice } from './agreement-options';
+import { readSigningEvidences } from './signing-evidence';
 import { X } from 'lucide-react';
 import { partyAnswersDomain } from './party-writes';
 import { useAnswer, useRetryWhenChanged } from '../../query/answers';
@@ -98,10 +101,31 @@ export function PendingDraftPanel({
   const mayApprove = useApprovalEntry('/commercial-publication-draft-approvals');
   const mayWrite = useMayWriteRegistry();
   const timeZone = currentDisplayTimeZone();
+  const supplierPublish = draft?.kind === 'SUPPLIER_AGREEMENT' && decisions.publish;
+  const startsAt = supplierPublish ? draft.effectiveStartsAt : '';
+  const evidence = useAnswer(
+    [partyAnswersDomain, 'signing-evidence', target.kind, target.objectId, target.version],
+    () => readSigningEvidences('SUPPLIER_AGREEMENT', target.objectId, target.version),
+    { enabled: supplierPublish && mayWrite },
+  );
+  const file = evidence.answer?.kind === 'outcome' ? evidence.answer.body : undefined;
+  const [clock, tick] = useState(Date.now);
+  useEffect(() => {
+    const delay = Date.parse(startsAt) - Date.now();
+    if (!startsAt) return;
+    if (delay <= 0) {
+      if (Date.parse(startsAt) > clock) tick(Date.now());
+      return;
+    }
+    const timer = window.setTimeout(() => tick(Date.now()), Math.min(86400000, delay + 50));
+    return () => window.clearTimeout(timer);
+  }, [startsAt, clock]);
+  const hold = supplierPublish ? releaseNotice(startsAt, clock, !!file?.requiresSupplierAgreement && !file.evidences.length, timeZone) : '';
+
   const names = useOperatorNames();
 
   const decide = (which: 'approve' | 'publish', returnReason?: string) => {
-    if (draft === undefined) return;
+    if (draft === undefined || (which === 'publish' && hold)) return;
     setBusy(which);
     // 带的是栏里读回的那一对摘要：内容摘要盖正文，壳摘要盖适用范围、有效区间与指名引用。
     const reference = draftReferenceOf(draft, { content: draft.contentDigest, shell: draft.shellDigest });
@@ -141,7 +165,7 @@ export function PendingDraftPanel({
             {draft?.returnReason ? (
               <span className="text-idpxyz-breadcrumb type-body">已退回</span>
             ) : draft ? (
-              <StatusPill code={draft.status} />
+              <StatusPill code={draft.status} label={draft.kind === 'SUPPLIER_AGREEMENT' ? approvalLabel(draft) : undefined} />
             ) : null}
           </div>
           <Button
@@ -156,6 +180,17 @@ export function PendingDraftPanel({
           </Button>
         </div>
         <p className="type-body text-idpxyz-textMuted">{publicationKindLabels[target.kind] ?? target.kind}</p>
+        {draft?.kind === 'SUPPLIER_AGREEMENT' && draft.readable ? (
+          <p className="type-body">
+            {draft.returnReason
+              ? '请按退回意见修改后重新提交。'
+              : decisions.approve
+                ? '请核对签约双方、有效期和采购条款。'
+                : decisions.publish
+                  ? hold || '发布前请核对签署凭证及生效时间。'
+                  : ''}
+          </p>
+        ) : null}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
         {readback === null ? (
@@ -184,7 +219,17 @@ export function PendingDraftPanel({
                     <DraftNote
                       answer={approval}
                       what={approval.kind === 'outcome' && approval.body.outcome === 'DRAFT_RETURNED' ? '退回' : '审批'}
-                      labels={approveOutcomeLabels}
+                      labels={
+                        body.draft.kind === 'SUPPLIER_AGREEMENT'
+                          ? {
+                              ...approveOutcomeLabels,
+                              DRAFT_APPROVED: '审批已通过。',
+                              DRAFT_ALREADY_APPROVED: '该版本已通过审批。',
+                              NEEDS_ANOTHER_APPROVER: '提交人不能审批本人提交的协议，请转交其他审批人。',
+                              APPROVER_NOT_QUALIFIED: '当前账号没有此协议的审批权限，请联系管理员。',
+                            }
+                          : approveOutcomeLabels
+                      }
                     />
                   ) : null}
                   {publication ? <PublicationNote answer={publication} /> : null}
@@ -251,7 +296,8 @@ export function PendingDraftPanel({
                   variant="default"
                   size="sm"
                   className={primaryActionClass}
-                  disabled={busy !== null}
+                  disabled={busy !== null || !!hold}
+                  title={hold || undefined}
                   // 发布不能撤回、改内容要换版本号：按下之前再拦一道，复述要发的是哪一版。
                   onClick={() => setConfirmingPublish(true)}
                 >
@@ -260,7 +306,9 @@ export function PendingDraftPanel({
               ) : null}
             </>
           ) : (
-            <p className="type-body leading-4 text-idpxyz-textMuted">你的账号没有{decisions.approve ? '批准' : '发布'}权限，请联系管理员。</p>
+            <p className="type-body leading-4 text-idpxyz-textMuted">
+              {decisions.approve ? '等待有审批权限的人员审核。' : '等待有发布权限的人员发布。'}
+            </p>
           )}
         </div>
       ) : null}
@@ -269,7 +317,7 @@ export function PendingDraftPanel({
         open={confirmingPublish}
         tone="warning"
         title="发布这一版？"
-        message="发布后这一版不能修改；要改内容就再发一版，系统会排下一个版本号。"
+        message="发布后此版本不可修改。后续变更需提交新版本。"
         extraContent={draft ? <FactList facts={draftFacts(draft, timeZone, names)} /> : undefined}
         confirmLabel="发布"
         cancelLabel="先不发布"

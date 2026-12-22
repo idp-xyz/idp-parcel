@@ -1,3 +1,4 @@
+import { approvalLabel } from './pending-publications';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState } from 'react';
 import { WorkbenchPageTemplate, type WorkbenchColumn } from '../../templates';
@@ -45,7 +46,12 @@ const columnsWith = (names: ReadonlyMap<string, string>): WorkbenchColumn<ShownR
   {
     key: 'object',
     header: '编号',
-    render: (row) => <span className="font-mono">{row.source.objectId}</span>,
+    render: (row) => (
+      <div>
+        {row.source.supplierSummary?.profile?.name ? <p className="font-medium">{row.source.supplierSummary.profile.name}</p> : null}
+        <span className="font-mono">{row.source.objectId}</span>
+      </div>
+    ),
   },
   {
     key: 'version',
@@ -61,7 +67,11 @@ const columnsWith = (names: ReadonlyMap<string, string>): WorkbenchColumn<ShownR
         <StatusPill label="已离开列表" tone="info" />
       ) : (
         <span className="inline-flex items-center gap-1.5">
-          {row.source.returnReason?<span className="type-body text-idpxyz-breadcrumb">已退回</span>:<StatusPill code={row.source.status} />}
+          {row.source.returnReason ? (
+            <span className="type-body text-idpxyz-breadcrumb">已退回</span>
+          ) : (
+            <StatusPill code={row.source.status} label={approvalLabel(row.source)} />
+          )}
           {row.source.readable ? null : <StatusPill label={unreadableWord} tone="bad" />}
         </span>
       ),
@@ -98,7 +108,7 @@ const columnsWith = (names: ReadonlyMap<string, string>): WorkbenchColumn<ShownR
 
 const statusFilters: ReadonlyArray<{ id: PendingStatusFilter; label: string }> = [
   { id: 'ALL', label: '全部' },
-  { id: 'PENDING_APPROVAL', label: '待批准' },
+  { id: 'PENDING_APPROVAL', label: '待审批' },
   { id: 'APPROVED', label: '已批准待发布' },
   { id: 'UNREADABLE', label: `${unreadableWord}（只筛本页）` },
 ];
@@ -129,7 +139,7 @@ export function PendingPublicationsPage() {
 
   const rows = answer?.kind === 'outcome' ? pendingRowsOf(answer.body) : [];
   const visible = pendingRowsOnPage(rows, status);
-  const selected = visible.find(row => row.key === selectedKey) ?? held;
+  const selected = visible.find((row) => row.key === selectedKey) ?? held;
   useEffect(() => {
     if (selected && selected.key !== held?.key) hold(selected);
   }, [selected, held]);
@@ -151,7 +161,7 @@ export function PendingPublicationsPage() {
       title={info.title}
       viewStateKey="pending-publications"
       titleAside={<ApprovalRuleBadge />}
-      subtitle={`客户合同、服务产品、价格政策等改动先存为待批准，在这里核对内容后批准，再发布生效。点一行查看内容。${entryHint(mayWrite, '新的改动在各自的页面里录入。', '')}`}
+      subtitle={`核对供应商协议、客户合同及其他业务变更，审批通过后发布。${entryHint(mayWrite, '新的改动在各自的页面里录入。', '')}`}
       onRefresh={retry}
       refreshing={answer === null}
       search={{ value: search, onChange: setSearch, placeholder: '搜编号、版本或提交人' }}
@@ -197,12 +207,8 @@ export function PendingPublicationsPage() {
       viewState={catalogueViewState(answer, shown.length, retry, {
         module: info,
         endpoint: 'GET /commercial-open-publication-drafts',
-        emptyTitle: '没有等待批准或发布的改动',
-        emptyDescription: entryHint(
-          mayWrite,
-          '在客户合同、服务产品、价格政策等页面录入新版本并「存为待批准」后，会出现在这里等人批准。',
-          '有同事录入新版本并存为待批准后，会出现在这里。',
-        ),
+        emptyTitle: '暂无待审批或待发布的变更',
+        emptyDescription: entryHint(mayWrite, '在业务页面提交审批后，可在这里查看审批进度。', '提交审批后，相关记录将在这里显示。'),
         narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination) || pageOnly,
       })}
     />

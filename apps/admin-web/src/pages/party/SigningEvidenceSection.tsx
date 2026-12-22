@@ -1,3 +1,4 @@
+import { ArchiveReference } from './AgreementDocuments';
 import { fileDigest } from './agreement-file';
 import type { AgreementDocument } from './agreement-management';
 import { useState } from 'react';
@@ -55,6 +56,7 @@ export function SigningEvidenceSection({
     },
   );
   const body = read.answer?.kind === 'outcome' ? read.answer.body : null;
+  const supplier = kind === 'SUPPLIER_AGREEMENT';
   const [draft, setDraft] = useState(emptyDraft);
   const [requiresContract, setRequiresContract] = useState(false);
   const [requiresAgreement, setRequiresAgreement] = useState(false);
@@ -63,7 +65,12 @@ export function SigningEvidenceSection({
   const [busy, setBusy] = useState(false);
 
   async function submitEvidence() {
-    const problem = signingEvidenceLocalProblem(draft);
+    const problem =
+      supplier && !draft.sha256
+        ? '请先选择签署文件或引用已归档附件。'
+        : supplier && draft.sha256 && !draft.corrects && body?.evidences.some((d) => d.sha256 === draft.sha256)
+          ? '本版本已登记相同文件。如需更正，请填写原凭证编号。'
+          : signingEvidenceLocalProblem(draft);
     setLocalProblem(problem);
     if (problem) return;
     setBusy(true);
@@ -92,8 +99,20 @@ export function SigningEvidenceSection({
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="type-body text-idpxyz-text">{body ? signingEvidenceRequirementText(body) : '正在读取签署凭证…'}</p>
-      {body && body.evidences.length === 0 ? <p className="type-body text-idpxyz-textMuted">这一版还没有签署证据。</p> : null}
+      <p className="type-body text-idpxyz-text">
+        {body
+          ? supplier
+            ? body.requirement !== 'CONFIGURED'
+              ? '签署凭证要求尚未配置'
+              : body.requiresSupplierAgreement
+                ? '发布前须登记签署凭证'
+                : '签署凭证可选'
+            : signingEvidenceRequirementText(body)
+          : read.answer
+            ? '无法读取签署凭证，请刷新后重试。'
+            : '正在读取签署凭证…'}
+      </p>
+      {body && body.evidences.length === 0 ? <p className="type-body text-idpxyz-textMuted">此版本尚未登记签署凭证。</p> : null}
       {body && body.evidences.length > 0 ? (
         <ul className="flex flex-col gap-2">
           {body.evidences.map((evidence) => (
@@ -133,6 +152,7 @@ export function SigningEvidenceSection({
                 .map((d) => (
                   <Button
                     key={d.libraryIndex}
+                    disabled={busy}
                     variant="outline"
                     size="sm"
                     onClick={() =>
@@ -179,14 +199,16 @@ export function SigningEvidenceSection({
               </label>
             </div>
           ) : null}
-          <label>
-            <span className={fieldLabel}>凭证编号</span>
-            <input
-              className={selectClass}
-              value={draft.evidenceId}
-              onChange={(event) => setDraft({ ...draft, evidenceId: event.target.value })}
-            />
-          </label>
+          {!supplier ? (
+            <label>
+              <span className={fieldLabel}>凭证编号</span>
+              <input
+                className={selectClass}
+                value={draft.evidenceId}
+                onChange={(event) => setDraft({ ...draft, evidenceId: event.target.value })}
+              />
+            </label>
+          ) : null}
           <label>
             <span className={fieldLabel}>签署日期</span>
             <input
@@ -217,30 +239,64 @@ export function SigningEvidenceSection({
             <span className={fieldLabel}>文件名</span>
             <input className={selectClass} value={draft.fileName} onChange={(event) => setDraft({ ...draft, fileName: event.target.value })} />
           </label>
+          {!supplier ? (
+            <label>
+              <span className={fieldLabel}>SHA-256</span>
+              <input className={selectClass} value={draft.sha256} onChange={(event) => setDraft({ ...draft, sha256: event.target.value })} />
+            </label>
+          ) : null}
           <label>
-            <span className={fieldLabel}>SHA-256</span>
-            <input className={selectClass} value={draft.sha256} onChange={(event) => setDraft({ ...draft, sha256: event.target.value })} />
-          </label>
-          <label>
-            <span className={fieldLabel}>受限证据库索引</span>
+            <span className={fieldLabel}>受限档案库索引</span>
             <input
               className={selectClass}
               value={draft.libraryIndex}
               onChange={(event) => setDraft({ ...draft, libraryIndex: event.target.value })}
             />
           </label>
+          {supplier ? (
+            <div className="md:col-span-2">
+              {!draft.libraryIndex ? (
+                <ArchiveReference
+                  digest={draft.sha256}
+                  archived={documents}
+                  disabled={busy}
+                  onChange={(libraryIndex) => setDraft({ ...draft, libraryIndex })}
+                />
+              ) : null}
+              <details className="my-1 type-body">
+                <summary className="cursor-pointer">技术详情 · 凭证编号与文件校验值</summary>
+                <label>
+                  凭证编号
+                  <input
+                    className={selectClass}
+                    value={draft.evidenceId}
+                    placeholder="选择签署文件后自动生成"
+                    onChange={(e) => setDraft({ ...draft, evidenceId: e.target.value })}
+                  />
+                </label>
+                <label>
+                  SHA-256
+                  <input className={selectClass} value={draft.sha256} onChange={(e) => setDraft({ ...draft, sha256: e.target.value })} />
+                </label>
+              </details>
+            </div>
+          ) : null}
           <label>
             <span className={fieldLabel}>原凭证编号（仅更正时填写）</span>
             <input className={selectClass} value={draft.corrects} onChange={(event) => setDraft({ ...draft, corrects: event.target.value })} />
           </label>
           <div className="md:col-span-2">
             <Button type="button" size="sm" disabled={busy} onClick={() => void submitEvidence()}>
-              {draft.corrects.trim() === '' ? '登记签署证据' : '登记更正'}
+              {draft.corrects.trim() === '' ? (supplier ? '登记签署凭证' : '登记签署证据') : '登记更正'}
             </Button>
           </div>
         </div>
       ) : null}
-      {localProblem ? <p className="type-body text-idpxyz-text">{localProblem}</p> : null}
+      {localProblem ? (
+        <p role="alert" className="type-body text-idpxyz-danger">
+          {localProblem}
+        </p>
+      ) : null}
       {answerText ? <p className="type-body text-idpxyz-text">{answerText}</p> : null}
     </div>
   );

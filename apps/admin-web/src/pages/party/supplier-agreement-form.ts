@@ -15,7 +15,8 @@ import {
   type SupplierLiabilityDraft,
 } from './supplier-liability-form';
 import type { ScaleOf } from './claim-compensation-terms';
-import { planReferenceOf, wallMomentOf, wallMomentProblem } from './publication-form-shared';
+import { agreementInstant } from './agreement-period';
+import { planReferenceOf, wallMomentProblem } from './publication-form-shared';
 import {
   chargeConditionChoicesOf,
   chargeConditionsPayloadOf,
@@ -31,6 +32,8 @@ export { planReferenceOf };
  * 算成本按哪个范围找价卡，看的是正文里的。两处填得不一样，协议会显示在用却用不上，所以不给人填两遍的机会。受控批文仍可分开写。
  */
 export interface SupplierAgreementDraft {
+  /** 仅用于本地草稿，提交时转成明确的方案引用。 */
+  deferPricing?: boolean;
   profile?: import('./agreement-management').AgreementProfile;
   objectId: string;
   version: string;
@@ -74,7 +77,7 @@ export function supplierAgreementDraftFromRecord(record: SupplierAgreementRecord
   if (!record.contentRegistered) return shell;
   return {
     ...shell,
-    ...(record.profile ? {profile: {...record.profile, documents: []}} : {}),
+    ...(record.profile ? { profile: { ...record.profile, documents: [] } } : {}),
     supplier: record.supplier ?? '',
     legalEntity: record.legalEntity ?? '',
     scope: record.agreementScope ?? record.scope,
@@ -167,7 +170,7 @@ export function supplierAgreementLocalProblems(
     ['effectiveStartsAt', draft.effectiveStartsAt],
     ['effectiveEndsAt', draft.effectiveEndsAt],
   ] as const) {
-    const moment = wallMomentProblem(raw, timeZone);
+    const moment = agreementInstant(raw, timeZone) ? null : wallMomentProblem(raw, timeZone);
     if (moment !== null) problems[path] = [moment];
   }
   return problems;
@@ -184,9 +187,11 @@ export function supplierAgreementPayloadOf(
   scaleOf?: ScaleOf,
 ): CommercialPublicationPayload {
   const scope = draft.scope.trim();
-  const effectiveStartsAt = wallMomentOf(draft.effectiveStartsAt, timeZone);
+  const effectiveStartsAt = agreementInstant(draft.effectiveStartsAt, timeZone) ?? draft.effectiveStartsAt.trim();
   const body: SupplierAgreementBodyPayload = {
-    ...(draft.profile ? {profile: {...draft.profile,name:draft.profile.name.trim(),contractNumber:draft.profile.contractNumber?.trim()}} : {}),
+    ...(draft.profile
+      ? { profile: { ...draft.profile, name: draft.profile.name.trim(), contractNumber: draft.profile.contractNumber?.trim() } }
+      : {}),
     supplier: draft.supplier.trim(),
     legalEntity: draft.legalEntity.trim(),
     scope,
@@ -210,7 +215,7 @@ export function supplierAgreementPayloadOf(
     supplierAgreement: body,
   };
   if (draft.effectiveEndsAt.trim() !== '') {
-    const effectiveEndsAt = wallMomentOf(draft.effectiveEndsAt, timeZone);
+    const effectiveEndsAt = agreementInstant(draft.effectiveEndsAt, timeZone) ?? draft.effectiveEndsAt.trim();
     payload.effectiveEndsAt = effectiveEndsAt;
     body.effectiveEndsAt = effectiveEndsAt;
   }

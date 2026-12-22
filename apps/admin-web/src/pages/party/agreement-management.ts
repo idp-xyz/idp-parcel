@@ -1,9 +1,12 @@
+import { liabilityKey, chargeSummary, planRefs } from './agreement-terms';
+
 import type { BusinessPartyRecord, GroupLegalEntityRecord, PartyRelationshipRecord, SupplierAgreementRecord } from './api';
 import type { PriceCardRecord } from '../pricing/api';
 import type { PublicationDraftRecord, SupplierAgreementBodyPayload } from './publication-draft-api';
 import { labelOf, partyServiceCategoryLabels } from './presentation';
-import { chargeConditionsText, emptyChargeConditionChoices, type ChargeConditionChoices } from './charge-conditions';
-import { currentDisplayTimeZone, wallTimeOf } from '../moment';
+import { emptyChargeConditionChoices, type ChargeConditionChoices } from './charge-conditions';
+import { localClock } from './agreement-period';
+import { currentDisplayTimeZone } from '../moment';
 import { supplierAgreementDraftFromRecord, type SupplierAgreementDraft } from './supplier-agreement-form';
 
 export interface AgreementDocument {
@@ -106,34 +109,57 @@ export function agreementState(r: SupplierAgreementRecord, now: number) {
   if (r.status === 'EXPIRED' || (end && Date.parse(end) <= now)) return '已到期';
   if (r.status === 'PUBLISHED' || Date.parse(agreementStart(r)) > now) return '待生效';
   if (r.status !== 'EFFECTIVE') return '待核对';
-  return end && Date.parse(end) - now <= (r.profile?.reminderDays ?? 30) * 86400000 ? '即将到期' : '已生效';
+  return '已生效';
+}
+export function agreementDue(r: SupplierAgreementRecord, now: number) {
+  const end = agreementEnd(r);
+  const days = r.profile?.reminderDays ?? 30;
+  return !!end && days > 0 && agreementState(r, now) === '已生效' && Date.parse(end) - now <= days * 86400000;
+}
+export function agreementMatches(state: string, due: boolean, filter: string) {
+  return !filter || (filter === '即将到期' ? due : filter === state);
+}
+export function agreementReadyToRenew(r: SupplierAgreementRecord, now: number) {
+  return r.contentRegistered && ['已生效', '已到期'].includes(agreementState(r, now)) && !r.selectionEndsAt;
+}
+export function billingReadiness(r: SupplierAgreementRecord) {
+  const conditions = r.chargeConditions ?? [];
+  if (!conditions.length) return chargeSummary(r);
+  return conditions.some((c) => c.charged) ? '已约定自动计费' : '已选项目不计费';
 }
 export function agreementPricing(r: SupplierAgreementRecord, cards: PriceCardRecord[] | null, now: number, qualified?: boolean) {
-  if (!['已生效', '即将到期'].includes(agreementState(r, now))) return '未生效或已结束';
+  if (agreementState(r, now) !== '已生效') return '未生效或已结束';
   if (!r.contentRegistered || !r.purchasePlan) return '缺少采购条款';
   if (qualified === false) return '供应关系失效';
   if (qualified === undefined) return '资格待核对';
-  const notes = [r.purchasePlan, ...(r.additionalPurchasePlans ?? [])].map((ref) => checkPlan(ref, r.agreementScope ?? r.scope, now, cards));
-  if (notes.some(Boolean)) return notes.find(Boolean)!;
-  if (!r.chargeConditions?.length) return '未约定计费';
+  const notes = planRefs(r).map((ref) => checkPlan(ref, r.agreementScope ?? r.scope, now, cards));
+  const invalid = notes.find((n) => n && n !== '待配置价格表');
+  if (invalid) return invalid;
+  if (notes.some(Boolean)) return '待配置价格表';
+  if (!r.chargeConditions?.length)
+    return r.profile?.services.length === 1 && r.profile.services[0] === 'WAREHOUSING' ? '按仓储清单核对' : '未约定计费';
   return r.chargeConditions.some((c) => c.charged) ? '已配置计价条件' : '已选项目不计费';
+}
+function timestamp(value?: string) {
+  return value && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : value;
 }
 export function agreementFacts(r: SupplierAgreementRecord) {
   return {
     协议名称: r.profile?.name,
-    外部合同号: r.profile?.contractNumber,
+    外部合同号: r.profile?.contractNumber || undefined,
     签约主体: r.legalEntity,
     供应商: r.supplier,
-    采购服务: serviceNames(r.profile?.services),
+    采购服务: serviceNames(r.profile?.services.slice().sort()),
     适用范围: r.agreementScope ?? r.scope,
-    生效时间: r.agreementEffectiveStartsAt ?? r.effectiveStartsAt,
-    截止时间: r.agreementEffectiveStartsAt ? r.agreementEffectiveEndsAt : r.effectiveEndsAt,
+    生效时间: timestamp(r.agreementEffectiveStartsAt ?? r.effectiveStartsAt),
+    截止时间: timestamp(r.agreementEffectiveStartsAt ? r.agreementEffectiveEndsAt : r.effectiveEndsAt),
     采购价格表: [r.purchasePlan, ...(r.additionalPurchasePlans ?? [])].join('、'),
-    计费条件: chargeConditionsText(r.chargeConditions),
-    责任与索赔条款: JSON.stringify(r.liability),
+    计费条件: chargeSummary({ chargeConditions: r.chargeConditions?.slice().sort((a, b) => a.reason.localeCompare(b.reason)) }),
+    责任与索赔条款: liabilityKey(r.liability),
     提醒天数: String(r.profile?.reminderDays ?? 30),
-    凭证附件: r.profile?.documents
+    凭证附件: (r.profile?.documents ?? [])
       ?.map((d) => attachmentLabels[d.kind] + ' · ' + d.fileName + ' · ' + d.libraryIndex + ' · ' + d.sha256)
+      .sort()
       .join('、'),
   };
 }
@@ -149,7 +175,7 @@ export function revisedDraft(r: SupplierAgreementRecord): SupplierAgreementDraft
     ...supplierAgreementDraftFromRecord(r),
     profile: r.profile,
     version: r.version,
-    effectiveStartsAt: wallTimeOf(new Date(r.effectiveStartsAt), zone),
-    effectiveEndsAt: r.effectiveEndsAt ? wallTimeOf(new Date(r.effectiveEndsAt), zone) : '',
+    effectiveStartsAt: localClock(r.effectiveStartsAt, zone),
+    effectiveEndsAt: r.effectiveEndsAt ? localClock(r.effectiveEndsAt, zone) : '',
   };
 }

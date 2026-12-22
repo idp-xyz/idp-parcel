@@ -1,3 +1,4 @@
+import { periodText } from './agreement-period';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle, ConfirmDialog } from '@idpxyz/ui-primitives';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
@@ -76,11 +77,14 @@ const pendingPageTitle = pageTitleById['pending-publications'];
 export interface PublicationDraftFlowProps {
   /** 发布轴的对象类别（`CommercialObjectKind` 原词），也是壳上 `kind` 的取值；标题旁显示。 */
   awaitingFile?: boolean;
-  onPreviewCheck?:()=>boolean;
+  onPreviewCheck?: () => boolean;
   beforeSubmit?: () => Promise<boolean>;
   fixedVersion?: string;
   onSubmitted?: () => void;
   draftActions?: ReactNode;
+  completionLabel?: string;
+  comparison?: ReactNode;
+  pricingNote?: string;
   kind: CommercialObjectKindName;
   title: string;
   /** 从册的表单草稿组出「壳 + 正文」的载荷；纯函数，每次渲染调一次。 */
@@ -116,7 +120,16 @@ export interface PublicationFormContext {
 export function PublicationDraftFlow({
   kind,
   title,
-  assemblePayload, awaitingFile, onPreviewCheck,beforeSubmit, fixedVersion, onSubmitted, draftActions,
+  assemblePayload,
+  awaitingFile,
+  onPreviewCheck,
+  beforeSubmit,
+  fixedVersion,
+  onSubmitted,
+  draftActions,
+  comparison,
+  pricingNote,
+  completionLabel,
   localProblems = {},
   fieldPaths,
   children,
@@ -137,7 +150,7 @@ export function PublicationDraftFlow({
   const numberingPaused = useRef(false);
   const { numbering, renumber } = useVersionNumbering(kind, assembled.objectId, numberingPaused);
   const version = fixedVersion || numberedVersion(numbering);
-  const agreement=kind==='SUPPLIER_AGREEMENT';
+  const agreement = kind === 'SUPPLIER_AGREEMENT';
   const payload = { ...assembled, version };
   const key = payloadKey(payload);
   const step = reachedStep(flow, key);
@@ -174,20 +187,18 @@ export function PublicationDraftFlow({
   // 批准与发布绑定存为待批准时服务端答的摘要；拿不到时两个按钮都收回，不拿别的摘要顶。
   const digest = decisionDigestOf(flow, key);
 
-  const serverProblems =
-    preview?.kind === 'outcome' && preview.body.outcome === 'NOT_ACCEPTED'
-      ? problemsByField(preview.body.problems)
-      : {};
+  const serverProblems = preview?.kind === 'outcome' && preview.body.outcome === 'NOT_ACCEPTED' ? problemsByField(preview.body.problems) : {};
   // 没排好版本号时拦住预览：带着空号送上去，服务端只会答这一格必填，而这一格人填不了。
-  const numberingProblems = fixedVersion?{}:versionNumberingProblems(numbering);
+  const numberingProblems = fixedVersion ? {} : versionNumberingProblems(numbering);
   const problems = mergeProblems(mergeProblems(serverProblems, localProblems), numberingProblems);
   // 版本号一格由 SystemVersionField 摆，各册表单的 fieldPaths 不必都声明它。
   const unclaimed = unclaimedProblems(problems, [...fieldPaths, 'version']);
-  const hasLocalProblems =
-    Object.values(localProblems).some((lines) => lines.length > 0) || Object.keys(numberingProblems).length > 0;
+  const hasLocalProblems = Object.values(localProblems).some((lines) => lines.length > 0) || Object.keys(numberingProblems).length > 0;
 
   // 发布落定回调按键去重：同一份载荷到达发布那一步只报一次，重渲染不重复刷读面。
-  useEffect(()=>{if(locked)onSubmitted?.()},[locked]);
+  useEffect(() => {
+    if (locked) onSubmitted?.();
+  }, [locked]);
   const publishedKey = useRef<string | null>(null);
   useEffect(() => {
     if (step === 'publish' && publishedKey.current !== key) {
@@ -214,12 +225,17 @@ export function PublicationDraftFlow({
   const run = (which: FlowAction) => {
     switch (which) {
       case 'preview':
-        if(onPreviewCheck&&!onPreviewCheck())return;
+        if (onPreviewCheck && !onPreviewCheck()) return;
         return settle(which, previewCommercialPublication(payload), withPreview);
       case 'submit':
-        if(beforeSubmit){
+        if (beforeSubmit) {
           setBusy('submit');
-          void beforeSubmit().then(ok=>{if(ok)settle(which,submitPublicationDraft(payload),withSubmission);else setBusy(null)}).catch(()=>setBusy(null));
+          void beforeSubmit()
+            .then((ok) => {
+              if (ok) settle(which, submitPublicationDraft(payload), withSubmission);
+              else setBusy(null);
+            })
+            .catch(() => setBusy(null));
           return;
         }
         return settle(which, submitPublicationDraft(payload), withSubmission);
@@ -255,30 +271,136 @@ export function PublicationDraftFlow({
     publication: publication !== null,
   });
 
+  // 协议录入人只负责预览和提交，审批人与发布人从各自的待办接手。
+  const stage = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (agreement) stage.current?.scrollIntoView({ block: 'start' });
+  }, [agreement, previewed, locked]);
+  if (agreement) {
+    const conflict = !fixedVersion && numbering.status === 'ready' && numbering.replacesPendingDraft;
+    if (locked)
+      return (
+        <div ref={stage} className="sa-receipt">
+          <h2 className="type-title font-semibold" role="status">
+            已提交审批
+          </h2>
+          <p>
+            {payload.supplierAgreement?.profile?.name} · {payload.objectId} · {version}
+          </p>
+          <p>审批人批准后，由有发布权限的人员核对凭证并发布。</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <a className="text-idpxyz-breadcrumb" href={pendingPublicationsHash(payload.objectId)}>
+              查看审批进度 →
+            </a>
+            {onPublished ? <Button onClick={onPublished}>{completionLabel ?? '返回协议列表'}</Button> : null}
+          </div>
+        </div>
+      );
+    return (
+      <div className="sa-work" ref={stage}>
+        {prefilledFrom ? (
+          <p className="mb-3 type-body text-idpxyz-textMuted">
+            {prefilledFrom} <span className="text-idpxyz-danger">{prefilledCaution}</span>
+          </p>
+        ) : null}
+        {conflict ? (
+          <p role="alert" className="mb-3 type-body text-idpxyz-danger">
+            此协议已有审批稿，请先
+            <a className="underline" href={pendingPublicationsHash(payload.objectId)}>
+              查看或修改审批稿
+            </a>
+            。
+          </p>
+        ) : null}
+        <div hidden={previewed}>
+          <VersionNumberingContext.Provider value={{ numbering, renumber, problems: problems.version ?? [] }}>
+            {children({ problems, locked: busy !== null, versionNote })}
+          </VersionNumberingContext.Provider>
+        </div>
+        {previewed ? (
+          <section className="sa-review">
+            <h2 className="type-title font-semibold">
+              核对协议 · {payload.objectId} · {version}
+            </h2>
+            {comparison}
+            <FactList
+              facts={[
+                { label: '业务范围', value: names.scopes.get(payload.scope) ?? payload.scope },
+                { label: '有效期', value: periodText(payload.effectiveStartsAt, payload.effectiveEndsAt) },
+                ...bodySummary,
+              ]}
+            />
+            {pricingNote ? (
+              <p role="status" className="type-body text-idpxyz-breadcrumb">
+                {pricingNote} · 提交协议不会自动创建价格表。
+              </p>
+            ) : null}
+            {versionNote}
+            <details>
+              <summary className="cursor-pointer type-body">技术详情 · 原始时间与校验信息</summary>
+              {summary ? <FactList facts={summary} /> : null}
+              <PreviewNote answer={preview} />
+            </details>
+          </section>
+        ) : null}
+        {unclaimed.length ? (
+          <ul role="alert" className="type-body text-idpxyz-danger">
+            {unclaimed.map((p, i) => (
+              <li key={i}>
+                {p.field} · <ProblemText problem={fieldProblemText(p.problem)} />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {preview && !previewed ? <PreviewNote answer={preview} /> : null}
+        {submission ? <DraftNote answer={submission} what="提交审批" labels={submitOutcomeLabels} /> : null}
+        <div className="sa-footer">
+          <fieldset disabled={busy !== null || !!awaitingFile} className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            {draftActions}
+          </fieldset>
+          {previewed ? (
+            <Button variant="outline" disabled={busy !== null} onClick={() => setFlow(emptyFlow())}>
+              返回编辑
+            </Button>
+          ) : null}
+          {recordAction ? (
+            <Button
+              className={primaryActionClass}
+              disabled={busy !== null || awaitingFile || conflict || (numbering.status !== 'ready' && !fixedVersion && !!payload.objectId)}
+              onClick={() => run(recordAction)}
+            >
+              {busy ? '处理中…' : recordAction === 'submit' ? '提交审批' : '预览协议'}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <Card className="m-4">
-      {!agreement?<CardHeader>
+      <CardHeader>
         <CardTitle>{title}</CardTitle>
-      </CardHeader>:null}
+      </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {/* 预览与录入送同一份载荷、服务端在同一处算内容摘要，所以批准与发布的必是预览过的那一份；表单不算摘要、
             不收批准人、不替服务端判格，录入者与批准者由操作者身份给出（ADR-0126）。这些是给开发者的，不上屏。 */}
-        {!agreement?<p className="type-body leading-4 text-idpxyz-textMuted">存为待批准后内容锁定，发布后这一版不能改，要改就发新版本。</p>:null}
+        <p className="type-body leading-4 text-idpxyz-textMuted">存为待批准后内容锁定，发布后这一版不能改，要改就发新版本。</p>
 
         {prefilledFrom ? (
           <div className="flex flex-col gap-1 rounded border border-idpxyz-border px-3 py-2 type-body leading-4 text-idpxyz-text">
             <p>
-              {agreement ? prefilledFrom : `已按「${prefilledFrom}」预填。版本号由系统排，生效区间要自己填；读面上看不到的格也是空的。发布前请逐格核对，改动的格才是这一版新的内容。`}
+              {`已按「${prefilledFrom}」预填。版本号由系统排，生效区间要自己填；读面上看不到的格也是空的。发布前请逐格核对，改动的格才是这一版新的内容。`}
             </p>
             {prefilledCaution ? <p className="font-medium text-idpxyz-danger">{prefilledCaution}</p> : null}
           </div>
         ) : null}
 
-        <Stepper step={step} agreement={agreement} />
+        <Stepper step={step} />
 
         {/* 发布落定之后不再摆「已有版本」的提示：它会把刚发出去的这一版读成「已经发布过，请换一个版本号」。 */}
         <VersionNumberingContext.Provider value={{ numbering, renumber, problems: problems.version ?? [] }}>
-          {children({ problems, locked:locked||(agreement&&busy!==null), versionNote: step === 'publish' ? null : versionNote })}
+          {children({ problems, locked, versionNote: step === 'publish' ? null : versionNote })}
         </VersionNumberingContext.Provider>
 
         {unclaimed.length > 0 ? (
@@ -293,26 +415,22 @@ export function PublicationDraftFlow({
 
         {summary ? <PublicationSummaryCard facts={summary} bodyFacts={bodySummary} /> : null}
 
-        <div className={agreement&&!locked?"sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-3 border-t border-idpxyz-border bg-idpxyz-bg py-3":"flex items-center gap-3 flex-wrap"}>
-          {!locked&&busy===null?draftActions:null}
+        <div className="flex items-center gap-3 flex-wrap">
+          {!locked && busy === null ? draftActions : null}
           {recordAction !== null ? (
             <Button
               variant="default"
               className={primaryActionClass}
               onClick={() => run(recordAction)}
               disabled={actionDisabled}
-              title={
-                recordAction === 'preview' && hasLocalProblems
-                  ? '有几格的格式不对，先改正再预览'
-                  : undefined
-              }
+              title={recordAction === 'preview' && hasLocalProblems ? '有几格的格式不对，先改正再预览' : undefined}
             >
-              {busy === recordAction ? `${flowActionLabels[recordAction]}中…` : agreement && recordAction==='submit'?'提交审批':flowActionLabels[recordAction]}
+              {busy === recordAction ? `${flowActionLabels[recordAction]}中…` : flowActionLabels[recordAction]}
             </Button>
           ) : null}
-          {started && (!agreement||!locked) ? (
+          {started ? (
             <Button variant="outline" disabled={busy !== null} onClick={() => setFlow(emptyFlow())}>
-              {agreement?'返回编辑':'重新开始'}
+              重新开始
             </Button>
           ) : null}
         </div>
@@ -321,32 +439,32 @@ export function PublicationDraftFlow({
           <p className="type-body leading-4 text-idpxyz-textMuted">表单已改动，上一次预览及其后各步作废；请重新预览。</p>
         ) : null}
         {preview && noteShown.preview ? <PreviewNote answer={preview} /> : null}
-        {submission && noteShown.submission ? <DraftNote answer={submission} what={agreement?'提交审批':'存为待批准'} labels={submitOutcomeLabels} /> : null}
-        {decision.visible && !agreement ? (
+        {submission && noteShown.submission ? <DraftNote answer={submission} what="存为待批准" labels={submitOutcomeLabels} /> : null}
+        {decision.visible ? (
           <section className="rounded border border-idpxyz-border p-3 flex flex-col gap-2">
             <h3 className="type-body font-medium text-idpxyz-text">批准与发布</h3>
             <p className="type-body leading-4 text-idpxyz-textMuted">{decision.status}</p>
             {approveSpent ? null : (
-            <div className="flex items-center gap-3 flex-wrap">
-              <Button
-                variant={decision.approve === 'ready' ? 'default' : 'outline'}
-                className={decision.approve === 'ready' ? primaryActionClass : undefined}
-                disabled={decision.approve !== 'ready' || busy !== null || digest === null}
-                onClick={() => run('approve')}
-              >
-                {busy === 'approve' ? '批准中…' : decision.approve === 'done' ? '已批准' : '批准'}
-              </Button>
-              <Button
-                variant={decision.publish === 'ready' ? 'default' : 'outline'}
-                className={decision.publish === 'ready' ? primaryActionClass : undefined}
-                disabled={decision.publish !== 'ready' || busy !== null || digest === null}
-                title={decision.publish === 'waiting' ? '先完成批准' : undefined}
-                // 发布不能撤回、改内容要换版本号：按下之前再拦一道，复述要发的是哪一版。
-                onClick={() => setConfirmingPublish(true)}
-              >
-                {busy === 'publish' ? '发布中…' : decision.publish === 'done' ? '已发布' : '发布'}
-              </Button>
-            </div>
+              <div className="flex items-center gap-3 flex-wrap">
+                <Button
+                  variant={decision.approve === 'ready' ? 'default' : 'outline'}
+                  className={decision.approve === 'ready' ? primaryActionClass : undefined}
+                  disabled={decision.approve !== 'ready' || busy !== null || digest === null}
+                  onClick={() => run('approve')}
+                >
+                  {busy === 'approve' ? '批准中…' : decision.approve === 'done' ? '已批准' : '批准'}
+                </Button>
+                <Button
+                  variant={decision.publish === 'ready' ? 'default' : 'outline'}
+                  className={decision.publish === 'ready' ? primaryActionClass : undefined}
+                  disabled={decision.publish !== 'ready' || busy !== null || digest === null}
+                  title={decision.publish === 'waiting' ? '先完成批准' : undefined}
+                  // 发布不能撤回、改内容要换版本号：按下之前再拦一道，复述要发的是哪一版。
+                  onClick={() => setConfirmingPublish(true)}
+                >
+                  {busy === 'publish' ? '发布中…' : decision.publish === 'done' ? '已发布' : '发布'}
+                </Button>
+              </div>
             )}
             {changed !== null ? (
               <>
@@ -379,9 +497,7 @@ export function PublicationDraftFlow({
         ) : null}
         {approval && noteShown.approval ? <DraftNote answer={approval} what="批准" labels={approveOutcomeLabels} /> : null}
         {publication ? <PublicationNote answer={publication} /> : null}
-        {agreement&&locked?<p className="type-body">协议已提交。审批通过后，登记人员可在审批与发布页发布该版本。</p>:null}
-        {agreement&&locked?<a className="type-body text-idpxyz-breadcrumb" href={decision.publish==='done'?'#/supplier-agreements?q='+encodeURIComponent(payload.objectId):pendingPublicationsHash(payload.objectId)}>{decision.publish==='done'?'查看已发布协议':'查看审批进度'}</a>:null}
-        {!agreement&&decision.publish === 'done' ? (
+        {decision.publish === 'done' ? (
           <p className="type-body leading-4 text-idpxyz-text">
             这一版已经发布完。点页头的「返回列表」去册里查看；要接着发另一版，点「重新开始」。
           </p>
@@ -413,10 +529,7 @@ export function PublicationDraftFlow({
   );
 }
 
-function mergeProblems(
-  server: Record<string, string[]>,
-  local: Record<string, string[]>,
-): Record<string, string[]> {
+function mergeProblems(server: Record<string, string[]>, local: Record<string, string[]>): Record<string, string[]> {
   const merged: Record<string, string[]> = {};
   for (const source of [server, local]) {
     for (const [field, lines] of Object.entries(source)) {
@@ -427,7 +540,7 @@ function mergeProblems(
   return merged;
 }
 
-function Stepper({ step,agreement }: { step: FlowStep;agreement:boolean }) {
+function Stepper({ step }: { step: FlowStep }) {
   const reachedIndex = flowSteps.indexOf(step);
   return (
     <ol className="flex flex-wrap items-center gap-2 type-body">
@@ -445,7 +558,7 @@ function Stepper({ step,agreement }: { step: FlowStep;agreement:boolean }) {
                     : 'border-idpxyz-border text-idpxyz-textMuted'
               }`}
             >
-              {index + 1}. {agreement && candidate==='submit'?'提交审批':flowStepLabels[candidate]}
+              {index + 1}. {flowStepLabels[candidate]}
             </span>
             {index < flowSteps.length - 1 ? <span className="text-idpxyz-textMuted">→</span> : null}
           </li>
@@ -456,13 +569,7 @@ function Stepper({ step,agreement }: { step: FlowStep;agreement:boolean }) {
 }
 
 /** 预览通过后摆在按钮上方的「将要发布」卡：版本信息，加这一册正文的要点（只是复述，格子仍以上面的表单为准）。 */
-function PublicationSummaryCard({
-  facts,
-  bodyFacts,
-}: {
-  facts: readonly PublicationFact[];
-  bodyFacts: readonly PublicationFact[];
-}) {
+function PublicationSummaryCard({ facts, bodyFacts }: { facts: readonly PublicationFact[]; bodyFacts: readonly PublicationFact[] }) {
   return (
     <section className="rounded border border-idpxyz-border p-3 flex flex-col gap-2">
       <h3 className="type-body font-medium text-idpxyz-text">将要发布</h3>

@@ -1,3 +1,5 @@
+import { renewalDates } from './agreement-options';
+import { localClock, startOfDay, periodText } from './agreement-period';
 import { useAnswer } from '../../query/answers';
 import { useRefdataNames } from '../use-refdata-names';
 import { partyAnswersDomain } from './party-writes';
@@ -5,7 +7,7 @@ import { readCommercialVersion, readVersionOf } from './commercial-version-api';
 import { readPublicationDraft } from './publication-draft-api';
 import { SupplierAgreementPublicationForm } from './SupplierAgreementPublicationForm';
 import { supplierAgreementDraftFromRecord, supplierAgreementScopeCaution } from './supplier-agreement-form';
-import { draftRecord, revisedDraft, agreementEnd } from './agreement-management';
+import { draftRecord, revisedDraft, agreementEnd, agreementStart } from './agreement-management';
 import { currentDisplayTimeZone, wallTimeOf } from '../moment';
 import { useCommercialNameDirectory } from './RefLink';
 import type { SupplierAgreementRecord } from './api';
@@ -16,10 +18,12 @@ export function AgreementEditor({
   id,
   version,
   onPublished,
+  completionLabel,
 }: {
   mode: AgreementMode;
   id: string;
   version: string;
+  completionLabel?: string;
   onPublished: () => void;
 }) {
   const names = useCommercialNameDirectory();
@@ -43,19 +47,26 @@ export function AgreementEditor({
       </p>
     );
   const copy = mode === 'copy';
-  const title = copy ? '复制自' : mode === 'revise' ? '修改' : '续签自';
+  const title = copy ? '复制自' : mode === 'revise' ? '修改' : mode === 'amend' ? '变更自' : '续签自';
   const dto = mode === 'revise' ? revisedDraft(source) : supplierAgreementDraftFromRecord(source);
   if (copy) {
     dto.objectId = '';
     if (dto.profile) dto.profile = { ...dto.profile, contractNumber: '', name: dto.profile.name.slice(0, 116) + '（副本）' };
   }
   const end = agreementEnd(source);
-  if (mode === 'renew' && end && Date.parse(end) > Date.now()) dto.effectiveStartsAt = wallTimeOf(new Date(end), currentDisplayTimeZone());
+
+  if (mode === 'renew') Object.assign(dto, renewalDates(source, new Date()));
+  if (mode === 'amend' || copy) {
+    const today = wallTimeOf(new Date(), currentDisplayTimeZone());
+    dto.effectiveStartsAt = copy ? startOfDay(today.slice(0, 10)) : today;
+    dto.effectiveEndsAt = !copy && end && Date.parse(end) > Date.now() ? localClock(end) : '';
+  }
   return (
     <SupplierAgreementPublicationForm
       mode={mode}
       source={source}
       onPublished={onPublished}
+      completionLabel={completionLabel}
       start={{
         draft: dto,
         from:
@@ -64,7 +75,7 @@ export function AgreementEditor({
           id +
           ' · ' +
           version +
-          (copy ? '，请核对双方、合同号和有效期。' : mode === 'renew' ? '，请核对生效时间和原协议截止时间。' : '。'),
+          (copy ? '，请核对双方、合同号和有效期。' : mode === 'revise' ? '' : ' · 原有效期 ' + periodText(agreementStart(source), end)),
         caution: editing?.returnReason || supplierAgreementScopeCaution(source, (s) => names.scopes.get(s) ?? s),
       }}
     />

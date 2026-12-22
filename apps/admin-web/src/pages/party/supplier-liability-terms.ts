@@ -12,19 +12,19 @@ import type { SupplierClaimLimitPayload, SupplierLiabilityPayload } from './publ
 import { noReferenceTitles, type ReferenceTitles } from './reference-titles';
 
 export const supplierClaimStartLabels: Record<string, string> = {
-  SERVICE: '它承运或办理的那天',
-  DELIVERY: '签收那天',
+  SERVICE: '承运或办理日',
+  DELIVERY: '签收日',
 };
 
 export const supplierClaimReceiptLabels: Record<string, string> = {
-  SENT: '发出就算',
-  DELIVERED: '送达才算',
-  ACKNOWLEDGED: '对方确认收到才算',
+  SENT: '以发出日为准',
+  DELIVERED: '以送达日为准',
+  ACKNOWLEDGED: '以对方确认收件日为准',
 };
 
 export const deliveryStart = 'DELIVERY';
 
-/** 一行期限的内容，不带索赔类型：「签收那天后 30 天内提出索赔，其中 7 天内先通知；送达才算，按中国标准时间」。 */
+/** 一行期限的内容，不带索赔类型：「签收日后 30 天内提出索赔，其中 7 天内先通知；以送达日为准，按中国标准时间」。 */
 export function supplierClaimLimitTermsText(row: Omit<SupplierClaimLimitPayload, 'claimKind'>): string {
   const zone = naturalDaysZoneOf(row.calendar);
   const notice = row.noticeDays ? `，其中 ${row.noticeDays} 天内先通知` : '';

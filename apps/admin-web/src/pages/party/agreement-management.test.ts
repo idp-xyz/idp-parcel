@@ -4,6 +4,8 @@ import type { PriceCardRecord } from '../pricing/api';
 import type { SupplierAgreementRecord } from './api';
 import {
   agreementChoices,
+  agreementDue,
+  agreementMatches,
   agreementFacts,
   agreementPricing,
   agreementState,
@@ -79,7 +81,7 @@ test('生效、供应资格、实际计价条件分开判断，未约定与不�
   assert.equal(agreementPricing({ ...record, chargeConditions: [{ reason: 'BOOKING', charged: false }] }, [card], now, true), '已选项目不计费');
 });
 test('提醒使用协议截止和旧版截止的较早时间，提前终止优先', () => {
-  assert.equal(agreementState({ ...record, selectionEndsAt: '2026-03-03T00:00:00Z' }, now), '即将到期');
+  assert.ok(agreementDue({ ...record, selectionEndsAt: '2026-03-03T00:00:00Z' }, now));
   assert.equal(agreementState(record, Date.parse(end)), '已到期');
   assert.equal(agreementState({ ...record, events: [{ action: 'TERMINATED', actor: 'SYN', at: start }] }, now), '已终止');
   assert.equal(agreementState({ ...record, profile: { ...newProfile(), reminderDays: 0 } }, Date.parse(end) - 1), '已生效');
@@ -139,4 +141,23 @@ test('两条前后相接的已批准供应关系分别覆盖起点和当前', ()
     ],
   } as AgreementDirectory;
   assert.equal(agreementChoices(data, Date.parse(start), now, 'L').suppliers.length, 1);
+});
+
+test('即将到期不从生效协议里扣除', () => {
+  const expiring = { ...record, selectionEndsAt: '2026-03-03T00:00:00Z' };
+  assert.equal(agreementState(expiring, now), '已生效');
+  for (const filter of ['已生效', '即将到期']) assert.ok(agreementMatches(agreementState(expiring, now), agreementDue(expiring, now), filter));
+});
+test('原条款换序并省略零运费返还时，续签没有变化', () => {
+  const t = {
+    claimLimits: [{ startsFrom: 'SERVICE', noticeDays: 2, claimDays: 15, calendar: 'NATURAL-DAYS:Asia/Shanghai', countsWhen: 'SENT' }],
+    compensations: [{ basis: 'PROVEN_VALUE', ratioBasisPoints: 10000, currency: 'CNY', parcelCapMinor: 30000, freightRefundBasisPoints: 0 }],
+  };
+  const base = { ...record, liability: t };
+  const changed = supplierAgreementPayloadOf(
+    supplierAgreementDraftFromRecord(base, () => 2),
+    'UTC',
+    () => 2,
+  ).supplierAgreement!;
+  assert.equal(agreementFacts(base).责任与索赔条款, agreementFacts({ ...base, liability: changed.liability }).责任与索赔条款);
 });

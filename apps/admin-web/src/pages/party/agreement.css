@@ -1,0 +1,307 @@
+.sa-page,
+.sa-detail {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  color: var(--idpxyz-text);
+}
+.sa-page [data-pane='list'] table tbody td {
+  padding-block: 6px;
+}
+.sa-page [data-pane='list'] table tbody td > div,
+.sa-ident {
+  min-width: 0;
+}
+.sa-page [data-pane='list'] table th {
+  white-space: nowrap;
+}
+.sa-ident button,
+.sa-ident span,
+.sa-short {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  text-align: left;
+}
+.sa-ident button {
+  font-weight: 550;
+  font-size: 13px;
+  line-height: 20px;
+}
+.sa-ident button:hover {
+  color: var(--idpxyz-accent);
+  text-decoration: underline;
+}
+.sa-ident span:last-child {
+  font-variant-numeric: tabular-nums;
+  color: var(--idpxyz-textMuted);
+  font-size: 11px;
+  line-height: 16px;
+}
+.sa-end {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.sa-alert {
+  border-radius: 4px;
+  padding: 1px 5px;
+  display: inline-flex;
+  align-items: center;
+  background: color-mix(in srgb, #d48711 15%, transparent);
+  color: light-dark(#934804, #ffbf69);
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.sa-detail {
+  font-size: 13px;
+  line-height: 1.55;
+  background: var(--idpxyz-bg);
+  container-type: inline-size;
+}
+.sa-detail > header {
+  padding: 10px 16px;
+  position: relative;
+  z-index: 4;
+  border-bottom: 1px solid var(--idpxyz-border);
+}
+.sa-detail.sa-standalone > header {
+  padding-block: 15px;
+}
+.sa-detail.sa-standalone > header,
+.sa-standalone [role='tablist'],
+.sa-detail .sa-section {
+  margin-inline: auto;
+  max-width: 980px;
+  width: 100%;
+}
+.sa-detail .sa-section {
+  padding: 17px;
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+.sa-terms {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 12px 10px;
+  font-size: 13px;
+}
+.sa-terms dt {
+  color: var(--idpxyz-textMuted);
+}
+.sa-terms dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sa-group {
+  margin: 16px 0;
+  border-top: 1px solid var(--idpxyz-border);
+  padding-top: 14px;
+}
+.sa-jump {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--idpxyz-text);
+  font-weight: 550;
+}
+.sa-jump span {
+  color: var(--idpxyz-breadcrumb);
+  font-weight: 400;
+}
+.sa-group h3,
+.sa-section > h3 {
+  font-size: 14px;
+  font-weight: 550;
+  margin-bottom: 8px;
+}
+.sa-actions {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  min-width: 180px;
+  max-width: 260px;
+  background: var(--idpxyz-bg);
+  border: 1px solid var(--idpxyz-border);
+  box-shadow: 0 6px 22px #12244c20;
+  border-radius: 7px;
+  padding: 4px;
+  z-index: 10;
+}
+.sa-actions button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 7px 12px;
+  border-radius: 4px;
+}
+.sa-actions button:hover {
+  background: var(--idpxyz-hover);
+}
+.sa-diff table :is(th, td) {
+  padding: 8px;
+  border-bottom: 1px solid var(--idpxyz-border);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.sa-diff table th {
+  background: var(--idpxyz-editor);
+  font-weight: 500;
+}
+.sa-diff table td:last-child {
+  background: color-mix(in srgb, var(--idpxyz-accent) 5%, transparent);
+}
+@container (min-width:750px) {
+  .sa-detail .sa-terms {
+    grid-template-columns: 96px minmax(0, 1fr) 96px minmax(0, 1fr);
+    column-gap: 18px;
+  }
+}
+.sa-work,
+.sa-receipt {
+  width: 100%;
+  max-width: 1120px;
+  margin-inline: auto;
+  padding: 16px 22px 0;
+  color: var(--idpxyz-text);
+}
+.sa-work {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+}
+.sa-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 227px;
+  align-items: start;
+  gap: 16px;
+}
+.sa-fields,
+.sa-review,
+.sa-receipt {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sa-fields > *,
+.sa-review,
+.sa-receipt,
+.sa-form aside {
+  background: var(--idpxyz-bg);
+  border: 1px solid var(--idpxyz-border);
+  padding: 16px 18px;
+  border-radius: 7px;
+}
+.sa-receipt {
+  max-width: 600px;
+  margin-block: 32px;
+  padding: 24px;
+}
+.sa-form aside {
+  position: sticky;
+  top: 10px;
+}
+.sa-fields > * {
+  min-width: 0;
+}
+.sa-fields > div:first-child:not([data-field-path]) {
+  padding: 10px 16px;
+}
+.sa-fields h3,
+.sa-review h3 {
+  font-weight: 600;
+  color: var(--idpxyz-textBright);
+}
+.sa-optional > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 550;
+}
+.sa-optional > summary span {
+  float: right;
+  color: var(--idpxyz-textMuted);
+  font-weight: 400;
+  font-size: 12px;
+}
+.sa-optional[open] > summary,
+.sa-optional > div {
+  margin-bottom: 12px;
+}
+.sa-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  background: var(--idpxyz-editor);
+  border-top: 1px solid var(--idpxyz-border);
+  padding: 10px 0;
+  position: sticky;
+  bottom: 0;
+  margin-top: 14px;
+  z-index: 5;
+}
+.sa-review dl {
+  row-gap: 10px;
+}
+.sa-review dl dd {
+  font-family: inherit;
+  overflow-wrap: anywhere;
+}
+@container (max-width:850px) {
+  .sa-form {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .sa-form aside {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sa-form aside h3 {
+    grid-column: 1/-1;
+  }
+  .sa-footer fieldset {
+    min-width: 100%;
+  }
+}
+.sa-command {
+  white-space: nowrap;
+  min-width: 42px;
+  padding-inline: 6px;
+}
+.sa-page .sa-ident span:first-child {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--idpxyz-text);
+}
+.sa-page [data-pane='list'] tbody td:has(.sa-command) {
+  padding-inline: 6px;
+  min-width: 62px;
+  text-align: center;
+}
+.sa-page {
+  container-type: inline-size;
+}
+@container (max-width:745px) {
+  .sa-page [data-pane='list']:has(~ [data-pane='detail']),
+  .sa-page .resize-handle-h {
+    display: none;
+  }
+  .sa-page [data-pane='detail'] {
+    min-width: 0 !important;
+    width: 100%;
+  }
+}

@@ -7,12 +7,14 @@ import { selectClass } from './PublicationFormFields';
 
 export function AgreementDocuments({
   documents,
+  archived,
   locked,
   onChange,
   reading,
   onReading,
 }: {
   documents: AgreementDocument[];
+  archived: AgreementDocument[];
   reading: boolean;
   onReading: (v: boolean) => void;
   locked: boolean;
@@ -32,7 +34,12 @@ export function AgreementDocuments({
     setError('');
     try {
       const sha256 = await fileDigest(file);
-      if (active.current) onChange([...documents, { kind: 'CONTRACT', fileName: file.name, sha256, libraryIndex: '' }]);
+      if (!active.current) return;
+      if (documents.some((d) => d.sha256 === sha256)) {
+        setError('同一文件已添加，请核对附件列表。');
+        return;
+      }
+      onChange([...documents, { kind: 'CONTRACT', fileName: file.name, sha256, libraryIndex: '' }]);
     } catch {
       setError('无法读取文件，请重新选择。');
     } finally {
@@ -73,7 +80,17 @@ export function AgreementDocuments({
             </Button>
           </div>
           <p className="mt-2 break-all type-body">{d.fileName}</p>
-          <p className="type-caption break-all text-idpxyz-textMuted">SHA-256 · {d.sha256}</p>
+          <details className="type-caption break-all text-idpxyz-textMuted">
+            <summary className="cursor-pointer">文件校验值</summary>SHA-256 · {d.sha256}
+          </details>
+          {!d.libraryIndex ? (
+            <ArchiveReference
+              digest={d.sha256}
+              archived={archived}
+              disabled={locked || reading}
+              onChange={(libraryIndex) => update(i, { libraryIndex })}
+            />
+          ) : null}
         </div>
       ))}
       {!locked ? (
@@ -97,5 +114,44 @@ export function AgreementDocuments({
         </p>
       ) : null}
     </section>
+  );
+}
+
+export function ArchiveReference({
+  digest,
+  archived,
+  disabled,
+  onChange,
+}: {
+  digest: string;
+  archived: AgreementDocument[];
+  disabled: boolean;
+  onChange: (index: string) => void;
+}) {
+  if (!/^[0-9a-f]{64}$/i.test(digest)) return null;
+  const matches = [
+    ...new Set(
+      archived
+        .filter((d) => d.sha256 === digest)
+        .map((d) => d.libraryIndex)
+        .filter(Boolean),
+    ),
+  ];
+  const options = matches.length ? matches : ['SHA256/' + digest];
+  return (
+    <div className="flex flex-col gap-1 type-body text-idpxyz-textMuted">
+      <p>{matches.length ? '已找到相同文件，请确认归档位置。' : '仅当档案库已按下列索引归档时选用，否则请填写实际索引。'}</p>
+      {options.map((index) => (
+        <button
+          type="button"
+          key={index}
+          className="text-left break-all text-idpxyz-breadcrumb"
+          disabled={disabled}
+          onClick={() => onChange(index)}
+        >
+          确认使用 · {index}
+        </button>
+      ))}
+    </div>
   );
 }

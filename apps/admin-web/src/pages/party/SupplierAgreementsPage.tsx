@@ -1,26 +1,32 @@
+import { chargeSummary, planBrief, planRefs } from './agreement-terms';
+import './agreement.css';
+import { AgreementDetails } from './AgreementDetails';
+import { AgreementBatch, compactColumns, type BatchItem } from './AgreementList';
+import { agreementStartHash } from './AgreementReview';
+import { StateSlot } from '../../templates/state-slot';
+import { agreementDue, agreementMatches } from './agreement-management';
+import { startLabel, endLabel, lastDay, localClock } from './agreement-period';
+import { shortName } from './agreement-options';
 import { agreementStart } from './agreement-management';
 import { pendingPublicationsHash } from './publication-draft-flow';
 import { useAgreementData } from './use-agreement-data';
 import { AgreementEditor } from './AgreementEditor';
-import { AgreementOperations } from './AgreementOperations';
 import { PendingDraftPanel } from './PendingDraftPanel';
 import { listOpenPublicationDrafts } from './publication-draft-api';
 import { readWholeRegister, everySupplierAgreement } from './whole-register';
 import { agreementChoices, agreementEnd, agreementPricing, agreementState, termination, serviceNames } from './agreement-management';
 import { partyServiceCategoryLabels } from './presentation';
-import { currentDisplayTimeZone, wallTimeOf, formatInstant } from '../moment';
 import { toggleWorkbenchSort, type WorkbenchSort } from '../../templates';
 import { hashQueryValue } from '../../templates/address-query';
 import { useTabViewState } from '../../templates/workspace-view-state';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { useAnswer } from '../../query/answers';
 import { partyAnswersDomain } from './party-writes';
 import { commercialVersionReadbackEndpointNote, readCommercialVersion, readVersionOf } from './commercial-version-api';
-import { VersionObjectPage } from './VersionObjectPage';
 import { versionObjectHash, versionObjectOf, type VersionObjectAddress } from './version-object-address';
 import { ADDRESS_KEYWORD_PARAM, hashWithQueryValue } from '../../templates/address-query';
 import { Button, ConfirmDialog } from '@idpxyz/ui-primitives';
-import { WorkbenchPageTemplate, type WorkbenchColumn } from '../../templates';
+import { WorkbenchPageTemplate } from '../../templates';
 import { moduleInfoById } from '../../navigation';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 import { primaryActionClass } from '../../components/primary-action';
@@ -30,21 +36,12 @@ import { useOwnAddressChange } from '../../templates/use-own-address-change';
 import { usePushedAddress } from '../../templates/use-pushed-address';
 import { type SupplierAgreementRecord } from './api';
 import { hasUnsavedDraft, publicationGroup } from './unsaved-guard';
-import { versionStanding } from './version-period';
-import { useCommercialNameDirectory, withRefLinks } from './RefLink';
-import { withStatusBadge } from './detail-primitives';
-import {
-  supplierAgreementColumns,
-  supplierAgreementRowsOf,
-  supplierAgreementTechnicalRows,
-  type SupplierAgreementRow,
-} from './supplier-agreement-rows';
+import { useCommercialNameDirectory } from './RefLink';
+import { supplierAgreementRowsOf, type SupplierAgreementRow } from './supplier-agreement-rows';
 import { SupplierAgreementPublicationForm } from './SupplierAgreementPublicationForm';
 import { agreementKnownVersions } from './known-versions';
 import { closableKeys, closureKeyOf, closureTargetOf, type ClosureTarget } from './version-closure';
 import { VersionClosureDialog } from './VersionClosureDialog';
-import { VersionDetailPanel } from './VersionDetailPanel';
-import { SigningEvidenceSection } from './SigningEvidenceSection';
 import { RegisterView } from './RegisterView';
 import {
   supplierAgreementsSupplierOf,
@@ -52,91 +49,12 @@ import {
   supplierAgreementsViewOf,
   type SupplierAgreementsView,
 } from './supplier-agreements-address';
-import { versionHistoryOf } from './version-history';
 import { useMayWriteRegistry, useRegistryWriteGrant } from '../use-operator-grants';
-import { closedPriceCardVersions, purchasePlanParts } from './purchase-plan-pin';
-import { chargeConditionsText, missesEveryCost } from './charge-conditions';
+import { closedPriceCardVersions } from './purchase-plan-pin';
 import type { NameDirectory } from './ref-links';
-import type { ListColumn } from '../../templates';
-import { supplierLiabilityLines } from './supplier-liability-terms';
 
 // 主责上下文与场景出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
 const info = moduleInfoById['supplier-agreements'];
-
-// 列与行转写在 supplier-agreement-rows.ts（票 admin-write-faces/19）：版本壳之外，0021 正文逐键上列，正文在不在由
-// 服务端的 contentRegistered 说，不拿正文键的有无去推。壳在正文缺是合法状态——壳可先入册，正文随「签订协议」登记视图登记——
-// 目录里两态各有各的样子（「未登记」/「已登记」），布尔为真而键缺则如实点名为响应不合契约。
-// 骨架期这里列过的结算条件仍不上：0021 正文里没有它（结算方式归「商业规则与策略」页的结算政策册），读口没有透，
-// 不是转写漏了；采购价格条件在正文里是采购定价方案的引用串，按引用上列、不读方案内容。
-
-// 右栏打开时收起的次要列：窄栏里仍读得清协议、供应商、我方与状态。
-const hiddenWhenDetailOpen = new Set(['signingEvidence', 'purchasePlan', 'chargeConditions', 'agreementEffective']);
-
-// 只在详情里摆的列：一行一句的条款放进目录表会把行撑高，目录要的是扫得快。
-const detailOnly = new Set(['liability']);
-
-function agreementColumns(directory: NameDirectory, closedCards: ReadonlySet<string>): ListColumn<SupplierAgreementRow>[] {
-  const cells: Record<string, (row: SupplierAgreementRow) => ReactNode> = {
-    identity: (row) => (
-      <div className="min-w-40">
-        <p className="font-medium text-idpxyz-text">{row.source.profile?.name || row.source.objectId}</p>
-        <p className="mt-0.5 type-body leading-4 text-idpxyz-textMuted">
-          {row.source.profile?.name ? row.source.objectId + ' · ' : ''}
-          {row.source.version}
-        </p>
-        {row.values.contentRegistered === '已登记' ? null : (
-          <p className="mt-0.5 type-body leading-4 text-idpxyz-danger">
-            {row.source.contentRegistered ? row.values.contentRegistered : '还没有登记协议内容'}
-          </p>
-        )}
-      </div>
-    ),
-    purchasePlan: (row) =>
-      row.source.purchasePlan ? (
-        <ul className="min-w-44 space-y-1">
-          {[row.source.purchasePlan, ...(row.source.additionalPurchasePlans ?? [])].map((reference) => {
-            const plan = purchasePlanParts(reference, closedCards);
-            return (
-              <li key={reference} className="leading-4">
-                <p className="font-mono text-idpxyz-text">{plan.planId}</p>
-                <p className={`font-sans type-caption ${plan.closed && inUse(row) ? 'text-idpxyz-danger' : 'text-idpxyz-textMuted'}`}>
-                  {plan.pin}
-                </p>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <span>{row.values.purchasePlan ?? '—'}</span>
-      ),
-    chargeConditions: (row) =>
-      row.source.contentRegistered ? (
-        <span className={missesEveryCost(row.source.chargeConditions) ? 'text-idpxyz-textMuted' : undefined}>
-          {chargeConditionsText(row.source.chargeConditions)}
-        </span>
-      ) : (
-        <span>—</span>
-      ),
-    liability: (row) => {
-      const lines = supplierLiabilityLines(row.source.liability, directory.references);
-      if (!row.source.contentRegistered) return <span>—</span>;
-      if (lines.length === 0) return <span className="text-idpxyz-textMuted">没有约定</span>;
-      return (
-        <ul className="space-y-1">
-          {lines.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      );
-    },
-  };
-  return withRefLinks(withStatusBadge(supplierAgreementColumns), directory).map((column) => ({
-    ...column,
-    render: cells[column.id] ?? column.render,
-  }));
-}
-
-const inUse = (row: SupplierAgreementRow) => versionStanding(row.source) === 'EFFECTIVE';
 
 // 编辑稿与已发布版本在两本册，按编号和版本合并后统一排序、筛选和分页。
 function managedTerms(r: SupplierAgreementRecord, directory: NameDirectory, now: number) {
@@ -144,10 +62,11 @@ function managedTerms(r: SupplierAgreementRecord, directory: NameDirectory, now:
   const scope = r.agreementScope ?? r.scope;
   return {
     service: serviceNames(r.profile?.services) || '未指定',
-    starts: formatInstant(agreementStart(r)),
+    starts: startLabel(agreementStart(r)),
     external: r.profile?.contractNumber || '—',
     purchaseScope: directory.scopes.get(scope) ?? scope,
-    ends: end ? formatInstant(end) : '长期有效',
+    ends: endLabel(end),
+    endSort: end ? String(Date.parse(end)) : '9999999999999999',
     status: agreementState(r, now),
   };
 }
@@ -159,7 +78,7 @@ const pendingAgreements = () =>
 const initialFilters = { company: '', supplier: '', service: '', state: '', pricing: '', from: '', to: '', evidence: '' };
 const pageSizeOptions = [20, 50, 100];
 
-function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => void }) {
+function SupplierAgreementWorkbench({ onOpenPublish, start }: { onOpenPublish: () => void; start: (items: BatchItem[]) => void }) {
   const mayWrite = useMayWriteRegistry();
   const [search, setSearch] = useAddressKeyword();
   const [filters, setFilters] = useTabViewState('supplier-agreements.filter', initialFilters);
@@ -209,22 +128,17 @@ function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => vo
     })),
   ];
   const closed = closedPriceCardVersions(cards ?? [], new Date(now));
-  const companySet = new Map(data?.entities.map((e) => [e.legalEntityId, e.partyName ?? e.legalEntityId]));
+  const fullNames = new Map(data?.entities.map((e) => [e.legalEntityId, e.partyName ?? e.legalEntityId]));
   const partySet = new Map(data?.parties.map((p) => [p.partyId, p]));
-  const suppliers = new Map(records.filter((r) => r.supplier).map((r) => [r.supplier!, partySet.get(r.supplier!)?.partyName ?? r.supplier!]));
+  const companySet = new Map(
+    data?.entities.map((e) => [e.legalEntityId, shortName(partySet.get(e.partyId)) ?? e.partyName ?? e.legalEntityId] as const),
+  );
+  const suppliers = new Map(records.filter((r) => r.supplier).map((r) => [r.supplier!, shortName(partySet.get(r.supplier!)) ?? r.supplier!]));
   const qualifications = new Map<string, Set<string>>();
   const pool = supplierAgreementRowsOf({ agreements: records }, closed).map((row): SupplierAgreementRow => {
     const r = row.source,
       d = pendingByKey.get(row.key);
-    const state = d
-      ? d.returnReason
-        ? '已退回'
-        : d.status === 'APPROVED'
-          ? Date.parse(d.effectiveStartsAt) > now
-            ? '待生效'
-            : '待发布'
-          : '待审批'
-      : agreementState(r, now);
+    const state = d ? (d.returnReason ? '已退回' : d.status === 'APPROVED' ? '待发布' : '待审批') : agreementState(r, now);
     if (data && r.legalEntity && !qualifications.has(r.legalEntity))
       qualifications.set(r.legalEntity, new Set(agreementChoices(data, now, now, r.legalEntity).suppliers.map((p) => p.partyId)));
     const pricing = d ? '尚未发布' : agreementPricing(r, cards, now, qualifications.get(r.legalEntity ?? '')?.has(r.supplier ?? ''));
@@ -232,7 +146,7 @@ function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => vo
     const name = r.profile?.name ?? '';
 
     const supplierName = partySet.get(r.supplier ?? '')?.partyName ?? directory.parties.get(r.supplier ?? '') ?? r.supplier ?? '';
-    const companyName = companySet.get(r.legalEntity ?? '') ?? r.legalEntity ?? '';
+    const companyName = fullNames.get(r.legalEntity ?? '') ?? r.legalEntity ?? '';
     const values = {
       ...row.values,
       identity: [name, r.objectId, r.version].filter(Boolean).join(' · '),
@@ -240,10 +154,14 @@ function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => vo
       ...managedTerms(r, directory, now),
       pricing,
       status: state,
+      priceMode: planBrief(planRefs(r)),
+      alert: !d && agreementDue(r, now) ? '即将到期' : '',
+      vendor: suppliers.get(r.supplier ?? '') ?? supplierName,
+      buyer: companySet.get(r.legalEntity ?? '') ?? companyName,
       supplierName,
       companyName,
       signingEvidence: d ? '—' : row.values.signingEvidence,
-      chargeConditions: d ? '审批稿中查看' : row.values.chargeConditions,
+      chargeConditions: d ? '查看审批稿' : chargeSummary(r),
 
       updated: d?.submittedAt ?? r.publishedAt,
     };
@@ -254,7 +172,7 @@ function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => vo
     .filter(({ source: r, values: v }) => {
       const profile = partySet.get(r.supplier ?? '')?.directory;
       const end = termination(r)?.at ?? agreementEnd(r);
-      const day = end ? wallTimeOf(new Date(end), currentDisplayTimeZone()).slice(0, 10) : '';
+      const day = end ? lastDay(localClock(end)) : '';
       return (
         (!phrase ||
           [
@@ -271,30 +189,26 @@ function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => vo
         (!filters.company || r.legalEntity === filters.company) &&
         (!filters.supplier || r.supplier === filters.supplier) &&
         (!filters.service || r.profile?.services.includes(filters.service)) &&
-        (!filters.state || v.status === filters.state) &&
+        agreementMatches(v.status, !!v.alert, filters.state) &&
         (!filters.pricing || v.pricing === filters.pricing) &&
         (!filters.evidence || v.signingEvidence === filters.evidence) &&
         (!filters.from || day >= filters.from) &&
         (!filters.to || (!!day && day <= filters.to))
       );
     })
-    .sort((a, b) => order.dir * (a.values[order.key] ?? '').localeCompare(b.values[order.key] ?? '', 'zh-CN', { numeric: true }));
+    .sort(
+      (a, b) =>
+        (order.key === 'updated' ? Number(!!b.values.alert) - Number(!!a.values.alert) : 0) ||
+        order.dir * (a.values[order.key] ?? '').localeCompare(b.values[order.key] ?? '', 'zh-CN', { numeric: true }),
+    );
   const current = Math.min(page, Math.max(1, Math.ceil(visible.length / size)));
   const rows = visible.slice((current - 1) * size, current * size);
   const closable = closableKeys(agreementKnownVersions({ agreements }));
-  const detailColumns = agreementColumns(directory, closed);
-  const columns: WorkbenchColumn<SupplierAgreementRow>[] = detailColumns
-    .filter((c) => !detailOnly.has(c.id))
-    .map((c) => ({
-      key: c.id,
-      header: c.header,
-      render: c.render,
-      width: c.id === 'pricing' ? '116px' : c.id === 'ends' ? '140px' : undefined,
-      hideWhenDetailOpen: hiddenWhenDetailOpen.has(c.id),
-      sortKey: ({ supplier: 'supplierName', legalEntity: 'companyName' } as Record<string, string>)[c.id] ?? c.id,
-      defaultHidden: ['chargeConditions', 'external', 'purchaseScope', 'starts', 'signingEvidence'].includes(c.id),
-      csvText: (row) => row.values[c.id === 'supplier' ? 'supplierName' : c.id === 'legalEntity' ? 'companyName' : c.id] ?? '',
-    }));
+  const pendingIds = new Set(drafts.map((d) => d.objectId));
+  const columns = compactColumns(now, mayWrite, agreements, pendingIds, setSelectedKey);
+  const chosen = pool
+    .filter((r) => selected.has(r.key))
+    .sort((a, b) => Number(!!b.values.alert) - Number(!!a.values.alert) || a.values.endSort.localeCompare(b.values.endSort));
   const change = (key: keyof typeof initialFilters, value: string) => {
     setPage(1);
     setFilters({ ...filters, [key]: value });
@@ -322,9 +236,9 @@ function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => vo
   };
   const narrowed = !!phrase || Object.values(filters).some(Boolean);
   const [more, setMore] = useTabViewState('supplier.more.2', false);
-  const count = (name: string) => pool.filter((r) => r.values.status === name).length;
+  const count = (name: string) => pool.filter((r) => agreementMatches(r.values.status, !!r.values.alert, name)).length;
   return (
-    <>
+    <div className="sa-page">
       <WorkbenchPageTemplate<SupplierAgreementRow>
         title={info.title}
         viewStateKey="supplier-agreements"
@@ -358,6 +272,19 @@ function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => vo
                 ]),
               ),
             )}
+            {['已生效', '即将到期', '已退回'].map((s) =>
+              count(s) ? (
+                <Button
+                  key={s}
+                  size="sm"
+                  variant={filters.state === s ? 'default' : 'outline'}
+                  aria-pressed={filters.state === s}
+                  onClick={() => change('state', filters.state === s ? '' : s)}
+                >
+                  {s} · {count(s)}
+                </Button>
+              ) : null,
+            )}
             {filter('company', '签约主体', companySet)}
             {filter('supplier', '供应商', suppliers)}
             <Button size="sm" variant="ghost" onClick={() => setMore(!more)}>
@@ -371,11 +298,7 @@ function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => vo
           </>
         }
         beforeToolbar={
-          conflicts.length > 0 ||
-          more ||
-          count('即将到期') > 0 ||
-          count('已退回') > 0 ||
-          (pending.answer && pending.answer.kind !== 'outcome') ? (
+          conflicts.length > 0 || more || (pending.answer && pending.answer.kind !== 'outcome') ? (
             <div className="flex flex-wrap items-center gap-2 border-b border-idpxyz-border px-6 py-2 type-body">
               {conflicts.map((d) => (
                 <a key={d.objectId + '@' + d.version} className="text-idpxyz-danger" href={pendingPublicationsHash(d.objectId)}>
@@ -385,23 +308,16 @@ function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => vo
               {pending.answer && pending.answer.kind !== 'outcome' ? (
                 <span className="text-idpxyz-danger">未能读取审批进度，请刷新。</span>
               ) : null}
-              {['即将到期', '已退回'].map((s) =>
-                count(s) ? (
-                  <Button key={s} size="sm" variant="outline" onClick={() => change('state', s)}>
-                    {s} · {count(s)}
-                  </Button>
-                ) : null,
-              )}
               {more ? (
                 <>
                   {filter('service', '采购服务', new Map(Object.entries(partyServiceCategoryLabels)))}
                   {filter('pricing', '计价状态', distinct('pricing'))}
                   {filter('evidence', '签署凭证', distinct('signingEvidence'))}
-                  <span>截止日期</span>
+                  <span>有效至（含）</span>
                   <input
                     className="rounded border border-idpxyz-border bg-idpxyz-inputBg p-1"
                     type="date"
-                    aria-label="截止日期从"
+                    aria-label="有效至从"
                     value={filters.from}
                     onChange={(e) => change('from', e.target.value)}
                   />
@@ -409,7 +325,7 @@ function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => vo
                   <input
                     className="rounded border border-idpxyz-border bg-idpxyz-inputBg p-1"
                     type="date"
-                    aria-label="截止日期至"
+                    aria-label="有效至至"
                     value={filters.to}
                     onChange={(e) => change('to', e.target.value)}
                   />
@@ -445,9 +361,10 @@ function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => vo
           setOrder(toggleWorkbenchSort(order, key));
           setPage(1);
         }}
-        rowAttention={(r) => ['已退回', '即将到期'].includes(r.values.status)}
+        rowAttention={(r) => r.values.status === '已退回' || !!r.values.alert}
         selection={{ selected, onChange: choose }}
-        csvSelection={{ rows: pool.filter((r) => selected.has(r.key)), fileName: '供应商协议.csv' }}
+        bulkActions={<AgreementBatch {...{ chosen, records: agreements, mayWrite, pendingIds, now, start }} />}
+        csvSelection={{ rows: chosen, fileName: '供应商协议.csv' }}
         rowKey={(r) => r.key}
         selectedKey={visible.some((r) => r.key === selectedKey) ? selectedKey : null}
         onSelect={setSelectedKey}
@@ -459,30 +376,20 @@ function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => vo
           const d = pendingByKey.get(key);
           if (d) return <PendingDraftPanel key={key} target={d} onClose={() => setSelectedKey(null)} onChanged={refresh} />;
           return (
-            <VersionDetailPanel<SupplierAgreementRow>
+            <AgreementDetails
               key={key}
-              row={row}
-              columns={detailColumns}
-              title={(r) => ({ objectId: r.source.objectId, version: r.source.version })}
-              subtitle={(r) => r.source.profile?.name ?? '供应商协议'}
-              technical={supplierAgreementTechnicalRows}
-              status={(r) => (termination(r.source) ? 'TERMINATED' : versionStanding(r.source))}
-              history={(r) => versionHistoryOf(agreements, r.source)}
-              currentVersion={(r) => r.source.version}
-              onSelectVersion={(v) => setSelectedKey(row.source.objectId + '@' + v)}
-              readOnly={!mayWrite}
-              onOpenObjectPage={() => {
-                window.location.hash = versionObjectHash('supplier-agreements', row.source.objectId, row.source.version);
-              }}
-              actions={(r) =>
-                closable.has(closureKeyOf(r.source)) ? (
-                  <Button variant="outline" size="sm" onClick={() => setClosing(closureTargetOf('SUPPLIER_AGREEMENT', '供应商协议', r.source))}>
-                    结束旧版
-                  </Button>
-                ) : null
-              }
-              extra={<AgreementOperations record={row.source} records={agreements} mayWrite={mayWrite} refresh={refresh} />}
+              {...{ row, records: agreements, mayWrite, refresh, pendingIds, now }}
               onClose={() => setSelectedKey(null)}
+              onCloseOld={
+                closable.has(closureKeyOf(row.source))
+                  ? () => setClosing(closureTargetOf('SUPPLIER_AGREEMENT', '供应商协议', row.source))
+                  : undefined
+              }
+              onSelect={(v) => {
+                const next = row.source.objectId + '@' + v;
+                if (rows.some((r) => r.key === next)) setSelectedKey(next);
+                else window.location.hash = versionObjectHash('supplier-agreements', row.source.objectId, v);
+              }}
             />
           );
         }}
@@ -496,7 +403,7 @@ function SupplierAgreementWorkbench({ onOpenPublish }: { onOpenPublish: () => vo
         })}
       />
       <VersionClosureDialog target={closing} onClose={() => setClosing(null)} onClosed={refresh} />
-    </>
+    </div>
   );
 }
 
@@ -521,6 +428,8 @@ function SupplierAgreementObjectPage({ objectId, version }: VersionObjectAddress
           values: {
             ...original.values,
             ...managedTerms(record, directory, now),
+            supplierName: directory.parties.get(record.supplier ?? '') ?? record.supplier ?? '—',
+            companyName: data?.entities.find((e) => e.legalEntityId === record.legalEntity)?.partyName ?? record.legalEntity ?? '—',
             pricing: agreementPricing(
               record,
               cards,
@@ -540,77 +449,46 @@ function SupplierAgreementObjectPage({ objectId, version }: VersionObjectAddress
     record && !agreements.some((candidate) => candidate.objectId === record.objectId && candidate.version === record.version)
       ? [...agreements, record]
       : agreements;
+  const pending = useAnswer([partyAnswersDomain, 'pending-supplier-agreements'], pendingAgreements, { fresh: true });
+  const pendingIds = new Set(pending.answer?.kind === 'outcome' ? pending.answer.body.map((d) => d.objectId) : []);
   const refresh = () => {
     readback.retry();
     list.retry();
+    pending.retry();
   };
+  const back = () => {
+    window.location.hash = hashWithQueryValue('#/supplier-agreements', ADDRESS_KEYWORD_PARAM, objectId);
+  };
+  const readState = catalogueViewState(readback.answer, 0, readback.retry, {
+    module: info,
+    endpoint: commercialVersionReadbackEndpointNote,
+    emptyTitle: '没有这一版',
+    emptyDescription: '请核对协议编号与版本，或确认是否已发布。',
+  });
+  if (!row && readState.kind !== 'ready')
+    return (
+      <section className="sa-page">
+        <Button size="sm" variant="ghost" onClick={back}>
+          返回列表
+        </Button>
+        <StateSlot state={readState} />
+      </section>
+    );
+  if (!row) return null;
   return (
     <>
-      <VersionObjectPage<SupplierAgreementRow>
-        kindLabel="供应商协议"
-        objectId={objectId}
-        version={version}
-        row={row}
-        columns={agreementColumns(directory, closedCards)}
-        status={(candidate) => (termination(candidate.source) ? 'TERMINATED' : versionStanding(candidate.source))}
-        technical={supplierAgreementTechnicalRows}
-        history={record ? versionHistoryOf(historyPool, record) : []}
-        extraSections={
-          record
-            ? [
-                {
-                  id: 'agreement-operations',
-                  title: '协议管理',
-                  content: (
-                    <AgreementOperations
-                      key={record.version}
-                      standalone
-                      record={record}
-                      records={historyPool}
-                      mayWrite={mayWrite}
-                      refresh={refresh}
-                    />
-                  ),
-                },
-                {
-                  id: 'signing-evidence',
-                  title: '签署凭证',
-                  content: (
-                    <SigningEvidenceSection
-                      kind="SUPPLIER_AGREEMENT"
-                      objectId={objectId}
-                      version={version}
-                      documents={record.profile?.documents}
-                      mayWrite={mayWrite}
-                    />
-                  ),
-                },
-              ]
+      <AgreementDetails
+        key={version}
+        {...{ row, records: historyPool, mayWrite, refresh, pendingIds, now }}
+        standalone
+        onClose={back}
+        onCloseOld={
+          record && closable.has(closureKeyOf(record))
+            ? () => setClosing(closureTargetOf('SUPPLIER_AGREEMENT', '供应商协议', record))
             : undefined
         }
-        onSelectVersion={(next) => {
-          window.location.hash = versionObjectHash('supplier-agreements', objectId, next);
-        }}
-        actions={
-          record && mayWrite && closable.has(closureKeyOf(record)) ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="type-body"
-              onClick={() => setClosing(closureTargetOf('SUPPLIER_AGREEMENT', '供应商协议', record))}
-            >
-              结束旧版
-            </Button>
-          ) : undefined
-        }
-        viewState={catalogueViewState(readback.answer, row ? 1 : 0, readback.retry, {
-          module: info,
-          endpoint: commercialVersionReadbackEndpointNote,
-          emptyTitle: '没有这一版',
-          emptyDescription: '这个协议编号与版本号在本公司的册上不存在；地址可能抄错，或这一版尚未发布。',
-        })}
-        onBack={() => {
-          window.location.hash = hashWithQueryValue('#/supplier-agreements', ADDRESS_KEYWORD_PARAM, objectId);
+        onSelect={(v) => {
+          window.location.hash = versionObjectHash('supplier-agreements', objectId, v);
         }}
       />
       <VersionClosureDialog target={closing} onClose={() => setClosing(null)} onClosed={refresh} />
@@ -641,8 +519,10 @@ export function SupplierAgreementsPage() {
   // 从目录压进登记视图的用后退回目录；刷新、深链、或压完之后地址被别处动过的（切过标签）用替换——判法在 usePushedAddress。
   const pushed = usePushedAddress();
   const openPublish = () => pushed.push(supplierAgreementsViewHash(window.location.hash, 'publish'));
+  const [queue, setQueue] = useTabViewState<BatchItem[]>('supplier.batch', [], false);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const leaveView = () => {
+    setQueue([]);
     setConfirmingLeave(false);
     if (pushed.back()) return;
     const next = supplierAgreementsViewHash(window.location.hash, 'catalogue');
@@ -653,17 +533,55 @@ export function SupplierAgreementsPage() {
   const requestLeave = () => (hasUnsavedDraft(publicationGroup('SUPPLIER_AGREEMENT')) ? setConfirmingLeave(true) : leaveView());
 
   const action = hashQueryValue(hash, 'mode');
-  const mode = action === 'copy' || action === 'renew' || action === 'revise' ? action : null;
+  const mode = action === 'amend' || action === 'copy' || action === 'renew' || action === 'revise' ? action : null;
   const id = hashQueryValue(hash, 'from'),
     version = hashQueryValue(hash, 'version');
-  const title = mode === 'copy' ? '复制为新协议' : mode === 'renew' ? '续签供应商协议' : mode === 'revise' ? '修改审批稿' : '新增供应商协议';
+  const title =
+    mode === 'amend'
+      ? '变更协议条款'
+      : mode === 'copy'
+        ? '复制为新协议'
+        : mode === 'renew'
+          ? '续签供应商协议'
+          : mode === 'revise'
+            ? '修改审批稿'
+            : '新增供应商协议';
+  const pos = mode === 'renew' ? queue.findIndex((item) => item.objectId === id && item.version === version) : -1;
+  const next = pos >= 0 ? queue[pos + 1] : undefined;
+  const proceed = () => {
+    if (next) window.location.hash = agreementStartHash('renew', next);
+    else leaveView();
+  };
+  const batch =
+    pos >= 0 ? (
+      <div className="flex items-center gap-2 type-body">
+        逐份续签 · {pos + 1} / {queue.length}
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            if (!hasUnsavedDraft(publicationGroup('SUPPLIER_AGREEMENT')) || window.confirm('请先确认本机草稿已保存。继续处理后续协议？'))
+              proceed();
+          }}
+        >
+          {next ? '跳过此份' : '结束处理'}
+        </Button>
+      </div>
+    ) : undefined;
   if (object) return <SupplierAgreementObjectPage key={`${object.objectId}@${object.version}`} {...object} />;
 
   if (view === 'publish') {
     return (
-      <RegisterView title={title} subtitle="提交审批后，由审批人核对条款，批准后发布" onBack={requestLeave}>
+      <RegisterView title={title} aside={batch} subtitle="提交审批后，由审批人核对条款，批准后发布" onBack={requestLeave}>
         {mode ? (
-          <AgreementEditor key={hash} mode={mode} id={id} version={version} onPublished={leaveView} />
+          <AgreementEditor
+            key={hash}
+            mode={mode}
+            id={id}
+            version={version}
+            onPublished={pos >= 0 ? proceed : leaveView}
+            completionLabel={pos >= 0 && next ? '继续下一份' : undefined}
+          />
         ) : (
           <SupplierAgreementPublicationForm
             key={supplierAgreementsSupplierOf(hash)}
@@ -686,5 +604,13 @@ export function SupplierAgreementsPage() {
     );
   }
 
-  return <SupplierAgreementWorkbench onOpenPublish={openPublish} />;
+  return (
+    <SupplierAgreementWorkbench
+      onOpenPublish={openPublish}
+      start={(items) => {
+        setQueue(items);
+        window.location.hash = agreementStartHash('renew', items[0]);
+      }}
+    />
+  );
 }

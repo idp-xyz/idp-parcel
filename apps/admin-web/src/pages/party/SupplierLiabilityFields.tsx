@@ -19,7 +19,12 @@ import {
   type SupplierClaimLimitDraft,
   type SupplierLiabilityDraft,
 } from './supplier-liability-form';
-import { limitLeavingLossUncovered, supplierClaimLimitExample, supplierClaimReceiptLabels, supplierClaimStartLabels } from './supplier-liability-terms';
+import {
+  limitLeavingLossUncovered,
+  supplierClaimLimitExample,
+  supplierClaimReceiptLabels,
+  supplierClaimStartLabels,
+} from './supplier-liability-terms';
 
 const book = 'SUPPLIER_AGREEMENT';
 const loadVocabulary = () => fetchPublicationVocabulary(book);
@@ -55,9 +60,7 @@ export function SupplierLiabilityFields({ liability, problems, locked, onChange 
     <section className="flex flex-col gap-3">
       <div>
         <h3 className="type-value font-medium text-idpxyz-text">责任与索赔条款</h3>
-        <p className="mt-1 type-caption text-idpxyz-textMuted">
-          按协议填写索赔期限和赔偿标准。未约定时可留空。
-        </p>
+        <p className="mt-1 type-caption text-idpxyz-textMuted">按协议填写索赔期限和赔偿标准。未约定时可留空。</p>
       </div>
 
       <div className="flex items-center justify-between">
@@ -96,7 +99,10 @@ export function SupplierLiabilityFields({ liability, problems, locked, onChange 
           onClick={() =>
             onChange({
               ...liability,
-              compensations: [...compensations, { ...emptyClaimCompensationDraft(), currency: compensations[compensations.length - 1]?.currency ?? '' }],
+              compensations: [
+                ...compensations,
+                { ...emptyClaimCompensationDraft(), currency: compensations[compensations.length - 1]?.currency ?? '' },
+              ],
             })
           }
         >
@@ -223,7 +229,7 @@ function ClaimLimitRow({
           onChange={(startsFrom) => onChange({ startsFrom })}
         />
         {days('索赔期限（自然日） *', 'claimDays', '例如 30；周末与节假日都算')}
-        {days('几天内要先通知它', 'noticeDays', '没写要先通知就留空')}
+        {days('通知期限（自然日）', 'noticeDays', '未约定可留空')}
         <VocabularySelect
           label="做到哪一步算提出 *"
           path={`${path}.countsWhen`}
@@ -248,12 +254,10 @@ function ClaimLimitRow({
         </Field>
       </div>
       {example ? <p className="type-body text-idpxyz-text">{example}</p> : null}
-      {lossNeverStarts ? (
-        <p className="type-body text-idpxyz-danger">丢失的包裹不会有签收，从签收数起就算不出截止日。请改成从它承运或办理的那天数起。</p>
-      ) : null}
+      {lossNeverStarts ? <p className="type-body text-idpxyz-danger">丢件无签收日期，请选择承运或办理日作为起算日。</p> : null}
       {onAddLossRow ? (
         <div className="flex flex-wrap items-center gap-2 type-body text-idpxyz-text">
-          <span>丢失的包裹不会有签收，这一行对它算不出截止日。</span>
+          <span>丢件无签收日期，请单独设置丢件规则。</span>
           {locked ? null : (
             <Button variant="outline" size="sm" type="button" onClick={onAddLossRow}>
               给{claimKindWord(lossClaimKind)}单列一行

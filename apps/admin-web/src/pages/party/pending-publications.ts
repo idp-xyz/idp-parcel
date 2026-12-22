@@ -1,3 +1,5 @@
+import { periodText } from './agreement-period';
+import { formatInstant } from '../moment';
 // 「审批与发布」页的纯逻辑（ADR-0314 决定三）：把列表读口交回的载体折成行、给详情抽屉复述的几项、批准与发布各在哪个状态
 // 下可做、胶囊筛的查询条件。全部是纯函数，node:test 钉着；组件 PendingPublicationsPage.tsx / PendingDraftPanel.tsx 只负责摆。
 //
@@ -65,9 +67,23 @@ export function unreadableRecovery(status: string): string {
  *
  * 提交人与批准人登了姓名的示姓名（names 是「发行方#sub」到姓名），没登的示标识那一截。
  */
-export function draftFacts(record: PublicationDraftRecord, timeZone: string, names: ReadonlyMap<string, string> = new Map()): PublicationFact[] {
+export function approvalLabel(r: Pick<PublicationDraftRecord, 'status' | 'returnReason'>) {
+  if (r.returnReason) return '已退回';
+  if (r.status === 'APPROVED') return '已批准待发布';
+  if (r.status === 'PENDING_APPROVAL') return '待审批';
+  return labelFor(r.status);
+}
+export function draftFacts(
+  record: PublicationDraftRecord,
+  timeZone: string,
+  names: ReadonlyMap<string, string> = new Map(),
+): PublicationFact[] {
   const person = (reference: string) => names.get(reference) ?? shortPrincipalRef(reference);
-  const facts = publicationSummary(record, timeZone).filter((fact) => fact.label !== '适用范围');
+  const agreement = record.kind === 'SUPPLIER_AGREEMENT';
+  const timestamp = (s: string) => (agreement ? formatInstant(s, { timeZone }) : momentText(s, timeZone));
+  const facts: PublicationFact[] = agreement
+    ? [{ label: '有效期', value: periodText(record.effectiveStartsAt, record.effectiveEndsAt, timeZone) }]
+    : publicationSummary(record, timeZone).filter((fact) => fact.label !== '适用范围');
   // 指名引用在壳上、不在内容里：批准的是它们连同生效期一起，详情里要看得见。
   for (const reference of record.references) {
     facts.push({
@@ -76,13 +92,13 @@ export function draftFacts(record: PublicationDraftRecord, timeZone: string, nam
     });
   }
   facts.push(
-    { label: '状态', value: record.returnReason?'已退回':labelFor(record.status) },
+    { label: '状态', value: agreement ? approvalLabel(record) : labelFor(record.status) },
     { label: '提交人', value: person(record.submitter) },
-    { label: '提交时间', value: momentText(record.submittedAt, timeZone) },
+    { label: '提交时间', value: timestamp(record.submittedAt) },
   );
   if (record.approver) facts.push({ label: '批准人', value: person(record.approver) });
-  if (record.approvedAt) facts.push({ label: '批准时间', value: momentText(record.approvedAt, timeZone) });
-  if (record.publishedAt) facts.push({ label: '发布时间', value: momentText(record.publishedAt, timeZone) });
+  if (record.approvedAt) facts.push({ label: '批准时间', value: timestamp(record.approvedAt) });
+  if (record.publishedAt) facts.push({ label: '发布时间', value: timestamp(record.publishedAt) });
   return facts;
 }
 
@@ -90,6 +106,12 @@ export function draftFacts(record: PublicationDraftRecord, timeZone: string, nam
 export function draftTechnicalRows(record: PublicationDraftRecord): TechnicalRow[] {
   return [
     { label: '适用范围', value: record.scope },
+    ...(record.kind === 'SUPPLIER_AGREEMENT'
+      ? [
+          { label: '原始开始时间', value: record.effectiveStartsAt },
+          { label: '原始截止时间（不含）', value: record.effectiveEndsAt ?? '' },
+        ]
+      : []),
     { label: '状态码', value: record.status },
     { label: '提交人', value: record.submitter },
     { label: '批准人', value: record.approver ?? '' },

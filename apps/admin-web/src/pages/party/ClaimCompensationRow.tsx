@@ -80,7 +80,7 @@ export function ClaimCompensationRow({
       <div className="flex items-center justify-between">
         <span className="type-body text-idpxyz-textMuted">赔付第 {index + 1} 行</span>
         <Button variant="outline" disabled={locked} onClick={onRemove}>
-          删这一行
+          移除规则
         </Button>
       </div>
       <div className="grid grid-cols-2 gap-3">
@@ -111,7 +111,12 @@ export function ClaimCompensationRow({
               />
             </Field>
             <Field label="免赔与上限的币种" path={`${path}.currency`} problems={problems}>
-              <EnabledCurrencyPicker value={row.currency} disabled={locked} ariaLabel="免赔与上限的币种" onChange={(currency) => onChange({ currency })} />
+              <EnabledCurrencyPicker
+                value={row.currency}
+                disabled={locked}
+                ariaLabel="免赔与上限的币种"
+                onChange={(currency) => onChange({ currency })}
+              />
             </Field>
             {amount('每件最多赔', 'parcelCapMinor', 'parcelCap', '例如 100.00；留空即不设上限')}
             {amount('每公斤最多赔', 'kilogramCapMinor', 'kilogramCap', '例如 20.00；留空即不按重量封顶')}
@@ -130,11 +135,9 @@ export function ClaimCompensationRow({
           <span className={note}>{words.freightRefund}</span>
         </Field>
       </div>
-      {row.basis === 'PROVEN_VALUE' ? (
-        <p className="type-body text-idpxyz-text">{words.provenValue}</p>
-      ) : null}
+      {row.basis === 'PROVEN_VALUE' ? <p className="type-body text-idpxyz-text">{words.provenValue}</p> : null}
       {row.basis === noGoodsValue && row.freightRefund.trim() === '' ? (
-        <p className="type-body text-idpxyz-text">这一行说的是：责任认定了也不赔。</p>
+        <p className="type-body text-idpxyz-text">此规则不赔偿货值，也不退还运费。</p>
       ) : null}
       {example ? <p className="type-body text-idpxyz-text">{example}</p> : null}
       {(problems[path] ?? []).map((line) => (
