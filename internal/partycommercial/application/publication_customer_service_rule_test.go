@@ -25,6 +25,7 @@ func customerServiceRuleContent(t *testing.T, declaration *application.CustomerS
 			Scope:         declaration.Scope,
 			Deadlines:     declaration.Deadlines,
 			Materials:     declaration.Materials,
+			Compensations: declaration.Compensations,
 		},
 	}
 }
@@ -230,6 +231,52 @@ func TestACustomerServiceRuleDraftPublishesItsBodyThroughTheExistingUseCase(t *t
 	if registry.savedVersions[0].ContentDigest() != stored.Canonical().Digest() {
 		t.Fatalf("入册摘要 %s ≠ 载体摘要 %s", registry.savedVersions[0].ContentDigest(), stored.Canonical().Digest())
 	}
+
+	t.Run("compensation rules travel from the draft to the register", func(t *testing.T) {
+		drafts := newDraftRegistryDouble()
+		shell := draftShell(t, domain.CustomerServiceRuleObject, "csr-3", "v1")
+		declaration := customerServiceRuleBodyWith(t, "contract-1")
+		loss, err := domain.NewClaimCompensationRule(domain.ClaimCompensationTerms{
+			Basis: domain.CompensateDeclaredValue, RatioBasisPoints: 10_000,
+			Currency: pcValue(t, domain.NewCurrencyCode, "USD"), ParcelCapMinor: 10_000, FreightRefundBasisPoints: 10_000,
+		})
+		if err != nil {
+			t.Fatalf("赔付规则：%v", err)
+		}
+		loss, err = loss.ForClaimKind(pcValue(t, domain.NewClaimKindReference, "claim-loss"))
+		if err != nil {
+			t.Fatalf("赔付规则点名类型：%v", err)
+		}
+		declaration.Compensations = []domain.ClaimCompensationRule{loss}
+		if submitted, err := application.NewSubmitPublicationDraftHandler(drafts, fixedClock{at: draftSubmittedAt}).Handle(context.Background(),
+			application.SubmitPublicationDraftCommand{
+				Shell: shell, Content: customerServiceRuleContent(t, declaration),
+				Submitter: pcValue(t, domain.NewOperatorSubjectReference, "op-submitter"),
+			}); err != nil || submitted.Outcome() != application.PublicationDraftSubmitted {
+			t.Fatalf("录入：%q, %v", submitted.Outcome(), err)
+		}
+		if approved, err := application.NewApprovePublicationDraftHandler(drafts, rules, fixedClock{at: draftApprovedAt}).Handle(context.Background(),
+			application.ApprovePublicationDraftCommand{
+				Tenant: shell.TenantID, Kind: shell.Kind, ObjectID: shell.ObjectID, Version: shell.Version,
+				Approver: operatorSubject(t, "op-approver"),
+			}); err != nil || approved.Outcome() != application.PublicationDraftApproved {
+			t.Fatalf("批准：%q, %v", approved.Outcome(), err)
+		}
+		registry := &publicationRegistryDouble{}
+		publisher := application.NewPublishCommercialAuthorityHandler(registry, fixedClock{at: draftPublishedAt}, &operatorRegistrationHandoffDouble{})
+		result, err := application.NewPublishPublicationDraftHandler(drafts, publisher, fixedClock{at: draftPublishedAt}).Handle(context.Background(),
+			application.PublishPublicationDraftCommand{Tenant: shell.TenantID, Kind: shell.Kind, ObjectID: shell.ObjectID, Version: shell.Version})
+		if err != nil || result.Outcome() != application.PublicationDraftPublished {
+			t.Fatalf("发布：%q, %v；带赔付规则的版本要能发出去", result.Outcome(), err)
+		}
+		if len(registry.savedServiceRules) != 1 {
+			t.Fatalf("saved %d rules, want 1", len(registry.savedServiceRules))
+		}
+		saved, found := registry.savedServiceRules[0].ClaimCompensationNaming(pcValue(t, domain.NewClaimKindReference, "claim-loss"))
+		if !found || saved.Terms().ParcelCapMinor != 10_000 || saved.Terms().FreightRefundBasisPoints != 10_000 {
+			t.Fatalf("claim-loss compensation = (%#v, %v)", saved, found)
+		}
+	})
 
 	t.Run("a shell naming another contract than the body is refused at publication", func(t *testing.T) {
 		drafts := newDraftRegistryDouble()

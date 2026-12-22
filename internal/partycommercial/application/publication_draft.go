@@ -743,8 +743,9 @@ func declarationsOfContent(content domain.PublicationContent) CommercialDeclarat
 		}
 	}
 	if content.CustomerServiceRule != nil {
-		// 两张子表照载体上的原样交给发布用例：跨行的门在 NewCustomerServiceRuleVersion 再过一遍，壳与正文的适用一致在
-		// declarationWrites 核；载体上没有的那张表交空，发布用例不替它补一行。
+		// 三张子表照载体上的原样交给发布用例：跨行的门在 NewCustomerServiceRuleVersion 再过一遍，壳与正文的适用一致在
+		// declarationWrites 核；载体上没有的那张表交空，发布用例不替它补一行。漏交哪一张，发布用例按声明重算的摘要就少那一段，
+		// 与载体录入时的摘要对不上，整版发不出去。
 		body := content.CustomerServiceRule
 		declarations.CustomerServiceRuleBody = &CustomerServiceRuleBodyDeclaration{
 			Applicability: body.Applicability,
@@ -752,6 +753,7 @@ func declarationsOfContent(content domain.PublicationContent) CommercialDeclarat
 			Scope:         body.Scope,
 			Deadlines:     body.Deadlines,
 			Materials:     body.Materials,
+			Compensations: body.Compensations,
 		}
 	}
 	return declarations

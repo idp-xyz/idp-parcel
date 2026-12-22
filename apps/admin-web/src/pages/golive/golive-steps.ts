@@ -11,6 +11,7 @@ import {
   amountRoundingVerdict,
   billingMomentVerdict,
   cardInForce,
+  decisionHoldersVerdict,
   deliveredSegmentAdoptionVerdict,
   deliveryConditionVerdict,
   productFormVerdict,
@@ -34,6 +35,8 @@ import {
   milestoneCoverageVerdict,
   disclosureCoverageVerdict,
   claimScopeVerdict,
+  clearanceTrialVerdict,
+  compensationTermsVerdict,
   type RequiredMilestoneFact,
   nodesInUse,
   releaseReadingVerdict,
@@ -613,6 +616,76 @@ const disclosureCoverageCheck: GoLiveCheck = {
     ),
 };
 
+const serviceRulesInUse = async () => {
+  const api = await import('../party/api');
+  const now = new Date();
+  return collect(
+    (after) => api.listCommercialPolicyPage(api.commercialPolicyConditions('CUSTOMER_SERVICE_RULE', { ...allRows, filters: { status: ['EFFECTIVE'] } }), after),
+    (body) => (body.kind === 'CUSTOMER_SERVICE_RULE' ? body.policies.filter((rule) => versionInUse(rule, now)) : []),
+    (body) => body.page?.next,
+  );
+};
+
+const compensationTermsCheck: GoLiveCheck = {
+  label: '合同保的每种索赔，在用的客户服务规则都写了怎么赔',
+  page: 'commercial-policies',
+  judge: async () => {
+    const { labelFor } = await import('../../vocabulary/status');
+    return fromAll(await Promise.all([serviceRulesInUse(), claimEligibilities(), contractsInForce()]), ([rules, eligibilities, contracts]) => {
+      const kinds = new Map(
+        contracts.map((contract) => [
+          contract.objectId,
+          eligibilities.filter((row) => row.contract === contract.objectId).flatMap((row) => row.coveredKinds),
+        ]),
+      );
+      return compensationTermsVerdict(rules, kinds, (kind) => labelFor(kind, 'claim-kind'));
+    });
+  },
+};
+
+// 索赔从替客户登记到核定赔付各是一种授予（替客户登记归客服，其余归理赔）；向供应商追偿另算，不在这一条里。
+const claimHandlingDecisions = [
+  'CLAIM_RECORD_ON_BEHALF',
+  'CLAIM_ELIGIBILITY_SCREENING',
+  'CLAIM_ELIGIBILITY_RULING',
+  'CLAIM_LIABILITY_CONCLUSION',
+  'CLAIM_LIABILITY_REVIEW',
+  'CLAIM_COMPENSATION',
+] as const;
+
+const operatorsWithGrants = async () => {
+  const api = await import('../operator-access/api');
+  return collect(
+    (after) => api.listOperators({ ...allRows, filters: { grantStanding: ['EFFECTIVE'] } }, after),
+    (body) => body.operators,
+    (body) => body.page?.next,
+  );
+};
+
+/** 此刻已放行的运营决定。本产品的治理身份没配时一项都没放行。 */
+const admittedDecisions = async () => {
+  const api = await import('../governance/api');
+  return collect(
+    () => api.readAdmissionCoverage(),
+    (body) => (body.configured ? body.requirements : []),
+    () => null,
+  );
+};
+
+const claimHandlersCheck: GoLiveCheck = {
+  label: '索赔从登记到核定赔付，每一步都有人能办',
+  page: 'operator-access',
+  judge: async () => {
+    const { labelFor } = await import('../../vocabulary/status');
+    return fromAll([await operatorsWithGrants(), await admittedDecisions()], ([operators, coverage]) => {
+      const admitted = new Set(
+        coverage.filter((row) => row.family === 'OPERATION_DECISION' && row.standing === 'ADMITTED').map((row) => row.factKind),
+      );
+      return decisionHoldersVerdict(operators, admitted, claimHandlingDecisions, (kind) => labelFor(kind), new Date());
+    });
+  },
+};
+
 const claimScopeCheck: GoLiveCheck = {
   label: '每份生效的客户合同都已设定可索赔范围',
   page: 'claim-prerequisites',
@@ -650,6 +723,24 @@ const settlementParameters = shared(async () => {
 function parameterCheck(label: string, verdict: (rows: SettlementParameterRow[]) => CheckVerdict): GoLiveCheck {
   return { label, page: 'settlement-parameters', judge: async () => fromAll([await settlementParameters()] as const, ([rows]) => verdict(rows)) };
 }
+
+const customsCases = async () => {
+  const api = await import('../customs/api');
+  return collect(
+    (after) => api.listCustomsCases(allRows, after),
+    (body) => body.cases,
+    (body) => body.page?.next,
+  );
+};
+
+const releaseResults = async () => {
+  const api = await import('../customs/api');
+  return collect(
+    (after) => api.listExternalResults({ ...allRows, filters: { layer: ['RELEASE_RESULT'] } }, after),
+    (body) => body.results,
+    (body) => body.page?.next,
+  );
+};
 
 // 合同与协议同服务产品：状态之外再按 versionInUse 筛掉截止或退役之后已经让位的那一版。
 const contractsInForce = shared(async () => {
@@ -1251,6 +1342,8 @@ const steps: GoLiveStep[] = [
       triageRuleCheck,
       disclosureCoverageCheck,
       claimScopeCheck,
+      compensationTermsCheck,
+      claimHandlersCheck,
     ],
   },
   {
@@ -1343,17 +1436,19 @@ const steps: GoLiveStep[] = [
   },
   {
     number: 12,
-    title: '出口清关',
-    goal: '用一票跨境业务走完建单、申报、录入海关结果、放行检查直到关闭。',
+    title: '进出口清关',
+    goal: '要立清关单的每个辖区与方向（起运国出口、目的国进口）各用一票走完建单、申报、录入海关结果、放行检查直到关闭。',
     owner: '关务',
     pages: ['customs-cases'],
     checks: [
-      check({
-        label: '至少一票已录入海关放行结果',
+      {
+        label: '要立清关单的每个辖区与方向都已有一票录入海关放行结果',
         page: 'customs-cases',
-        load: async () => (await import('../customs/api')).listExternalResults({ ...firstPage, filters: { layer: ['RELEASE_RESULT'] } }),
-        judge: (body) => atLeastOne(body.results, body.page, '票'),
-      }),
+        judge: async () =>
+          fromAll(await Promise.all([caseRequirementRules(), customsCases(), releaseResults()]), ([rules, cases, releases]) =>
+            clearanceTrialVerdict(rules, cases, releases),
+          ),
+      },
     ],
     manual: ['线下递交与海关结果按实际情况办理，清关单最终已关闭'],
   },
@@ -1362,13 +1457,22 @@ const steps: GoLiveStep[] = [
     title: '异常与售后',
     goal: '把取消、拦截、异常与索赔各办理一次，确认每种情况都有人承接、有明确去向。',
     owner: '客服',
-    pages: ['exception-cases', 'cancel-parcel'],
+    pages: ['exception-cases', 'cancel-parcel', 'claims-recovery'],
     checks: [
       check({
         label: '至少一个异常案件已关闭',
         page: 'exception-cases',
         load: async () => (await import('../visibility/case-api')).listExceptionCaseRecords({ ...firstPage, filters: { phase: ['CLOSED'] } }),
         judge: (body) => atLeastOne(body.cases, body.page, '个'),
+      }),
+      check({
+        label: '至少一项索赔已办到有结论',
+        page: 'claims-recovery',
+        load: async () => {
+          const api = await import('../visibility/case-api');
+          return api.listClaimsRecoveryRecords(api.claimsRecoveryConditions('claim-item', { ...firstPage, filters: { stage: ['CONCLUDED'] } }));
+        },
+        judge: (body) => atLeastOne(body.items, body.page, '项'),
       }),
       customerScoped(check({
         label: '至少取消过一件包裹',
@@ -1385,7 +1489,10 @@ const steps: GoLiveStep[] = [
         },
       })),
     ],
-    manual: ['取消一件包裹后：运单详情有标注，冻结金额按件释放，该件不再参与路线规划'],
+    manual: [
+      '取消一件包裹后：运单详情有标注，冻结金额按件释放，该件不再参与路线规划',
+      '拦截或退运一件已收寄的包裹后：货物处置页有这次决定，运单详情写明货现在怎么办',
+    ],
   },
   {
     number: 14,

@@ -30,6 +30,9 @@ import {
   milestoneCoverageVerdict,
   disclosureCoverageVerdict,
   claimScopeVerdict,
+  clearanceTrialVerdict,
+  compensationTermsVerdict,
+  decisionHoldersVerdict,
   releaseReadingVerdict,
   operatingConversionVerdict,
   policyInForceVerdict,
@@ -188,6 +191,8 @@ test('第 6、7、8、9 步各补的判据：方案单版、金额取整与择�
     ['异常分流规则有一个版本正在生效', 'tracking-judgment-rules', false],
     ['有生效合同的每个客户账户都在生效的对客披露规则里', 'disclosure-policies', false],
     ['每份生效的客户合同都已设定可索赔范围', 'claim-prerequisites', false],
+    ['合同保的每种索赔，在用的客户服务规则都写了怎么赔', 'commercial-policies', false],
+    ['索赔从登记到核定赔付，每一步都有人能办', 'operator-access', false],
   ]);
 });
 
@@ -918,4 +923,107 @@ test('对客披露要把有生效合同的客户账户都收进生效版；可�
   ];
   deepEqual(claimScopeVerdict(scopes, ['C-1', 'C-2', 'C-3']), { met: false, fact: '缺：C-2、C-3' });
   deepEqual(claimScopeVerdict(scopes, ['C-1']), { met: true, fact: '1 份生效的客户合同均已齐备' });
+});
+
+test('清关试跑按辖区与方向核：每个要立清关单的一侧都要有一票放行结果，经报关批次或整单对回清关单', () => {
+  const rules = [
+    { jurisdiction: 'JUR-CN', direction: 'EXPORT', required: true },
+    { jurisdiction: 'JUR-US', direction: 'IMPORT', required: true },
+    { jurisdiction: 'JUR-SG', direction: 'IMPORT', required: false },
+  ];
+  const cases = [
+    { case: 'CASE-1', jurisdiction: 'JUR-CN', direction: 'EXPORT', units: [{ unit: 'DU-1' }] },
+    { case: 'CASE-2', jurisdiction: 'JUR-US', direction: 'IMPORT', units: [] },
+  ];
+  const exportReleased = [{ scope: 'DU-1', release: { kind: 'FULL' } }];
+  deepEqual(clearanceTrialVerdict(rules, cases, exportReleased), { met: false, fact: '缺：JUR-US 进口' });
+  // 没带放行内容的结果、对不回清关单的范围都不算。
+  deepEqual(clearanceTrialVerdict(rules, cases, [...exportReleased, { scope: 'CASE-2' }, { scope: 'DU-X', release: { kind: 'FULL' } }]), {
+    met: false,
+    fact: '缺：JUR-US 进口',
+  });
+  deepEqual(clearanceTrialVerdict(rules, cases, [...exportReleased, { scope: 'CASE-2', release: { kind: 'FULL' } }]), {
+    met: true,
+    fact: '2 个要立清关单的辖区与方向均已齐备',
+  });
+  deepEqual(clearanceTrialVerdict(rules.map((rule) => ({ ...rule, required: false })), cases, []), { met: true, fact: '没有要立清关单的规则，不涉及' });
+});
+
+test('赔付规则照结算取条款的次序核：合同层先答、没写的落到每一版产品层规则，不点名类型的一行管全部', () => {
+  const words: Record<string, string> = { LOSS: '丢失', DAMAGE: '破损' };
+  const label = (kind: string) => words[kind] ?? kind;
+  const rule = (objectId: string, kinds: (string | undefined)[], version = 'v3', customerContract?: string) => ({
+    objectId,
+    version,
+    content: { customerContract, claimCompensations: kinds.map((claimKind) => (claimKind === undefined ? {} : { claimKind })) },
+  });
+  const contracts = (entries: Record<string, string[]>) => new Map(Object.entries(entries));
+  // 产品层两版都要写合同保的每一种。
+  deepEqual(compensationTermsVerdict([rule('SR-US', ['LOSS']), rule('SR-SG', [])], contracts({ C1: ['LOSS', 'DAMAGE', 'LOSS'] }), label), {
+    met: false,
+    fact: '缺：SR-SG v3（破损、丢失）、SR-US v3（破损）',
+  });
+  deepEqual(compensationTermsVerdict([rule('SR-US', ['LOSS', 'DAMAGE']), rule('SR-SG', [undefined])], contracts({ C1: ['LOSS', 'DAMAGE'] }), label), {
+    met: true,
+    fact: '1 份合同保的索赔都写了怎么赔',
+  });
+  // 合同层那一版只写了时限、没写赔付：落到产品层，产品层写了就算齐。
+  deepEqual(compensationTermsVerdict([rule('SR-P', [undefined], 'v1'), rule('SR-C', [], 'v1', 'C1')], contracts({ C1: ['LOSS'] }), label), {
+    met: true,
+    fact: '1 份合同保的索赔都写了怎么赔',
+  });
+  // 合同层只对自己那份合同的类型负责：C2 保破损不该算到 C1 的规则头上；C2 自己没写，落到产品层。
+  deepEqual(
+    compensationTermsVerdict(
+      [rule('SR-C1', ['LOSS'], 'v1', 'C1'), rule('SR-P', ['LOSS'], 'v1')],
+      contracts({ C1: ['LOSS'], C2: ['LOSS', 'DAMAGE'] }),
+      label,
+    ),
+    { met: false, fact: '缺：SR-P v1（破损）' },
+  );
+  // 没有产品层规则、合同自己也没写的：按合同报。
+  deepEqual(compensationTermsVerdict([rule('SR-C1', ['LOSS'], 'v1', 'C1')], contracts({ C1: ['LOSS'], C2: ['DAMAGE'] }), label), {
+    met: false,
+    fact: '缺：C2（破损，没有在用的客户服务规则）',
+  });
+  // 新版写了、旧版没截止还在用：旧版照缺报。
+  deepEqual(compensationTermsVerdict([rule('SR-US', ['LOSS', 'DAMAGE']), rule('SR-US', [], 'v2')], contracts({ C1: ['LOSS'] }), label), {
+    met: false,
+    fact: '缺：SR-US v2（丢失）',
+  });
+  // 正文没登记的旧版没有赔付规则，照缺答。
+  deepEqual(compensationTermsVerdict([{ objectId: 'SR-OLD', version: 'v1' }], contracts({ C1: ['LOSS'] }), label), { met: false, fact: '缺：SR-OLD v1（丢失）' });
+  deepEqual(compensationTermsVerdict([rule('SR-US', [])], contracts({ C1: [] }), label), { met: false, fact: '生效合同还没有设定可索赔的类型' });
+});
+
+test('每种索赔决定都要有人持有生效的授予并已放行：过期、撤销或别的能力面都不算，两样缺的分开说', () => {
+  const now = new Date('2026-12-22T08:00:00Z');
+  const grant = (decisionKind: string, extra: Record<string, unknown> = {}) => ({
+    capabilityFace: 'OPERATION_DECISION',
+    decisionKind,
+    effectiveStartsAt: '2026-12-01T00:00:00Z',
+    ...extra,
+  });
+  const label = (kind: string) => ({ A: '登记', B: '审核', C: '复核' })[kind] ?? kind;
+  deepEqual(
+    decisionHoldersVerdict(
+      [
+        { grants: [grant('A'), grant('B', { effectiveEndsAt: '2026-12-10T00:00:00Z' })] },
+        { grants: [grant('C', { revocation: { revokedAt: '2026-12-20T00:00:00Z' } }), { capabilityFace: 'DATA_VISIBILITY', effectiveStartsAt: '2026-12-01T00:00:00Z' }] },
+      ],
+      new Set(['A', 'B']),
+      ['A', 'B', 'C'],
+      label,
+      now,
+    ),
+    { met: false, fact: '缺：审核（没人持有授予）、复核（没人持有授予、试点治理未放行）' },
+  );
+  deepEqual(decisionHoldersVerdict([{ grants: [grant('A')] }], new Set(), ['A'], label, now), {
+    met: false,
+    fact: '缺：登记（试点治理未放行）',
+  });
+  deepEqual(decisionHoldersVerdict([{ grants: [grant('A'), grant('B')] }, { grants: [grant('C')] }], new Set(['A', 'B', 'C']), ['A', 'B', 'C'], label, now), {
+    met: true,
+    fact: '3 步均已齐备',
+  });
 });

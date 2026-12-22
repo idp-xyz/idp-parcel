@@ -890,6 +890,127 @@ export function claimScopeVerdict(
   return everyCovered(unique(contracts), (contract) => (scoped.has(contract) ? null : contract), '份生效的客户合同', '暂无生效的客户合同');
 }
 
+/**
+ * 每一种运营决定此刻都办得成：有人持有生效的授予，且试点治理已放行这种决定。缺任何一样，办到那一步就停住——有授予而没放行的，
+ * 写口照样答不在准入范围。授予在区间之外或已撤销都不算。两样缺的分开说，因为补的地方不同。
+ */
+export function decisionHoldersVerdict(
+  operators: readonly {
+    grants: readonly {
+      capabilityFace: string;
+      decisionKind?: string;
+      effectiveStartsAt: string;
+      effectiveEndsAt?: string;
+      revocation?: { revokedAt: string };
+    }[];
+  }[],
+  admitted: ReadonlySet<string>,
+  kinds: readonly string[],
+  kindLabel: (kind: string) => string,
+  now: Date,
+): CheckVerdict {
+  const held = (kind: string) =>
+    operators.some((operator) =>
+      operator.grants.some(
+        (grant) =>
+          grant.capabilityFace === 'OPERATION_DECISION' &&
+          grant.decisionKind === kind &&
+          inForce(grant.effectiveStartsAt, grant.effectiveEndsAt, now) &&
+          !(grant.revocation !== undefined && instant(grant.revocation.revokedAt) <= now.getTime()),
+      ),
+    );
+  return everyCovered(
+    kinds,
+    (kind) => {
+      const reasons = [...(held(kind) ? [] : ['没人持有授予']), ...(admitted.has(kind) ? [] : ['试点治理未放行'])];
+      return reasons.length === 0 ? null : `${kindLabel(kind)}（${reasons.join('、')}）`;
+    },
+    '步',
+    '没有要核的决定',
+  );
+}
+
+/**
+ * 合同保的每种索赔，结算都找得到怎么赔：认定责任之后赔多少按客户服务规则算，找不到的那一类只能每单照合同手填金额、写依据。写「不赔货值」
+ * 也算写了——要的是明确，不是一定要赔。一行不点名索赔类型的赔付规则管全部类型。
+ *
+ * 照结算取条款的次序判：挂在合同上的那一版先答，它没写的落到产品层的规则。合同不指名服务产品、哪个产品都可能下单，所以合同自己没写的
+ * 类型，每一版在用的产品层规则都要写；合同层的那一版只对它自己那份合同的类型负责。逐版核：新版发布不收尾旧版，两版都在用时受理照样
+ * 选得中旧版，旧版缺的照缺报，去按后继截止它。一版规则都没有的合同单独报。
+ */
+export function compensationTermsVerdict(
+  rules: readonly {
+    objectId: string;
+    version: string;
+    content?: { customerContract?: string; claimCompensations: readonly { claimKind?: string }[] };
+  }[],
+  contractKinds: ReadonlyMap<string, readonly string[]>,
+  kindLabel: (kind: string) => string,
+): CheckVerdict {
+  const covers = (rule: (typeof rules)[number], kind: string) =>
+    (rule.content?.claimCompensations ?? []).some((row) => row.claimKind === undefined || row.claimKind === '' || row.claimKind === kind);
+  const named = (kinds: readonly string[]) => kinds.map(kindLabel).join('、');
+  const contracts = [...contractKinds.keys()].filter((contract) => unique(contractKinds.get(contract) ?? []).length > 0).sort();
+  if (contracts.length === 0) return { met: false, fact: '生效合同还没有设定可索赔的类型' };
+  const productLevel = rules.filter((rule) => !rule.content?.customerContract);
+  const fallback = new Set<string>();
+  const orphaned: string[] = [];
+  for (const contract of contracts) {
+    const own = rules.filter((rule) => rule.content?.customerContract === contract);
+    const left = unique(contractKinds.get(contract) ?? []).filter((kind) => !own.some((rule) => covers(rule, kind)));
+    if (left.length === 0) continue;
+    left.forEach((kind) => fallback.add(kind));
+    if (productLevel.length === 0) orphaned.push(`${contract}（${named(left)}，没有在用的客户服务规则）`);
+  }
+  const needed = [...fallback].sort();
+  const gaps = productLevel
+    .map((rule) => ({ name: `${rule.objectId} ${rule.version}`, missing: needed.filter((kind) => !covers(rule, kind)) }))
+    .filter((row) => row.missing.length > 0)
+    .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
+    .map((row) => `${row.name}（${named(row.missing)}）`);
+  const missing = [...orphaned, ...gaps];
+  return missing.length === 0
+    ? { met: true, fact: `${contracts.length} 份合同保的索赔都写了怎么赔` }
+    : { met: false, fact: `缺：${listed(missing)}` };
+}
+
+// —— 第 12 步：清关试跑。
+
+/**
+ * 要立清关单的每个（辖区，方向）都至少有一票已录入海关放行结果。放行结果的范围是报关批次（或整张清关单），经清关单对回辖区与方向。
+ * 只试过出口的租户，进口那一侧的立单、申报、海关结果与放行检查一次都没走过，上线第一票进口才第一次碰到。
+ */
+export function clearanceTrialVerdict(
+  rules: readonly { jurisdiction: string; direction: string; required: boolean }[],
+  cases: readonly { case: string; jurisdiction: string; direction: string; units: readonly { unit: string }[] }[],
+  releases: readonly { scope?: string; release?: { kind: string } }[],
+): CheckVerdict {
+  const sideOf = (jurisdiction: string, direction: string) => `${jurisdiction}\u0000${direction}`;
+  const sides = new Map<string, string>();
+  for (const rule of rules) {
+    if (rule.required) sides.set(sideOf(rule.jurisdiction, rule.direction), `${rule.jurisdiction} ${rule.direction === 'EXPORT' ? '出口' : '进口'}`);
+  }
+  if (sides.size === 0) return { met: true, fact: '没有要立清关单的规则，不涉及' };
+  const sideOfScope = new Map<string, string>();
+  for (const record of cases) {
+    const side = sideOf(record.jurisdiction, record.direction);
+    sideOfScope.set(record.case, side);
+    for (const unit of record.units) sideOfScope.set(unit.unit, side);
+  }
+  const released = new Set(
+    releases.flatMap((result) => {
+      const side = result.release && result.scope !== undefined ? sideOfScope.get(result.scope) : undefined;
+      return side === undefined ? [] : [side];
+    }),
+  );
+  return everyCovered(
+    [...sides.keys()].sort(),
+    (side) => (released.has(side) ? null : (sides.get(side) as string)),
+    '个要立清关单的辖区与方向',
+    '没有要立清关单的规则',
+  );
+}
+
 // —— 第 11 步：签收包裹走过的运输段。
 
 /**
