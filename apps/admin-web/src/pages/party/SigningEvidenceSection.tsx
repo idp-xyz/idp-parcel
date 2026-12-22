@@ -1,3 +1,5 @@
+import { fileDigest } from './agreement-file';
+import type { AgreementDocument } from './agreement-management';
 import { useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { useAnswer } from '../../query/answers';
@@ -35,15 +37,23 @@ export function SigningEvidenceSection({
   objectId,
   version,
   mayWrite,
+  documents = [],
+  showRequirement = true,
 }: {
   kind: 'CUSTOMER_CONTRACT' | 'SUPPLIER_AGREEMENT';
   objectId: string;
   version: string;
   mayWrite: boolean;
+  documents?: AgreementDocument[];
+  showRequirement?: boolean;
 }) {
-  const read = useAnswer([partyAnswersDomain, 'signing-evidence', kind, objectId, version], () => readSigningEvidences(kind, objectId, version), {
-    fresh: true,
-  });
+  const read = useAnswer(
+    [partyAnswersDomain, 'signing-evidence', kind, objectId, version],
+    () => readSigningEvidences(kind, objectId, version),
+    {
+      fresh: true,
+    },
+  );
   const body = read.answer?.kind === 'outcome' ? read.answer.body : null;
   const [draft, setDraft] = useState(emptyDraft);
   const [requiresContract, setRequiresContract] = useState(false);
@@ -82,7 +92,7 @@ export function SigningEvidenceSection({
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="type-body text-idpxyz-text">{body ? signingEvidenceRequirementText(body) : '签署证据还没读到。'}</p>
+      <p className="type-body text-idpxyz-text">{body ? signingEvidenceRequirementText(body) : '正在读取签署凭证…'}</p>
       {body && body.evidences.length === 0 ? <p className="type-body text-idpxyz-textMuted">这一版还没有签署证据。</p> : null}
       {body && body.evidences.length > 0 ? (
         <ul className="flex flex-col gap-2">
@@ -98,7 +108,7 @@ export function SigningEvidenceSection({
           ))}
         </ul>
       ) : null}
-      {mayWrite && body?.requirement === 'NOT_CONFIGURED' ? (
+      {showRequirement && mayWrite && body?.requirement === 'NOT_CONFIGURED' ? (
         <div className="flex flex-col gap-2">
           <label className="inline-flex items-center gap-2 type-body text-idpxyz-text">
             <input type="checkbox" checked={requiresContract} onChange={(event) => setRequiresContract(event.target.checked)} />
@@ -115,21 +125,93 @@ export function SigningEvidenceSection({
       ) : null}
       {mayWrite ? (
         <div className="grid gap-2 md:grid-cols-2">
+          {kind === 'SUPPLIER_AGREEMENT' ? (
+            <div className="flex flex-wrap items-center gap-2 md:col-span-2">
+              <span className="type-caption text-idpxyz-textMuted">仅登记已签署文件。原件保存在受限档案库。</span>
+              {documents
+                .filter((d) => d.kind !== 'QUOTE')
+                .map((d) => (
+                  <Button
+                    key={d.libraryIndex}
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setDraft({
+                        ...draft,
+                        evidenceId: draft.evidenceId || 'SE-' + crypto.randomUUID(),
+                        fileName: d.fileName,
+                        libraryIndex: d.libraryIndex,
+                        sha256: d.sha256,
+                      })
+                    }
+                  >
+                    引用 {d.fileName}
+                  </Button>
+                ))}
+              <label className="relative w-fit cursor-pointer rounded border border-idpxyz-border px-3 py-1 type-body focus-within:ring-2">
+                选择签署文件
+                <input
+                  type="file"
+                  disabled={busy}
+                  className="absolute inset-0 w-full opacity-0"
+                  onChange={async (e) => {
+                    const file = e.currentTarget.files?.[0];
+                    e.currentTarget.value = '';
+                    if (!file) return;
+                    setBusy(true);
+                    setLocalProblem(null);
+                    try {
+                      const sha256 = await fileDigest(file);
+                      setDraft((prev) => ({
+                        ...prev,
+                        evidenceId: prev.evidenceId || 'SE-' + crypto.randomUUID(),
+                        fileName: file.name,
+                        sha256,
+                        libraryIndex: '',
+                      }));
+                    } catch {
+                      setLocalProblem('文件校验失败，请重新选择。');
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                />
+              </label>
+            </div>
+          ) : null}
           <label>
-            <span className={fieldLabel}>证据标识</span>
-            <input className={selectClass} value={draft.evidenceId} onChange={(event) => setDraft({ ...draft, evidenceId: event.target.value })} />
+            <span className={fieldLabel}>凭证编号</span>
+            <input
+              className={selectClass}
+              value={draft.evidenceId}
+              onChange={(event) => setDraft({ ...draft, evidenceId: event.target.value })}
+            />
           </label>
           <label>
             <span className={fieldLabel}>签署日期</span>
-            <input className={selectClass} value={draft.signedOn} placeholder="YYYY-MM-DD" onChange={(event) => setDraft({ ...draft, signedOn: event.target.value })} />
+            <input
+              type="date"
+              className={selectClass}
+              value={draft.signedOn}
+              placeholder="YYYY-MM-DD"
+              onChange={(event) => setDraft({ ...draft, signedOn: event.target.value })}
+            />
           </label>
           <label>
             <span className={fieldLabel}>对方签署人</span>
-            <input className={selectClass} value={draft.counterpartySignatory} onChange={(event) => setDraft({ ...draft, counterpartySignatory: event.target.value })} />
+            <input
+              className={selectClass}
+              value={draft.counterpartySignatory}
+              onChange={(event) => setDraft({ ...draft, counterpartySignatory: event.target.value })}
+            />
           </label>
           <label>
             <span className={fieldLabel}>我方签署人</span>
-            <input className={selectClass} value={draft.ourSignatory} onChange={(event) => setDraft({ ...draft, ourSignatory: event.target.value })} />
+            <input
+              className={selectClass}
+              value={draft.ourSignatory}
+              onChange={(event) => setDraft({ ...draft, ourSignatory: event.target.value })}
+            />
           </label>
           <label>
             <span className={fieldLabel}>文件名</span>
@@ -141,10 +223,14 @@ export function SigningEvidenceSection({
           </label>
           <label>
             <span className={fieldLabel}>受限证据库索引</span>
-            <input className={selectClass} value={draft.libraryIndex} onChange={(event) => setDraft({ ...draft, libraryIndex: event.target.value })} />
+            <input
+              className={selectClass}
+              value={draft.libraryIndex}
+              onChange={(event) => setDraft({ ...draft, libraryIndex: event.target.value })}
+            />
           </label>
           <label>
-            <span className={fieldLabel}>更正哪一条</span>
+            <span className={fieldLabel}>原凭证编号（仅更正时填写）</span>
             <input className={selectClass} value={draft.corrects} onChange={(event) => setDraft({ ...draft, corrects: event.target.value })} />
           </label>
           <div className="md:col-span-2">

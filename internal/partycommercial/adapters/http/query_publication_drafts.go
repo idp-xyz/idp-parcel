@@ -161,7 +161,16 @@ type publicationDraftReadResponse struct {
 // content 只在单份读回上带（列表不带正文，免得列表随载体数膨胀），是规范化文档的原字节——JSON，键名镜像批文。
 // `readable` 为假的是本构建折不回正文的载体：其余字段取自库上的列，`canonicalization` 与 `contentDigest` 是列上的原值（可以是
 // 本构建不认得的规范化版本），`unreadableCause` 说为什么读不回；这样的载体没有 `content`，批准与发布都会答 `DRAFT_NOT_READABLE`。
+type supplierDraftSummary struct {
+	Supplier     string                   `json:"supplier"`
+	LegalEntity  string                   `json:"legalEntity"`
+	PurchasePlan string                   `json:"purchasePlan"`
+	Additional   []string                 `json:"additionalPurchasePlans,omitempty"`
+	Profile      *domain.AgreementProfile `json:"profile,omitempty"`
+}
 type publicationDraftBody struct {
+	SupplierSummary   *supplierDraftSummary       `json:"supplierSummary,omitempty"`
+	ReturnReason      string                      `json:"returnReason,omitempty"`
 	Kind              string                      `json:"kind"`
 	ObjectID          string                      `json:"objectId"`
 	Version           string                      `json:"version"`
@@ -192,6 +201,19 @@ func publicationDraftBodyOf(draft domain.PublicationDraft, withContent bool) pub
 	canonical := draft.Canonical()
 	body := publicationDraftFactsBody(draft, canonical.Canonicalization(), canonical.Digest().String())
 	body.Readable = true
+	body.ReturnReason = draft.ReturnReason()
+	if b := draft.Content().SupplierAgreement; b != nil && !withContent {
+		item := &supplierDraftSummary{Supplier: b.Supplier.String(), LegalEntity: b.LegalEntity.String(), PurchasePlan: b.PurchasePlan.String()}
+		for _, p := range b.AdditionalPurchasePlans {
+			item.Additional = append(item.Additional, p.String())
+		}
+		if b.Profile != nil {
+			profile := *b.Profile
+			profile.Documents = nil
+			item.Profile = &profile
+		}
+		body.SupplierSummary = item
+	}
 	if withContent {
 		body.Content = json.RawMessage(canonical.Document())
 	}

@@ -2018,7 +2018,7 @@ func (unwiredLabelNames) ListScopeNames(context.Context, commercialdomain.Tenant
 	return nil, errOrchestrationNotWired
 }
 
-func (unwiredLabelNames) SaveScopeName(context.Context, commercialdomain.TenantID, string, string) (commercialports.LabelSaveOutcome, error) {
+func (unwiredLabelNames) SaveScopeName(context.Context, commercialdomain.TenantID, string, string, string) (commercialports.LabelSaveOutcome, error) {
 	return "", errOrchestrationNotWired
 }
 

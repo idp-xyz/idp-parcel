@@ -38,8 +38,8 @@ func (repository *CommercialPublications) SaveSupplierAgreement(
 		`INSERT INTO party_commercial.supplier_agreement
 			(tenant_id, object_kind, object_id, version_label,
 			 supplier_party_id, legal_entity_ref, agreement_scope_ref, purchase_plan_ref,
-			 effective_starts_at, effective_ends_at, additional_purchase_plan_refs)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			 effective_starts_at, effective_ends_at, additional_purchase_plan_refs, profile)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,$12)
 		 ON CONFLICT DO NOTHING`,
 		version.Tenant().String(),
 		uint8(version.Kind()),
@@ -51,7 +51,7 @@ func (repository *CommercialPublications) SaveSupplierAgreement(
 		agreement.PurchasePricingPlan().String(),
 		startsAt,
 		endsAt,
-		additionalPlans,
+		additionalPlans, agreement.Profile(),
 	)
 	if err != nil {
 		return ports.SupplierAgreementSaveOutcomeInvalid, fmt.Errorf("save supplier agreement: %w", err)
@@ -90,19 +90,20 @@ func (repository *CommercialPublications) SaveSupplierAgreement(
 	}
 
 	var existing scannedSupplierAgreement
+	var profileMatches bool
 	err = executor.QueryRow(ctx,
 		`SELECT supplier_party_id, legal_entity_ref, agreement_scope_ref, purchase_plan_ref,
 		        effective_starts_at, effective_ends_at, `+supplierAgreementChargeConditionsColumn("supplier_agreement")+`,
-		        additional_purchase_plan_refs, `+supplierLiabilityColumns("supplier_agreement")+`
-		   FROM party_commercial.supplier_agreement
+		        additional_purchase_plan_refs, `+supplierLiabilityColumns("supplier_agreement")+`, COALESCE(profile,'null'::jsonb)=COALESCE($5::jsonb,'null'::jsonb)
+           FROM party_commercial.supplier_agreement
 		  WHERE tenant_id = $1 AND object_kind = $2 AND object_id = $3 AND version_label = $4`,
 		version.Tenant().String(),
 		uint8(version.Kind()),
 		version.ObjectID().String(),
-		version.Version().String(),
+		version.Version().String(), agreement.Profile(),
 	).Scan(&existing.supplier, &existing.legalEntity, &existing.scope, &existing.purchasePlan,
 		&existing.startsAt, &existing.endsAt, &existing.conditions, &existing.additionalPlans,
-		&existing.claimLimits, &existing.compensations)
+		&existing.claimLimits, &existing.compensations, &profileMatches)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.SupplierAgreementSaveOutcomeInvalid, fmt.Errorf("save supplier agreement: 撞键后读不回既有行")
 	}
@@ -119,7 +120,7 @@ func (repository *CommercialPublications) SaveSupplierAgreement(
 		return ports.SupplierAgreementSaveOutcomeInvalid, fmt.Errorf("save supplier agreement: %w", err)
 	}
 	liability, agreed := agreement.Liability()
-	if existing.supplier == agreement.Supplier().String() &&
+	if profileMatches && existing.supplier == agreement.Supplier().String() &&
 		existing.legalEntity == agreement.LegalEntity().String() &&
 		existing.scope == agreement.Scope().String() &&
 		existing.purchasePlan == agreement.PurchasePricingPlan().String() &&
@@ -281,7 +282,8 @@ func (repository *SupplierAgreementContents) LoadSupplierAgreement(
 	if content, err = foldVersionClosure(content, agreement, closure); err != nil {
 		return none, false, fmt.Errorf("load supplier agreement: %w", err)
 	}
-	return content, true, nil
+	content, err = repository.standing(ctx, content)
+	return content, err == nil, err
 }
 
 // foldVersionClosure 把版本层的收尾折进一版协议正文（ADR-0233 决定五）：最新一条区间更正收窄判用区间，退役让它不再
@@ -430,7 +432,10 @@ func (repository *SupplierAgreementContents) LoadSupplierAgreementVersion(
 	if content, err = foldVersionClosure(content, snapshot, closure); err != nil {
 		return none, fmt.Errorf("load supplier agreement version: %w", err)
 	}
-	read.Agreement = content
+	read.Agreement, err = repository.standing(ctx, content)
+	if err != nil {
+		return none, err
+	}
 	read.HasAgreement = true
 	return read, nil
 }
@@ -560,4 +565,66 @@ func supplierAgreementFrom(version domain.CommercialVersion, row scannedSupplier
 		plans = append(plans, plan)
 	}
 	return agreement.WithAdditionalPurchasePlans(plans)
+}
+
+// TerminateSupplierAgreement 与版本更正锁同一行。终止只追加历史，原签约区间可回查。
+func (r *CommercialPublications) TerminateSupplierAgreement(ctx context.Context, c ports.SupplierTermination, at time.Time) (bool, error) {
+	exec, err := r.db.RequireExecutor(ctx)
+	if err != nil {
+		return false, err
+	}
+	var locked string
+	err = exec.QueryRow(ctx, `SELECT version_label FROM party_commercial.commercial_version WHERE tenant_id=$1 AND object_kind=3 AND object_id=$2 AND version_label=$3 FOR UPDATE`, c.Tenant.String(), c.ObjectID, c.Version).Scan(&locked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	tag, err := exec.Exec(ctx, `INSERT INTO party_commercial.supplier_agreement_event(tenant_id,object_id,version_label,action,actor,occurred_at,reason)
+ SELECT $1,$2,$3,'TERMINATED',$4,$5,$6 FROM party_commercial.commercial_version version
+ JOIN party_commercial.supplier_agreement a USING(tenant_id,object_kind,object_id,version_label)
+ `+versionClosureJoins("version")+`
+ WHERE version.tenant_id=$1 AND version.object_kind=3 AND version.object_id=$2 AND version.version_label=$3
+ AND version.status=$7 AND retirement.retired_at IS NULL
+ AND greatest(version.effective_starts_at,a.effective_starts_at,latest_correction.corrected_starts_at)<=$5
+ AND coalesce(least(latest_correction.corrected_ends_at,version.effective_ends_at,a.effective_ends_at),'infinity')>$5
+ ON CONFLICT DO NOTHING`, c.Tenant.String(), c.ObjectID, c.Version, c.Actor, at, c.Reason, uint8(domain.CommercialVersionEffective))
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (r *SupplierAgreementContents) standing(ctx context.Context, content domain.SupplierAgreement) (domain.SupplierAgreement, error) {
+	v := content.Version()
+	eligibility, err := (SupplyQualifications{DB: r.db}).SupplierEligibility(ctx, v.Tenant(), content.LegalEntity(), content.Supplier())
+	if err != nil {
+		return content, err
+	}
+	q, err := r.db.ReadExecutor(ctx)
+	if err != nil {
+		return content, err
+	}
+	var at *time.Time
+	var reason *string
+	var profile *domain.AgreementProfile
+	err = q.QueryRow(ctx, `SELECT a.profile,e.occurred_at,e.reason FROM party_commercial.supplier_agreement a
+ LEFT JOIN party_commercial.supplier_agreement_event e ON e.tenant_id=a.tenant_id AND e.object_id=a.object_id AND e.version_label=a.version_label AND e.action='TERMINATED'
+ WHERE a.tenant_id=$1 AND a.object_kind=3 AND a.object_id=$2 AND a.version_label=$3`, v.Tenant().String(), v.ObjectID().String(), v.Version().String()).Scan(&profile, &at, &reason)
+	if err != nil {
+		return content, err
+	}
+	content, err = content.WithEligibility(eligibility).WithProfile(profile)
+	if err != nil {
+		return content, err
+	}
+	if _, already := content.TerminatedAt(); !already && at != nil && reason != nil {
+		basis, err := domain.NewRelationshipBasisReference(*reason)
+		if err != nil {
+			return content, err
+		}
+		return content.Terminate(basis, *at)
+	}
+	return content, nil
 }

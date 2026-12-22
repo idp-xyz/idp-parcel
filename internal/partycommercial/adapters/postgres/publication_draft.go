@@ -76,7 +76,7 @@ func (repository *PublicationDrafts) SubmitDraft(
 			 submitter_ref, submitted_at, status)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		 ON CONFLICT (tenant_id, object_kind, object_id, version_label) DO UPDATE
-		    SET scope_ref = EXCLUDED.scope_ref,
+		    SET return_reason=NULL,returned_by=NULL,returned_at=NULL, scope_ref = EXCLUDED.scope_ref,
 		        effective_starts_at = EXCLUDED.effective_starts_at,
 		        effective_ends_at = EXCLUDED.effective_ends_at,
 		        declared_references = EXCLUDED.declared_references,
@@ -129,6 +129,9 @@ func (repository *PublicationDrafts) SubmitDraft(
 	if !found {
 		return ports.PublicationDraftSubmitOutcomeInvalid, fmt.Errorf("submit publication draft: 撞键后读不回既有行")
 	}
+	if existing.ReturnReason() != "" {
+		return ports.PublicationDraftUnchangedAfterReturn, nil
+	}
 	if existing.SameSubmissionAs(draft) {
 		return ports.PublicationDraftReplayed, nil
 	}
@@ -156,13 +159,13 @@ func (repository *PublicationDrafts) LoadDraft(
 	err = querier.QueryRow(ctx,
 		`SELECT scope_ref, effective_starts_at, effective_ends_at, declared_references,
 		        content_canonicalization, content_digest, content_document,
-		        submitter_ref, submitted_at, status, approver_ref, approved_at, published_at
+		        submitter_ref, submitted_at, status, approver_ref, approved_at, published_at, return_reason
 		   FROM party_commercial.publication_draft
 		  WHERE tenant_id = $1 AND object_kind = $2 AND object_id = $3 AND version_label = $4`,
 		tenant.String(), uint8(kind), objectID.String(), version.String(),
 	).Scan(&row.scope, &row.startsAt, &row.endsAt, &row.references,
 		&row.canonicalization, &row.digest, &row.document,
-		&row.submitter, &row.submittedAt, &row.status, &row.approver, &row.approvedAt, &row.publishedAt)
+		&row.submitter, &row.submittedAt, &row.status, &row.approver, &row.approvedAt, &row.publishedAt, &row.returnReason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, false, nil
 	}
@@ -209,7 +212,7 @@ var openDraftListed = fmt.Sprintf(`WITH listed AS (
 	SELECT object_kind, object_id, version_label,
 	       scope_ref, effective_starts_at, effective_ends_at, declared_references,
 	       content_canonicalization, content_digest, content_document,
-	       submitter_ref, submitted_at, status, approver_ref, approved_at, published_at
+	       submitter_ref, submitted_at, status, approver_ref, approved_at, published_at, return_reason
 	  FROM party_commercial.publication_draft
 	 WHERE tenant_id = $1 AND status IN (%d, %d)
 )`, uint8(domain.PublicationDraftPendingApproval), uint8(domain.PublicationDraftApproved))
@@ -217,7 +220,7 @@ var openDraftListed = fmt.Sprintf(`WITH listed AS (
 const openDraftSelection = `object_kind, object_id, version_label,
 	scope_ref, effective_starts_at, effective_ends_at, declared_references,
 	content_canonicalization, content_digest, content_document,
-	submitter_ref, submitted_at, status, approver_ref, approved_at, published_at`
+	submitter_ref, submitted_at, status, approver_ref, approved_at, published_at, return_reason`
 
 // openDraftBinding 落列见 ports.OpenPublicationDraftPages。status 在库上存领域码，按词换码比；q 覆盖对象、版本、范围与
 // 录入者、批准者的主体引用。
@@ -263,7 +266,7 @@ func scanOpenDraft(rows pgx.Rows, tenant domain.TenantID) (openDraftRow, error) 
 	if err := rows.Scan(&scanned.kind, &scanned.objectID, &scanned.version,
 		&row.scope, &row.startsAt, &row.endsAt, &row.references,
 		&row.canonicalization, &row.digest, &row.document,
-		&row.submitter, &scanned.submittedAt, &row.status, &row.approver, &row.approvedAt, &row.publishedAt); err != nil {
+		&row.submitter, &scanned.submittedAt, &row.status, &row.approver, &row.approvedAt, &row.publishedAt, &row.returnReason); err != nil {
 		return openDraftRow{}, err
 	}
 	row.submittedAt = scanned.submittedAt
@@ -325,10 +328,10 @@ func (repository *PublicationDrafts) AdvanceDraft(
 
 	tag, err := executor.Exec(ctx,
 		`UPDATE party_commercial.publication_draft
-		    SET status = $5, approver_ref = $6, approved_at = $7, published_at = $8,
+		    SET publisher_ref=NULLIF($18,''), status = $5, approver_ref = $6, approved_at = $7, published_at = $8,
 		        approval_revision = COALESCE(approval_revision, NULLIF($17::integer, 0))
 		  WHERE tenant_id = $1 AND object_kind = $2 AND object_id = $3 AND version_label = $4
-		    AND status = $9 AND content_digest = $10
+		    AND return_reason IS NULL AND status = $9 AND content_digest = $10
 		    AND submitter_ref = $11 AND submitted_at = $12
 		    AND scope_ref = $13 AND effective_starts_at = $14
 		    AND effective_ends_at IS NOT DISTINCT FROM $15
@@ -337,7 +340,7 @@ func (repository *PublicationDrafts) AdvanceDraft(
 		uint8(draft.Status()), approver.String(), approvedAt.UTC(), publishedAt,
 		uint8(prior), draft.Canonical().Digest().String(),
 		draft.Submitter().String(), draft.SubmittedAt().UTC(),
-		draft.Scope().String(), startsAt, endsAt, references, draft.ApprovalRevision(),
+		draft.Scope().String(), startsAt, endsAt, references, draft.ApprovalRevision(), draft.Publisher(),
 	)
 	if err != nil {
 		return ports.PublicationDraftAdvanceOutcomeInvalid, fmt.Errorf("advance publication draft: %w", err)
@@ -363,6 +366,7 @@ func (repository *PublicationDrafts) AdvanceDraft(
 }
 
 type scannedDraft struct {
+	returnReason     *string
 	scope            string
 	startsAt         time.Time
 	endsAt           *time.Time
@@ -436,7 +440,11 @@ func (row scannedDraft) draft(
 	if row.publishedAt != nil {
 		spec.PublishedAt = *row.publishedAt
 	}
-	return domain.RehydratePublicationDraft(spec)
+	draft, err := domain.RehydratePublicationDraft(spec)
+	if row.returnReason != nil {
+		draft = draft.WithReturnReason(*row.returnReason)
+	}
+	return draft, err
 }
 
 // referenceDocumentsOf 与 referenceMapOf 是壳上指名引用在 jsonb 列里的形状，键名与版本册快照里的 referenceDocument
@@ -650,4 +658,15 @@ func approvalDutyRuleFrom(tenant domain.TenantID, distinct bool, level *string) 
 		}
 	}
 	return domain.NewApprovalDutyRule(tenant, distinct, required)
+}
+
+func (r *PublicationDrafts) ReturnSupplierDraft(ctx context.Context, d domain.PublicationDraft, actor, reason string, at time.Time) (bool, error) {
+	exec, err := r.db.RequireExecutor(ctx)
+	if err != nil {
+		return false, err
+	}
+	tag, err := exec.Exec(ctx, `UPDATE party_commercial.publication_draft SET return_reason=$1,returned_by=$2,returned_at=$3
+  WHERE tenant_id=$4 AND object_kind=3 AND object_id=$5 AND version_label=$6 AND status=$7
+  AND return_reason IS NULL AND content_digest=$8 AND submitted_at=$9 AND submitter_ref=$10`, reason, actor, at, d.Tenant().String(), d.ObjectID().String(), d.Version().String(), uint8(domain.PublicationDraftPendingApproval), d.Canonical().Digest().String(), d.SubmittedAt(), d.Submitter().String())
+	return tag.RowsAffected() == 1, err
 }

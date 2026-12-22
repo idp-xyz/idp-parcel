@@ -146,7 +146,7 @@ export function contractKnownVersions(body: CustomerContractListResponseBody): K
   }));
 }
 
-export function agreementKnownVersions(body: SupplierAgreementListResponseBody): KnownVersion[] {
+export function agreementKnownVersions(body: Pick<SupplierAgreementListResponseBody,'agreements'>): KnownVersion[] {
   return body.agreements.map((row) => ({
     objectId: row.objectId,
     version: row.version,

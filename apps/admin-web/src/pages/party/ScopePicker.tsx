@@ -1,3 +1,6 @@
+import { useMasterRules } from '../document-numbering/use-master-rules';
+import { assignMasterCode } from '../document-numbering/master-api';
+import { masterIssue } from '../document-numbering/master-codes';
 import { useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { listScopeNames, registerScopeName } from './api';
@@ -28,6 +31,7 @@ export function ScopePicker({
   locked,
   onChange,
   note,
+  automatic = false,
 }: {
   label: string;
   path: string;
@@ -39,20 +43,40 @@ export function ScopePicker({
   onChange: (scope: string) => void;
   /** 挂在格下的一句，说这一格的范围管什么；不给就不占位。 */
   note?: string;
+  automatic?: boolean;
 }) {
   const answer = useLoaded(listScopeNames);
   const [registering, setRegistering] = useState(false);
-  const [draft, setDraft] = useState<ScopeRegistrationDraft>(emptyScopeRegistrationDraft);
+  const [base, setDraft] = useState<ScopeRegistrationDraft>(emptyScopeRegistrationDraft);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ done: boolean; text: string } | null>(null);
 
-  const register = () => {
+  const rules = useMasterRules(automatic);
+  const rule = rules.answer?.kind === 'outcome' ? rules.answer.body.rules.find((r) => r.kind === 'COMMERCIAL_SCOPE') : undefined;
+  const [request, reset] = useState(() => crypto.randomUUID());
+  const draft = { ...base, scope: automatic ? (rule?.next ?? '') : base.scope };
+  const register = async () => {
     const problem = scopeRegistrationProblem(draft);
     if (problem !== null) {
       setMessage({ done: false, text: problem });
       return;
     }
     setBusy(true);
+    if (automatic) {
+      if (!rule) {
+        setBusy(false);
+        setMessage({ done: false, text: '请刷新范围编号规则。' });
+        return;
+      }
+      const a = await assignMasterCode(rule, request);
+      if (a.kind !== 'outcome' || a.body.outcome !== 'ASSIGNED' || !a.body.code) {
+        setBusy(false);
+        setMessage({ done: false, text: a.kind === 'outcome' ? masterIssue(a.body) || '请刷新编号规则。' : '未取得范围编号，请重试。' });
+        rules.retry();
+        return;
+      }
+      draft.scope = a.body.code;
+    }
     void registerScopeName(draft.scope.trim(), draft.name.trim()).then((next) => {
       setBusy(false);
       if (next.kind !== 'outcome') {
@@ -67,6 +91,8 @@ export function ScopePicker({
       if (noted.done) {
         onChange(draft.scope.trim());
         setDraft(emptyScopeRegistrationDraft);
+        reset(crypto.randomUUID());
+        if (automatic) rules.retry();
         setRegistering(false);
       }
     });
@@ -96,7 +122,7 @@ export function ScopePicker({
     <Field label={label} path={path} alsoPaths={alsoPaths} problems={problems} as="div">
       {options.length === 0 ? (
         <p className="type-body text-idpxyz-textMuted">
-          还没有登记任何业务范围。范围就是「哪一片业务」，编号由本公司自己起；先在下面登记一个。
+          {automatic ? '暂无业务范围，请填写名称并登记。范围编号由系统生成。' : '请先登记业务范围。'}
         </p>
       ) : (
         <div className="flex items-start gap-2">
@@ -122,20 +148,20 @@ export function ScopePicker({
           <Input
             aria-label="范围编号"
             value={draft.scope}
-            disabled={busy}
+            disabled={busy || automatic}
             className="font-mono type-value"
             placeholder="范围编号，如 SCOPE-PARCEL"
             onChange={(event) => setDraft({ ...draft, scope: event.target.value })}
           />
           <Input
-            aria-label="范围叫法"
+            aria-label="范围名称"
             value={draft.name}
             disabled={busy}
             className="type-value"
-            placeholder="范围叫法，如 跨境小包"
+            placeholder="范围名称，如 跨境小包"
             onChange={(event) => setDraft({ ...draft, name: event.target.value })}
           />
-          <Button variant="outline" disabled={busy} onClick={register}>
+          <Button variant="outline" disabled={busy || (automatic && !rule)} onClick={register}>
             {busy ? '登记中…' : '登记并选中'}
           </Button>
           {options.length === 0 ? (
@@ -149,7 +175,7 @@ export function ScopePicker({
                 setMessage(null);
               }}
             >
-              不登了
+              取消
             </Button>
           )}
         </div>

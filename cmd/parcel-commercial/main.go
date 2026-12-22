@@ -13,6 +13,8 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	sacatalogue "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/postgres"
+	sapricing "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/parcelpricing"
 	"io"
 	"os"
 	"os/signal"
@@ -150,8 +152,14 @@ func runPublish(ctx context.Context, args []string, getenv func(string) string, 
 		fmt.Fprintf(errOut, "构造启用范围的门：%v\n", err)
 		return exitTechnical
 	}
+	cards, err := sacatalogue.NewOperationsCatalogue(db)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return exitTechnical
+	}
+	purchase := &pcapplication.PurchasePolicy{SeparateTerms: true, Qualifications: pcpostgres.SupplyQualifications{DB: db}, Cards: sapricing.PurchasePlans{Catalogue: cards}, Clock: systemClock{}}
 	handler := pcapplication.NewPublishCommercialAuthorityHandler(registry, systemClock{}, registrationHandoff).
-		WithSigningEvidence(evidences).
+		WithSigningEvidence(evidences).WithPurchasePolicy(purchase).
 		WithEnabledReferences(enabled)
 
 	// 批不是聚合（AT-PC-011）：逐项各起事务，前项已落库的不因后项失败被撤出；

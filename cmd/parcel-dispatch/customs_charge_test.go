@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres/pcfixture"
 	"reflect"
 	"testing"
 	"time"
@@ -65,6 +66,7 @@ func registerBrokerAgreement(t *testing.T, db *bentopg.DB, tenant string, form p
 	if err != nil {
 		t.Fatalf("PC 发布登记册：%v", err)
 	}
+	pcfixture.Supply(t, db, version.Tenant().String(), agreement.LegalEntity().String(), agreement.Supplier().String())
 	mustWithinTX(t, db.Transactor(), t.Context(), func(txCtx context.Context) error {
 		if outcome, err := publications.SaveVersion(txCtx, version); err != nil || outcome != pcports.PublicationSaved {
 			return errors.Join(err, errors.New("save agreement version: "+outcome.String()))

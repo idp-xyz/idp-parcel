@@ -64,7 +64,7 @@
       "partyId": "SYN-PARTY-OPERATOR-01",
       "revision": 1,
       "basis": "SYN-REG-BASIS-LE-01",
-      "effectiveFrom": "2026-01-02T00:00:00Z",
+      "effectiveFrom": "2026-01-01T00:00:00Z",
       "registrationCountry": "CN",
       "lifetimeRegistrationNumbers": [
         {"typeCode": "USCC", "number": "91000000000000001X"}
@@ -88,6 +88,34 @@
     }
   ],
   "relationships": [
+    {
+      "relationshipId": "SYN-REL-SUP-LM",
+      "revision": 1,
+      "holder": "SYN-PARTY-CARRIER-LM-01",
+      "counterparty": "SYN-PARTY-OPERATOR-01",
+      "role": "SUPPLIER",
+      "scope": "SYN-SCOPE-01",
+      "basis": "SYN-SUPPLIER-LM",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "approval": {
+        "approvedAt": "2026-01-01T00:00:00Z",
+        "reference": "SYN-APPROVAL-LM"
+      }
+    },
+    {
+      "relationshipId": "SYN-REL-SUP-TRUNK",
+      "revision": 1,
+      "holder": "SYN-PARTY-CARRIER-TRUNK-01",
+      "counterparty": "SYN-PARTY-OPERATOR-01",
+      "role": "SUPPLIER",
+      "scope": "SYN-SCOPE-01",
+      "basis": "SYN-SUPPLIER-TRUNK",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "approval": {
+        "approvedAt": "2026-01-01T00:00:00Z",
+        "reference": "SYN-APPROVAL-TRUNK"
+      }
+    },
     {
       "relationshipId": "SYN-REL-CUSTOMER-01",
       "revision": 1,

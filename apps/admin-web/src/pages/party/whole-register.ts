@@ -21,7 +21,7 @@ import {
 
 const fullPage = { pageSize: 200 } as const;
 /** 防一本册大到读不完。 */
-const maxPages = 50;
+
 
 export async function readWholeRegister<Body extends { page?: CataloguePage }, Row>(
   load: (after: string | null) => Promise<ApiResult<Body>>,
@@ -29,12 +29,16 @@ export async function readWholeRegister<Body extends { page?: CataloguePage }, R
 ): Promise<ApiResult<Row[]>> {
   const rows: Row[] = [];
   let after: string | null = null;
-  for (let page = 0; page < maxPages; page += 1) {
+  const seen = new Set<string>();
+  // 不能把截断的目录误报成完整目录，否则会漏掉后续页的供货资格或价卡。
+  for (;;) {
     const answer: ApiResult<Body> = await load(after);
     if (answer.kind !== 'outcome') return answer;
     rows.push(...rowsOf(answer.body));
     after = answer.body.page?.next ?? null;
     if (after === null) break;
+    if (seen.has(after)) return {kind:'transport',message:'目录分页游标重复，请刷新后重试。'};
+    seen.add(after);
   }
   return { kind: 'outcome', status: 200, body: rows };
 }

@@ -232,6 +232,7 @@ type CreditPolicyBodyDeclaration struct {
 // SupplierAgreementBodyDeclaration 是供应商商业协议版本的正文输入（同票）：供应商、责任法人、
 // 协议自己的适用范围、采购定价方案与区间。方向不在输入上——领域把它钉死为 BUY。
 type SupplierAgreementBodyDeclaration struct {
+	Profile      *domain.AgreementProfile
 	Supplier     domain.PartyID
 	LegalEntity  domain.LegalEntityReference
 	Scope        domain.CommercialScopeReference
@@ -430,6 +431,7 @@ func (result PublishCommercialAuthorityResult) DigestReconciliation() (declared,
 }
 
 type PublishCommercialAuthorityHandler struct {
+	purchase *PurchasePolicy
 	registry ports.PublicationRegistry
 	clock    ports.Clock
 	handoff  ports.OperatorRegistrationCompletedHandoff
@@ -536,6 +538,14 @@ func (handler *PublishCommercialAuthorityHandler) Handle(
 	// 全部裁完，裁不过整项一行不写。构造要求拥有版本已生效，因此挂在`已计划生效`
 	// 版本上的声明整项拒绝——只增仓储没有「日后取效时补声明」的口，收下它等于登记
 	// 一份永远读不出的正文；届期改为到界发布，声明随那次发布一并登记。
+	if version.Kind() == domain.SupplierAgreementObject && item.Registration() == domain.RegistrationCreated {
+		content, _ := publicationContentOf(version.Kind(), command.Declarations)
+		if issue, err := handler.purchase.check(ctx, version.Tenant(), version.Scope(), version.Effective(), content.SupplierAgreement); err != nil {
+			return PublishCommercialAuthorityResult{}, err
+		} else if issue != nil {
+			return PublishCommercialAuthorityResult{outcome: CommercialPublicationNotAccepted, refusalCause: issue}, nil
+		}
+	}
 	writes, err := declarationWrites(version, command.Declarations)
 	if err != nil {
 		return PublishCommercialAuthorityResult{}, fmt.Errorf("publish commercial authority: %w", err)
@@ -758,6 +768,7 @@ func publicationContentOf(
 		}
 		body := declarations.SupplierAgreementBody
 		content.SupplierAgreement = &domain.SupplierAgreementBody{
+			Profile:                 body.Profile,
 			Supplier:                body.Supplier,
 			LegalEntity:             body.LegalEntity,
 			Scope:                   body.Scope,
@@ -1111,6 +1122,9 @@ func declarationWrites(
 			version, body.Supplier, body.LegalEntity, body.Scope, body.PurchasePlan, body.Effective)
 		if err != nil {
 			return nil, fmt.Errorf("supplier agreement body: %w", err)
+		}
+		if agreement, err = agreement.WithProfile(body.Profile); err != nil {
+			return nil, err
 		}
 		if body.ChargeConditions != nil {
 			if agreement, err = agreement.WithChargeConditions(*body.ChargeConditions); err != nil {

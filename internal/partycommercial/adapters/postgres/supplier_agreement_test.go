@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres/pcfixture"
 	"net/url"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 func newSupplierAgreementContents(t *testing.T) (*adapter.CommercialPublications, *adapter.SupplierAgreementContents, *adapter.OperationsCatalogue, bentoapp.Transactor) {
 	t.Helper()
 	repository, transactor, db := newDeclarationFixture(t)
+	pcfixture.Supply(t, db, "tenant-1", "legal-1", "supplier-1")
 	contents, err := adapter.NewSupplierAgreementContents(db)
 	if err != nil {
 		t.Fatalf("构造供应商协议读口：%v", err)
@@ -394,4 +396,71 @@ func TestSupplierAgreementLiabilityIsReadByItsQualifiedVersion(t *testing.T) {
 			t.Errorf("%s 的 %s = %v %v", asked[0], asked[1], agreed, err)
 		}
 	}
+}
+
+func TestSupplierTerminationPreservesPastDecisionsAndEvidence(t *testing.T) {
+	repo, contents, catalogue, tx := newSupplierAgreementContents(t)
+	ctx := t.Context()
+	v := effectiveVersionOfKind(t, domain.SupplierAgreementObject, "agreement-t", "v1", "digest-t")
+	mustSaveVersion(t, tx, ctx, repo, v)
+	a, err := supplierAgreementOn(t, v, "supplier-1", "plan").WithProfile(&domain.AgreementProfile{Name: "合成运输协议", Services: []string{"AIR_LINEHAUL"}, ReminderDays: 15})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustSaveSupplierAgreement(t, tx, ctx, repo, a)
+	at := effectiveAtRow.Add(24 * time.Hour)
+	c := ports.SupplierTermination{Tenant: v.Tenant(), ObjectID: v.ObjectID().String(), Version: "v1", Actor: "SYN-A", Reason: "SYN-END"}
+	for _, want := range []bool{true, false} {
+		mustWithinPublicationTransaction(t, tx, ctx, func(ctx context.Context) error {
+			ok, err := repo.TerminateSupplierAgreement(ctx, c, at)
+			if err == nil && ok != want {
+				t.Fatalf("终止结果 %v，预期 %v", ok, want)
+			}
+			return err
+		})
+	}
+	read, ok, err := contents.LoadSupplierAgreement(ctx, v.Tenant(), v)
+	if err != nil || !ok || read.Profile() == nil || !read.SupportsProcurementAt(at.Add(-time.Second)) || read.SupportsProcurementAt(at) {
+		t.Fatalf("终止前后采购资格错误 %v", err)
+	}
+	rows, err := rowsOf(catalogue.ListSupplierAgreements(ctx, v.Tenant(), 10, firstPage(t, ports.SupplierAgreementPages)))
+	if err != nil || len(rows) != 1 || len(rows[0].Events) != 1 || rows[0].Events[0].Reason != c.Reason || rows[0].Profile.Name != a.Profile().Name {
+		t.Fatalf("终止历史与协议不一致 %v %v", rows, err)
+	}
+}
+
+func TestSupplierQualificationEndsAtRevocationForNewProcurementOnly(t *testing.T) {
+	repo, tx, db := newDeclarationFixture(t)
+	contents, err := adapter.NewSupplierAgreementContents(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	v := effectiveVersionOfKind(t, domain.SupplierAgreementObject, "agreement-q", "v1", "digest-q")
+	mustSaveVersion(t, tx, ctx, repo, v)
+	a := supplierAgreementOn(t, v, "supplier-1", "plan")
+	mustSaveSupplierAgreement(t, tx, ctx, repo, a)
+	at := effectiveAtRow.Add(24 * time.Hour)
+	check := func(when time.Time, want bool) {
+		t.Helper()
+		got, ok, err := contents.LoadSupplierAgreement(ctx, v.Tenant(), v)
+		if err != nil || !ok || got.SupportsProcurementAt(when) != want {
+			t.Fatalf("采购资格 %v，预期 %v：%v", when, want, err)
+		}
+	}
+	check(at, false)
+	pcfixture.Supply(t, db, v.Tenant().String(), "legal-1", "supplier-1")
+	check(at, true)
+	mustWithinPublicationTransaction(t, tx, ctx, func(ctx context.Context) error {
+		e, err := db.RequireExecutor(ctx)
+		if err != nil {
+			return err
+		}
+		_, err = e.Exec(ctx, `INSERT INTO party_commercial.party_relationship_registration(tenant_id,relationship_id,revision,holder_party_id,counterparty_party_id,role,scope_ref,basis_ref,status,effective_starts_at,approval_ref,approved_at,content_digest,snapshot,ended_at,end_basis)
+   SELECT tenant_id,relationship_id,2,holder_party_id,counterparty_party_id,role,scope_ref,basis_ref,'REVOKED',effective_starts_at,approval_ref,approved_at,'SYN-END',snapshot,$1,'SYN-END'
+   FROM party_commercial.party_relationship_registration WHERE tenant_id=$2 AND holder_party_id=$3`, at, v.Tenant().String(), a.Supplier().String())
+		return err
+	})
+	check(at.Add(-time.Second), true)
+	check(at, false)
 }

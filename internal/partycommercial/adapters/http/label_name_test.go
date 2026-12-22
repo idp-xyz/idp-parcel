@@ -18,7 +18,7 @@ type labelNameDouble struct {
 	displays map[string]string
 }
 
-func (double *labelNameDouble) SaveScopeName(_ context.Context, tenant domain.TenantID, scope, name string) (ports.LabelSaveOutcome, error) {
+func (double *labelNameDouble) SaveScopeName(_ context.Context, tenant domain.TenantID, scope, name, registrant string) (ports.LabelSaveOutcome, error) {
 	key := tenant.String() + "/" + scope
 	if existing, ok := double.scopes[key]; ok {
 		if existing == name {
@@ -99,7 +99,7 @@ func TestLabelNameRegistrationsTakeTheTenantFromTheOperatorAndRefuseBlankFields(
 
 type failingLabelNames struct{}
 
-func (failingLabelNames) SaveScopeName(context.Context, domain.TenantID, string, string) (ports.LabelSaveOutcome, error) {
+func (failingLabelNames) SaveScopeName(context.Context, domain.TenantID, string, string, string) (ports.LabelSaveOutcome, error) {
 	return "", errors.New("down")
 }
 

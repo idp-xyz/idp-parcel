@@ -55,9 +55,9 @@ type transactionalLabelNames struct {
 
 var _ commercialhttp.LabelNameRegistrar = transactionalLabelNames{}
 
-func (names transactionalLabelNames) SaveScopeName(ctx context.Context, tenant commercialdomain.TenantID, scope, name string) (commercialports.LabelSaveOutcome, error) {
+func (names transactionalLabelNames) SaveScopeName(ctx context.Context, tenant commercialdomain.TenantID, scope, name, registrant string) (commercialports.LabelSaveOutcome, error) {
 	return commercialInTransaction(ctx, names.transactor, func(txCtx context.Context) (commercialports.LabelSaveOutcome, error) {
-		return names.inner.SaveScopeName(txCtx, tenant, scope, name)
+		return names.inner.SaveScopeName(txCtx, tenant, scope, name, registrant)
 	})
 }
 

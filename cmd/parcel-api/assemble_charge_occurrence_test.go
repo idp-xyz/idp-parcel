@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres/pcfixture"
 	"testing"
 	"time"
 
@@ -122,6 +123,7 @@ func seedTrunkAgreementAndEndedSegmentOf(t *testing.T, db *bentopg.DB, parcels .
 				t.Fatal(err)
 			}
 		}
+		pcfixture.Supply(t, db, version.Tenant().String(), agreement.LegalEntity().String(), agreement.Supplier().String())
 		versions = append(versions, trunkVersion{version: version, agreement: agreement})
 	}
 	publications, err := pcpostgres.NewCommercialPublications(db)

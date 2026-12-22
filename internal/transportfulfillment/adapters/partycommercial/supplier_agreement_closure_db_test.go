@@ -2,6 +2,7 @@ package partycommercial_test
 
 import (
 	"context"
+	"go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres/pcfixture"
 	"testing"
 	"time"
 
@@ -48,6 +49,7 @@ func TestAClosedAgreementVersionIsCheckedAsClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pcfixture.Supply(t, db, closureTenant, "SYN-LE-01", closureProvider)
 	v1 := saveClosureAgreement(t, db, publications, "v1", closureStart)
 	saveClosureAgreement(t, db, publications, "v2", closureSuccessor)
 	v3 := saveClosureAgreement(t, db, publications, "v3", closureSuccessor)

@@ -44,16 +44,16 @@ func (catalogue *OperationsCatalogue) ListScopeNames(ctx context.Context, tenant
 
 // 两个写口与本包其余写口同一条纪律：只在调用方的事务里跑，无事务被 RequireExecutor 拒——插入与「撞上同键时读回已有叫法」
 // 要看同一份快照，事务边界由组合根给。
-func (catalogue *OperationsCatalogue) SaveScopeName(ctx context.Context, tenant domain.TenantID, scope, name string) (ports.LabelSaveOutcome, error) {
+func (catalogue *OperationsCatalogue) SaveScopeName(ctx context.Context, tenant domain.TenantID, scope, name, registrant string) (ports.LabelSaveOutcome, error) {
 	executor, err := catalogue.db.RequireExecutor(ctx)
 	if err != nil {
 		return "", fmt.Errorf("save scope name: %w", err)
 	}
 	outcome, err := insertLabel(ctx, executor,
-		`INSERT INTO party_commercial.commercial_scope_name (tenant_id, scope_ref, name)
-		 VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+		`INSERT INTO party_commercial.commercial_scope_name (tenant_id, scope_ref, name,registered_by)
+		 VALUES ($1, $2, $3,$4) ON CONFLICT DO NOTHING`,
 		`SELECT name FROM party_commercial.commercial_scope_name WHERE tenant_id = $1 AND scope_ref = $2`,
-		[]any{tenant.String(), scope, name},
+		[]any{tenant.String(), scope, name, registrant},
 		[]any{tenant.String(), scope},
 		name,
 	)

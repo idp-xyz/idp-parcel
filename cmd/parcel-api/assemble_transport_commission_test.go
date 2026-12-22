@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres/pcfixture"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -81,6 +82,7 @@ func publishSeededSupplierAgreements(t *testing.T, db *bentopg.DB) map[string]re
 		if result.Outcome() != pcapplication.CommercialVersionPublishedEffective {
 			t.Fatalf("%s：发布结果 = %s", item.ObjectID, result.Outcome())
 		}
+		pcfixture.Supply(t, db, string(bytes.Trim(item.TenantID, `"`)), item.Declarations.SupplierAgreementBody.LegalEntity, item.Declarations.SupplierAgreementBody.Supplier)
 		agreements[item.ObjectID] = item
 	}
 	return agreements

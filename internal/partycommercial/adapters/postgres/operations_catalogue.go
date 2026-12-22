@@ -1200,6 +1200,12 @@ var supplierAgreementListed = `WITH listed AS (
                version.effective_starts_at, version.effective_ends_at, version.published_at,
                ` + catalogueClosureColumns + `,
                content.supplier_party_id, content.legal_entity_ref, content.purchase_plan_ref,
+               (SELECT jsonb_agg(jsonb_build_object('at',occurred_at,'action',action,'actor',actor,'reason',coalesce(reason,'')) ORDER BY sequence)
+                  FROM party_commercial.supplier_agreement_event ev WHERE ev.tenant_id=version.tenant_id AND ev.object_id=version.object_id AND ev.version_label=version.version_label) AS events,
+               content.profile, COALESCE(draft.submitter_ref,'') AS submitter_ref, draft.submitted_at,
+               COALESCE(draft.approver_ref,'') AS approver_ref,draft.approved_at,COALESCE(draft.publisher_ref,'') AS publisher_ref,
+               concat_ws(' ',content.profile->>'name',content.profile->>'contractNumber',supplier_name.party_name,
+                 supplier_profile.snapshot->>'commonName',supplier_profile.snapshot->'names',company_name.party_name) AS search_names,
                content.additional_purchase_plan_refs,
                array_to_string(content.additional_purchase_plan_refs, chr(31)) AS additional_purchase_plan_text,
                content.agreement_scope_ref, content.effective_starts_at AS agreement_effective_starts_at,
@@ -1212,13 +1218,23 @@ var supplierAgreementListed = `WITH listed AS (
                       ORDER BY condition.reason) AS charge_conditions,
                ` + supplierLiabilityColumns("version") + `,
                ` + signingEvidenceRegisteredColumn + `,
-               ` + versionStatusCode + ` AS status_code
+               CASE WHEN finished.occurred_at IS NOT NULL THEN ` + fmt.Sprint(int(domain.CommercialVersionExpired)) + ` ELSE ` + versionStatusCode + ` END AS status_code
           FROM party_commercial.commercial_version AS version
+          LEFT JOIN party_commercial.supplier_agreement_event finished
+             ON finished.tenant_id=version.tenant_id AND finished.object_id=version.object_id AND finished.version_label=version.version_label AND finished.action='TERMINATED'
           LEFT JOIN party_commercial.supplier_agreement AS content
                  ON content.tenant_id     = version.tenant_id
                 AND content.object_kind   = version.object_kind
                 AND content.object_id     = version.object_id
                 AND content.version_label = version.version_label
+          LEFT JOIN party_commercial.publication_draft draft ON draft.tenant_id=version.tenant_id AND draft.object_kind=version.object_kind AND draft.object_id=version.object_id AND draft.version_label=version.version_label
+          LEFT JOIN LATERAL (SELECT party_name FROM party_commercial.business_party_registration
+            WHERE tenant_id=version.tenant_id AND party_id=content.supplier_party_id ORDER BY revision DESC LIMIT 1) supplier_name ON true
+          LEFT JOIN LATERAL (SELECT snapshot FROM party_commercial.business_party_profile_revision
+            WHERE tenant_id=version.tenant_id AND party_id=content.supplier_party_id AND effective_from<=now() ORDER BY revision DESC LIMIT 1) supplier_profile ON true
+          LEFT JOIN LATERAL (SELECT p.party_name FROM party_commercial.legal_entity_registration e JOIN party_commercial.business_party_registration p
+            ON p.tenant_id=e.tenant_id AND p.party_id=e.party_id WHERE e.tenant_id=version.tenant_id AND e.legal_entity_id=content.legal_entity_ref
+            ORDER BY e.revision DESC,p.revision DESC LIMIT 1) company_name ON true
           ` + versionClosureJoins("version") + `
          WHERE version.tenant_id   = $1
            AND version.object_kind = $2
@@ -1227,11 +1243,11 @@ var supplierAgreementListed = `WITH listed AS (
 // supplierAgreementRead：q 另覆盖正文里的供应商、法人、价格表与协议范围，管理台检索的是转写后的各格。
 var supplierAgreementRead = catalogueRead[ports.SupplierAgreementCatalogueRow]{
 	binding: ports.SupplierAgreementPages.MustBind(versionShellColumns(
-		"supplier_party_id", "legal_entity_ref", "purchase_plan_ref", "additional_purchase_plan_text", "agreement_scope_ref")),
+		"supplier_party_id", "legal_entity_ref", "purchase_plan_ref", "additional_purchase_plan_text", "agreement_scope_ref", "search_names")),
 	listed: supplierAgreementListed,
 	selection: versionShellSelection + `, supplier_party_id, legal_entity_ref, purchase_plan_ref, additional_purchase_plan_refs,
 		        agreement_scope_ref, agreement_effective_starts_at, agreement_effective_ends_at, agreement_registered_at,
-		        signing_evidence_registered, charge_conditions, claim_limits, claim_compensations`,
+		        signing_evidence_registered, charge_conditions, claim_limits, claim_compensations, profile,submitter_ref,submitted_at,approver_ref,approved_at,publisher_ref,events`,
 	scan: scanSupplierAgreement,
 	position: func(row ports.SupplierAgreementCatalogueRow, sortField string) cataloguepage.Position {
 		return versionShellPosition(sortField, row.ObjectID, row.VersionLabel, row.PublishedAt)
@@ -1253,7 +1269,7 @@ func scanSupplierAgreement(rows pgx.Rows) (ports.SupplierAgreementCatalogueRow, 
 	targets = append(targets,
 		&supplier, &legalEntity, &purchasePlan, &row.AdditionalPurchasePlans, &agreementScope,
 		&agreementStartsAt, &agreementEndsAt, &registeredAt, &row.SigningEvidenceRegistered, &conditions,
-		&claimLimits, &compensations)
+		&claimLimits, &compensations, &row.Profile, &row.Submitter, &row.SubmittedAt, &row.Approver, &row.ApprovedAt, &row.Publisher, &row.Events)
 	if err := rows.Scan(targets...); err != nil {
 		return row, err
 	}

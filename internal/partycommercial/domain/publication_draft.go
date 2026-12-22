@@ -168,6 +168,8 @@ type PublicationDraftShell struct {
 
 // PublicationDraft 是一份待批准发布。值类型：每次推进返回新值、不改接收者，状态只能向前。
 type PublicationDraft struct {
+	returnReason     string
+	publisher        string
 	approvalRevision int
 	shell            CommercialVersion
 	content          PublicationContent
@@ -530,3 +532,11 @@ func (rule ApprovalDutyRule) Revision() int { return rule.revision }
 func (v PublicationDraft) ApprovalRevision() int { return v.approvalRevision }
 
 func (rule ApprovalDutyRule) RequiresDedicatedApproval() bool { return rule.dedicated }
+
+func (d PublicationDraft) ReturnReason() string { return d.returnReason }
+func (d PublicationDraft) WithReturnReason(reason string) PublicationDraft {
+	d.returnReason = reason
+	return d
+}
+func (d PublicationDraft) Publisher() string                         { return d.publisher }
+func (d PublicationDraft) WithPublisher(ref string) PublicationDraft { d.publisher = ref; return d }

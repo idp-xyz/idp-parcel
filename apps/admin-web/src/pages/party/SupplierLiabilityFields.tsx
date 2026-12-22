@@ -32,7 +32,7 @@ interface Props {
 }
 
 /**
- * 出了事怎么赔：最晚哪天要向这家供应商提索赔、它按什么赔、赔多少。两张表都可以空着——很多协议压根没写，追偿时由经办的人填期限、
+ * 责任与索赔条款：最晚哪天要向这家供应商提索赔、它按什么赔、赔多少。两张表都可以空着——很多协议压根没写，追偿时由经办的人填期限、
  * 核定金额并写明依据；写了的，系统照它算截止日与应追偿金额。
  */
 export function SupplierLiabilityFields({ liability, problems, locked, onChange }: Props) {
@@ -54,20 +54,20 @@ export function SupplierLiabilityFields({ liability, problems, locked, onChange 
   return (
     <section className="flex flex-col gap-3">
       <div>
-        <h3 className="type-value font-medium text-idpxyz-text">出了事怎么赔</h3>
+        <h3 className="type-value font-medium text-idpxyz-text">责任与索赔条款</h3>
         <p className="mt-1 type-caption text-idpxyz-textMuted">
-          货丢了、坏了、晚了，照这里向它追偿：系统算出最晚哪天要提、该赔多少。协议没写的可以空着，到时由经办的人填。
+          按协议填写索赔期限和赔偿标准。未约定时可留空。
         </p>
       </div>
 
       <div className="flex items-center justify-between">
-        <h4 className="type-body font-medium text-idpxyz-text">最晚哪天要向它提出索赔（{claimLimits.length} 行）</h4>
+        <h4 className="type-body font-medium text-idpxyz-text">索赔期限（{claimLimits.length} 行）</h4>
         <Button
           variant="outline"
           disabled={locked}
           onClick={() => onChange({ ...liability, claimLimits: [...claimLimits, nextSupplierClaimLimit(claimLimits)] })}
         >
-          加一行期限
+          新增期限规则
         </Button>
       </div>
       {claimLimits.map((row, index) => (
@@ -89,7 +89,7 @@ export function SupplierLiabilityFields({ liability, problems, locked, onChange 
       ))}
 
       <div className="flex items-center justify-between">
-        <h4 className="type-body font-medium text-idpxyz-text">它赔多少（{compensations.length} 行）</h4>
+        <h4 className="type-body font-medium text-idpxyz-text">赔偿标准（{compensations.length} 行）</h4>
         <Button
           variant="outline"
           disabled={locked}
@@ -100,7 +100,7 @@ export function SupplierLiabilityFields({ liability, problems, locked, onChange 
             })
           }
         >
-          加一行赔付
+          新增赔偿标准
         </Button>
       </div>
       {compensations.map((row, index) => (
@@ -132,7 +132,7 @@ export function SupplierLiabilityFields({ liability, problems, locked, onChange 
         />
       ))}
       {claimLimits.length + compensations.length > 0 ? (
-        <p className="type-caption text-idpxyz-textMuted">两张表里，每一种索赔类型各一行，另可有一行管全部类型；单列的先用。</p>
+        <p className="type-caption text-idpxyz-textMuted">同一索赔类型只能设置一条规则，专用规则优先于通用规则。</p>
       ) : null}
       <RowProblems lines={problems[supplierLiabilityPath]} />
     </section>
@@ -195,7 +195,7 @@ function ClaimLimitRow({
       <div className="flex items-center justify-between">
         <span className="type-body text-idpxyz-textMuted">期限第 {index + 1} 行</span>
         <Button variant="outline" disabled={locked} onClick={onRemove}>
-          删这一行
+          移除
         </Button>
       </div>
       <div className="grid grid-cols-2 gap-3">
@@ -222,7 +222,7 @@ function ClaimLimitRow({
           locked={locked}
           onChange={(startsFrom) => onChange({ startsFrom })}
         />
-        {days('几天内要提出索赔 *', 'claimDays', '例如 30；周末与节假日都算')}
+        {days('索赔期限（自然日） *', 'claimDays', '例如 30；周末与节假日都算')}
         {days('几天内要先通知它', 'noticeDays', '没写要先通知就留空')}
         <VocabularySelect
           label="做到哪一步算提出 *"

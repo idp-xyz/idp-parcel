@@ -22,15 +22,16 @@ type LabelNameReader interface {
 
 // LabelNameRegistrar 的两个写口在调用方的事务里跑：谁开事务由组合根定，这里只转交。
 type LabelNameRegistrar interface {
-	SaveScopeName(ctx context.Context, tenant domain.TenantID, scope, name string) (ports.LabelSaveOutcome, error)
+	SaveScopeName(ctx context.Context, tenant domain.TenantID, scope, name, registrant string) (ports.LabelSaveOutcome, error)
 	SaveDisplayName(ctx context.Context, tenant domain.TenantID, objectID, version, name string) (ports.LabelSaveOutcome, error)
 }
 
 // ScopeNameRegistration 与 DisplayNameRegistration 是两口译出的命令：租户是认证出的，其余三格已去首尾空白且非空。
 type ScopeNameRegistration struct {
-	Tenant domain.TenantID
-	Scope  string
-	Name   string
+	Registrant string
+	Tenant     domain.TenantID
+	Scope      string
+	Name       string
 }
 
 type DisplayNameRegistration struct {
@@ -81,7 +82,7 @@ func NewQueryScopeNamesEndpoint(intake CommercialCatalogueIntake, reader LabelNa
 func NewRegisterScopeNameEndpoint(intake ScopeNameRegistrationIntake, registrar LabelNameRegistrar) http.Handler {
 	return newRegistrationEndpoint(intake.IntakeScopeNameRegistration,
 		func(ctx context.Context, registration ScopeNameRegistration) (ports.LabelSaveOutcome, error) {
-			return registrar.SaveScopeName(ctx, registration.Tenant, registration.Scope, registration.Name)
+			return registrar.SaveScopeName(ctx, registration.Tenant, registration.Scope, registration.Name, registration.Registrant)
 		}, writeLabelSaveAnswer)
 }
 
@@ -99,7 +100,7 @@ func writeLabelSaveAnswer(response http.ResponseWriter, outcome ports.LabelSaveO
 }
 
 func (intake *OperatorRegistryIntake) IntakeScopeNameRegistration(ctx context.Context, request *http.Request) (ScopeNameRegistration, error) {
-	tenant, document, err := authenticateAndDecode[scopeNameDocument](ctx, intake, request, scopeNameTenant)
+	operator, document, err := authenticateOperatorAndDecode[scopeNameDocument](ctx, intake, request, scopeNameTenant)
 	if err != nil {
 		return ScopeNameRegistration{}, err
 	}
@@ -107,7 +108,7 @@ func (intake *OperatorRegistryIntake) IntakeScopeNameRegistration(ctx context.Co
 	if scope == "" || name == "" {
 		return ScopeNameRegistration{}, fmt.Errorf("%w: 范围编号和叫法都不能留空", ErrMalformedRequest)
 	}
-	return ScopeNameRegistration{Tenant: tenant, Scope: scope, Name: name}, nil
+	return ScopeNameRegistration{Tenant: operator.Tenant, Registrant: operator.Operator.Reference().String(), Scope: scope, Name: name}, nil
 }
 
 func (intake *OperatorRegistryIntake) IntakeDisplayNameRegistration(ctx context.Context, request *http.Request) (DisplayNameRegistration, error) {

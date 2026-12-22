@@ -273,6 +273,14 @@ type supplierAgreementListResponse struct {
 // 时在场——拿空串兼作「没登记」会让一份供应商标识为空的坏行与一份未登记的正文长得一样。
 // 方向不透出:领域恒为 BUY,库上不成列,转写一个常量等于为同一件事立第二个口径。
 type supplierAgreementBody struct {
+	Events      []ports.SupplierDecision `json:"events,omitempty"`
+	Profile     *domain.AgreementProfile `json:"profile,omitempty"`
+	Submitter   string                   `json:"submitter,omitempty"`
+	SubmittedAt *time.Time               `json:"submittedAt,omitempty"`
+	Approver    string                   `json:"approver,omitempty"`
+	ApprovedAt  *time.Time               `json:"approvedAt,omitempty"`
+	Publisher   string                   `json:"publisher,omitempty"`
+
 	ObjectID          string `json:"objectId"`
 	Version           string `json:"version"`
 	Scope             string `json:"scope"`
@@ -361,6 +369,7 @@ func closureBodyOf(hasCut bool, cutAt time.Time, successor string, retiredAt tim
 
 func supplierAgreementBodyOf(row ports.SupplierAgreementCatalogueRow) supplierAgreementBody {
 	body := supplierAgreementBody{
+		Events: row.Events, Profile: row.Profile, Submitter: row.Submitter, SubmittedAt: row.SubmittedAt, Approver: row.Approver, ApprovedAt: row.ApprovedAt, Publisher: row.Publisher,
 		ObjectID:                  row.ObjectID,
 		Version:                   row.VersionLabel,
 		Scope:                     row.Scope,

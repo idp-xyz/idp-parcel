@@ -5,6 +5,8 @@ export const masterNames = {
   SUPPLIER: '供应商',
   CUSTOMER_ACCOUNT: '客户账户',
   SERVICE_PRODUCT: '服务产品',
+  SUPPLIER_AGREEMENT: '供应商协议',
+  COMMERCIAL_SCOPE: '业务范围',
   CHANNEL_PRODUCT: '渠道产品',
   LOGISTICS_NODE: '网点',
   NETWORK_CONNECTION: '网络连接',

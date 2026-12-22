@@ -37,8 +37,8 @@ export function decisionsOf(status: string): DraftDecisions {
 }
 
 /** 读不出内容的改动（本版系统折不回它的正文）没有可批准或发布的内容：两个动作都不摆，其余照状态。 */
-export function draftDecisions(record: Pick<PublicationDraftRecord, 'status' | 'readable'>): DraftDecisions {
-  return record.readable ? decisionsOf(record.status) : { approve: false, publish: false };
+export function draftDecisions(record: Pick<PublicationDraftRecord, 'status' | 'readable' | 'returnReason'>): DraftDecisions {
+  return record.readable && !record.returnReason ? decisionsOf(record.status) : { approve: false, publish: false };
 }
 
 /**
@@ -76,7 +76,7 @@ export function draftFacts(record: PublicationDraftRecord, timeZone: string, nam
     });
   }
   facts.push(
-    { label: '状态', value: labelFor(record.status) },
+    { label: '状态', value: record.returnReason?'已退回':labelFor(record.status) },
     { label: '提交人', value: person(record.submitter) },
     { label: '提交时间', value: momentText(record.submittedAt, timeZone) },
   );

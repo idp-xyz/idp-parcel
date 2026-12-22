@@ -16,12 +16,13 @@ import (
 //
 // 没有方向键：领域把供应商协议的方向钉死为 BUY，载荷里出现 direction 由严格解码按未知键拒——与批文口同一条规矩。
 type SupplierAgreementBodyPayload struct {
-	Supplier          string `json:"supplier"`
-	LegalEntity       string `json:"legalEntity"`
-	Scope             string `json:"scope"`
-	PurchasePlan      string `json:"purchasePlan"`
-	EffectiveStartsAt string `json:"effectiveStartsAt"`
-	EffectiveEndsAt   string `json:"effectiveEndsAt,omitempty"`
+	Profile           *domain.AgreementProfile `json:"profile,omitempty"`
+	Supplier          string                   `json:"supplier"`
+	LegalEntity       string                   `json:"legalEntity"`
+	Scope             string                   `json:"scope"`
+	PurchasePlan      string                   `json:"purchasePlan"`
+	EffectiveStartsAt string                   `json:"effectiveStartsAt"`
+	EffectiveEndsAt   string                   `json:"effectiveEndsAt,omitempty"`
 	// ChargeConditions 镜像批文 chargeConditions（ADR-0209）：缺键即这一版没声明；空数组由领域拒。
 	ChargeConditions []ChargeConditionPayload `json:"chargeConditions,omitempty"`
 	// AdditionalPurchasePlans 镜像批文 additionalPurchasePlans：purchasePlan 之外另约定的采购价卡，缺键或空即只约定一张。
@@ -57,6 +58,7 @@ type ChargeConditionPayload struct {
 // body 把供应商协议正文逐格过领域构造门；每一格的问题落在 supplierAgreement.<键> 上，收齐后由调用方一次交回。
 func (payload SupplierAgreementBodyPayload) body(problems *PublicationPayloadProblems) domain.SupplierAgreementBody {
 	body := domain.SupplierAgreementBody{
+		Profile:      payload.Profile,
 		Supplier:     requireField(problems, "supplierAgreement.supplier", domain.NewPartyID, payload.Supplier),
 		LegalEntity:  requireField(problems, "supplierAgreement.legalEntity", domain.NewLegalEntityReference, payload.LegalEntity),
 		Scope:        requireField(problems, "supplierAgreement.scope", domain.NewCommercialScopeReference, payload.Scope),

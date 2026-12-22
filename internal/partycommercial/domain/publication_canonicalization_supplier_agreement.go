@@ -26,7 +26,10 @@ const supplierLiabilityCanonicalizationVersion = "PCC-5"
 //
 // 方向不在正文上：领域把它钉死为 BUY（SupplierAgreement.Direction），正文里出现方向就是把一笔成本装扮成
 // 可售价格。采购方案只是一条引用串——方案的方向与绑定换算是 PRICE_RULE 那册的事，这里不读方案内容。
+const supplierProfileCanonicalizationVersion = "PCC-6"
+
 type SupplierAgreementBody struct {
+	Profile      *AgreementProfile
 	Supplier     PartyID
 	LegalEntity  LegalEntityReference
 	Scope        CommercialScopeReference
@@ -41,7 +44,7 @@ type SupplierAgreementBody struct {
 }
 
 func (body SupplierAgreementBody) valid() bool {
-	return body.Supplier.valid() && body.LegalEntity.valid() && body.Scope.valid() &&
+	return body.Profile.Validate() == nil && body.Supplier.valid() && body.LegalEntity.valid() && body.Scope.valid() &&
 		body.PurchasePlan.valid() && body.Effective.valid() &&
 		(body.ChargeConditions == nil || body.ChargeConditions.valid()) &&
 		(body.Liability == nil || body.Liability.valid()) &&
@@ -53,6 +56,9 @@ func (body SupplierAgreementBody) valid() bool {
 func canonicalizeSupplierAgreement(content PublicationContent) (CanonicalPublicationContent, error) {
 	if content.SupplierAgreement == nil {
 		return CanonicalPublicationContent{}, ErrPublicationContentAbsent
+	}
+	if err := content.SupplierAgreement.Profile.Validate(); err != nil {
+		return CanonicalPublicationContent{}, err
 	}
 	if !content.SupplierAgreement.valid() {
 		return CanonicalPublicationContent{}, ErrInvalidSupplierAgreement
@@ -68,6 +74,9 @@ func canonicalizeSupplierAgreement(content PublicationContent) (CanonicalPublica
 // 否则带收费发生条件写 PCC-2，再否则 PCC-1。按内容取最低能表达它的那一版，不按构建取最新的一版——后者会让 v1 那类不带条件的正文换一个
 // 摘要，册上已存的串就再也对不上。
 func canonicalizationOfSupplierAgreement(body SupplierAgreementBody) string {
+	if body.Profile != nil {
+		return supplierProfileCanonicalizationVersion
+	}
 	if body.Liability != nil {
 		return supplierLiabilityCanonicalizationVersion
 	}
@@ -83,12 +92,13 @@ func canonicalizationOfSupplierAgreement(body SupplierAgreementBody) string {
 // canonicalSupplierAgreementBody 镜像批文 supplierAgreementBodyDocument 的键名：区间上界可缺，没有方向键。
 // 时刻一律 UTC RFC 3339 纳秒，与信用政策那一节同一格式。
 type canonicalSupplierAgreementBody struct {
-	Supplier          string `json:"supplier"`
-	LegalEntity       string `json:"legalEntity"`
-	Scope             string `json:"scope"`
-	PurchasePlan      string `json:"purchasePlan"`
-	EffectiveStartsAt string `json:"effectiveStartsAt"`
-	EffectiveEndsAt   string `json:"effectiveEndsAt,omitempty"`
+	Profile           *AgreementProfile `json:"profile,omitempty"`
+	Supplier          string            `json:"supplier"`
+	LegalEntity       string            `json:"legalEntity"`
+	Scope             string            `json:"scope"`
+	PurchasePlan      string            `json:"purchasePlan"`
+	EffectiveStartsAt string            `json:"effectiveStartsAt"`
+	EffectiveEndsAt   string            `json:"effectiveEndsAt,omitempty"`
 	// ChargeConditions 是 PCC-2 多出的一节，按原因的声明顺序排；PCC-1 文档里没有这一键。
 	ChargeConditions []canonicalChargeCondition `json:"chargeConditions,omitempty"`
 	// AdditionalPurchasePlans 是 PCC-4 多出的一键，按声明顺序；更早的两版文档里没有它。
@@ -123,6 +133,7 @@ type canonicalChargeCondition struct {
 
 func canonicalSupplierAgreementBodyOf(body SupplierAgreementBody) *canonicalSupplierAgreementBody {
 	document := &canonicalSupplierAgreementBody{
+		Profile:           body.Profile.clone(),
 		Supplier:          body.Supplier.String(),
 		LegalEntity:       body.LegalEntity.String(),
 		Scope:             body.Scope.String(),
@@ -250,7 +261,11 @@ func (document canonicalSupplierAgreementBody) body() (SupplierAgreementBody, er
 	if err != nil {
 		return SupplierAgreementBody{}, err
 	}
+	if err := document.Profile.Validate(); err != nil {
+		return SupplierAgreementBody{}, err
+	}
 	body := SupplierAgreementBody{
+		Profile:      document.Profile.clone(),
 		Supplier:     supplier,
 		LegalEntity:  legalEntity,
 		Scope:        scope,

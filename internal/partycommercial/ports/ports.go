@@ -2108,6 +2108,14 @@ type SupplierClaimLimitRow struct {
 // 拿任一正文字段的零值兼作它;正文各字段只在 HasContent 为真时有意义。方向不在行上:
 // 领域里恒为 BUY、库上不成列,列一个常量等于为同一件事立第二个口径。
 type SupplierAgreementCatalogueRow struct {
+	Events      []SupplierDecision
+	Profile     *domain.AgreementProfile
+	Submitter   string
+	SubmittedAt *time.Time
+	Approver    string
+	ApprovedAt  *time.Time
+	Publisher   string
+
 	ObjectID          string
 	VersionLabel      string
 	Scope             string

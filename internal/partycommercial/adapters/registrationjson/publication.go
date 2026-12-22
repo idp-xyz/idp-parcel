@@ -238,12 +238,13 @@ type creditPolicyBodyDocument struct {
 // supplierAgreementBodyDocument 是一份供应商商业协议正文（同票）。没有方向键：领域把它钉死为
 // BUY，批文里出现 direction 就是未知字段，由 DisallowUnknownFields 拒收。
 type supplierAgreementBodyDocument struct {
-	Supplier          string     `json:"supplier"`
-	LegalEntity       string     `json:"legalEntity"`
-	Scope             string     `json:"scope"`
-	PurchasePlan      string     `json:"purchasePlan"`
-	EffectiveStartsAt time.Time  `json:"effectiveStartsAt"`
-	EffectiveEndsAt   *time.Time `json:"effectiveEndsAt,omitempty"`
+	Profile           *pcdomain.AgreementProfile `json:"profile,omitempty"`
+	Supplier          string                     `json:"supplier"`
+	LegalEntity       string                     `json:"legalEntity"`
+	Scope             string                     `json:"scope"`
+	PurchasePlan      string                     `json:"purchasePlan"`
+	EffectiveStartsAt time.Time                  `json:"effectiveStartsAt"`
+	EffectiveEndsAt   *time.Time                 `json:"effectiveEndsAt,omitempty"`
 	// chargeConditions 是可缺的收费发生条件一节（ADR-0209）。缺键 = 这一版没声明，运输履约按它登记发生项时答
 	// 未配置；键在而为空数组由领域拒——空清单与缺键说的是同一句话，不收两种写法。
 	ChargeConditions []chargeConditionDocument `json:"chargeConditions,omitempty"`
@@ -1459,6 +1460,7 @@ func supplierAgreementBodyFrom(
 		return nil, err
 	}
 	declaration := &pcapplication.SupplierAgreementBodyDeclaration{
+		Profile:      document.Profile,
 		Supplier:     supplier,
 		LegalEntity:  legalEntity,
 		Scope:        scope,
