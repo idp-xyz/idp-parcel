@@ -184,6 +184,9 @@ func (repository *CustomerReceiptPostings) FactCustomerScopes(
 //   - 一个作用域从一条事实上记到或扣掉的都不超过事实金额，超核（外部更正把金额改到已核销合计以下）时也是。
 //
 // 一条事实映到本作用域几个目标只算一次；币种与作用域不同的事实不进。W 只加总指向本作用域对账单、尚未撤销的核销分配。
+//
+// 已确认费用连同调整的合计不在这里重加整个账户的历史：库里随写费用、写调整记下变动（迁移 0101 的触发器），这里取合计加还没并进去的
+// 那几笔，与按账重加同值。
 func (repository *CustomerReceiptPostings) CustomerDirectionNets(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -293,33 +296,14 @@ func (repository *CustomerReceiptPostings) CustomerDirectionNets(
 		           AND s.currency = a.currency
 		    ), 0),
 		    COALESCE((
-		        SELECT SUM(c.settlement_minor)
-		          FROM settlement_accounting.customer_charge AS c
-		         WHERE c.tenant_id = $1
-		           AND c.stage = 'CONFIRMED'
-		           AND c.charge_direction = 'RECEIVABLE'
-		           AND c.responsible_entity = $2
-		           AND c.settlement_account_id = $3
-		           AND c.settlement_currency = $4
+		        SELECT total.total_minor
+		          FROM settlement_accounting.customer_confirmed_total AS total
+		         WHERE total.tenant_id = $1 AND total.legal_entity = $2 AND total.account_id = $3 AND total.currency = $4
 		    ), 0)
 		    + COALESCE((
-		        SELECT SUM(
-		            CASE adj.direction
-		                WHEN 'DEBIT' THEN adj.settlement_minor
-		                WHEN 'CREDIT' THEN -adj.settlement_minor
-		                ELSE 0
-		            END)
-		          FROM settlement_accounting.charge_adjustment AS adj
-		          JOIN settlement_accounting.customer_charge AS c
-		            ON c.tenant_id = adj.tenant_id
-		           AND c.charge_id = adj.charge_id
-		         WHERE c.tenant_id = $1
-		           AND c.stage = 'CONFIRMED'
-		           AND c.charge_direction = 'RECEIVABLE'
-		           AND c.responsible_entity = $2
-		           AND c.settlement_account_id = $3
-		           AND c.settlement_currency = $4
-		           AND adj.settlement_currency = c.settlement_currency
+		        SELECT SUM(entry.entry_minor)
+		          FROM settlement_accounting.customer_confirmed_entry AS entry
+		         WHERE entry.tenant_id = $1 AND entry.legal_entity = $2 AND entry.account_id = $3 AND entry.currency = $4
 		    ), 0)
 		    + COALESCE((
 		        SELECT -SUM(entry.entry_minor)
@@ -399,6 +383,20 @@ func (repository *CustomerReceiptPostings) AdvanceOperationalBalance(
 	executor, err := repository.db.RequireExecutor(ctx)
 	if err != nil {
 		return ports.OperationalBalanceAdvanceInvalid, fmt.Errorf("advance operational balance: %w", err)
+	}
+
+	// 趁持着作用域锁把这个作用域没并的变动并进合计：下一次就不用再读它们。推进没成时整笔回滚，这一步一起退。
+	if _, err := executor.Exec(ctx, `
+		WITH folded AS (
+		    DELETE FROM settlement_accounting.customer_confirmed_entry
+		     WHERE tenant_id = $1 AND legal_entity = $2 AND account_id = $3 AND currency = $4
+		 RETURNING entry_minor)
+		INSERT INTO settlement_accounting.customer_confirmed_total (tenant_id, legal_entity, account_id, currency, total_minor)
+		SELECT $1, $2, $3, $4, SUM(entry_minor)::bigint FROM folded HAVING COUNT(*) > 0
+		ON CONFLICT ON CONSTRAINT customer_confirmed_total_pkey DO UPDATE
+		   SET total_minor = settlement_accounting.customer_confirmed_total.total_minor + EXCLUDED.total_minor`,
+		tenant.String(), scope.LegalEntity().String(), scope.Account().String(), scope.Currency().String()); err != nil {
+		return ports.OperationalBalanceAdvanceInvalid, fmt.Errorf("advance operational balance: fold confirmed total: %w", err)
 	}
 
 	var before, after *int64
