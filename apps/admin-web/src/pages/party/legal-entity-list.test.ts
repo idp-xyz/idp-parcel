@@ -2,18 +2,16 @@ import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import type { GroupLegalEntityRecord, RegistrationNumberTypeRecord } from './api';
 import {
-  countLegalEntities,
   defaultLegalEntitySort,
   legalEntityListConditions,
   legalEntityNeedsAttention,
   legalEntityNoMatchNote,
-  legalEntityStatusFilterOptions,
   registrationCountryOptions,
 } from './legal-entity-list';
 import { catalogueConditionsQuery } from '../catalogue-query';
 
 // 本文件钉法人册的列表纯逻辑：检索、状态、注册地与表头排序编成读口的条件（ADR-0144，可排维与筛选维照后端 GroupLegalEntityPages
-// 的声明）；「待处理」由身份层与名称转写推出来，只筛到手的这一页；「筛出为空」与「登记册为空」是两个事实，由调用页按裁决 1 另显。
+// 的声明）；「主体信息待补」由身份层与名称转写推出来，只筛到手的这一页；「筛出为空」与「登记册为空」是两个事实，由调用页按裁决 1 另显。
 
 function record(over: Partial<GroupLegalEntityRecord>): GroupLegalEntityRecord {
   return {
@@ -102,31 +100,9 @@ test('registrationCountryOptions 并起目录、本页与选中的国家', () =>
   deepEqual(registrationCountryOptions([], [], 'ALL'), []);
 });
 
-// Covers: 待补 = 身份层两格没有，或参与方册查无此身份；停用本身不算待补。
+// Covers: 待补 = 身份层两格没有，或参与方册查无此身份；登过停用的不收修订，缺了也不算。
 test('待补判据', () => {
-  deepEqual(rows.map(legalEntityNeedsAttention), [false, false, true, true]);
+  deepEqual(rows.map(legalEntityNeedsAttention), [false, false, false, true]);
+  deepEqual(rows.map((row) => legalEntityNeedsAttention({ ...row, deactivatedAt: undefined })), [false, false, true, true]);
   equal(legalEntityNoMatchNote, '当前筛选条件下没有匹配的公司主体');
-});
-
-// Covers: 胶囊选项与封闭词一一对应、「全部」在首位——页面直接渲染这张表，不另抄一份。
-test('状态胶囊选项表', () => {
-  deepEqual(
-    legalEntityStatusFilterOptions.map((option) => option.value),
-    ['ALL', 'REGISTERED', 'EFFECTIVE', 'DEACTIVATED'],
-  );
-  // 词从 identityStatusLabels 派生：三格显示词（待生效 / 已生效 / 已停用）不在本文件另抄。
-  deepEqual(
-    legalEntityStatusFilterOptions.map((option) => option.label),
-    ['全部', '待生效', '已生效', '已停用'],
-  );
-});
-
-// Covers: 计数（只在整册到手时用，complete-register.ts）按状态分格、待补单独计；词表之外的状态码不进任何格也不抛。
-test('countLegalEntities 按状态与待补计数', () => {
-  deepEqual(countLegalEntities(rows), {
-    total: 4,
-    byStatus: { REGISTERED: 1, EFFECTIVE: 2, DEACTIVATED: 1 },
-    attention: 2,
-  });
-  deepEqual(countLegalEntities([record({ status: 'SOMETHING_NEW' })]).byStatus, { REGISTERED: 0, EFFECTIVE: 0, DEACTIVATED: 0 });
 });

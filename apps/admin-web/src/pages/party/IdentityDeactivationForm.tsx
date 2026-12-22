@@ -347,7 +347,7 @@ export function IdentityDeactivationForm({
         <p className="type-body leading-5 text-idpxyz-breadcrumb">列表里没有这个编码（或还没读到）；停用一个从未登记的对象会提示「没有找到」。</p>
       )}
 
-      <Field label={fixed ? '停用依据 *' : '来源单据 *'} help={fixed ? '填写停用通知、审批单号或相关文件编号。' : undefined} path="deactivations[0].basis" problems={problems}>
+      <Field label="来源单据 *" help={fixed ? '填写停用通知、审批单号或相关文件编号。' : undefined} path="deactivations[0].basis" problems={problems}>
         <Input
           autoFocus={preset !== null}
           value={draft.basis}

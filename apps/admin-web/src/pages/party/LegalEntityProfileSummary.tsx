@@ -89,7 +89,7 @@ function ProfileSummary({
         className="mt-4"
         rows={[
           { label: '查询时点', value: formatInstant(body.at) },
-          { label: '登记依据', value: effective?.basis ?? '' },
+          { label: '来源单据', value: effective?.basis ?? '' },
         ]}
       />
     </section>

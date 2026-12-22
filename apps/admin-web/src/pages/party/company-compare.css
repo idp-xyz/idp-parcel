@@ -1,0 +1,316 @@
+/* 公司主体的对照：一家公司一列，同一项排在同一行。公司吸在顶上，组名跟在公司下面，行名吸在左边。 */
+.co-scroll {
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  overflow: auto;
+  background: var(--idpxyz-bg);
+  container: co / inline-size;
+}
+.co-board {
+  --co-label: 148px;
+  --co-min: 240px;
+  --co-top: 54px;
+  min-width: calc(var(--co-label) + var(--co-n) * var(--co-min));
+  padding-bottom: 40px;
+  font-size: 13px;
+  line-height: 20px;
+  outline: none;
+}
+.co-row {
+  display: grid;
+  grid-template-columns: var(--co-label) repeat(var(--co-n), minmax(var(--co-min), 640px));
+}
+.co-head {
+  position: sticky;
+  z-index: 4;
+  top: 0;
+  height: var(--co-top);
+  border-bottom: 1px solid var(--idpxyz-border);
+  background: var(--idpxyz-panelBg);
+}
+.co-band {
+  position: sticky;
+  z-index: 3;
+  top: var(--co-top);
+  min-height: 34px;
+  border-bottom: 1px solid var(--idpxyz-border);
+  background: var(--idpxyz-editor);
+  cursor: pointer;
+}
+.co-line {
+  border-bottom: 1px solid color-mix(in srgb, var(--idpxyz-border) 60%, var(--idpxyz-bg));
+  background: var(--idpxyz-bg);
+}
+body:not(.sw-dragging) .co-line:hover {
+  background: var(--idpxyz-hover);
+}
+.co-label {
+  position: sticky;
+  z-index: 2;
+  left: 0;
+  display: flex;
+  min-width: 0;
+  /* 横着滚开后，露出半列的那一家不能看着像在行名里。 */
+  border-right: 1px solid var(--idpxyz-border);
+  background: inherit;
+  padding: 6px 8px 6px 24px;
+  color: var(--idpxyz-breadcrumb);
+  overflow-wrap: anywhere;
+}
+.co-head > .co-label,
+.co-band > .co-label {
+  align-items: center;
+  padding: 0 4px 0 6px;
+}
+.co-fold,
+.co-group {
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  gap: 4px;
+  border-radius: 4px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+.co-fold {
+  font-size: 12px;
+}
+.co-group {
+  padding-left: 0;
+  color: var(--idpxyz-textBright);
+  font-weight: 600;
+}
+.co-fold:hover {
+  background: var(--idpxyz-hover);
+  color: var(--idpxyz-textBright);
+}
+
+.co-cell {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  scroll-margin: calc(var(--co-top) + 42px) 12px 12px calc(var(--co-label) + 8px);
+  border-right: 1px solid var(--idpxyz-border);
+  padding: 6px 12px;
+  cursor: default;
+}
+.co-cell[data-chosen] {
+  background: color-mix(in srgb, var(--idpxyz-activeItem) 50%, transparent);
+}
+.co-board:focus-visible .co-cell[data-current] {
+  outline: 2px solid var(--idpxyz-accent);
+  outline-offset: -2px;
+}
+.co-cell[data-found] {
+  animation: co-found 1.6s ease-out;
+}
+@keyframes co-found {
+  from {
+    box-shadow: inset 0 0 0 2px var(--idpxyz-accent);
+    background: var(--idpxyz-activeItem);
+  }
+  60% {
+    box-shadow: inset 0 0 0 2px var(--idpxyz-accent);
+  }
+}
+.co-company {
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+}
+.co-company[data-chosen] {
+  box-shadow: inset 0 -3px var(--idpxyz-accent);
+}
+.co-company-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  border-radius: 6px;
+  padding: 5px 6px;
+  text-align: left;
+  user-select: none;
+}
+.co-company-main:hover {
+  background: var(--idpxyz-hover);
+}
+.co-company-main[data-lifts] {
+  cursor: grab;
+}
+.co-band-cell {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 12px;
+  cursor: inherit;
+}
+
+/* 一块就是一样东西：能拖的整块拖，悬停时框出来。 */
+.co-block + .co-block,
+.co-block + .co-due {
+  margin-top: 6px;
+}
+.co-block[data-lifts] {
+  margin-inline: -6px;
+  border-radius: 5px;
+  padding: 0 6px;
+  cursor: grab;
+}
+body:not(.sw-dragging) .co-block[data-lifts]:hover {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--idpxyz-accent) 45%, var(--idpxyz-border));
+}
+:is(.co-block, .co-company)[data-lifted] {
+  opacity: 0.45;
+}
+.co-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  overflow-wrap: anywhere;
+}
+.co-copy {
+  border-radius: 3px;
+  text-align: left;
+}
+.co-copy:hover {
+  color: var(--idpxyz-accent);
+}
+.co-copy-mark {
+  display: inline;
+  height: 12px;
+  width: 12px;
+  /* 悬停才出现，不占宽度：宁可盖住旁边的空白，也不让字跟着挪。 */
+  margin: -2px -17px 0 5px;
+  color: var(--idpxyz-breadcrumb);
+  opacity: 0;
+}
+.co-copy:hover > .co-copy-mark {
+  opacity: 1;
+}
+.co-tag {
+  align-self: center;
+  border: 1px solid var(--idpxyz-border);
+  border-radius: 4px;
+  padding: 0 5px;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--idpxyz-breadcrumb);
+}
+.co-due {
+  flex: none;
+  max-width: 100%;
+  border: 1px solid var(--ds-status-warning-border);
+  border-radius: 5px;
+  background: var(--ds-status-warning-bg-subtle);
+  padding: 0 7px;
+  color: var(--idpxyz-text);
+  font-size: 12px;
+  line-height: 20px;
+  text-align: left;
+}
+.co-due[data-tone='bad'] {
+  border-color: var(--ds-status-danger-border);
+  background: var(--ds-status-danger-bg-subtle);
+}
+.co-due:hover {
+  border-color: var(--idpxyz-accent);
+}
+.co-more {
+  flex: none;
+  color: var(--ds-status-warning-fg);
+}
+.co-more:hover {
+  text-decoration: underline;
+}
+.co-take {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 4px;
+  padding: 0 6px;
+  color: var(--idpxyz-accent);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.co-take:hover {
+  background: color-mix(in srgb, var(--idpxyz-accent) 12%, transparent);
+}
+
+.co-none {
+  color: var(--idpxyz-textMuted);
+}
+.co-fill {
+  display: none;
+  align-items: center;
+  gap: 3px;
+  color: var(--idpxyz-accent);
+}
+.co-cell[data-fill] {
+  cursor: pointer;
+}
+body:not(.sw-dragging) .co-cell[data-fill]:hover .co-none,
+.co-board:focus-visible .co-cell[data-fill][data-current] .co-none {
+  display: none;
+}
+body:not(.sw-dragging) .co-cell[data-fill]:hover .co-fill,
+.co-board:focus-visible .co-cell[data-fill][data-current] .co-fill {
+  display: inline-flex;
+}
+/* 浮在格子右上角，不占位置，底色照这一格此刻的颜色盖住字尾。 */
+.co-tools {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  display: flex;
+  border-radius: 5px;
+  background: var(--idpxyz-bg);
+  box-shadow: 0 0 0 1px var(--idpxyz-border);
+}
+.co-tool {
+  display: grid;
+  height: 24px;
+  width: 26px;
+  place-items: center;
+  border-radius: 5px;
+  color: var(--idpxyz-breadcrumb);
+}
+.co-tool:hover {
+  background: var(--idpxyz-hover);
+  color: var(--idpxyz-accent);
+}
+@media (hover: hover) {
+  .co-tools,
+  .co-quiet {
+    opacity: 0;
+  }
+  body:not(.sw-dragging) .co-cell:hover > :is(.co-tools, .co-quiet) {
+    opacity: 1;
+  }
+}
+
+/* 拖动：先标出最合适的几行，压上去再填底色。 */
+.co-cell[data-drop^='go'] {
+  outline: 1px dashed var(--idpxyz-accent);
+  outline-offset: -3px;
+}
+.co-cell[data-drop='go over'] {
+  outline: 2px solid var(--idpxyz-accent);
+  outline-offset: -2px;
+  background: var(--idpxyz-activeItem);
+}
+
+@container co (max-width: 640px) {
+  .co-board {
+    --co-label: 104px;
+    --co-min: 208px;
+  }
+  .co-label {
+    padding-left: 12px;
+  }
+  .co-cell {
+    padding-inline: 9px;
+  }
+}

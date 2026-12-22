@@ -37,8 +37,8 @@ const tabTriggerClass =
   'px-2.5 type-value font-normal text-idpxyz-breadcrumb data-[state=active]:text-idpxyz-textBright data-[state=active]:after:-bottom-px data-[state=active]:after:rounded-none';
 
 // 各签自己滚：卡片式的签垫一层底色、留小留白，通栏的签贴边。两种都是签内容的容器，卡片两列与关系表的列数按它的宽度定
-// （business-party-panel.css）；data-tab-scroller 给「落到某一段」找滚动区用。
-const tabBodyClass = 'business-party-panel-body min-h-0 flex-1 overflow-y-auto data-[state=inactive]:hidden';
+// （business-party-panel.css）；data-tab-scroller 给「落到某一段」找滚动区用。relative 的缘由见 RecordDetailTabs。
+const tabBodyClass = 'business-party-panel-body relative min-h-0 flex-1 overflow-y-auto data-[state=inactive]:hidden';
 const cardTabClass = `${tabBodyClass} bg-idpxyz-editor p-4`;
 const flushTabClass = `${tabBodyClass} bg-idpxyz-bg`;
 
@@ -62,7 +62,7 @@ function TabCount({ value }: { value: number | null }) {
  *
  * 一个事实在首屏只出现一处（票 group-legal-entities-uiux/06）：编码、识别信息、生效日与资料版本归那一行事实，只显到日；
  * 停用的时点与随状态的提示在「概要」签顶上，不在事实行再摆一格；名称是标题；登记时刻、登记版次与修订历史在「登记记录」签，
- * 标识、修订号、登记依据、租户这类排查用的字收进那一签底部的「技术详情」。各册有几条不在头区另摆一行：签上有数，「概要」的
+ * 标识、修订号、来源单据、租户这类排查用的字收进那一签底部的「技术详情」。各册有几条不在头区另摆一行：签上有数，「概要」的
  * 卡里有分册的数。
  *
  * 这一栏只摆在工作台右边：建立合作、看一段合作交给外面那一层（party-workspace-context.ts），栏里不另开一张表单。

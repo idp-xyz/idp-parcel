@@ -40,6 +40,8 @@ export interface RegistrationFormSpec<Draft extends RevisionedDraft> {
   /** 这一口的种类，决定端点。 */
   kind: CommercialRegistrationKind;
   empty: () => Draft;
+  /** 打开时就替人放好了内容（拖过来的联系人）时给；它与 `empty` 不同，就算有没提交的输入。 */
+  initial?: () => Draft;
   /** 要送的修订号：按草稿里的标识到已取回的册上数；闭包持有那份册（页面传进来的或表单自己读的）。 */
   suggestion: (draft: Draft) => number;
   /** 本地能判的编码层问题，按 JSON 路径归组；非空即不送。 */
@@ -67,7 +69,7 @@ export interface RegistrationFormSpec<Draft extends RevisionedDraft> {
  * `sendVia` 是 `send` 的底：要在本册之前先走别的一步（建档一体化）的表单把流程交进来，壳仍只管锁与本册的答复。
  */
 export function useRegistrationForm<Draft extends RevisionedDraft>(spec: RegistrationFormSpec<Draft>) {
-  const [draft, setDraft] = useState<Draft>(spec.empty);
+  const [draft, setDraft] = useState<Draft>(spec.initial ?? spec.empty);
   const [state, setState] = useState<RegistrationPanelState>({ kind: 'idle' });
   // 最近一次落册送出的那份草稿的内容键：之后没再动就不算没提交（票 party-commercial-uiux/17）。
   const [landedKey, setLandedKey] = useState<string | null>(null);

@@ -7,6 +7,7 @@ import { LegalEntityDeactivationDialog } from './LegalEntityDeactivationDialog';
 import { LegalEntityRegistrationForm } from './LegalEntityRegistrationForm';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 import { identityMayBeDeactivated, identityTakesRevisions } from './identity-write-entries';
+import { legalEntityNeedsAttention } from './legal-entity-list';
 import { identityLayerAbsentNote, partyNameUnknownNote, profileRevisionLabel } from './presentation';
 import { Instant, useCopyToClipboard } from './detail-primitives';
 import { useMayWriteRegistry } from '../use-operator-grants';
@@ -59,9 +60,9 @@ export function legalEntityHeaderFacts(
   ];
 }
 
-/** 这一行要不要摆横幅：停用了，或有待补（判据同 legal-entity-list.ts 的 legalEntityNeedsAttention）。 */
+/** 这一行要不要摆横幅：停用了，或有待补。 */
 export function legalEntityHasBanners(row: GroupLegalEntityRecord): boolean {
-  return row.deactivatedAt !== undefined || !row.identityLayerRegistered || !row.partyNameKnown;
+  return row.deactivatedAt !== undefined || legalEntityNeedsAttention(row);
 }
 
 /**
@@ -69,6 +70,7 @@ export function legalEntityHasBanners(row: GroupLegalEntityRecord): boolean {
  * 横幅正文用正文色、语气只给描边与图标（理由在 components/status-tone.ts）。
  */
 export function LegalEntityBanners({ row }: { row: GroupLegalEntityRecord }) {
+  const lacking = legalEntityNeedsAttention(row);
   return (
     <>
       {row.deactivatedAt && (
@@ -79,13 +81,13 @@ export function LegalEntityBanners({ row }: { row: GroupLegalEntityRecord }) {
           </span>
         </div>
       )}
-      {!row.identityLayerRegistered && (
+      {lacking && !row.identityLayerRegistered && (
         <div className={`flex items-center gap-2 rounded border px-2.5 py-1.5 type-body ${statusToneBanner.warning}`}>
           <AlertTriangle className={`h-3.5 w-3.5 shrink-0 ${statusToneText.warning}`} aria-hidden="true" />
           <span>待补：注册地与注册号{identityLayerAbsentNote}。请由配置员在「更多动作」中选择「补登主体信息」补齐。</span>
         </div>
       )}
-      {!row.partyNameKnown && (
+      {lacking && !row.partyNameKnown && (
         <div className={`flex items-center gap-2 rounded border px-2.5 py-1.5 type-body ${statusToneBanner.warning}`}>
           <AlertTriangle className={`h-3.5 w-3.5 shrink-0 ${statusToneText.warning}`} aria-hidden="true" />
           <span>
@@ -94,6 +96,34 @@ export function LegalEntityBanners({ row }: { row: GroupLegalEntityRecord }) {
         </div>
       )}
     </>
+  );
+}
+
+/** 更正（没登过的是补登）注册地与注册号。`row` 要是打开那一刻的那一行：填到一半列表重读，表单对着的仍是它。 */
+export function LegalEntityCorrectionDialog({ row, onClose, onChanged }: { row: GroupLegalEntityRecord; onClose: () => void; onChanged?: () => void }) {
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const requestClose = () => {
+    if (busy) return;
+    if (dirty) setLeaving(true);
+    else onClose();
+  };
+  return (
+    <Dialog open onOpenChange={open => { if (!open) requestClose(); }}>
+      <DialogContent size="xl" className="flex max-h-[92vh] flex-col overflow-hidden">
+        <DialogHeader>
+          <div><DialogTitle>{row.identityLayerRegistered ? '更正主体信息' : '补登主体信息'}</DialogTitle>
+            <DialogDescription>保留公司编码和关联档案，登记新版本。</DialogDescription></div>
+          <Button size="icon" variant="ghost" aria-label="关闭更正" disabled={busy} onClick={requestClose}><X className="h-4 w-4" /></Button>
+        </DialogHeader>
+        <LegalEntityRegistrationForm original={row} onCancel={requestClose} onUnsavedChange={setDirty}
+          onBusyChange={setBusy} onRegistered={() => { onClose(); onChanged?.(); }} />
+        <ConfirmDialog renderFooter={confirmDialogFooter} open={leaving} tone="warning" title="放弃本次修改？"
+          message="本次修改尚未保存。" confirmLabel="放弃修改" cancelLabel="继续填写"
+          onCancel={() => setLeaving(false)} onConfirm={() => { setLeaving(false); onClose(); }} />
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -118,16 +148,8 @@ export function LegalEntityMoreMenu({
   // 没有登记册配置写授予的操作者不摆登记与发布入口（ADR-0315）；摆不摆只是呈现，写口照旧在服务端判授予。
   const mayWrite = useMayWriteRegistry();
   const [deactivating, setDeactivating] = useState(false);
-  // 已经登过停用的不摆这一项（identity-write-entries.ts 的 identityMayBeDeactivated）；分隔线只为它画，一并不摆。
   const [correcting, setCorrecting] = useState<GroupLegalEntityRecord | null>(null);
-  const [dirty, setDirty] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [leaving, setLeaving] = useState(false);
-  const requestClose = () => {
-    if (busy) return;
-    if (dirty) setLeaving(true);
-    else setCorrecting(null);
-  };
+  // 已经登过停用的不摆这一项（identity-write-entries.ts 的 identityMayBeDeactivated）；分隔线只为它画，一并不摆。
   const canDeactivate = mayWrite && identityMayBeDeactivated(row);
   return (
     <>
@@ -165,20 +187,7 @@ export function LegalEntityMoreMenu({
         ) : null}
       </DropdownMenu>
       {mayWrite && correcting && correcting.legalEntityId === row.legalEntityId && (
-        <Dialog open onOpenChange={open => { if (!open) requestClose(); }}>
-          <DialogContent size="xl" className="flex max-h-[92vh] flex-col overflow-hidden">
-            <DialogHeader>
-              <div><DialogTitle>{correcting.identityLayerRegistered ? '更正主体信息' : '补登主体信息'}</DialogTitle>
-                <DialogDescription>保留公司编码和关联档案，登记新版本。</DialogDescription></div>
-              <Button size="icon" variant="ghost" aria-label="关闭更正" disabled={busy} onClick={requestClose}><X className="h-4 w-4" /></Button>
-            </DialogHeader>
-            <LegalEntityRegistrationForm original={correcting} onCancel={requestClose} onUnsavedChange={setDirty}
-              onBusyChange={setBusy} onRegistered={() => { setCorrecting(null); onChanged?.(); }} />
-            <ConfirmDialog renderFooter={confirmDialogFooter} open={leaving} tone="warning" title="放弃本次修改？"
-              message="本次修改尚未保存。" confirmLabel="放弃修改" cancelLabel="继续填写"
-              onCancel={() => setLeaving(false)} onConfirm={() => { setLeaving(false); setCorrecting(null); }} />
-          </DialogContent>
-        </Dialog>
+        <LegalEntityCorrectionDialog row={correcting} onClose={() => setCorrecting(null)} onChanged={onChanged} />
       )}
       {canDeactivate && deactivating ? (
         <LegalEntityDeactivationDialog

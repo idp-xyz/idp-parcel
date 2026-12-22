@@ -3,12 +3,15 @@ import { deepEqual, equal } from 'node:assert/strict';
 import { emptyLegalEntityProfileDraft, legalEntityProfileMissingFields } from './legal-entity-profile';
 import type { ProfileComparison, ProfileFieldChange } from './legal-entity-profile-history';
 import {
+  contactRowOf,
   draftWithNewRow,
+  draftWithSeed,
   profileSectionEditingOf,
   profileSectionBasisOf,
   profileSectionOwnsPath,
   profileSections,
   profileUpdateBasisOf,
+  seedIsBlank,
   splitMissingBySection,
 } from './legal-entity-profile-sections';
 
@@ -111,4 +114,64 @@ test('整版保存的来源单据：一区点出改动，几区点出区名', ()
   ]);
   equal(profileUpdateBasisOf(several), '更新公司资料：公司概况、代表人、地址与联系方式、收款账户');
   equal(profileUpdateBasisOf(comparison([change({ group: '联系人', field: '姓名', kind: 'unchanged' })])), '更新公司资料：尚无改动');
+});
+
+// Covers: 从对照点空格、拖联系人和地址打开表单时先放好的内容——原来的那份不被改动，焦点落在接着要填的那一格
+test('打开时先放好内容：各种来路各放在哪', () => {
+  const base = {
+    ...emptyLegalEntityProfileDraft('SYN-LE-01'),
+    contacts: [{ name: 'SYN 甲', email: '', phone: '001', purposes: ['FINANCE' as const], primaryFor: ['FINANCE' as const] }],
+  };
+  const added = draftWithSeed(base, { kind: 'contact', contact: { name: 'SYN 乙', phone: '002', purposes: ['FINANCE', 'LEGAL'], socialAccounts: [{ platform: 'SYN', account: '1' }] } });
+  // 财务已经有主要联系人，新来的只当法务的主要；社交账号带过来。
+  deepEqual([added.draft.contacts[1].purposes, added.draft.contacts[1].primaryFor, added.draft.contacts[1].socialAccounts?.length], [['FINANCE', 'LEGAL'], ['LEGAL'], 1]);
+  deepEqual([added.focusPath, added.row], ['profiles[0].contacts[1]', 1]);
+  equal(base.contacts.length, 1);
+  const duty = draftWithSeed(base, { kind: 'duty', contact: { name: 'SYN 甲', phone: '001' }, row: 0, purpose: 'LEGAL' });
+  deepEqual([duty.draft.contacts[0].purposes, duty.draft.contacts[0].primaryFor], [['FINANCE', 'LEGAL'], ['FINANCE', 'LEGAL']]);
+  equal(duty.focusPath, 'profiles[0].contacts[0].primaryFor.LEGAL');
+  // 表单重读到的那一版里已经没有这一位：原样打开，不凭空加人。
+  deepEqual(draftWithSeed(base, { kind: 'duty', contact: { name: 'SYN 丙' }, row: 0, purpose: 'LEGAL' }), { draft: base, focusPath: null });
+  const mail = draftWithSeed({ ...base, correspondencePostalCode: '旧' }, { kind: 'address', to: 'correspondenceAddress', address: { country: 'CN', lines: ['SYN 路', '2 号'], city: 'SYN 市' } });
+  // 整个地址换掉，旧邮编不留在新地址后面。
+  deepEqual([mail.draft.correspondenceLines, mail.draft.correspondenceCity, mail.draft.correspondencePostalCode, mail.focusPath], ['SYN 路\n2 号', 'SYN 市', '', 'profiles[0].correspondenceAddress.lines']);
+  const account = draftWithSeed(base, { kind: 'account', currency: 'USD', holderName: 'SYN 甲公司' });
+  deepEqual([account.draft.bankAccounts[0].currency, account.draft.bankAccounts[0].holderName, account.focusPath, account.row], ['USD', 'SYN 甲公司', 'profiles[0].bankAccounts[0].bankName', 0]);
+  const title = draftWithSeed({ ...base, invoiceTitles: [{ language: 'en', title: 'SYN Ltd' }] }, { kind: 'title', language: 'ja' });
+  deepEqual([title.draft.invoiceTitles, title.focusPath], [[{ language: 'en', title: 'SYN Ltd' }, { language: 'ja', title: '' }], 'profiles[0].invoiceTitles[1].title']);
+  const number = draftWithSeed(base, { kind: 'number', typeCode: 'SYN-VAT', countryCode: 'DE' });
+  deepEqual([number.draft.taxNumbers[number.row!].typeCode, number.draft.taxNumbers[number.row!].country, number.focusPath], ['SYN-VAT', 'DE', `profiles[0].taxRegistrationNumbers[${number.row}].number`]);
+});
+
+test('只开了一空行的不算改过；放好了人或地址的算', () => {
+  equal(seedIsBlank({ kind: 'contact', contact: { name: '', purposes: ['LEGAL'] } }), true);
+  equal(seedIsBlank({ kind: 'account', currency: 'USD', holderName: 'SYN' }), true);
+  equal(seedIsBlank({ kind: 'number', typeCode: 'SYN' }), true);
+  equal(seedIsBlank({ kind: 'title', language: 'ja' }), true);
+  equal(seedIsBlank({ kind: 'contact', contact: { name: 'SYN 甲' } }), false);
+  equal(seedIsBlank({ kind: 'duty', contact: { name: 'SYN 甲' }, row: 0, purpose: 'LEGAL' }), false);
+  equal(seedIsBlank({ kind: 'address', to: 'officeAddress', address: { country: 'CN', lines: ['SYN'] } }), false);
+});
+
+test('同一位联系人：同名还要电话或邮箱对得上，有一边什么都没留时只看姓名', () => {
+  const same = (a: Parameters<typeof contactRowOf>[1], b: Parameters<typeof contactRowOf>[1]) => contactRowOf([a], b) === 0;
+  equal(same({ name: 'SYN 甲', phone: '1' }, { name: 'SYN 甲', phone: '1', email: 'a@syn.test' }), true);
+  equal(same({ name: 'SYN 甲', email: 'A@syn.test' }, { name: 'syn 甲', email: 'a@syn.test', phone: '9' }), true);
+  equal(same({ name: 'SYN 甲', phone: '1' }, { name: 'SYN 甲', phone: '2' }), false);
+  equal(same({ name: 'SYN 甲' }, { name: 'SYN 甲', phone: '2' }), true);
+  equal(same({ name: 'SYN 甲', phone: '1' }, { name: 'SYN 乙', phone: '1' }), false);
+});
+
+// Covers: 同名的联系人——没留电话的那位排在前面时，认的仍是点中的那一位
+test('同名的几位认哪一行：点名的那行优先，其次电话邮箱对得上的，最后才只看姓名', () => {
+  const book = [{ name: 'SYN 甲' }, { name: 'SYN 甲', phone: '2' }, { name: 'SYN 甲', phone: '3' }];
+  equal(contactRowOf(book, { name: 'SYN 甲', phone: '2' }), 1);
+  equal(contactRowOf(book, { name: 'SYN 甲', phone: '9' }), 0);
+  equal(contactRowOf(book, { name: 'SYN 甲' }, 2), 2);
+  // 点名的那一行已经换成别人，就按内容找。
+  equal(contactRowOf([{ name: 'SYN 乙' }, ...book], { name: 'SYN 甲', phone: '2' }, 0), 2);
+  equal(contactRowOf([], { name: 'SYN 甲' }, 0), -1);
+  const base = { ...emptyLegalEntityProfileDraft('SYN-LE-01'), contacts: [{ name: 'SYN 甲', email: '', phone: '', purposes: [], primaryFor: [] }, { name: 'SYN 甲', email: '', phone: '2', purposes: [], primaryFor: [] }] };
+  const duty = draftWithSeed(base, { kind: 'duty', contact: { name: 'SYN 甲', phone: '2' }, row: 1, purpose: 'LEGAL' });
+  deepEqual(duty.draft.contacts.map((c) => c.purposes), [[], ['LEGAL']]);
 });

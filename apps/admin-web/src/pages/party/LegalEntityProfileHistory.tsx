@@ -218,7 +218,7 @@ function RevisionDetails({
         <Metadata label="生效时间" value={<Instant value={selected.effectiveFrom} precision="day" />} />
         <Metadata label="登记时间" value={<Instant value={selected.registeredAt} precision="minute" />} />
         <Metadata label="登记人" value={<span title={selected.registeredBy}>{registrantLabel(selected.registeredBy, operatorNames)}</span>} />
-        <Metadata label="登记依据" value={selected.basis} wide />
+        <Metadata label="来源单据" value={selected.basis} wide />
       </dl>
 
       {baseline ? (

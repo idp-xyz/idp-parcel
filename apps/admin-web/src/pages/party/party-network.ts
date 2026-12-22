@@ -129,7 +129,7 @@ const rank = (list: readonly string[], id: string) => {
   const at = list.indexOf(id);
   return at < 0 ? list.length : at;
 };
-const shorten = (name: string) => name.replace(/[（(][^（）()]*[）)]|有限责任公司|股份有限公司|有限公司/g, '') || name;
+export const shorten = (name: string) => name.replace(/[（(][^（）()]*[）)]|有限责任公司|股份有限公司|有限公司/g, '') || name;
 export const byName = (a: Unit, b: Unit) => a.short.localeCompare(b.short, 'zh-CN', { numeric: true }) || a.id.localeCompare(b.id);
 export function stageOf(r: Pick<PartyRelationshipRecord, 'status' | 'effectiveStartsAt' | 'effectiveEndsAt'>, now: number): Stage {
   if (!['EFFECTIVE', 'CANDIDATE'].includes(r.status) || (r.effectiveEndsAt && Date.parse(r.effectiveEndsAt) <= now)) return 'ENDED';

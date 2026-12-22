@@ -199,12 +199,12 @@ export function BasicFields({
             />
           </Field>
           <Field
-            label="登记依据"
+            label="来源单据"
             help="可填写入驻申请、合同或邮件编号。留空记为「新增往来单位」。"
             path={partyPath + 'basis'}
             problems={issues}
           >
-            <Input aria-label="登记依据" value={d.basis} placeholder="新增往来单位" onChange={(e) => patch({ basis: e.target.value })} />
+            <Input aria-label="来源单据" value={d.basis} placeholder="新增往来单位" onChange={(e) => patch({ basis: e.target.value })} />
           </Field>
           <Field label="生效方式" path="mode" problems={issues}>
             <select

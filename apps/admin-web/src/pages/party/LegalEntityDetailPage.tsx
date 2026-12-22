@@ -132,10 +132,10 @@ export function legalEntityTechnicalRows(row: GroupLegalEntityRecord): { label: 
     { label: '往来单位档案', value: row.partyNameKnown && row.partyName ? row.partyName : partyNameUnknownNote },
     { label: '参与方标识', value: row.partyId },
     { label: '身份修订号', value: String(row.revision) },
-    { label: '登记依据', value: row.basis },
+    { label: '来源单据', value: row.basis },
     { label: '登记时间', value: formatInstant(row.registeredAt) },
     { label: '身份更正依据', value: row.identityCorrectionBasis ?? '' },
-    { label: '停用依据', value: row.deactivationBasis ?? '' },
+    { label: '停用的来源单据', value: row.deactivationBasis ?? '' },
     { label: '租户', value: row.tenantId },
   ];
 }
@@ -322,7 +322,7 @@ export function LegalEntityDetailPage({
       footer={editing ? <div ref={setFooterSlot} /> : undefined}
       meta={row ? buildMeta(row, typeNameOf, profileCell) : []}
       // 头区 meta 行已把身份事实与关键事实显完，概要卡没有自己的格：技术详情跟在当前资料读出之后（与详情栏概要签同位），
-      // 停用依据跟在停用横幅下。传空数组——分签形态下模板按有没有字段判要不要画这张卡，空的不画。
+      // 停用的来源单据跟在停用横幅下。传空数组——分签形态下模板按有没有字段判要不要画这张卡，空的不画。
       basicFields={[]}
       sections={
         row
@@ -337,7 +337,7 @@ export function LegalEntityDetailPage({
                           <LegalEntityBanners row={row} />
                           {row.deactivationBasis ? (
                             <dl>
-                              <DetailRow label="停用依据" mono>
+                              <DetailRow label="停用的来源单据" mono>
                                 {row.deactivationBasis}
                               </DetailRow>
                             </dl>

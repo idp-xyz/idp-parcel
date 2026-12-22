@@ -64,6 +64,18 @@ test('过期优先于临期，到期当天仍属临期，保留原证照编辑�
   equal(matchesCompanyTask('identity', { ...row, partyNameKnown: false }, summary), true);
 });
 
+test('代表人与联系人各有一件；联系人没指定主要的也算联系人待完善', () => {
+  const whole = { ...profile, bankAccounts: [{ holderName: 'SYN', bankName: 'SYN', accountNumber: '1', currency: 'CNY' }] };
+  const of = (over: Partial<LegalEntityProfileRevisionRecord>) => companySummary(ready, { ...whole, ...over }, today);
+  const both = (over: Partial<LegalEntityProfileRevisionRecord>) => [matchesCompanyTask('representative', row, of(over)), matchesCompanyTask('contact', row, of(over))];
+  deepEqual(both({}), [false, false]);
+  deepEqual(both({ representative: undefined }), [true, false]);
+  deepEqual(both({ contacts: [] }), [false, true]);
+  deepEqual(both({ contacts: [{ name: 'SYN' }] }), [false, true]);
+  deepEqual(both({ contacts: [{ name: 'SYN', phone: '1', purposes: ['FINANCE'] }] }), [false, true]);
+  deepEqual(both({ contacts: [{ name: 'SYN', phone: '1', purposes: ['FINANCE'], primaryFor: ['FINANCE'] }] }), [false, false]);
+});
+
 test('最近操作比较身份与资料的登记时间，排除其他公司', () => {
   const newer = { ...profile, revision: 4, registeredBy: 'SYN-A', registeredAt: '2026-11-02T10:00:00Z' };
   const unrelated = { ...profile, revision: 8, legalEntityId: 'SYN-OTHER' };

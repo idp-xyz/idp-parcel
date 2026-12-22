@@ -80,7 +80,7 @@ export function businessPartyProfilePayloadOf(draft: BusinessPartyProfileDraft, 
 
 /** 必填未填：法人资料那一份去掉注册地址两格——往来单位资料的注册地址可缺。 */
 export function businessPartyProfileMissingFields(draft: BusinessPartyProfileDraft): ProfileMissingField[] {
-  return legalEntityProfileMissingFields(draft, '来源单据').filter((field) => !field.path.startsWith('profiles[0].registeredAddress'));
+  return legalEntityProfileMissingFields(draft).filter((field) => !field.path.startsWith('profiles[0].registeredAddress'));
 }
 
 /** 本地编码层问题：法人资料那几条，外加其他语言名称成对、语言不重复。 */

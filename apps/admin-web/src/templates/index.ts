@@ -20,6 +20,7 @@ export {
   type WorkbenchKpi,
   type WorkbenchChip,
   type WorkbenchSelection,
+  type WorkbenchHeadParts,
 } from './WorkbenchPageTemplate';
 export { toggleWorkbenchSort, type WorkbenchSort } from './workbench';
 export {

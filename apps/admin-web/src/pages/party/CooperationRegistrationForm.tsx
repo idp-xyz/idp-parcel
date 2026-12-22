@@ -228,9 +228,9 @@ export function CooperationRegistrationForm({
         <>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-3">
             <label>
-              登记依据 *
+              来源单据 *
               <Input
-                aria-label="登记依据"
+                aria-label="来源单据"
                 value={d.basis}
                 disabled={fixed}
                 placeholder="合同、合作确认函或审批单号"
@@ -300,7 +300,7 @@ export function CooperationRegistrationForm({
               ? '已完成 ' + done.length + ' / ' + relations.length + ' 条，已保存的关系会保留'
               : !relations.length
                 ? '请选择往来单位、业务角色和合作公司'
-                : `将登记 ${relations.length} 条关系，` + (d.basis.trim() ? relations.filter((r) => !r.approved).length + ' 条待确认' : '还没写登记依据'))}
+                : `将登记 ${relations.length} 条关系，` + (d.basis.trim() ? relations.filter((r) => !r.approved).length + ' 条待确认' : '还没写来源单据'))}
         </span>
         <Button size="sm" variant="outline" className="type-body" disabled={busy} onClick={onCancel}>
           取消

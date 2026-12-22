@@ -29,11 +29,11 @@ import { useMayWriteRegistry } from '../use-operator-grants';
 import { CountryLabel } from '../refdata-labels';
 import { identityLayerAbsentNote } from './presentation';
 import { useTabViewState } from '../../templates/workspace-view-state';
-
-type PanelTab = 'overview' | 'contacts' | 'profile' | 'history' | 'related';
+import type { CompanyPanelTab } from './company-compare';
 
 export function LegalEntityDetailPanel({
   row,
+  requestedTab,
   requestedEdit,
   onEditReceived,
   onClose,
@@ -42,6 +42,8 @@ export function LegalEntityDetailPanel({
   typeNameOf,
 }: {
   row: GroupLegalEntityRecord;
+  /** 从别处点过来要看哪一签；换一份才算又点了一次。 */
+  requestedTab?: { tab: CompanyPanelTab };
   requestedEdit?: ProfileEditRequest;
   onEditReceived?: () => void;
   onClose: () => void;
@@ -51,7 +53,7 @@ export function LegalEntityDetailPanel({
   /** 注册号类型目录的译名（列表页读过的那一份）；不给就按码显。 */
   typeNameOf?: RegistrationNumberTypeNameOf;
 }) {
-  const [tab, setTab] = useTabViewState<PanelTab>('legal-entity.panel-tab', 'overview');
+  const [tab, setTab] = useTabViewState<CompanyPanelTab>('legal-entity.panel-tab', 'overview');
   // 没有登记册配置写授予的操作者不摆登记与发布入口（ADR-0315）；摆不摆只是呈现，写口照旧在服务端判授予。
   const mayWrite = useMayWriteRegistry() && canReviseCompanyProfile(row);
   // 读出卡上的「编辑」「添加…」把那张卡切成就地表单（票 company-subject-section-edit/02）。编辑态钉住公司：栏不按行重挂，换了行
@@ -86,6 +88,9 @@ export function LegalEntityDetailPanel({
     setEditing(profileSectionEditingOf(row.legalEntityId, request));
   };
   const onEdit = mayWrite && !activeEditing ? beginEdit : undefined;
+  useEffect(() => {
+    if (requestedTab) setTab(requestedTab.tab);
+  }, [requestedTab]);
   useEffect(() => {
     if (!requestedEdit) return;
     if (mayWrite) beginEdit(requestedEdit);
@@ -165,7 +170,7 @@ export function LegalEntityDetailPanel({
         ))}
       </FactStrip>
 
-      <RecordDetailTabs<PanelTab>
+      <RecordDetailTabs<CompanyPanelTab>
         active={tab}
         onChange={setTab}
         scrollKey={'company.' + row.legalEntityId}
@@ -177,8 +182,8 @@ export function LegalEntityDetailPanel({
               <>
                 {row.deactivationBasis ? (
                   <dl className="mb-4">
-                    <DetailRow label="停用依据">
-                      <RefText value={row.deactivationBasis} name="停用依据" />
+                    <DetailRow label="停用的来源单据">
+                      <RefText value={row.deactivationBasis} name="停用的来源单据" />
                     </DetailRow>
                   </dl>
                 ) : null}

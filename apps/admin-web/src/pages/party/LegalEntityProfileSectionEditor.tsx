@@ -18,7 +18,7 @@ import {
 } from './api';
 import { CurrentLegalEntityProfile, useCurrentLegalEntityProfile } from './CurrentLegalEntityProfile';
 import { FieldAnchor, LegalEntityProfileFields } from './LegalEntityProfileFields';
-import { ChangePreview, scrollToField, useTypeNameOf } from './legal-entity-profile-form-parts';
+import { ChangePreview, scrollToField, useTypeNameOf, WaitingVersionNote } from './legal-entity-profile-form-parts';
 import { compareLegalEntityProfiles, type ProfileComparison } from './legal-entity-profile-history';
 import {
   legalEntityProfileDraftBasedOn,
@@ -28,13 +28,16 @@ import {
   legalEntityProfileStatusOf,
   problemsWithMissing,
   profileComparisonContentOf,
+  waitingProfileRevision,
   type LegalEntityProfileDraft,
 } from './legal-entity-profile';
 import { useLegalEntityRead } from './legal-entity-reads';
 import {
   draftWithNewRow,
+  draftWithSeed,
   profileSectionBasisOf,
   profileSections,
+  seedIsBlank,
   splitMissingBySection,
   type ProfileSection,
   type ProfileSectionEditing,
@@ -90,6 +93,7 @@ export function ProfileSectionEditor({ editing, onClose }: { editing: ProfileSec
       section={section}
       addRow={editing.addRow}
       focus={editing.focus}
+      seed={editing.seed}
       current={resolved.effectiveRevision}
       known={known}
       knownFailed={knownFailed}
@@ -110,6 +114,7 @@ function SectionForm({
   section,
   addRow,
   focus,
+  seed,
   current,
   known,
   knownFailed,
@@ -121,6 +126,7 @@ function SectionForm({
   section: ProfileSection;
   addRow: boolean;
   focus?: ProfileSectionEditing['focus'];
+  seed?: ProfileSectionEditing['seed'];
   current: ProfileContent;
   known: LegalEntityProfileRevisionRecord[] | null;
   knownFailed: boolean;
@@ -130,15 +136,18 @@ function SectionForm({
 }) {
   const timeZone = currentDisplayTimeZone();
   // 未保存的基线就是打开时预填进去的那份：只有预填、人什么都没动，不算没提交。生效时间的「此刻」与从「添加」加的空行都算进基线。
-  const opening = useMemo(() => {
+  const opening = useMemo((): ReturnType<typeof draftWithSeed> => {
     const timed = { ...legalEntityProfileDraftBasedOn(legalEntityId, current), effectiveFrom: wallTimeOf(new Date(), timeZone) };
-    return addRow ? draftWithNewRow(section, timed) : { draft: timed, focusPath: null as string | null };
-  }, [legalEntityId, current, section, addRow, timeZone]);
+    return addRow ? draftWithNewRow(section, timed) : seed && seedIsBlank(seed) ? draftWithSeed(timed, seed) : { draft: timed, focusPath: null };
+  }, [legalEntityId, current, section, addRow, seed, timeZone]);
+  // 拖过来的联系人、地址放进草稿而不进基线：还没保存，离开前照样要问。
+  const [placed] = useState(() => (seed && !seedIsBlank(seed) ? draftWithSeed(opening.draft, seed) : opening));
   const { addToast } = useToast();
   const guard = useProfileRevisionGuard(legalEntityId, known, current?.revision, onRetryKnown);
   const form = useRegistrationForm<LegalEntityProfileDraft>({
     kind,
     empty: () => opening.draft,
+    initial: () => placed.draft,
     suggestion: () => guard.revision,
     localProblems: legalEntityProfileLocalProblems,
     payloadOf: legalEntityProfilePayloadOf,
@@ -150,7 +159,8 @@ function SectionForm({
   });
   const { draft, patch, locked } = form;
   const bodyRef = useRef<HTMLDivElement>(null);
-  const focusPath = opening.focusPath ?? focus?.path;
+  const focusPath = placed.focusPath ?? focus?.path;
+  const address = (['officeAddress', 'correspondenceAddress'] as const).find((kind) => focusPath?.startsWith(`profiles[0].${kind}`));
   useEffect(() => {
     if (focusPath) scrollToField(bodyRef.current, focusPath);
   }, [focusPath]);
@@ -159,8 +169,8 @@ function SectionForm({
   const [basisEdited, setBasisEdited] = useState(false);
   const comparison = compareLegalEntityProfiles(current, profileComparisonContentOf(form.effectiveDraft, timeZone), typeNameOf);
   const autoBasis = profileSectionBasisOf(section, comparison);
-  // 内容没变就不登新版（票 06）：只改来源单据或生效时间不算改动；从「添加」加的空行在填之前也不算。
-  const changed = comparison.fields.some((field) => field.kind !== 'unchanged');
+  // 内容没变就不登新版（票 06）：只改来源单据或生效时间不算改动；打开时替人开好的那一行，动手填之前也不算。
+  const changed = form.unsaved && comparison.fields.some((field) => field.kind !== 'unchanged');
   const useAutoBasis = !basisEdited;
   // 将要送的那份：缺项判读、预览、提交都看它；落册簿记（landedKey）仍按草稿本身记。
   const sendingDraft = useAutoBasis ? { ...form.effectiveDraft, basis: autoBasis } : form.effectiveDraft;
@@ -168,7 +178,7 @@ function SectionForm({
   // 必填未填只在点过保存之后才显在格下与按钮旁；之后随输入实时更新，填上一格少一条。
   const [attempted, setAttempted] = useState(false);
   const { inside: missing, outside: outsideMissing } = splitMissingBySection(section, legalEntityProfileMissingFields(sendingDraft));
-  const problems = attempted ? problemsWithMissing(form.problems, missing) : form.problems;
+  const problems = attempted ? problemsWithMissing(form.problems, missing) : form.unsaved ? form.problems : {};
   const [preview, setPreview] = useState<ProfileComparison | null>(null);
   const save = () => {
     if (missing.length > 0) {
@@ -214,6 +224,7 @@ function SectionForm({
             基于当前生效的 <span className="font-medium">{profileRevisionLabel(current.revision)}</span> 只改「{section.title}」，其余内容原样带着；
             保存后登记为新的一版。
           </p>
+          <WaitingVersionNote waiting={waitingProfileRevision(known, current.revision, Date.now())} />
           <LegalEntityProfileFields
             draft={draft}
             patch={patch}
@@ -221,15 +232,16 @@ function SectionForm({
             locked={locked}
             onLeave={requestLeave}
             groups={section.groups}
-            initialOpenRow={focus?.row}
+            initialOpenRow={placed.row ?? focus?.row}
+            initialOpenAddress={address}
             hideTitleOf={section.groups.length === 1 ? section.groups : undefined}
           />
           <FormGroup title="变更信息">
             <FieldAnchor path="profiles[0].basis">
-              <Field label="登记依据 *" help={companyHelp.change} path="profiles[0].basis" problems={problems}>
+              <Field label="来源单据 *" help={companyHelp.change} path="profiles[0].basis" problems={problems}>
                 <div className="flex items-center gap-2">
                   <Input
-                    aria-label="登记依据"
+                    aria-label="来源单据"
                     value={useAutoBasis ? autoBasis : draft.basis}
                     readOnly={locked}
                     className="font-mono type-value"

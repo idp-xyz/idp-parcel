@@ -2,7 +2,7 @@ import { downloadTextFile } from './download-text-file';
 import { useEnterpriseTable } from './table/useEnterpriseTable';
 import { EnterpriseRows, revealTableRow } from './table/EnterpriseRows';
 import type { VirtualRows } from './table/preferences';
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, RefreshCw, Search } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import { NoResults } from '../components/states';
@@ -69,8 +69,26 @@ export interface WorkbenchColumn<Row> {
   render: (row: Row) => ReactNode;
 }
 
+/** 模板自己管着状态的几个控件，交给自排页头的页面摆。 */
+export interface WorkbenchHeadParts {
+  /** 接在检索框上，`/` 才聚得到它。 */
+  searchRef: RefObject<HTMLInputElement | null>;
+  settings: ReactNode;
+  refresh: ReactNode;
+  saved: ReactNode;
+}
+
 export interface WorkbenchPageTemplateProps<Row> {
   title: string;
+  /**
+   * 页面自己排页头：给了就替掉命令头与工具条那两行（title 之外，与那两行有关的参数不再用）。检索、分页、分栏、右栏与离开前的
+   * 询问仍由模板管。
+   */
+  head?: (parts: WorkbenchHeadParts) => ReactNode;
+  /**
+   * 列表区不画表，改画这一件（同一批行的另一种看法）。它自己管滚动与方向键，模板只留 `/` 与 Esc；行全筛没了、还没读到时照旧由模板说。
+   */
+  board?: ReactNode;
   /** 页面内工作台的稳定键；给出时在工作区标签往返中恢复分栏与滚动，多个工作台分别命名。 */
   viewStateKey?: string;
   /** 只给已验证行高和键盘操作的长列表启用。 */
@@ -171,6 +189,8 @@ function focusOf(target: EventTarget | null): WorkbenchFocus {
  */
 export function WorkbenchPageTemplate<Row>({
   title,
+  head,
+  board,
   viewStateKey,
   virtualRows,
   savedModuleId,
@@ -220,6 +240,8 @@ export function WorkbenchPageTemplate<Row>({
   const listRef = useRef<HTMLDivElement>(null);
   const [listWidth, setListWidth] = useState<number | null>(null);
   const hasResponsiveColumns = columns.some((column) => column.minListWidth !== undefined);
+  // 换成 board 画时表那一块整个拆掉，换回来是新的一块：量宽、恢复滚动、滚到选中行都要对着它再做一遍。
+  const listed = !(viewState.kind === 'ready' && board !== undefined && rows.length > 0);
   useLayoutEffect(() => {
     if (!hasResponsiveColumns) return;
     const list = listRef.current;
@@ -232,7 +254,7 @@ export function WorkbenchPageTemplate<Row>({
     const observer = new ResizeObserver(measure);
     observer.observe(list);
     return () => observer.disconnect();
-  }, [hasResponsiveColumns]);
+  }, [hasResponsiveColumns, listed]);
   const split = useSplitResize('horizontal');
   const [splitWidth, setSplitWidth] = useState(0);
   useLayoutEffect(() => {
@@ -278,7 +300,7 @@ export function WorkbenchPageTemplate<Row>({
     if (!ready || !listRef.current) return;
     listRef.current.scrollTop = layoutSnapshot.current.scrollTop;
     listRef.current.scrollLeft = layoutSnapshot.current.scrollLeft;
-  }, [ready, layoutSnapshot]);
+  }, [ready, listed, layoutSnapshot]);
 
   // 刷新收尾报一次 toast：只报用户按钮触发的那一次，且要先看到在途再看到结束，免得首取或别处触发的重取也冒一句。
   const refreshRequested = useRef(false);
@@ -322,12 +344,13 @@ export function WorkbenchPageTemplate<Row>({
   const selectable = grid.rows.filter(row => row.getCanSelect()).map(row => row.id);
   const keysRef = useRef(keys);
   keysRef.current = keys;
+  const boarded = board !== undefined;
   useEffect(() => {
     if (!activeTab) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       const action = workbenchKeyAction(event.key, focusOf(event.target), detailOpen);
-      if (action === null) return;
+      if (action === null || (boarded && action.startsWith('select-'))) return;
       event.preventDefault();
       if (action === 'focus-search') searchRef.current?.focus();
       else if (action === 'close-detail') onSelect(null);
@@ -343,7 +366,7 @@ export function WorkbenchPageTemplate<Row>({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeTab, selectedKey, detailOpen, onSelect, ready]);
+  }, [activeTab, selectedKey, detailOpen, onSelect, ready, boarded]);
 
   // 缓存命中时首帧已经有行。恢复的选中项不能抢走用户上次手动滚到的位置。
   const previousSelection = useRef(layoutSnapshot.current.scrollTop > 0 ? selectedKey : null);
@@ -351,7 +374,8 @@ export function WorkbenchPageTemplate<Row>({
   // 的行：点过一行再按方向键，焦点框不该留在原来那行、和新行的选中底色各在一处（用户 2026-11-03 指出）。只在焦点原本
   // 就落在本列表的一行上时才移；焦点在检索框、详情栏、页头按钮或页面空白处时，方向键照样能换选中，但焦点不被拉回列表。
   useEffect(() => {
-    if (previousSelection.current === selectedKey) return;
+    // 没画表时不记：换回来时选中的已经是另一行，才知道要滚过去。
+    if (!listed || previousSelection.current === selectedKey) return;
     previousSelection.current = selectedKey;
     if (selectedKey === null) return;
     const list = listRef.current;
@@ -362,7 +386,7 @@ export function WorkbenchPageTemplate<Row>({
     if (focused instanceof HTMLElement && focused !== row && focused.matches('tr[data-row-key]') && list?.contains(focused)) {
       row.focus({ preventScroll: true });
     }
-  }, [selectedKey]);
+  }, [selectedKey, listed]);
 
   const SortIcon = ({ sortKey }: { sortKey: string }) =>
     !sort || sort.key !== sortKey ? (
@@ -497,9 +521,47 @@ export function WorkbenchPageTemplate<Row>({
       </table>
     );
 
+  const refresh = onRefresh ? (
+    <Button
+      className="text-idpxyz-breadcrumb"
+      variant="ghost"
+      size="icon"
+      onClick={handleRefresh}
+      disabled={refreshing}
+      title={refreshing ? '刷新中…' : '刷新'}
+      aria-label={refreshing ? '刷新中…' : '刷新'}
+    >
+      <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+    </Button>
+  ) : null;
+  const saved = addressSaved.props ? (
+    <span className="flex shrink-0 items-center gap-1">
+      <select
+        aria-label="保存视图"
+        className="h-8 rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 type-caption text-idpxyz-text"
+        value={addressSaved.props.current ?? ''}
+        onChange={(event) => {
+          if (event.target.value !== '') addressSaved.props?.onSelect(event.target.value);
+        }}
+      >
+        <option value="">保存视图</option>
+        {addressSaved.props.list.map((view) => (
+          <option key={view.id} value={view.id}>
+            {view.label}
+          </option>
+        ))}
+      </select>
+      <Button variant="outline" size="sm" onClick={addressSaved.props.onSave}>
+        保存当前视图
+      </Button>
+    </span>
+  ) : null;
+
   return (
     <div className="relative flex flex-1 flex-col overflow-hidden bg-idpxyz-editor">
       {addressSaved.dialog}
+      {head ? head({ searchRef, settings: grid.settings, refresh, saved }) : (
+      <>
       {/* 命令头可换行（票 group-legal-entities-uiux/10）：指标组在 2xl 以下独占第二行、组内再按需换行，不横向裁切——
           此前是一行 overflow-x-auto，窄一点就把后面几格裁掉、不给任何提示，md 以下更是整组藏起。 */}
       <div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 border-b border-idpxyz-border px-6 py-3">
@@ -559,41 +621,8 @@ export function WorkbenchPageTemplate<Row>({
         )}
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {viewState.kind !== 'notGranted' && grid.settings}
-          {onRefresh && (
-            <Button
-              className="text-idpxyz-breadcrumb"
-              variant="ghost"
-              size="icon"
-              onClick={handleRefresh}
-              disabled={refreshing}
-              title={refreshing ? '刷新中…' : '刷新'}
-              aria-label={refreshing ? '刷新中…' : '刷新'}
-            >
-              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
-            </Button>
-          )}
-          {addressSaved.props && (
-            <span className="flex shrink-0 items-center gap-1">
-              <select
-                aria-label="保存视图"
-                className="h-8 rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 type-caption text-idpxyz-text"
-                value={addressSaved.props.current ?? ''}
-                onChange={(event) => {
-                  if (event.target.value !== '') addressSaved.props?.onSelect(event.target.value);
-                }}
-              >
-                <option value="">保存视图</option>
-                {addressSaved.props.list.map((view) => (
-                  <option key={view.id} value={view.id}>
-                    {view.label}
-                  </option>
-                ))}
-              </select>
-              <Button variant="outline" size="sm" onClick={addressSaved.props.onSave}>
-                保存当前视图
-              </Button>
-            </span>
-          )}
+          {refresh}
+          {saved}
           {viewState.kind !== 'notGranted' && primaryAction}
         </div>
       </div>
@@ -639,6 +668,8 @@ export function WorkbenchPageTemplate<Row>({
         {extraFilters}
         {toolbarRight && <span className="ml-auto type-body text-idpxyz-breadcrumb">{toolbarRight}</span>}
       </div>
+      </>
+      )}
 
       {/* 批量栏：工具条之下、列表之上，有勾选才出，不留空条。不随页面态收起——勾选在重取中仍成立。 */}
       {selection && selectedCount > 0 && (
@@ -669,6 +700,7 @@ export function WorkbenchPageTemplate<Row>({
           className="flex min-h-0 min-w-0 flex-col bg-idpxyz-panelBg"
           style={detailOpen ? { flex: `0 0 ${listRatio}%`, minWidth: 0 } : { flex: '1 1 100%' }}
         >
+          {!listed ? board : (
           <div
             ref={listRef}
             className="min-h-0 flex-1 overflow-auto"
@@ -692,6 +724,7 @@ export function WorkbenchPageTemplate<Row>({
               </div>
             )}
           </div>
+          )}
           {ready && pagination ? (
             <div className="shrink-0 border-t border-idpxyz-border px-4 py-1.5">
               <CursorPaginationBar pagination={pagination} />

@@ -145,7 +145,8 @@ export function RecordDetailTabs<T extends string>({
           </TabsTrigger>
         ))}
       </TabsList>
-      <div {...scroll} className="min-h-0 flex-1 overflow-y-auto px-5 py-3" data-detail-scroll="">
+      {/* relative：签里给读屏的隐藏文字是绝对定位，不圈在这里会把外层撑高，一聚焦整页就跟着滚走。 */}
+      <div {...scroll} className="relative min-h-0 flex-1 overflow-y-auto px-5 py-3" data-detail-scroll="">
         <div className="w-full">
           {items.map(({ id, content }) =>
             visited.has(id) || current.id === id ? (

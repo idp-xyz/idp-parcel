@@ -128,7 +128,7 @@ export function intakeProblems(
       if (!draft.identityCorrectionBasis.trim()) issue('identityCorrectionBasis', '请填写更正依据');
     } else {
       if (!draft.basis.trim()) issue('basis', '请填写补登依据');
-      if (draft.identityCorrectionBasis.trim()) issue('basis', '首次补登请使用登记依据');
+      if (draft.identityCorrectionBasis.trim()) issue('basis', '首次补登请填来源单据');
     }
     if (
       original.registrationCountry === draft.registrationCountry &&

@@ -27,6 +27,7 @@ import {
   resolutionInstantOf,
   suggestedProfileRevision,
   type LegalEntityProfileDraft,
+  waitingProfileRevision,
 } from './legal-entity-profile';
 
 test('社交账号带入再保存保全且不共享可变资料，部分输入与重复组合提示问题', () => {
@@ -222,9 +223,11 @@ function revision(over: Partial<LegalEntityProfileRevisionRecord>): LegalEntityP
 test('资料建议定位已有联系人和对应分工，只有无人时才新增联系人', () => {
   deepEqual(profileMaintenanceNotes(revision({})).map((note) => note.edit), [
     { section: 'representativeAndAddresses', focus: { path: 'profiles[0].representative' } },
+    { section: 'bankAccounts', addRow: true },
     { section: 'contacts', addRow: true },
   ]);
   const source = revision({
+    bankAccounts: [{ holderName: 'SYN', bankName: 'SYN', accountNumber: 'SYN-1', currency: 'CNY' }],
     representative: { kind: 'RESPONSIBLE_PERSON', name: 'SYN' },
     contacts: [
       { name: 'SYN-A', purposes: ['FINANCE'], primaryFor: ['FINANCE'] },
@@ -314,7 +317,7 @@ test('资料状态按当前查询结果区分暂无生效资料、缺开票抬�
   equal(legalEntityProfileStatusOf({ outcome: 'RESOLVED' }).label, '状态未识别');
 });
 
-// Covers（票 company-subject-ux/04 第 1 项）：基于一版预填只带内容格，登记依据 / 生效时间 / 版本号空着；没有基线即空白草稿。
+// Covers（票 company-subject-ux/04 第 1 项）：基于一版预填只带内容格，来源单据 / 生效时间 / 版本号空着；没有基线即空白草稿。
 test('表单草稿基于一版预填：内容格带入，这一次更新的三格空着', () => {
   const base = revision({ invoicingRegistered: true, invoiceTitle: 'SYN 抬头', contacts: [{ name: 'SYN 甲', email: 'a@example.invalid' }] });
   const based = legalEntityProfileDraftBasedOn('SYN-LE-01', base);
@@ -400,7 +403,7 @@ test('必填未填按表单次序列出，并进问题表', () => {
   deepEqual(legalEntityProfileMissingFields(blank), [
     { path: 'profiles[0].registeredAddress', label: '注册地址国家 / 地区' },
     { path: 'profiles[0].registeredAddress.lines', label: '注册地址' },
-    { path: 'profiles[0].basis', label: '登记依据' },
+    { path: 'profiles[0].basis', label: '来源单据' },
     { path: 'profiles[0].effectiveFrom', label: '生效时间' },
   ]);
   deepEqual(
@@ -408,7 +411,7 @@ test('必填未填按表单次序列出，并进问题表', () => {
     [{ path: 'profiles[0].contacts[1]', label: '联系人 2 姓名' }],
   );
   deepEqual(legalEntityProfileMissingFields(draft({ addressCountry: 'CN', addressLines: 'SYN 地址' })), []);
-  deepEqual(problemsWithMissing({ 'profiles[0].basis': ['服务端的话'] }, [{ path: 'profiles[0].basis', label: '登记依据' }, { path: 'profiles[0].effectiveFrom', label: '生效时间' }]), {
+  deepEqual(problemsWithMissing({ 'profiles[0].basis': ['服务端的话'] }, [{ path: 'profiles[0].basis', label: '来源单据' }, { path: 'profiles[0].effectiveFrom', label: '生效时间' }]), {
     'profiles[0].basis': ['服务端的话', '必填未填'],
     'profiles[0].effectiveFrom': ['必填未填'],
   });
@@ -511,7 +514,8 @@ test('收款账户：带入与再保存保全、缺项按格点名、重复先�
     edit: { section: 'bankAccounts', addRow: true },
   }]);
   deepEqual(profileMaintenanceNotes({ ...bankOnly, bankAccounts: source.bankAccounts }), []);
-  equal(profileMaintenanceNotes(revision({})).some((note) => note.kind === 'bank'), false);
+  // 没登抬头的也提：列表上写着「未登记」、按「未登记收款账户」筛出来的，与提醒的是同一批。
+  equal(profileMaintenanceNotes(revision({})).some((note) => note.kind === 'bank'), true);
 });
 
 // Covers（票 company-subject-ux/06 第 3 条）：主抬头语言与其他语言的抬头带入再保存原样保全、留空缺席、整行空着不送；
@@ -704,7 +708,7 @@ test('证照有效期与默认收款账户：进载荷、带入保全、两个�
   const notes = profileMaintenanceNotes(source, {
     today: '2026-12-14', typeNameOf: (row) => (row.typeCode === 'SYN-AEO' ? '合成认证' : row.typeCode),
   });
-  deepEqual(notes.map((note) => note.kind), ['expired', 'soon', 'representative', 'contact']);
+  deepEqual(notes.map((note) => note.kind), ['expired', 'soon', 'representative', 'bank', 'contact']);
   deepEqual(notes.slice(0, 2).map(({ title, detail, edit }) => [title, detail, edit.focus]), [
     ['SYN-LIC · 已过期 14 天', 'SYN-LIC-0001\n有效期至 2026-11-30', { row: 2, path: 'profiles[0].taxRegistrationNumbers[2].validUntil' }],
     ['合成认证 · 还有 6 天到期', 'SYN-AEO-0001\n有效期至 2026-12-20', { row: 0, path: 'profiles[0].taxRegistrationNumbers[0].validUntil' }],
@@ -772,4 +776,17 @@ test('公司常用名与英文名称可以分别填写、清空，不能替代�
   const problems = legalEntityProfileLocalProblems(draft({ commonName: 'A\nB', englishName: 'A\rB' }), 'UTC');
   equal(problems['profiles[0].companyFacts.commonName']?.length, 1);
   equal(problems['profiles[0].companyFacts.englishName']?.length, 1);
+});
+
+// Covers: 在它之前再登一版会把它整个顶掉，所以要提醒——只认版本号比此刻有效的大、还没到生效时间的，几版都排着时取版本号最大的
+test('排着的一版', () => {
+  const at = Date.parse('2026-11-01T00:00:00Z');
+  const version = (revision: number, effectiveFrom: string) => ({ revision, effectiveFrom }) as LegalEntityProfileRevisionRecord;
+  const book = [version(1, '2026-01-01T00:00:00Z'), version(2, '2027-01-01T00:00:00Z'), version(3, '2026-12-01T00:00:00Z')];
+  equal(waitingProfileRevision(book, 1, at)?.revision, 3);
+  equal(waitingProfileRevision(book.slice(0, 1), 1, at), null);
+  // 比现在这一版旧的，到了日子也轮不到它。
+  equal(waitingProfileRevision([version(2, '2026-12-01T00:00:00Z'), version(3, '2026-01-01T00:00:00Z')], 3, at), null);
+  equal(waitingProfileRevision([version(1, '2026-12-01T00:00:00Z')], undefined, at)?.revision, 1);
+  equal(waitingProfileRevision(null, 1, at), null);
 });

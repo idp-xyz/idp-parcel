@@ -26,6 +26,8 @@ import { useRefdataNames } from '../use-refdata-names';
 import { useBoundTenant } from '../use-operator-binding';
 import { useMayWriteRegistry } from '../use-operator-grants';
 import { enabledCountryOptions } from '../reference-data/enabled-codes';
+import { countryLabel } from '../refdata-names';
+import { identityLayerCellsOf, registrationNumberTypeNamesOf } from './legal-entity-identity';
 import { objectHash } from './group-legal-entities-address';
 import {
   companionPartyIdOf,
@@ -163,6 +165,10 @@ export function LegalEntityRegistrationForm({
   const at = effectiveAt(draft, mode, timeZone, clock);
   const available = availableTypes(types ?? [], country, at);
   const identity = types?.filter((row) => row.layer === 'IDENTITY') ?? [];
+  // 换了注册地，手上的类型就是另一国的了；原登记那一行还要叫得出原来的类型名。
+  const originalTypes = useRef<typeof types>(null);
+  if (original && types && country === original.registrationCountry) originalTypes.current = types;
+  const registered = original && identityLayerCellsOf(original, registrationNumberTypeNamesOf(originalTypes.current ?? []));
   const hasTax = types?.some((row) => row.layer === 'PROFILE' && !row.deactivatedAt);
   const missing = !!country && !!types && available.length === 0;
   const unsaved = !done && (mode !== 'now' || manual || legalEntityDraftUnsaved(draft, original ? correctionDraft(original) : null));
@@ -239,6 +245,11 @@ export function LegalEntityRegistrationForm({
   };
   const updateNumber = (index: number, change: Partial<LifetimeNumberDraft>) =>
     patch({ lifetimeNumbers: draft.lifetimeNumbers.map((item, i) => (index === i ? { ...item, ...change } : item)) });
+  // 这个注册地此刻只有一种公司注册号时直接选好，不让人在只有一项的框里再点一下。
+  const onlyType = available.length === 1 ? available[0].typeCode : '';
+  useEffect(() => {
+    if (onlyType && !locked && draft.lifetimeNumbers.length === 1 && !draft.lifetimeNumbers[0].typeCode) updateNumber(0, { typeCode: onlyType });
+  }, [onlyType, country]);
   const focusProblem = () => {
     setShowErrors(true);
     requestAnimationFrame(() => {
@@ -329,10 +340,7 @@ export function LegalEntityRegistrationForm({
                 <strong>
                   {original.partyName || original.partyId} · {original.legalEntityId}
                 </strong>
-                <p>
-                  原登记　{original.registrationCountry || '未填注册地'}　
-                  {original.lifetimeRegistrationNumbers?.map((n) => n.typeCode + ' ' + n.number).join('、') || '未填注册号'}
-                </p>
+                <p>原登记　{registered ? `${countryLabel(registered.country, names)} · ${registered.numbers}` : '注册地与注册号未登记'}</p>
                 <p className={muted}>更换法人请新增主体。补登或更正会保留原记录。</p>
               </div>
             ) : (
@@ -471,7 +479,8 @@ export function LegalEntityRegistrationForm({
                   aria-invalid={invalid(base + 'registrationCountry')}
                   value={country}
                   onChange={(e) =>
-                    draft.lifetimeNumbers.some((n) => n.number.trim() || n.typeCode)
+                    // 系统替人选好的类型不算填过，换注册地时不用问。
+                    draft.lifetimeNumbers.some((n) => n.number.trim() || (n.typeCode && n.typeCode !== onlyType))
                       ? setNewCountry(e.target.value)
                       : changeCountry(e.target.value)
                   }
@@ -677,10 +686,10 @@ export function LegalEntityRegistrationForm({
             ) : (
               <details className="rounded border border-idpxyz-border p-3">
                 <summary className="cursor-pointer type-body text-idpxyz-breadcrumb">
-                  更多设置 · 登记依据{!existing && '、往来单位编码'}
+                  更多设置 · 来源单据{!existing && '、往来单位编码'}
                 </summary>
                 <div className="mt-3 grid gap-3 md:grid-cols-2">
-                  <Field label="登记依据" help={companyHelp.basis} path={base + 'basis'} problems={visibleErrors}>
+                  <Field label="来源单据" help={companyHelp.basis} path={base + 'basis'} problems={visibleErrors}>
                     <Input
                       value={draft.basis}
                       disabled={locked || pinned}

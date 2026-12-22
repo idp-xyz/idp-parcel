@@ -1,4 +1,6 @@
 import { useMemo } from 'react';
+import { statusToneText } from '../../components/status-tone';
+import { formatInstant } from '../moment';
 import type { ApiResult } from '../catalogue-api';
 import type { LegalEntityProfileContent as ProfileContent, RegistrationNumberTypeListResponseBody } from './api';
 import { registrationNumberTypeNamesOf, type RegistrationNumberTypeNameOf } from './legal-entity-identity';
@@ -25,6 +27,16 @@ export function scrollToField(root: HTMLElement | null, path: string): void {
   if (!anchor) return;
   anchor.scrollIntoView({ block: 'center' });
   anchor.querySelector<HTMLElement>('input, textarea, select')?.focus({ preventScroll: true });
+}
+
+/** 前头还排着一版没到生效时间：这次保存的版本号更大，到时候有效的是这一版，排着的那版整个用不上，得在动手之前说。 */
+export function WaitingVersionNote({ waiting }: { waiting: { revision: number; effectiveFrom: string } | null }) {
+  if (!waiting) return null;
+  return (
+    <p role="note" className={'type-body leading-6 ' + statusToneText.warning}>
+      第 {waiting.revision} 版定在 {formatInstant(waiting.effectiveFrom, { precision: 'day' })} 起生效。这次保存的版本更新，会取代它；第 {waiting.revision} 版改过的内容还要用，就在这里一起改上。
+    </p>
+  );
 }
 
 const changeKindLabels: Record<ProfileChangeKind, string> = { added: '新增', modified: '修改', removed: '移除', unchanged: '未变化' };

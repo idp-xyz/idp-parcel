@@ -3,8 +3,19 @@ import { legalEntityNeedsAttention } from './legal-entity-list';
 import { profileMaintenanceNotes } from './legal-entity-profile';
 import type { ProfileStatusCell } from './legal-entity-references';
 
-export type CompanyTask = 'all' | 'identity' | 'invoice' | 'maintenance' | 'bank' | 'expired' | 'soon';
+export type CompanyTask = 'all' | 'identity' | 'invoice' | 'maintenance' | 'bank' | 'expired' | 'soon' | 'representative' | 'contact';
 export type CompanySummary = ReturnType<typeof companySummary>;
+/** 要补的几件事在筛选与待办条上的叫法；次序就是摆出来的次序。 */
+export const companyTaskNames: Record<Exclude<CompanyTask, 'all'>, string> = {
+  identity: '主体信息待补',
+  invoice: '开票资料待补',
+  expired: '证照已过期',
+  soon: '证照临期',
+  bank: '未登记收款账户',
+  representative: '未登记代表人',
+  contact: '联系人待完善',
+  maintenance: '全部待完善',
+};
 
 // 查询失败、未生效和资料确实缺项要区别显示。证照提醒与详情页共用同一个到期判据。
 export function companySummary(cell: ProfileStatusCell, content: LegalEntityProfileContent | undefined, today: string) {
@@ -26,9 +37,11 @@ export function matchesCompanyTask(task: CompanyTask, row: GroupLegalEntityRecor
     case 'identity': return legalEntityNeedsAttention(row);
     case 'invoice': return summary.invoiceMissing;
     case 'maintenance': return summary.count > 0;
-    case 'bank': return summary.bankCount === 0;
+    case 'bank': return summary.notes.some(n => n.kind === 'bank');
     case 'expired': return summary.expired > 0;
     case 'soon': return summary.soon > 0;
+    case 'representative': return summary.notes.some(n => n.kind === 'representative');
+    case 'contact': return summary.notes.some(n => n.kind === 'contact' || n.kind === 'primary');
   }
 }
 

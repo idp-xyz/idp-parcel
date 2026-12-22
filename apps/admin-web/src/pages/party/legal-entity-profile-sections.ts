@@ -2,7 +2,8 @@
 // 服务端只收整版资料（CONTEXT「法人资料」：资料链不可覆盖），分区只是界面上的分区：提交仍是「此刻的当前版 + 这一组
 // 的改动」拼成的整版新资料。本文件是纯判读——分区表、路径归属、新行、来源单据的自动写法——node:test 钉着；组件只摆。
 
-import { emptyBankAccountDraft, type LegalEntityProfileDraft, type ProfileMissingField } from './legal-entity-profile';
+import type { ContactPurpose, LegalEntityContactRecord, RegisteredAddressRecord } from './api';
+import { emptyBankAccountDraft, emptyTaxNumberDraft, type LegalEntityProfileDraft, type ProfileMissingField } from './legal-entity-profile';
 import type { ProfileChangeKind, ProfileComparison } from './legal-entity-profile-history';
 
 /** 分区，与读出的卡（LegalEntityProfileContent）一一对应。 */
@@ -79,7 +80,18 @@ export interface ProfileEditRequest {
   addRow?: boolean;
   /** 从资料提醒进入时，展开对应行并定位到要核对的字段。 */
   focus?: { path: string; row?: number };
+  /** 打开时就替人放好的内容：从别处拖来的联系人与地址，或只填好币种、类型、用途的一空行。 */
+  seed?: ProfileSeed;
 }
+
+/** `contact` 不带姓名就是一空行，只勾好用途；`duty` 让已有的一位（第 `row` 行）兼管一种用途；`account`、`number` 与 `title` 只填好人已经点明的那一格。 */
+export type ProfileSeed =
+  | { kind: 'contact'; contact: LegalEntityContactRecord }
+  | { kind: 'duty'; contact: LegalEntityContactRecord; row: number; purpose: ContactPurpose }
+  | { kind: 'address'; to: 'officeAddress' | 'correspondenceAddress'; address: RegisteredAddressRecord }
+  | { kind: 'account'; currency: string; holderName: string }
+  | { kind: 'number'; typeCode: string; countryCode?: string }
+  | { kind: 'title'; language: string };
 
 /** 页面持有的编辑态：哪家公司的哪一区在编（票 02）；钉住公司，换了行就不算这一份。一次只编一区。 */
 export interface ProfileSectionEditing extends ProfileEditRequest {
@@ -140,6 +152,108 @@ export function draftWithNewRow(
     },
     focusPath: section.list.focusPath(index),
   };
+}
+
+type ContactIdentity = Pick<LegalEntityContactRecord, 'name' | 'phone' | 'email'>;
+/** 是不是同一位：姓名相同、电话或邮箱也对得上是 2；姓名相同、有一边什么都没留是 1；不是同一位是 0。 */
+function contactLikeness(a: ContactIdentity, b: ContactIdentity): 0 | 1 | 2 {
+  const plain = (text: string | undefined) => (text ?? '').trim().toLowerCase();
+  if (plain(a.name) !== plain(b.name)) return 0;
+  if ((!!plain(a.phone) && plain(a.phone) === plain(b.phone)) || (!!plain(a.email) && plain(a.email) === plain(b.email))) return 2;
+  const bare = (c: ContactIdentity) => !plain(c.phone) && !plain(c.email);
+  return bare(a) || bare(b) ? 1 : 0;
+}
+/**
+ * 这位联系人在册上是第几行；没有是 -1。`row` 是点名的那一行，还对得上就是它：同名的两位里有一位没留电话时，按姓名找会找到另一位。
+ * 没点名就先认电话或邮箱对得上的，再认只有姓名相同的。
+ */
+export function contactRowOf(contacts: readonly ContactIdentity[], contact: ContactIdentity, row?: number): number {
+  if (row !== undefined && contacts[row] && contactLikeness(contacts[row], contact)) return row;
+  const exact = contacts.findIndex((one) => contactLikeness(one, contact) === 2);
+  return exact < 0 ? contacts.findIndex((one) => contactLikeness(one, contact) === 1) : exact;
+}
+
+/** 只是开了一空行：人还没填，取消时不必问「放弃修改？」。 */
+export function seedIsBlank(seed: ProfileSeed): boolean {
+  return seed.kind === 'account' || seed.kind === 'number' || seed.kind === 'title' || (seed.kind === 'contact' && seed.contact.name.trim() === '');
+}
+
+/**
+ * 把内容放进草稿，交回焦点路径与要展开的那一行。放进去的联系人，哪种用途还没人主要负责就由这位负责：不这样做，存完紧跟着就多出
+ * 一条「没指定主要联系人」。要兼管的那一位在打开表单这一刻已经不在册上时，草稿原样交回。
+ */
+export function draftWithSeed(draft: LegalEntityProfileDraft, seed: ProfileSeed): { draft: LegalEntityProfileDraft; focusPath: string | null; row?: number } {
+  const unled = (purposes: readonly ContactPurpose[]) => purposes.filter((p) => !draft.contacts.some((row) => row.primaryFor?.includes(p)));
+  switch (seed.kind) {
+    case 'contact': {
+      const row = draft.contacts.length;
+      const purposes = [...(seed.contact.purposes ?? [])];
+      return {
+        draft: {
+          ...draft,
+          contacts: [
+            ...draft.contacts,
+            {
+              ...seed.contact,
+              email: seed.contact.email ?? '',
+              phone: seed.contact.phone ?? '',
+              department: seed.contact.department ?? '',
+              position: seed.contact.position ?? '',
+              purposes,
+              primaryFor: unled(purposes),
+              socialAccounts: seed.contact.socialAccounts?.map((account) => ({ ...account })),
+            },
+          ],
+        },
+        focusPath: `profiles[0].contacts[${row}]`,
+        row,
+      };
+    }
+    case 'duty': {
+      const row = contactRowOf(draft.contacts, seed.contact, seed.row);
+      if (row < 0) return { draft, focusPath: null };
+      return {
+        draft: {
+          ...draft,
+          contacts: draft.contacts.map((one, at) =>
+            at === row
+              ? { ...one, purposes: [...new Set([...(one.purposes ?? []), seed.purpose])], primaryFor: [...new Set([...(one.primaryFor ?? []), ...unled([seed.purpose])])] }
+              : one,
+          ),
+        },
+        focusPath: `profiles[0].contacts[${row}].primaryFor.${seed.purpose}`,
+        row,
+      };
+    }
+    case 'address': {
+      const part = seed.to === 'officeAddress' ? 'office' : 'correspondence';
+      const { country, lines, city = '', subdivision = '', postalCode = '' } = seed.address;
+      return {
+        draft: { ...draft, [part + 'Country']: country, [part + 'Lines']: lines.join('\n'), [part + 'City']: city, [part + 'Subdivision']: subdivision, [part + 'PostalCode']: postalCode },
+        focusPath: `profiles[0].${seed.to}.lines`,
+      };
+    }
+    case 'account': {
+      const row = draft.bankAccounts.length;
+      return {
+        draft: { ...draft, bankAccounts: [...draft.bankAccounts, { ...emptyBankAccountDraft, currency: seed.currency, holderName: seed.holderName }] },
+        focusPath: `profiles[0].bankAccounts[${row}].bankName`,
+        row,
+      };
+    }
+    case 'title': {
+      const row = draft.invoiceTitles.length;
+      return { draft: { ...draft, invoiceTitles: [...draft.invoiceTitles, { language: seed.language, title: '' }] }, focusPath: `profiles[0].invoiceTitles[${row}].title` };
+    }
+    case 'number': {
+      const row = draft.taxNumbers.length;
+      return {
+        draft: { ...draft, taxNumbers: [...draft.taxNumbers, { ...emptyTaxNumberDraft, country: seed.countryCode ?? '', typeCode: seed.typeCode }] },
+        focusPath: `profiles[0].taxRegistrationNumbers[${row}].number`,
+        row,
+      };
+    }
+  }
 }
 
 const changeVerbs: Record<Exclude<ProfileChangeKind, 'unchanged'>, string> = { added: '新增', modified: '修改', removed: '移除' };

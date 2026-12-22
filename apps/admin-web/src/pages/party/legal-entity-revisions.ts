@@ -35,7 +35,6 @@ export function legalEntityRevisionTimeline(
     (row) => legalEntityRevisionContent(row, typeNameOf),
     identityRevisionLabel,
     registration,
-    { registration: '登记依据', deactivation: '停用依据' },
   );
 }
 

@@ -167,7 +167,7 @@ test('重复游标和不完整页不能用于判定首次登记', async () => {
   }
 });
 
-test('历史主体首次补登只带登记依据，不发送更正依据', () => {
+test('历史主体首次补登只带来源单据，不发送更正依据', () => {
   const legacy = { ...entity, registrationCountry: undefined, lifetimeRegistrationNumbers: undefined, identityLayerRegistered: false };
   const scope = { party, entities: [legacy] };
   const edit = { ...correctionDraft(legacy), revision: '3', registrationCountry: 'GB', lifetimeNumbers: [number] };

@@ -1,8 +1,11 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { Copy } from 'lucide-react';
 import { useToast } from '@idpxyz/ui-theme-runtime';
 import type { ProfileLogoRecord } from './api';
 import { CompanyLogoMark } from './CompanyLogoMark';
+import { Key } from './SupplyMenu';
+import type { DragView } from './use-drop-drag';
 
 export const outline = 'type-body text-idpxyz-breadcrumb';
 export const linkClass = 'inline-flex items-center gap-1 whitespace-nowrap type-body text-idpxyz-accent hover:underline';
@@ -54,3 +57,40 @@ export const under = (el: Element, width = 208): [number, number] => {
   const box = el.getBoundingClientRect();
   return [box.right - width, box.bottom + 3];
 };
+
+/** 这一下按键该归焦点所在的控件，不归页面。 */
+export function keysTaken(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.closest('[role="menu"],[role="dialog"],[role="alertdialog"],[role="listbox"],[role="combobox"],[role="tablist"]')) return true;
+  if (target.isContentEditable || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return true;
+  return target.tagName === 'INPUT' && (target as HTMLInputElement).type !== 'checkbox';
+}
+export function KeyTable({ title, lines }: { title: string; lines: readonly (readonly [string, string])[] }) {
+  return (
+    <section>
+      <h3 className="mb-1 type-section font-semibold text-idpxyz-textBright">{title}</h3>
+      <dl className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
+        {lines.map(([what, key]) => (
+          <div key={what} className="flex items-center justify-between gap-3 border-b border-idpxyz-border py-1.5 type-body">
+            <dt className="text-idpxyz-text">{what}</dt>
+            <dd>
+              <Key>{key}</Key>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+/** 拖动时跟着指针走的提示：拖的是什么，压着的地方放下会怎样；还没压到放得下的地方时写能放到哪。 */
+export function DragCard<Source, Place>({ drag, hint }: { drag: { view: DragView<Source, Place> | null; ghostRef: RefObject<HTMLDivElement | null>; verdictAt: (place: Place | null) => { tone: string; text: string } | null }; hint: string }) {
+  if (!drag.view) return null;
+  const verdict = drag.verdictAt(drag.view.over);
+  return createPortal(
+    <div ref={drag.ghostRef} className="sw-ghost" data-tone={verdict?.tone} role="status">
+      <div className="truncate type-value font-medium text-idpxyz-textBright">{drag.view.label}</div>
+      <div className="type-body text-idpxyz-breadcrumb">{verdict?.text ?? (drag.view.over ? '原来就在这里' : hint)}</div>
+    </div>,
+    document.body,
+  );
+}

@@ -6,7 +6,7 @@ import {
   revisionHistoryNote,
 } from './legal-entity-revisions';
 
-// 本文件钉对象页「登记记录」签的判读（票 admin-web-group-legal-entities/03 第 5 条）：每笔显版本号、登记依据、
+// 本文件钉对象页「登记记录」签的判读（票 admin-web-group-legal-entities/03 第 5 条）：每笔显版本号、来源单据、
 // 生效自、登记时间，停用那笔标出；序照读口交回的修订号升序，页面不重排也不做 diff。
 
 function revision(over: Partial<LegalEntityRevisionRecord>): LegalEntityRevisionRecord {
@@ -24,7 +24,7 @@ function revision(over: Partial<LegalEntityRevisionRecord>): LegalEntityRevision
   };
 }
 
-const absentIdentity = ' · 注册地与注册号：这一版登记时还没有这两格';
+const absentIdentity = ' · 注册地与注册号：未登记';
 
 // 时刻格式化由页面注入（moment.ts 的 formatInstant 依赖装配点配置的时区）；测试里用一个打标记的替身，
 // 好看出哪几格真的过了格式化、哪几格被原样漏出去。
@@ -66,21 +66,21 @@ test('每笔修订一项，停用那笔标出', () => {
   );
 });
 
-// Covers: 每笔显登记依据、生效自、往来单位档案；停用那笔另显停用时点与停用登记依据，未停用的笔不带任何停用字样
+// Covers: 每笔显来源单据、生效自、往来单位档案；停用那笔另显停用时点与停用的来源单据，未停用的笔不带任何停用字样
 // （键不在场就不说，不拿空串推）。三个时刻都经注入的格式化函数，一个也不原样漏出去。
-test('描述逐笔列登记依据、生效自、往来单位档案，停用两件只在停用那笔', () => {
+test('描述逐笔列来源单据、生效自、往来单位档案，停用两件只在停用那笔', () => {
   const items = legalEntityRevisionTimeline(chain, tagged);
   equal(
     items[0].description,
-    '登记依据 SYN-REG-BASIS-LE-01 · 生效自 [2026-01-02T00:00:00Z] · 往来单位档案 SYN-PARTY-OPERATOR-01' + absentIdentity,
+    '来源单据 SYN-REG-BASIS-LE-01 · 生效自 [2026-01-02T00:00:00Z] · 往来单位档案 SYN-PARTY-OPERATOR-01' + absentIdentity,
   );
   equal(/停用/.test(items[0].description), false);
   equal(/停用/.test(items[1].description), false);
   equal(
     items[2].description,
-    '登记依据 SYN-REG-BASIS-LE-01-R2 · 生效自 [2026-01-02T00:00:00Z] · 往来单位档案 SYN-PARTY-OPERATOR-02' +
+    '来源单据 SYN-REG-BASIS-LE-01-R2 · 生效自 [2026-01-02T00:00:00Z] · 往来单位档案 SYN-PARTY-OPERATOR-02' +
       absentIdentity +
-      ' · 停用于 [2026-06-01T00:00:00Z]（停用依据 SYN-DEACT-01）',
+      ' · 停用于 [2026-06-01T00:00:00Z]（来源单据 SYN-DEACT-01）',
   );
   deepEqual(
     items.map((item) => item.timestamp),
@@ -92,9 +92,9 @@ test('描述逐笔列登记依据、生效自、往来单位档案，停用两�
   }
 });
 
-// Covers: 登了身份层的笔显国家与号（译名表没读回时国家原样显码）；没登的那笔如实写「这一版登记时还没有这两格」而不是
+// Covers: 登了身份层的笔显国家与号（译名表没读回时国家原样显码）；没登的那笔如实写「未登记」而不是
 // 空着；更正依据只在更正那一笔在场（票 legal-entity-profile/04「历史修订两格为空时如实写」）。
-test('身份两格逐笔示出，旧笔如实写还没有这两格，更正依据只在更正那笔', () => {
+test('身份两格逐笔示出，旧笔如实写未登记，更正依据只在更正那笔', () => {
   const identity = {
     identityLayerRegistered: true,
     registrationCountry: 'CN',
@@ -116,7 +116,7 @@ test('身份两格逐笔示出，旧笔如实写还没有这两格，更正依�
   equal(items[0].description.endsWith(absentIdentity), true);
   equal(
     items[1].description,
-    '登记依据 SYN-REG-BASIS-LE-01 · 生效自 [2026-01-02T00:00:00Z] · 往来单位档案 SYN-PARTY-OPERATOR-01' +
+    '来源单据 SYN-REG-BASIS-LE-01 · 生效自 [2026-01-02T00:00:00Z] · 往来单位档案 SYN-PARTY-OPERATOR-01' +
       ' · 注册地 CN · 注册号 USCC 91000000000000001X',
   );
   equal(/更正/.test(items[1].description), false);

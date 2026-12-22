@@ -56,6 +56,7 @@ export function LegalEntityProfileFields({
   onLeave,
   groups,
   initialOpenRow,
+  initialOpenAddress,
   hideTitleOf,
   registeredAddressOptional = false,
   taxNumberCountry,
@@ -70,7 +71,10 @@ export function LegalEntityProfileFields({
   onLeave: (href: string) => void;
   /** 只渲染这几组（分区抽屉，票 company-subject-section-edit/01）；不给渲染全部。 */
   groups?: readonly ProfileFieldGroupId[];
+  /** 打开时就展开的那一行；一次只摆一组逐行的格，所以不分是哪一组的。 */
   initialOpenRow?: number;
+  /** 打开时就展开的那种选填地址，还空着也展开。 */
+  initialOpenAddress?: 'officeAddress' | 'correspondenceAddress';
   /** 这几组不画自己的标题：调用方已经把同一个标题摆成了卡头（往来单位的编辑态），再画一遍就是上下两行同一个词。 */
   hideTitleOf?: readonly ProfileFieldGroupId[];
   /**
@@ -101,12 +105,12 @@ export function LegalEntityProfileFields({
   const setBankAccount = (index: number, change: Partial<BankAccountDraft>) =>
     patch({ bankAccounts: draft.bankAccounts.map((row, at) => (at === index ? { ...row, ...change } : row)) });
   // 办公与通信地址多数公司不登：没填的收成一个「添加」按钮，点开才出那五格；填了的一直展开。
-  const [openedAddresses, setOpenedAddresses] = useState<ReadonlySet<string>>(() => new Set());
+  const [openedAddresses, setOpenedAddresses] = useState<ReadonlySet<string>>(() => new Set(initialOpenAddress ? [initialOpenAddress] : []));
   // 中间行只有跨境收款才用得上：同样没填就收着，按账户行记点开了哪几个。
   const [openedIntermediaries, setOpenedIntermediaries] = useState<ReadonlySet<number>>(() => new Set());
   // 收款账户与联系人平时每行收成一行摘要（ProfileFormRow）；缺必填或被点了问题的行一直开着。新添的行先点开——
   // 它多半也缺必填、本来就开着，记这一笔是为了填完必填之后不在人手底下自己收起来。
-  const openBankRows = useOpenRows();
+  const openBankRows = useOpenRows(initialOpenRow);
   const openContactRows = useOpenRows(initialOpenRow);
   const openTaxRows = useOpenRows(initialOpenRow);
   const setTaxNumber = (index: number, change: Partial<LegalEntityProfileDraft['taxNumbers'][number]>) =>
@@ -359,13 +363,15 @@ export function LegalEntityProfileFields({
                   readOnly={locked}
                   onChange={(event) => setInvoiceTitle(index, { language: event.target.value })}
                 />
-                <Input
-                  aria-label={`其他语言的抬头 ${index + 1} 抬头`}
-                  placeholder="该语言的抬头"
-                  value={row.title}
-                  readOnly={locked}
-                  onChange={(event) => setInvoiceTitle(index, { title: event.target.value })}
-                />
+                <FieldAnchor path={`profiles[0].invoiceTitles[${index}].title`}>
+                  <Input
+                    aria-label={`其他语言的抬头 ${index + 1} 抬头`}
+                    placeholder="该语言的抬头"
+                    value={row.title}
+                    readOnly={locked}
+                    onChange={(event) => setInvoiceTitle(index, { title: event.target.value })}
+                  />
+                </FieldAnchor>
                 <RemoveIconButton
                   aria-label={`移除其他语言的抬头 ${index + 1}`}
                   disabled={locked}

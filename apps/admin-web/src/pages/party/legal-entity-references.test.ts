@@ -322,6 +322,6 @@ test('停用核对按登记有效期分组，已到截止时间归入历史', ()
     { effectiveStartsAt: '2025-01-01T00:00:00Z', effectiveEndsAt: at },
     { effectiveStartsAt: at },
     { effectiveStartsAt: '2027-01-01T00:00:00Z' },
-  ], Date.parse(at)), '有效期内 1 版，已过期 1 版，未到期 1 版');
+  ], Date.parse(at)), '有效期内 1 版，已过期 1 版，待生效 1 版');
   equal(policyPeriods([{ effectiveStartsAt: '' }], Date.parse(at)), null);
 });

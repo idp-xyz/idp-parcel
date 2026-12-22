@@ -86,7 +86,7 @@ function InvoiceCell({ row, summary, mayWrite }: { row: Company; summary: Compan
   );
   const { label, description, tone } = cell.status;
   if (mayWrite && canReviseCompanyProfile(row) && summary.invoiceMissing) {
-    return <button type="button" title={description} className={statusToneText.warning + ' hover:underline'}
+    return <button type="button" title={description} className={statusToneText.warning + ' text-left hover:underline'}
       onClick={event => { event.stopPropagation(); editInvoice(row); }}>{label}</button>;
   }
   return <span title={description} className={tone === 'warn' ? statusToneText.warning : 'text-idpxyz-text'}>{label}</span>;
@@ -117,7 +117,7 @@ export function companyDirectoryColumns({ lookup, typeNameOf, mayWrite, showTask
                 <span className="shrink-0 font-mono">{row.legalEntityId}</span>
               </div>
             </div>
-            {legalEntityNeedsAttention(row) && <AlertTriangle className={'h-3 w-3 shrink-0 ' + statusToneText.warning} aria-label="身份待补" />}
+            {legalEntityNeedsAttention(row) && <AlertTriangle className={'h-3 w-3 shrink-0 ' + statusToneText.warning} aria-label="主体信息待补" />}
           </div>
         );
       },
@@ -151,7 +151,7 @@ export function companyDirectoryColumns({ lookup, typeNameOf, mayWrite, showTask
         if (cell.kind !== 'status') return placeholder(cell);
         if (!count) return <span className="text-idpxyz-breadcrumb">{maintenance}</span>;
         return (
-          <button type="button" className={'hover:underline ' + (expired ? 'text-idpxyz-danger' : statusToneText.warning)}
+          <button type="button" className={'text-left hover:underline ' + (expired ? 'text-idpxyz-danger' : statusToneText.warning)}
             aria-label={row.legalEntityId + ' 资料维护 ' + count + ' 项'} onClick={event => {
               event.stopPropagation();
               showTasks(row.legalEntityId);

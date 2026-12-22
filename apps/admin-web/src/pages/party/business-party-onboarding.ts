@@ -142,7 +142,7 @@ export function updateChoice(draft: PartyOnboardingDraft, company: string, role:
   return [...draft.choices.filter((c) => c !== prior), { ...prior, ...changes, company, role }];
 }
 
-/** 预览、校验、提交都使用同一份组合。覆盖设置只对该公司、角色生效，不能冒用登记依据。 */
+/** 预览、校验、提交都使用同一份组合。覆盖设置只对该公司、角色生效，不能冒用来源单据。 */
 export function onboardingRelationshipDrafts(
   draft: PartyOnboardingDraft,
   takenRelationshipIds: readonly string[] = [],

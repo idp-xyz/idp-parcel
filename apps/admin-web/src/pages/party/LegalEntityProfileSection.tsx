@@ -47,13 +47,14 @@ import {
   profileComparisonContentOf,
   profileDraftContentOf,
   resolutionInstantOf,
+  waitingProfileRevision,
   type LegalEntityProfileDraft,
 } from './legal-entity-profile';
 import { useMayWriteRegistry } from '../use-operator-grants';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { CurrentLegalEntityProfile, useCurrentLegalEntityProfile } from './CurrentLegalEntityProfile';
 import { LegalEntityProfileHistory } from './LegalEntityProfileHistory';
-import { ChangePreview, LiveChanges, scrollToField, useTypeNameOf } from './legal-entity-profile-form-parts';
+import { ChangePreview, LiveChanges, scrollToField, useTypeNameOf, WaitingVersionNote } from './legal-entity-profile-form-parts';
 import { useLegalEntityRead } from './legal-entity-reads';
 
 // 公司资料的版本历史与更新表单沿同一条不可覆盖的资料链维护。当前时点摘要由 LegalEntityProfileSummary 负责；判读、折算与载荷
@@ -467,6 +468,7 @@ function ProfileRegistrationForm({
                 locked={locked}
                 onSwitch={switchBase}
               />}
+              <WaitingVersionNote waiting={waitingProfileRevision(known, current?.revision, Date.now())} />
               {/* 外层是读出的同名容器：卡按它的宽度排一栏或两栏（legal-entity-profile-readout.css），与读出同一个断点。 */}
               <div className="legal-entity-profile-readout">
                 {first ? <div className="flex flex-col gap-3">
@@ -523,10 +525,10 @@ function ProfileRegistrationForm({
               {!draft.invoiceTitle.trim() && <p className={'type-body ' + statusToneText.warning} role="status">未填写开票主抬头，本版资料生效后将无法开票。</p>}
               <FormGroup title="变更信息">
                 <FieldAnchor path="profiles[0].basis">
-                  <Field label="登记依据 *" help={companyHelp.change} path="profiles[0].basis" problems={problems}>
+                  <Field label="来源单据 *" help={companyHelp.change} path="profiles[0].basis" problems={problems}>
                     <div className="flex items-center gap-2">
                       <Input
-                        aria-label="登记依据"
+                        aria-label="来源单据"
                         value={basisEdited ? draft.basis : autoBasis}
                         readOnly={locked}
                         className="font-mono type-value"
@@ -855,7 +857,7 @@ function ResolutionAnswer({
         <dl className="mt-2 grid grid-cols-[6rem_1fr] gap-x-3 gap-y-1">
           <dt className="text-idpxyz-breadcrumb">生效版本</dt>
           <dd>
-            {profileRevisionLabel(effective.revision)} · <Instant value={effective.effectiveFrom} precision="day" /> 起生效 · 登记依据{' '}
+            {profileRevisionLabel(effective.revision)} · <Instant value={effective.effectiveFrom} precision="day" /> 起生效 · 来源单据{' '}
             <span className="font-mono type-value">{effective.basis}</span>
           </dd>
         </dl>

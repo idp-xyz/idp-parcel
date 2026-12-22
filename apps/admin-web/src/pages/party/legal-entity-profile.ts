@@ -329,11 +329,11 @@ export interface ProfileMissingField {
 }
 
 /**
- * 必填未填的格，按表单从上到下的次序：注册地址国家 / 地区与地址、各联系人的姓名、登记依据、生效时间。只看格空没空，
+ * 必填未填的格，按表单从上到下的次序：注册地址国家 / 地区与地址、各联系人的姓名、来源单据、生效时间。只看格空没空，
  * 国家对不对得上身份、时间连不连续仍由服务端答。联系人行整行空着也算：行是操作者加的，格上标着「姓名 *」，静默丢掉
  * 会让人以为登上去了。
  */
-export function legalEntityProfileMissingFields(draft: LegalEntityProfileDraft, basisLabel = '登记依据'): ProfileMissingField[] {
+export function legalEntityProfileMissingFields(draft: LegalEntityProfileDraft): ProfileMissingField[] {
   const missing: ProfileMissingField[] = [];
   if (draft.addressCountry.trim() === '') missing.push({ path: 'profiles[0].registeredAddress', label: '注册地址国家 / 地区' });
   if (draft.addressLines.trim() === '') missing.push({ path: 'profiles[0].registeredAddress.lines', label: '注册地址' });
@@ -345,7 +345,7 @@ export function legalEntityProfileMissingFields(draft: LegalEntityProfileDraft, 
   draft.contacts.forEach((row, index) => {
     if (row.name.trim() === '') missing.push({ path: `profiles[0].contacts[${index}]`, label: `联系人 ${index + 1} 姓名` });
   });
-  if (draft.basis.trim() === '') missing.push({ path: 'profiles[0].basis', label: basisLabel });
+  if (draft.basis.trim() === '') missing.push({ path: 'profiles[0].basis', label: '来源单据' });
   if (draft.effectiveFrom.trim() === '') missing.push({ path: 'profiles[0].effectiveFrom', label: '生效时间' });
   return missing;
 }
@@ -493,6 +493,21 @@ export function suggestedProfileRevision(
     .filter((row) => row.legalEntityId === id)
     .reduce((highest, row) => Math.max(highest, row.revision), 0);
   return latest + 1;
+}
+
+/**
+ * 排着的那一版：登了、还没到生效时间，版本号又比此刻有效的大，到了日子就由它取代现在这一版；没有为 null。任一时刻有效的是到了
+ * 时间的里版本号最大的，所以在它之前再登一版，会把它整个顶掉（往来单位的 waitingBusinessPartyProfile 同一条规则）。
+ */
+export function waitingProfileRevision(
+  revisions: readonly LegalEntityProfileRevisionRecord[] | null,
+  effectiveRevision: number | undefined,
+  at: number,
+): LegalEntityProfileRevisionRecord | null {
+  return (revisions ?? []).reduce<LegalEntityProfileRevisionRecord | null>(
+    (latest, row) => (row.revision > (latest?.revision ?? effectiveRevision ?? 0) && Date.parse(row.effectiveFrom) > at ? row : latest),
+    null,
+  );
 }
 
 export type LegalEntityProfileStatusTone = 'good' | 'info' | 'warn' | 'bad' | 'muted';
@@ -766,7 +781,7 @@ export function profileMaintenanceNotes(
       edit: { section: 'representativeAndAddresses', focus: { path: 'profiles[0].representative' } },
     });
   }
-  if (content.invoicingRegistered && !content.bankAccounts?.length) {
+  if (!content.bankAccounts?.length) {
     notes.push({
       kind: 'bank', title: '收款账户', detail: '未登记时，单据不显示收款信息。', action: '添加',
       edit: { section: 'bankAccounts', addRow: true },
@@ -793,7 +808,7 @@ export function profileMaintenanceNotes(
 }
 
 /**
- * 表单打开时的草稿：基于一版已登记的内容（当前生效的那一版，或操作者另选的）预填内容格；登记依据、生效时间与版本号
+ * 表单打开时的草稿：基于一版已登记的内容（当前生效的那一版，或操作者另选的）预填内容格；来源单据、生效时间与版本号
  * 不沿用——那三格说的是「这一次更新」，不是资料内容。没有基线就是空白草稿。
  */
 export function legalEntityProfileDraftBasedOn(
@@ -807,7 +822,7 @@ export function legalEntityProfileDraftBasedOn(
 /**
  * 草稿折成资料内容的形状，给保存前的差异预览与当前生效版比（compareLegalEntityProfiles）。经载荷折一遍而不直接读草稿：
  * 预览要说的是「将要送上去的」，去空白、空行不送、半空的联系人行丢掉，都与载荷一致；开票抬头缺席即这一版不带开票资料，
- * 与服务端对载荷的读法同一条。版本号、登记依据与生效时间不参与比较，照载荷带着只为凑齐形状。
+ * 与服务端对载荷的读法同一条。版本号、来源单据与生效时间不参与比较，照载荷带着只为凑齐形状。
  */
 export function profileComparisonContentOf(draft: LegalEntityProfileDraft, timeZone: string): LegalEntityProfileContent {
   const item = legalEntityProfilePayloadOf(draft, timeZone).profiles[0];

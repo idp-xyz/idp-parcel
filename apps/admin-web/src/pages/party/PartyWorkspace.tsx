@@ -1,7 +1,6 @@
 import './supplier-workspace.css';
 import './party-workspace.css';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Ban, BookUser, Building2, ChevronsDownUp, ChevronsUpDown, CircleHelp, CircleOff, Copy, Eye, FileText, Handshake, History, ListFilter, ListTree, Pencil, Plus, Search, SquareArrowOutUpRight, Table2, Truck, UserPlus, WalletCards, X } from 'lucide-react';
 import { Button, ConfirmDialog, Dialog, DialogContent } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
@@ -49,7 +48,7 @@ import { useOwnAddressChange, useOwnHash } from '../../templates/use-own-address
 import { usePushedAddress } from '../../templates/use-pushed-address';
 import { listRatioCap } from '../../templates/workbench';
 import { useTabScroll, useTabViewRef, useTabViewState } from '../../templates/workspace-view-state';
-import { linkClass, outline, useCopy } from './party-workspace-parts';
+import { DragCard, keysTaken, KeyTable, linkClass, outline, useCopy } from './party-workspace-parts';
 import { useTreeColumns } from './party-tree-columns';
 import { contactCells, ContactsKey, ContactsView, personAt } from './PartyContacts';
 import { useParties } from './use-party-network';
@@ -118,13 +117,6 @@ const formMin = 480;
 const sideBySideMin = 900;
 const maxCompanyTabs = 5;
 const maxTasks = 5;
-
-function keysTaken(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.closest('[role="menu"],[role="dialog"],[role="alertdialog"],[role="listbox"],[role="combobox"],[role="tablist"]')) return true;
-  if (target.isContentEditable || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return true;
-  return target.tagName === 'INPUT' && (target as HTMLInputElement).type !== 'checkbox';
-}
 
 const registerPageOf = (hash: string): RegisterPageBook | null => {
   const at = businessPartiesViewOf(hash);
@@ -705,7 +697,6 @@ export function PartyWorkspace() {
   const failure = data.failed && stateOf(data.failed);
   const noContacts = data.contactsUnread && catalogueViewState<unknown>(data.contactsUnread, 0, data.refresh, { module: info, endpoint: 'GET /commercial-business-party-contacts', emptyTitle: '', emptyDescription: '' });
   const ghost = drag.view;
-  const verdict = drag.verdictAt(ghost?.over ?? null);
   const listedTasks = moreTasks || tasks.length <= maxTasks ? tasks : [...tasks.slice(0, maxTasks - 1), ...tasks.slice(maxTasks - 1).filter((t) => t.task === task)];
   const endedOn = ended || extra.relationship === 'ENDED';
   // 通讯录找的是人，和合作结没结束无关。
@@ -1037,15 +1028,7 @@ export function PartyWorkspace() {
       </div>
 
       {menu ? <SupplyMenu menu={menu} onClose={() => setMenu(null)} /> : null}
-      {ghost
-        ? createPortal(
-            <div ref={drag.ghostRef} className="sw-ghost" data-tone={verdict?.tone} role="status">
-              <div className="truncate type-value font-medium text-idpxyz-textBright">{ghost.label}</div>
-              <div className="type-body text-idpxyz-breadcrumb">{verdict?.text ?? (ghost.over ? '原来就在这里' : '放到我们的一家公司上，建立合作')}</div>
-            </div>,
-            document.body,
-          )
-        : null}
+      <DragCard drag={drag} hint="放到我们的一家公司上，建立合作" />
       <Dialog open={helping} onOpenChange={setHelping}>
         <DialogContent size="lg" className="max-h-[85vh] overflow-y-auto p-6" aria-label="快捷键和拖动">
           <Help view={view} mayWrite={mayWrite} />
@@ -1071,21 +1054,6 @@ export function PartyWorkspace() {
 }
 
 function Help({ view, mayWrite }: { view: View; mayWrite: boolean }) {
-  const table = (title: string, lines: [string, string][]) => (
-    <section>
-      <h3 className="mb-1 type-section font-semibold text-idpxyz-textBright">{title}</h3>
-      <dl className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
-        {lines.map(([what, key]) => (
-          <div key={what} className="flex items-center justify-between gap-3 border-b border-idpxyz-border py-1.5 type-body">
-            <dt className="text-idpxyz-text">{what}</dt>
-            <dd>
-              <Key>{key}</Key>
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  );
   const common: [string, string][] = [
     ['切换三个视图', '1 2 3'],
     ['检索', '/'],
@@ -1108,15 +1076,18 @@ function Help({ view, mayWrite }: { view: View; mayWrite: boolean }) {
         <CircleHelp aria-hidden className="h-4 w-4 text-idpxyz-accent" />
         {lines.length ? '快捷键和拖动' : '快捷键'}
       </h2>
-      {table(...keys[view])}
-      {mayWrite
-        ? table(view === 'tree' ? '对光标所在的一行' : view === 'matrix' ? '对光标所在的一格' : '对光标所在的一位', [
+      <KeyTable title={keys[view][0]} lines={keys[view][1]} />
+      {mayWrite ? (
+        <KeyTable
+          title={view === 'tree' ? '对光标所在的一行' : view === 'matrix' ? '对光标所在的一格' : '对光标所在的一位'}
+          lines={[
             ['开客户账户', 'A'],
             ['建立合作', 'C'],
             ['新增往来单位', 'N'],
             ['更多操作', '右键'],
-          ])
-        : null}
+          ]}
+        />
+      ) : null}
       {lines.length ? (
         <section>
           <h3 className="mb-1 type-section font-semibold text-idpxyz-textBright">拖动</h3>

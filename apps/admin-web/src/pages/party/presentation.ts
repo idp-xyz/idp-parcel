@@ -15,8 +15,8 @@ export const serviceFormLabels: Record<string, string> = {
   LABEL_CHANNEL_SERVICE: '面单渠道服务',
 };
 
-// 状态词表都是用语词典（vocabulary/status.ts）的薄包装：词与色调只在词典一处定义，这里只留本册会出现的码，让筛选项、
-// 类型派生与 codeFilterOptions 有一张封闭的键表可用。
+// 状态词表都是用语词典（vocabulary/status.ts）的薄包装：词与色调只在词典一处定义，这里只留本册会出现的码，让筛选项
+// 与类型派生有一张封闭的键表可用。
 export const commercialStatusLabels: Record<string, string> = statusTable(['DRAFT', 'PUBLISHED', 'EFFECTIVE', 'EXPIRED', 'CUT_OFF', 'RETIRED', 'SUPERSEDED']);
 
 function statusTable<Code extends string>(codes: readonly Code[]): Record<Code, string> {
@@ -365,10 +365,10 @@ export type IdentityKind = keyof typeof identityKindLabels;
 export const partyNameUnknownNote = '往来单位里查不到这家单位';
 
 /**
- * 修订登记于身份层落地之前（identityLayerRegistered 为假）时身份两格的话；不填假值，句子只在这一处。
- * 说「还没有这两格」不说「没填」：那时格子本身不存在，不是登记的人漏了。
+ * 修订登记于身份层落地之前（identityLayerRegistered 为假）时身份两格的话；不填假值，词只在这一处。
+ * 只说未登记，不说漏填：那时登记表上没有这两格，不是登记的人漏了。
  */
-export const identityLayerAbsentNote = '这一版登记时还没有这两格';
+export const identityLayerAbsentNote = '未登记';
 
 /**
  * 法人资料按时点解析的五格（ADR-0145 决定五、六；后端 domain.LegalEntityProfileResolution 原名）。句子是给运营与

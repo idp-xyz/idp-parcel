@@ -34,7 +34,7 @@ export const businessPartyRevisionHistory: RevisionHistoryRegister<BusinessParty
 };
 
 /**
- * 「登记记录」签的正文：身份修订链的时间线，停用过的在上面摆停用的来源单据，排查用的标识、修订号、登记依据与租户收在底部的
+ * 「登记记录」签的正文：身份修订链的时间线，停用过的在上面摆停用的来源单据，排查用的标识、修订号、来源单据与租户收在底部的
  * 「技术详情」。名录右栏与对象页摆的是这同一份，各自只套外框。
  */
 export function BusinessPartyIdentityHistory({ row }: { row: BusinessPartyRecord }) {
@@ -70,8 +70,8 @@ export function BusinessPartyIdentityHistory({ row }: { row: BusinessPartyRecord
           rows={[
             { label: '参与方标识', value: row.partyId },
             { label: '当前修订号', value: String(row.revision) },
-            { label: '登记依据', value: row.basis },
-            { label: '停用依据', value: row.deactivationBasis ?? '' },
+            { label: '来源单据', value: row.basis },
+            { label: '停用的来源单据', value: row.deactivationBasis ?? '' },
             { label: '租户', value: row.tenantId },
           ]}
         />

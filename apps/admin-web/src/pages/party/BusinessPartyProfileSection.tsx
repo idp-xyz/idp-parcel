@@ -58,7 +58,7 @@ import {
 } from './LegalEntityProfileReadout';
 import type { RegistrationNumberTypeNameOf } from './legal-entity-identity';
 import { invoiceTitleRowsOf, languageTagLabel, problemsWithMissing } from './legal-entity-profile';
-import { ChangePreview, ChangeRow, LiveChanges, changeLabelOf, scrollToField, useTypeNameOf } from './legal-entity-profile-form-parts';
+import { ChangePreview, ChangeRow, LiveChanges, changeLabelOf, scrollToField, useTypeNameOf, WaitingVersionNote } from './legal-entity-profile-form-parts';
 import { CopyAside, RefText } from './detail-primitives';
 import { FormGroup, WallTimeField, useRegistrationForm } from './party-registration-fields';
 import { partyAnswersDomain } from './party-writes';
@@ -650,11 +650,7 @@ function ProfileForm({
               '还没有登记过资料，从空白开始填'
             )}
           </p>
-          {waiting && base !== waiting ? (
-            <p role="note" className="type-body leading-6 text-[color:var(--ds-status-warning-fg)]">
-              第 {waiting.revision} 版定在 {formatInstant(waiting.effectiveFrom, { precision: 'day' })} 起生效。这次保存的版本更新，会取代它；第 {waiting.revision} 版改过的内容还要用，就在这里一起改上。
-            </p>
-          ) : null}
+          <WaitingVersionNote waiting={base === waiting ? null : waiting} />
           {/* 外层是读出的同名容器：卡按它的宽度排一栏或两栏（legal-entity-profile-readout.css），与读出同一个断点。 */}
           <div className="legal-entity-profile-readout">
             <ProfileCardColumns

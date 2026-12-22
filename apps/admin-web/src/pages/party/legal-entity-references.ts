@@ -226,6 +226,6 @@ export function policyPeriods(rows: { effectiveStartsAt: string; effectiveEndsAt
     if (at < start) future++;
     else if (at >= end) past++;
   }
-  return ['有效期内 ' + (rows.length - future - past) + ' 版', past && '已过期 ' + past + ' 版', future && '未到期 ' + future + ' 版']
+  return ['有效期内 ' + (rows.length - future - past) + ' 版', past && '已过期 ' + past + ' 版', future && '待生效 ' + future + ' 版']
     .filter(Boolean).join('，');
 }
