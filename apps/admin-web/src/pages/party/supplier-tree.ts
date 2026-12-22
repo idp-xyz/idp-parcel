@@ -262,9 +262,11 @@ export function foldableKeys(network: SupplyNetwork, dimensions: readonly TreeDi
   };
 }
 
-/** 眼下列着的行里，还有没有能再展开、能再收起的。 */
-export const mayUnfold = (rows: readonly TreeRow[]) => rows.some((r) => rowExpandable(r) && !rowOpen(r));
-export const mayFold = (rows: readonly TreeRow[]) => rows.some((r) => rowExpandable(r) && rowOpen(r));
+/**
+ * 眼下列着的行里还有没有展开着的。展开与收起共用一个按钮，有一处开着就给「全部收起」，都收着才给「全部展开」：
+ * 收起之后逐家点开看，看完要的多半是再收起来。
+ */
+export const anyRowOpen = (rows: readonly TreeRow[]) => rows.some((r) => rowOpen(r));
 
 /** 全部收起之后光标落在原来那一行的最外层上，不跟着藏起来的行一起丢。 */
 export function outermostKey(rows: readonly TreeRow[], current: string | null): string | null {

@@ -74,10 +74,9 @@ import {
   type SupplyTask,
 } from './supplier-network';
 import {
+  anyRowOpen,
   foldableKeys,
   lifeScaleOf,
-  mayFold,
-  mayUnfold,
   outermostKey,
   rowSelection,
   selectionOf,
@@ -285,6 +284,7 @@ export function SupplierWorkspacePage() {
     if (row.kind === 'group') setClosed(flip);
     else setOpened(flip);
   };
+  const unfolded = anyRowOpen(rows);
   // 一次展开或收起很多行，光标那一行会被挤到别处，换一个数让树把它滚回眼前。
   const [reveal, setReveal] = useState(0);
   const unfoldAll = () => {
@@ -641,13 +641,16 @@ export function SupplierWorkspacePage() {
                       显示已结束的 {endedCount} 份
                     </label>
                   ) : null}
-                  <Button size="sm" variant="ghost" className="type-body text-idpxyz-breadcrumb" title="每一层都展开，直到价格表（Shift + →）" disabled={!mayUnfold(rows)} onClick={unfoldAll}>
-                    <ChevronsUpDown aria-hidden className="h-3.5 w-3.5" />
-                    全部展开
-                  </Button>
-                  <Button size="sm" variant="ghost" className="type-body text-idpxyz-breadcrumb" title="只留最外面一层（Shift + ←）" disabled={!mayFold(rows)} onClick={foldAll}>
-                    <ChevronsDownUp aria-hidden className="h-3.5 w-3.5" />
-                    全部收起
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="type-body text-idpxyz-breadcrumb"
+                    title={unfolded ? '只留最外面一层（Shift + ←）' : '每一层都展开，直到价格表（Shift + →）'}
+                    disabled={!rows.length}
+                    onClick={unfolded ? foldAll : unfoldAll}
+                  >
+                    {unfolded ? <ChevronsDownUp aria-hidden className="h-3.5 w-3.5" /> : <ChevronsUpDown aria-hidden className="h-3.5 w-3.5" />}
+                    {unfolded ? '全部收起' : '全部展开'}
                   </Button>
                 </span>
               </TreeLevels>

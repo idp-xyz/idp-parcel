@@ -17,11 +17,10 @@ import {
   type SupplyRegisters,
 } from './supplier-network';
 import {
+  anyRowOpen,
   foldableKeys,
   lifeBarOf,
   lifeScaleOf,
-  mayFold,
-  mayUnfold,
   outermostKey,
   placeTreeDimension,
   rowSelection,
@@ -191,10 +190,12 @@ test('全部收起只留最外层，全部展开到价格表；筛着的时候�
   const { groups, agreements } = foldableKeys(network, levels);
   const folded = treeRowsOf(network, all, levels, new Set(groups), none);
   deepEqual(outline(folded), ['C1', 'C2']);
-  deepEqual([mayFold(folded), mayUnfold(folded)], [false, true]);
+  equal(anyRowOpen(folded), false);
+  // 只点开一家也算开着，按钮回到「全部收起」。
+  equal(anyRowOpen(treeRowsOf(network, all, levels, new Set(groups.filter((key) => key !== '/company:C1')), none)), true);
   const unfolded = treeRowsOf(network, all, levels, none, new Set(agreements));
   deepEqual(outline(unfolded).slice(0, 4), ['C1', '  S1', '    SYN-A1@v1', '      SYN-BUY']);
-  deepEqual([mayFold(unfolded), mayUnfold(unfolded)], [true, false]);
+  equal(anyRowOpen(unfolded), true);
   equal(outermostKey(unfolded, '/company:C1/supplier:S1/SYN-A1@v1'), '/company:C1');
   equal(outermostKey(unfolded, null), null);
   deepEqual(outline(treeRowsOf(network, { ...all, companyId: 'C1' }, levels, new Set(groups), none)), ['C1']);
