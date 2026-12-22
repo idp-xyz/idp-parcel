@@ -12,7 +12,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
-// ClaimSettlementTargets 实现 ports.ClaimSettlementTargets：资金映射与核销指向的两格金额本体。只读不写——映射与核销改的是
+// ClaimSettlementTargets 实现 ports.ClaimSettlementTargets：资金映射与核销指向的三格有上限的金额。只读不写——映射与核销改的是
 // 核销状态与未分配余额，不碰金额行。
 type ClaimSettlementTargets struct {
 	db *bentopg.DB
@@ -46,8 +46,13 @@ func claimTargetRowQuery(kind domain.SettlementTargetKind) (string, error) {
 		         WHERE tenant_id = $1
 		           AND acknowledgement_id = $2
 		           AND acknowledged_minor > 0`, nil
+	case domain.TargetPayable:
+		return `SELECT currency, amount_minor
+		          FROM settlement_accounting.audited_payable
+		         WHERE tenant_id = $1
+		           AND payable_id = $2`, nil
 	default:
-		return "", fmt.Errorf("settlement target kind %q does not point at a claim amount", kind)
+		return "", fmt.Errorf("settlement target kind %q caps no applications", kind)
 	}
 }
 
@@ -103,9 +108,13 @@ func (repository *ClaimSettlementTargets) LockClaimTarget(
 		return domain.ClaimTargetStanding{}, false, fmt.Errorf("lock claim target: %w", err)
 	}
 
+	appliedSQL := appliedToClaimTargetSQL("$1", "$2", "$3")
+	if key.Kind == domain.TargetPayable {
+		appliedSQL = paidOnPayableSQL
+	}
 	var applied int64
 	err = executor.QueryRow(ctx,
-		`SELECT `+appliedToClaimTargetSQL("$1", "$2", "$3"),
+		`SELECT `+appliedSQL,
 		tenant.String(), key.Kind.String(), key.Target.String(),
 	).Scan(&applied)
 	if err != nil {
@@ -135,3 +144,18 @@ func appliedToClaimTargetSQL(tenant, kind, target string) string {
 	       AND elem->>'targetKind' = ` + kind + `
 	       AND elem->>'target' = ` + target + `), 0)::bigint`
 }
+
+// paidOnPayableSQL 求一笔审核应付已经付掉多少：没撤销的核销借减贷，供应商退回来的那些反过来减。退得比付的多时算没付。
+var paidOnPayableSQL = `GREATEST(COALESCE((
+	    SELECT SUM((elem->>'amountMinor')::bigint
+	               * CASE WHEN elem->>'direction' = '` + domain.AllocationCredit.String() + `' THEN -1 ELSE 1 END
+	               * CASE WHEN EXISTS (
+	                          SELECT 1 FROM settlement_accounting.external_funds_fact_version AS fact
+	                           WHERE fact.tenant_id = app.tenant_id AND fact.fact_id = app.fact_id
+	                             AND fact.kind = '` + domain.FundsReturned.String() + `') THEN -1 ELSE 1 END)
+	      FROM settlement_accounting.settlement_application AS app
+	     CROSS JOIN LATERAL jsonb_array_elements(app.allocations) AS elem
+	     WHERE app.tenant_id = $1
+	       AND app.reversal_basis IS NULL
+	       AND elem->>'targetKind' = $2
+	       AND elem->>'target' = $3), 0), 0)::bigint`

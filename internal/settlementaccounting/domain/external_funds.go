@@ -278,6 +278,11 @@ func (kind SettlementTargetKind) PointsAtClaimAmount() bool {
 	return kind == TargetCustomerCompensation || kind == TargetRecoveryAcknowledgement
 }
 
+// CapsApplications 说核销到这一格的合计有没有上限：两格索赔金额本体，与审核应付。应付的上限是审核通过的金额，超过就是多付。
+func (kind SettlementTargetKind) CapsApplications() bool {
+	return kind.PointsAtClaimAmount() || kind == TargetPayable
+}
+
 func (kind SettlementTargetKind) String() string {
 	switch kind {
 	case TargetStatement:

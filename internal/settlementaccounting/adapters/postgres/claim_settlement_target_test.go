@@ -19,7 +19,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
-// 本文件在真实 PostgreSQL 16 上证资金映射与核销指向的两格金额本体（隔离合成 S）：按租户取、他租户与不存在同答
+// 本文件在真实 PostgreSQL 16 上证资金映射与核销指向的三格有上限的金额（隔离合成 S）：按租户取、他租户与不存在同答
 // 没有；未核销面里的已核销只算未撤销的核销；锁与写同一事务，后到的锁读得到先到那笔已提交的核销；写口无事务即拒；
 // 映射目标的 CHECK 收两格新值、仍拒词表外的值。
 
@@ -436,4 +436,64 @@ func waitingOnALock(t *testing.T, watcher *pgx.Conn) bool {
 		t.Fatalf("看锁：%v", err)
 	}
 	return waiting > 0
+}
+
+// Covers: 一笔审核应付已付多少——付款借减贷，供应商退回来的减掉，撤销的不算；他租户的应付读不到。
+func TestAPayableStandingNetsReturnsAndReversals(t *testing.T) {
+	rig := newClaimTargetRig(t)
+	ctx := t.Context()
+	if _, err := rig.pool.Exec(ctx, `INSERT INTO settlement_accounting.audited_payable
+		(tenant_id, payable_id, claim_id, line_ref, expected_version, legal_entity, account_id, currency, amount_minor,
+		 auditor_ref, audited_at, content_digest, recorded_at)
+		VALUES ('tenant-a', 'PAYABLE-1', 'claim-1', '1', 'v1', 'legal-1', 'account-ap', 'USD', 5000, 'auditor', now(), 'd', now())`); err != nil {
+		t.Fatalf("种应付：%v", err)
+	}
+	apply := func(id string, funds domain.FundsFactKind, amount int64) {
+		t.Helper()
+		fact := adoptedFactRecord(t, "tenant-a", "bank-fact-"+id, funds, 8000)
+		mapping := mappingRecord(t, "tenant-a", "mapping-"+id, fact.Fact, domain.TargetPayable, "PAYABLE-1")
+		settled, err := domain.ApplySettlement(fact.Fact, []domain.FundsMapping{mapping.Mapping},
+			[]domain.SettlementAllocation{{Mapping: mapping.Mapping.Mapping(), TargetKind: domain.TargetPayable,
+				Target: mapping.Mapping.Target(), Direction: domain.AllocationDebit, AmountMinor: amount}},
+			saValue(t, domain.NewApplicationReference, id), saValue(t, domain.NewApplicationBasisReference, "slip-1"), fundsAppliedAt)
+		if err != nil {
+			t.Fatalf("构造核销：%v", err)
+		}
+		saWithin(t, rig.transactor, ctx, func(txCtx context.Context) error {
+			return rig.save(txCtx, compensationApplication{fact: fact, mapping: mapping, application: ports.SettlementApplicationRecord{
+				Key:           ports.SettlementApplicationKey{TenantID: saTenant(t, "tenant-a"), Application: settled.Application()},
+				ContentDigest: "digest-" + id, Application: settled, RecordedAt: fundsAppliedAt,
+			}})
+		})
+	}
+	expect := func(what string, applied int64) {
+		t.Helper()
+		saWithin(t, rig.transactor, ctx, func(txCtx context.Context) error {
+			standing, found, err := rig.targets.LockClaimTarget(txCtx, saTenant(t, "tenant-a"), claimKey(t, domain.TargetPayable, "PAYABLE-1"))
+			if err != nil || !found {
+				t.Fatalf("%s：found = %v err = %v", what, found, err)
+			}
+			if standing.AppliedMinor() != applied {
+				t.Fatalf("%s：已付 = %d，要 %d", what, standing.AppliedMinor(), applied)
+			}
+			return nil
+		})
+	}
+	expect("没付过", 0)
+	apply("pay-1", domain.FundsPaymentConfirmed, 5000)
+	expect("付满", 5000)
+	apply("return-1", domain.FundsReturned, 2000)
+	expect("退回一部分", 3000)
+	if _, err := rig.pool.Exec(ctx, `UPDATE settlement_accounting.settlement_application
+		SET reversal_basis = 'slip-back', reversed_at = applied_at WHERE application_id = 'pay-1'`); err != nil {
+		t.Fatalf("撤销：%v", err)
+	}
+	expect("付款撤销、只剩退回", 0)
+	saWithin(t, rig.transactor, ctx, func(txCtx context.Context) error {
+		found, err := rig.targets.FindClaimTarget(txCtx, saTenant(t, "tenant-b"), claimKey(t, domain.TargetPayable, "PAYABLE-1"))
+		if err != nil || found {
+			t.Fatalf("他租户读到了应付：found = %v err = %v", found, err)
+		}
+		return nil
+	})
 }

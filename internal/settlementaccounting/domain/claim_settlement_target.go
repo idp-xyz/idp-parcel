@@ -9,7 +9,7 @@ import (
 // 那是账不平，不是业务答案——核销门从不放超额的分配落下。
 var ErrInvalidClaimTargetStanding = errors.New("settlement accounting: invalid claim target standing")
 
-// ClaimTargetKey 指名核销指向的一条金额本体：哪一格、哪一条。
+// ClaimTargetKey 指名核销指向的一条有上限的金额：哪一格（CapsApplications）、哪一条。
 type ClaimTargetKey struct {
 	Kind   SettlementTargetKind
 	Target SettlementTargetReference
@@ -21,16 +21,21 @@ type ClaimTargetDemand struct {
 	AmountMinor int64
 }
 
-// ClaimTargetDemands 把指向金额本体两格的分配按目标合计。按（格、引用）排序交回，核销编排按这个顺序逐条锁：
+// ClaimTargetDemands 把指向有上限的各格的分配按目标合计。按（格、引用）排序交回，核销编排按这个顺序逐条锁：
 // 两笔并发核销各锁一半再等另一半就成了环，同一个顺序取锁才不会。一次核销里
-// 指向同一条金额的分配只有一个方向（claimAllocationDirected 按收付款的种类定），合计就是本次要从那条金额上核掉的数。
+// 指向同一条索赔金额的分配只有一个方向（claimAllocationDirected 按收付款的种类定），合计就是本次要从那条金额上核掉的数；应付两个
+// 方向都收，借减贷才是这一次付掉的。
 func (application SettlementApplication) ClaimTargetDemands() []ClaimTargetDemand {
 	totals := map[ClaimTargetKey]int64{}
 	for _, allocation := range application.allocations {
-		if !allocation.TargetKind.PointsAtClaimAmount() {
+		if !allocation.TargetKind.CapsApplications() {
 			continue
 		}
-		totals[ClaimTargetKey{Kind: allocation.TargetKind, Target: allocation.Target}] += allocation.AmountMinor
+		amount := allocation.AmountMinor
+		if allocation.TargetKind == TargetPayable && allocation.Direction == AllocationCredit {
+			amount = -amount
+		}
+		totals[ClaimTargetKey{Kind: allocation.TargetKind, Target: allocation.Target}] += amount
 	}
 	demands := make([]ClaimTargetDemand, 0, len(totals))
 	for key, amount := range totals {
@@ -55,10 +60,10 @@ type ClaimTargetStanding struct {
 }
 
 // NewClaimTargetStanding 的已核销超过金额本体只对客户赔付是账不平。追偿认可会随对方改口往下降，降到已经收到的数以下时，多收的那一截
-// 是真收到的钱：这一条不再收新的核销，但不说它账不平。
+// 是真收到的钱：这一条不再收新的核销，但不说它账不平。应付同此：上限立起来之前就可能多付过，那一条此后只是不再收。
 func NewClaimTargetStanding(kind SettlementTargetKind, currency CurrencyCode, amountMinor, appliedMinor int64) (ClaimTargetStanding, error) {
-	if !kind.PointsAtClaimAmount() || !currency.valid() || amountMinor <= 0 || appliedMinor < 0 ||
-		(appliedMinor > amountMinor && kind != TargetRecoveryAcknowledgement) {
+	if !kind.CapsApplications() || !currency.valid() || amountMinor <= 0 || appliedMinor < 0 ||
+		(appliedMinor > amountMinor && kind == TargetCustomerCompensation) {
 		return ClaimTargetStanding{}, ErrInvalidClaimTargetStanding
 	}
 	return ClaimTargetStanding{currency: currency, amountMinor: amountMinor, appliedMinor: appliedMinor}, nil

@@ -69,6 +69,7 @@ func offsetFixture(t *testing.T, payable string) *fundsFixture {
 	t.Helper()
 	fixture := newFundsFixture(t)
 	fixture.claims.register("tenant-1", domain.TargetRecoveryAcknowledgement, "RM-1", "USD", 6000)
+	fixture.claims.register("tenant-1", domain.TargetPayable, payable, "USD", 9000)
 	fixture.recoveries.ackedBy["RM-1"] = "SYN-CARRIER-1"
 	fixture.recoveries.owedTo["PAYABLE-1"] = "SYN-CARRIER-1"
 	fixture.recoveries.owedTo["PAYABLE-OTHER"] = "SYN-CARRIER-2"

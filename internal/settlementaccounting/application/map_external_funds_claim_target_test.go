@@ -234,12 +234,13 @@ func TestAClaimTargetInAnotherCurrencyStaysUndecidedWhateverTheCommandSays(t *te
 	}
 }
 
-// Covers: 锁序——一次核销同时付两条赔付，按（格、引用）的顺序逐条锁；审核应付那一片不进锁。
+// Covers: 锁序——一次核销同时付两条赔付，按（格、引用）的顺序逐条锁，审核应付排在前面。
 func TestClaimTargetsAreLockedInOneOrder(t *testing.T) {
 	fixture := newFundsFixture(t)
 	ctx := context.Background()
 	fixture.claims.register("tenant-1", domain.TargetCustomerCompensation, "compensation-b", "USD", 5000)
 	fixture.claims.register("tenant-1", domain.TargetCustomerCompensation, "compensation-a", "USD", 5000)
+	fixture.claims.register("tenant-1", domain.TargetPayable, "PAYABLE-1", "USD", 5000)
 	if _, err := fixture.handler.AdoptFact(ctx, adoptCommand(t, domain.FundsPaymentConfirmed)); err != nil {
 		t.Fatalf("adopt: %v", err)
 	}
@@ -269,7 +270,7 @@ func TestClaimTargetsAreLockedInOneOrder(t *testing.T) {
 	for _, key := range fixture.claims.locked {
 		order = append(order, key.Kind.String()+"/"+key.Target.String())
 	}
-	want := []string{"CUSTOMER_COMPENSATION/compensation-a", "CUSTOMER_COMPENSATION/compensation-b"}
+	want := []string{"PAYABLE/PAYABLE-1", "CUSTOMER_COMPENSATION/compensation-a", "CUSTOMER_COMPENSATION/compensation-b"}
 	if !reflect.DeepEqual(order, want) {
 		t.Fatalf("锁序 = %v，要 %v", order, want)
 	}
@@ -729,4 +730,28 @@ func TestApplicationsOfOneFactStayWithinItsAmount(t *testing.T) {
 	}
 	again, err := fixture.handler.Apply(ctx, second)
 	mustFunds(t, again, err, application.SettlementApplied, "撤销后再核 6000")
+}
+
+// Covers: 核到一笔审核应付的合计不超过审核通过的金额——付满之后再付答失衡、不落行；不在册的应付映射不上。
+func TestAPayableIsNeverPaidBeyondItsAuditedAmount(t *testing.T) {
+	fixture := newFundsFixture(t)
+	ctx := t.Context()
+	fixture.claims.register("tenant-1", domain.TargetPayable, "PAYABLE-1", "USD", 3000)
+	if _, err := fixture.handler.AdoptFact(ctx, adoptCommand(t, domain.FundsPaymentConfirmed)); err != nil {
+		t.Fatalf("adopt: %v", err)
+	}
+	result, err := fixture.handler.Map(ctx, claimMapCommand(t, "mapping-absent", domain.TargetPayable, "PAYABLE-ABSENT"))
+	mustFunds(t, result, err, application.FundsNotAccepted, "映射到不在册的应付")
+	result, err = fixture.handler.Map(ctx, claimMapCommand(t, "mapping-1", domain.TargetPayable, "PAYABLE-1"))
+	mustFunds(t, result, err, application.FundsMapped, "映射应付")
+
+	result, err = fixture.handler.Apply(ctx, claimApplyCommand(t, "application-over", "mapping-1", domain.TargetPayable, "PAYABLE-1", 3001))
+	mustFunds(t, result, err, application.ApplicationImbalanceOutcome, "一次付超")
+	result, err = fixture.handler.Apply(ctx, claimApplyCommand(t, "application-full", "mapping-1", domain.TargetPayable, "PAYABLE-1", 3000))
+	mustFunds(t, result, err, application.SettlementApplied, "付满")
+	result, err = fixture.handler.Apply(ctx, claimApplyCommand(t, "application-again", "mapping-1", domain.TargetPayable, "PAYABLE-1", 1))
+	mustFunds(t, result, err, application.ApplicationImbalanceOutcome, "付满之后再付")
+	if len(fixture.applications.records) != 1 {
+		t.Fatalf("落了 %d 笔核销，要 1", len(fixture.applications.records))
+	}
 }

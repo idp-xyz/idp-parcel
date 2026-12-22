@@ -777,7 +777,7 @@ func (handler *MapExternalFundsHandler) Map(
 		// 要么是替客户保管的本金。冲突的恢复动作是人去核对这条事实到底是什么钱，重放同一份没有意义。
 		return FundsResult{outcome: FundsMappingConflict}, nil
 	}
-	if mapping.TargetKind().PointsAtClaimAmount() {
+	if mapping.TargetKind().CapsApplications() {
 		exists, err := handler.deps.ClaimTargets.FindClaimTarget(ctx, command.TenantID,
 			domain.ClaimTargetKey{Kind: mapping.TargetKind(), Target: mapping.Target()})
 		if err != nil {
@@ -1318,7 +1318,8 @@ func (handler *MapExternalFundsHandler) reportRecoveries(
 	return nil
 }
 
-// admitClaimTargets 按目标逐条判本次核销分给客户赔付、追偿认可两格的合计能不能落：在调用方的事务里先锁住那条金额，
+// admitClaimTargets 按目标逐条判本次核销分给客户赔付、追偿认可、审核应付三格的合计能不能落（退回到应付的只会让已付变少，不判上限，
+// 锁照取）：在调用方的事务里先锁住那条金额，
 // 再读它的已核销净额——锁与随后的 Save 同一笔，并发核销同一条金额时后到的那笔读到的已核销含前一笔。锁在事实之后、
 // 作用域之前取，次序取 ClaimTargetDemands 给的顺序。金额本体只读不写：核销改的是核销状态与未分配余额，不是金额。
 // 交回的 bool 为真即已作答，调用方把交回的 FundsResult 原样交出、什么都不落；交回的 error 是那一条账不平
@@ -1342,7 +1343,10 @@ func (handler *MapExternalFundsHandler) admitClaimTargets(
 		}
 		if !found {
 			// 分配都有映射背书、映射时核过在册，金额册又只增不改，正常走不到这里；走到了按映射时那一格答，不放它落下。
-			return fundsRefused("分配指向的赔付或追偿认可不在本公司的册上"), true, nil
+			return fundsRefused(fmt.Sprintf("分配指向的目标 %s 不在本公司的册上", demand.Key.Target)), true, nil
+		}
+		if fact.Kind() == domain.FundsReturned {
+			continue
 		}
 		switch err := standing.Admit(factCurrency, demand.AmountMinor); {
 		case errors.Is(err, domain.ErrCrossCurrencyApplication):
@@ -1350,7 +1354,7 @@ func (handler *MapExternalFundsHandler) admitClaimTargets(
 		case errors.Is(err, domain.ErrApplicationImbalance):
 			return FundsResult{outcome: ApplicationImbalanceOutcome}, true, nil
 		case err != nil:
-			return fundsRefused("分配指向的赔付或追偿认可此刻收不下这笔金额"), true, nil
+			return fundsRefused(fmt.Sprintf("分配指向的目标 %s 此刻收不下这笔金额", demand.Key.Target)), true, nil
 		}
 	}
 	return FundsResult{}, false, nil

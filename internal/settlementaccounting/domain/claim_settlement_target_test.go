@@ -88,7 +88,7 @@ func TestAClaimAmountTargetTakesOnlyDebitAllocations(t *testing.T) {
 }
 
 // Covers: 「核销余额按目标各自算」——一次核销分给同一条金额本体的多片按目标合计，按（格、引用）排序交回：锁按这个
-// 顺序取，两笔并发核销不会互等成环；对账单与应付这几格不在其中。
+// 顺序取，两笔并发核销不会互等成环；应付有上限，也在其中，借减贷。
 func TestClaimTargetDemandsAreSummedPerTargetInLockOrder(t *testing.T) {
 	fact := adoptedFact(t, domain.FundsPaymentConfirmed, 10000)
 	compensationB := mappingFor(t, fact, "mapping-compensation-b", domain.TargetCustomerCompensation, "compensation-b")
@@ -102,6 +102,8 @@ func TestClaimTargetDemandsAreSummedPerTargetInLockOrder(t *testing.T) {
 		[]domain.FundsMapping{compensationB, compensationA, payable},
 		[]domain.SettlementAllocation{
 			debit(compensationB, 2000), debit(payable, 500),
+			{Mapping: payable.Mapping(), TargetKind: domain.TargetPayable, Target: payable.Target(),
+				Direction: domain.AllocationCredit, AmountMinor: 100},
 			debit(compensationA, 1500), debit(compensationB, 700),
 		},
 		settlementValue(t, domain.NewApplicationReference, "application-1"),
@@ -117,6 +119,7 @@ func TestClaimTargetDemandsAreSummedPerTargetInLockOrder(t *testing.T) {
 		target string
 		amount int64
 	}{
+		{domain.TargetPayable, "payable-1", 400},
 		{domain.TargetCustomerCompensation, "compensation-a", 1500},
 		{domain.TargetCustomerCompensation, "compensation-b", 2700},
 	}
@@ -167,8 +170,8 @@ func TestAClaimTargetStandingAdmitsOnlyWithinItsOwnRemainder(t *testing.T) {
 			_, err := domain.NewClaimTargetStanding(domain.TargetCustomerCompensation, usd, 5000, 5001)
 			return err
 		},
-		"不是金额本体": func() error {
-			_, err := domain.NewClaimTargetStanding(domain.TargetPayable, usd, 5000, 0)
+		"这一格没有上限": func() error {
+			_, err := domain.NewClaimTargetStanding(domain.TargetStatement, usd, 5000, 0)
 			return err
 		},
 		"币种缺席": func() error {

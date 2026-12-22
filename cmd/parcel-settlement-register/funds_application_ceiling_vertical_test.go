@@ -54,7 +54,7 @@ func (rig ceilingRig) run(t *testing.T, command, raw string, wantCode int, wantA
 	return message
 }
 
-// payableApplication 是对 SYN-FACT-CEILING-1 的一笔核销，全额分给同一张审核应付——应付这一格没有按目标的上限，
+// payableApplication 是对 SYN-FACT-CEILING-1 的一笔核销，分给同一张审核应付——应付审核通过的金额比付款大，
 // 拦得住的只有事实那一级。
 func payableApplication(application, amountMinor string) string {
 	return applicationDocument(application, "SYN-FACT-CEILING-1", "SYN-MAPPING-PAYABLE-1", "PAYABLE", "SYN-PAYABLE-1", amountMinor)
@@ -62,6 +62,13 @@ func payableApplication(application, amountMinor string) string {
 
 func (rig ceilingRig) seedFact(t *testing.T) {
 	t.Helper()
+	if _, err := rig.pool.Exec(t.Context(), `INSERT INTO settlement_accounting.audited_payable
+		(tenant_id, payable_id, claim_id, line_ref, expected_version, legal_entity, account_id, currency, amount_minor,
+		 auditor_ref, audited_at, content_digest, recorded_at)
+		SELECT $1, 'SYN-PAYABLE-1', 'SYN-CLAIM-1', '1', 'v1', 'SYN-LE-01', 'SYN-ACC-AP-01', currency, 90000, 'SYN-AUDITOR', now(), 'd', now()
+		  FROM (VALUES ('USD')) AS paid(currency)`, claimTenant); err != nil {
+		t.Fatalf("种审核应付：%v", err)
+	}
 	rig.run(t, commandExternalFundsFact, paymentDocument("SYN-FACT-CEILING-1", "5000"), exitRegistered, "FUNDS_FACT_ADOPTED")
 	rig.run(t, commandFundsMapping, claimMappingDocument("SYN-MAPPING-PAYABLE-1", "SYN-FACT-CEILING-1", "PAYABLE", "SYN-PAYABLE-1"),
 		exitRegistered, "FUNDS_MAPPED")

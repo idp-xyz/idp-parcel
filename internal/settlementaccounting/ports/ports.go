@@ -1158,8 +1158,8 @@ type FundsFactApplicationLock interface {
 	LockFundsFactApplications(ctx context.Context, key FundsFactKey) (appliedMinor int64, found bool, err error)
 }
 
-// ClaimSettlementTargets 读、锁资金映射指向的两格金额本体：客户赔付（`claim_compensation` 里另行付款的那一次核定）与追偿认可
-// （`recovery_acknowledgement` 那一条）。只读不写——映射与核销不改被指向的金额。按租户取：他租户的与不存在的同答
+// ClaimSettlementTargets 读、锁资金映射指向的三格有上限的金额：客户赔付（`claim_compensation` 里另行付款的那一次核定）、追偿认可
+// （`recovery_acknowledgement` 那一条）与审核应付（`audited_payable` 那一条）。只读不写——映射与核销不改被指向的金额。按租户取：他租户的与不存在的同答
 // false，两者对调用方是同一件事（ADR-0029）。
 type ClaimSettlementTargets interface {
 	// FindClaimTarget 核这条金额在本租户的册上在不在，映射用它。读时锁住那一行到事务结束：赔付没付之前可以被改定取代，
