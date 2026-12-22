@@ -40,7 +40,7 @@ import {
   withSupplierAgreementRenewals,
   type RenewalItem,
 } from './supplier-agreements-address';
-import { useMayWriteRegistry, useRegistryWriteGrant } from '../use-operator-grants';
+import { useMayWriteRegistry, useOperationsReadGrant, useRegistryWriteGrant } from '../use-operator-grants';
 import { closedPriceCardVersions } from './purchase-plan-pin';
 
 // 主责上下文与场景出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
@@ -164,6 +164,7 @@ function SupplierAgreementObjectPage({ objectId, version, section, compare }: Ve
 
 export function SupplierAgreementsPage() {
   const grant = useRegistryWriteGrant();
+  const { mayRead } = useOperationsReadGrant();
   const tabReturn = useTabReturn();
 
   // 地址是位置的唯一权威：看哪一份、填哪张表都从 hash 判，只读本标签名下的地址变化。
@@ -271,7 +272,11 @@ export function SupplierAgreementsPage() {
     return (
       <NoAgreement
         title={title}
-        state={{ kind: 'notGranted', title: '当前账号不能签订或修改协议', description: '可以查看协议。需要签订、续签或变更条款时，请权限管理员授予登记权限。' }}
+        state={
+          mayRead
+            ? { kind: 'notGranted', title: '当前账号不能签订或修改协议', description: '可以查看协议。需要签订、续签或变更条款时，请权限管理员授予登记权限。' }
+            : { kind: 'notGranted' }
+        }
         onBack={leaveForm}
       />
     );

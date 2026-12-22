@@ -76,8 +76,8 @@ export interface HeldGrants {
   faces: ReadonlySet<string>;
   decisions: ReadonlySet<string>;
   /**
-   * 自查口被主数据与运营查阅读挡住。查阅面确定没有；写、管理、运营决定这份答复没查到，入口照摆。
-   * 首个管理员往往只有操作者接入管理，自查口答没有授予并不等于他没有那一格。
+   * 自查口被主数据与运营查阅读挡住：查阅面确定没有。登记与运营决定的入口都摆在先读册的页上，读不了册就不摆，左栏也照同一条不摆
+   * 那些页。接入管理另有自己的页，首个管理员往往只有这一格，这份答复没查到它，照摆。
    */
   readProbeRefused?: boolean;
   /** 端点表上各写口要的授予。缺席即答复没带对照：各写口摆不摆退回各页自己的判读。 */
@@ -130,9 +130,11 @@ function isParameterSegment(segment: string): boolean {
  * 不算。答复没带对照、或这一口不在对照里，是 undefined。
  */
 export function entryGateFor(held: HeldGrants | undefined, endpoint: string): EntryGate | undefined {
+  const path = endpoint.replace(/^(?:GET|POST|PUT|PATCH|DELETE)\s+/, '').split('?')[0];
+  // 读不了册的人先差的是查阅那一格，别的授予轮不到问。
+  if (held?.readProbeRefused) return { path, segments: path.split('/'), grant: operationsReadFace, decisions: [] };
   const gates = held?.entryGates;
   if (gates === undefined) return undefined;
-  const path = endpoint.replace(/^(?:GET|POST|PUT|PATCH|DELETE)\s+/, '').split('?')[0];
   const exact = gates.find((gate) => gate.path === path);
   if (exact !== undefined) return exact;
   const segments = path.split('/');
@@ -148,7 +150,7 @@ export function entryGateFor(held: HeldGrants | undefined, endpoint: string): En
  * 对照里，一律照摆，让服务端去答。运营决定一口按决定种类比，持其中任一种即摆。
  */
 export function mayCallEntry(held: HeldGrants | undefined, endpoint: string): boolean {
-  if (held === undefined || !writeFacesKnown(held)) return true;
+  if (held === undefined) return true;
   const gate = entryGateFor(held, endpoint);
   if (gate === undefined) return true;
   if (gate.grant === operationDecisionFace && gate.decisions.length > 0) return gate.decisions.some((kind) => held.decisions.has(kind));
@@ -272,24 +274,19 @@ export const supplierBillAuditDecision = 'SUPPLIER_BILL_AUDIT';
 /** 把一段挂成争议与对争议再审，与审核应付分开授予，原词取自 accessidentity.DecisionSupplierBillDisputeDecision（ADR-0357 决定二）。 */
 export const supplierBillDisputeDecision = 'SUPPLIER_BILL_DISPUTE_DECISION';
 
-/** 自查口被查阅授予挡住时，写与管理面没查到，不当成明确没有。 */
-function writeFacesKnown(held: HeldGrants): boolean {
-  return held.readProbeRefused !== true;
-}
-
 /** 运营决定入口摆不摆：同登记入口，明确知道没有那一种运营决定授予才收起，不知道就摆。 */
 export function mayMakeDecision(held: HeldGrants | undefined, decision: string): boolean {
-  return held === undefined || !writeFacesKnown(held) || held.decisions.has(decision);
+  return held === undefined || held.decisions.has(decision);
 }
 
 /** 登记与发布入口摆不摆：明确知道没有登记册配置写授予才收起，不知道就摆。 */
 export function mayWriteRegistry(held: HeldGrants | undefined): boolean {
-  return held === undefined || !writeFacesKnown(held) || held.faces.has(registryWriteFace);
+  return held === undefined || held.faces.has(registryWriteFace);
 }
 
-/** 操作者页的写入口摆不摆：同 mayWriteRegistry 的口径，只有明确知道没有操作者接入管理授予才收起。 */
+/** 操作者页的写入口摆不摆：明确知道没有操作者接入管理授予才收起；自查口被挡住时没查到这一格，照摆。 */
 export function mayAdministerAccess(held: HeldGrants | undefined): boolean {
-  return held === undefined || !writeFacesKnown(held) || held.faces.has(operatorAccessAdministrationFace);
+  return held === undefined || held.readProbeRefused === true || held.faces.has(operatorAccessAdministrationFace);
 }
 
 /** 入口按授予收起时，原本指向它的文案改说这一句：说谁能用，不让人去找本页没有摆出的签或按钮。 */

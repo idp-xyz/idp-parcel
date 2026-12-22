@@ -90,7 +90,7 @@ func UnconfiguredOperatorGrants() http.Handler {
 // 只答自己：授予集取自令牌所证明的那个主体在操作者册上的行，没有按别的主体查询的参数，也不回绑定租户（那是
 // /operator-binding 的事）。只用主数据与运营查阅读这一面守口。没有这一面授予的人与不在册、不绑
 // 这个租户的人同答 OPERATOR_NOT_GRANTED（ADR-0100 决定四），不借自查口把「我持有什么」说给一个只证明了自己持有令牌的人。
-// 管理台那一侧把这类拒绝当作「不知道」，不据此隐藏任何入口。
+// 管理台那一侧据此只认定读不了册：先读册的页与页上的写入口都不摆，操作者接入管理当作不知道、照摆。
 //
 // gates 是端点表上各写口要的授予，随每次答复原样带回（entries）：它不随人变，只随部署的端点表变。
 func NewQueryOperatorGrantsEndpoint(authenticator OperatorGrantsAuthenticator, gates ...OperatorEntryGate) (http.Handler, error) {

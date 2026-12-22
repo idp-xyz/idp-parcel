@@ -54,13 +54,18 @@ test('答不出一律是不知道', () => {
   equal(heldGrantsOf(null), undefined);
 });
 
-test('自查口没有授予只确定没有查阅，写与管理入口仍照摆', () => {
+// Covers: 读不了册的人在各页上看不到登记与决定的入口，只剩接入管理照摆——首个管理员往往只有那一格。
+test('自查口没有授予：读不了册就不摆登记与决定入口，接入管理照摆', () => {
   const held = heldGrantsFromSelfQuery({ kind: 'notGranted' });
   ok(held?.readProbeRefused);
   equal(mayReadOperations(held), false);
   equal(mayAdministerAccess(held), true);
-  equal(mayWriteRegistry(held), true);
-  equal(mayMakeDecision(held, 'MANUAL_REVIEW_COMPLETION'), true);
+  equal(mayWriteRegistry(held), false);
+  equal(mayMakeDecision(held, 'MANUAL_REVIEW_COMPLETION'), false);
+  equal(mayCallEntry(held, 'POST /settlement-charge-confirmations'), false);
+  const gate = entryGateFor(held, 'POST /settlement-charge-confirmations');
+  ok(gate);
+  equal(hiddenEntryGateHint('确认费用', gate, (code) => ({ MASTER_DATA_AND_OPERATIONS_READ: '数据查看' })[code] ?? code), '确认费用入口只对持数据查看授予的操作者显示。');
 });
 
 test('自查被拒时，操作者册的答复只判断管理权限，答不出不猜', () => {
@@ -131,9 +136,8 @@ test('写口按端点表对照收起：运营决定看种类、持任一种即�
   equal(mayCallEntry(auditor, 'POST /settlement-supplier-bill-audits'), true);
 });
 
-test('不知道就照摆：没答出、自查被挡、答复没带对照、这一口不在对照里、对照行形状不对', () => {
+test('不知道就照摆：没答出、答复没带对照、这一口不在对照里、对照行形状不对', () => {
   equal(mayCallEntry(undefined, '/settlement-charge-confirmations'), true);
-  equal(mayCallEntry({ faces: new Set(), decisions: new Set(), readProbeRefused: true }, '/settlement-charge-confirmations'), true);
   equal(mayCallEntry(heldGrantsOf(resolved(['MASTER_DATA_AND_OPERATIONS_READ'])), '/settlement-charge-confirmations'), true);
   const reader = withGates(['MASTER_DATA_AND_OPERATIONS_READ'], [], [...synGates, { path: 'syn-no-slash', grant: 'OPERATION_DECISION' }, null]);
   equal(mayCallEntry(reader, '/operator-grants'), true);
