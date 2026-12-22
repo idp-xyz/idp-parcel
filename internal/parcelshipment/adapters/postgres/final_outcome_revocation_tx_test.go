@@ -34,6 +34,10 @@ func TestTheFinalRevocationAndCompletionWritesRefuseToRunOutsideATransaction(t *
 	if _, err := finals.RevokeCurrentFinal(t.Context(), revocation); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务失效应返回 ErrTransactionRequired，实得：%v", err)
 	}
+	decision := mustBuild(t, domain.NewResponsibilityDecisionReference, "SYN-DECISION")
+	if err := finals.MarkDeliveryFinalsRevoked(t.Context(), key.TenantID, key.Parcel, decision, "SYN-REASON", at, at); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务给旧版留失效痕迹应返回 ErrTransactionRequired，实得：%v", err)
+	}
 	if err := handoff.HandOffFinalOutcomeRevocation(t.Context(), revocation); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务入队应返回 ErrTransactionRequired，实得：%v", err)
 	}
