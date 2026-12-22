@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	visibilityhttp "go.idp.xyz/idp-parcel/internal/visibilityexception/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
@@ -28,7 +29,7 @@ type caseReaderDouble struct {
 }
 
 func (double *caseReaderDouble) ListExceptionCases(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ExceptionCaseCatalogueRow], error) {
 	double.tenant = tenant
 	double.limit = limit
@@ -44,7 +45,7 @@ func (double *caseReaderDouble) ListExceptionCases(
 type unreachableCaseReader struct{ t *testing.T }
 
 func (reader unreachableCaseReader) ListExceptionCases(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.ExceptionCaseCatalogueRow], error) {
 	reader.t.Error("a request passed the unconfigured intake and reached the case reader")
 	return cataloguepage.Result[ports.ExceptionCaseCatalogueRow]{}, nil

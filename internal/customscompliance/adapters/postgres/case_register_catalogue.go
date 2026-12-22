@@ -11,6 +11,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // CaseRegisterCatalogue 实现 ports.CaseRegisterCatalogueRead：案件配置各册
@@ -67,7 +68,7 @@ type scannedReadinessJudgment struct {
 
 func (catalogue *CaseRegisterCatalogue) ListReadinessJudgments(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[domain.ReadinessJudgment], error) {
@@ -75,7 +76,9 @@ func (catalogue *CaseRegisterCatalogue) ListReadinessJudgments(
 		return cataloguepage.Result[domain.ReadinessJudgment]{}, fmt.Errorf("list readiness judgments: %w", err)
 	}
 	const source = "customs_compliance.readiness_judgment"
-	page, err := openPage(ctx, catalogue.db, readinessJudgmentPages, query, limit, source, "tenant_id = $1", tenant.String())
+	base, args := customers.Cut("tenant_id = $1", []any{tenant.String()},
+		visibleUnit("unit_id"))
+	page, err := openPage(ctx, catalogue.db, readinessJudgmentPages, query, limit, source, base, args...)
 	if err != nil {
 		return fail(err)
 	}
@@ -151,7 +154,7 @@ type scannedSubmissionAuthority struct {
 
 func (catalogue *CaseRegisterCatalogue) ListSubmissionAuthorities(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[domain.SubmissionAuthorization], error) {
@@ -159,7 +162,9 @@ func (catalogue *CaseRegisterCatalogue) ListSubmissionAuthorities(
 		return cataloguepage.Result[domain.SubmissionAuthorization]{}, fmt.Errorf("list submission authorities: %w", err)
 	}
 	const source = "customs_compliance.submission_authority"
-	page, err := openPage(ctx, catalogue.db, submissionAuthorityPages, query, limit, source, "tenant_id = $1", tenant.String())
+	base, args := customers.Cut("tenant_id = $1", []any{tenant.String()},
+		visibleUnit("unit_id"))
+	page, err := openPage(ctx, catalogue.db, submissionAuthorityPages, query, limit, source, base, args...)
 	if err != nil {
 		return fail(err)
 	}
@@ -278,7 +283,7 @@ type scannedClosureObligation struct {
 
 func (catalogue *CaseRegisterCatalogue) ListClosureObligations(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ClosureObligationCatalogueEntry], error) {
@@ -287,8 +292,9 @@ func (catalogue *CaseRegisterCatalogue) ListClosureObligations(
 			fmt.Errorf("list closure obligations: %w", err)
 	}
 	const source = "customs_compliance.closure_obligation_catalog AS catalog"
-	page, err := openPage(ctx, catalogue.db, closureObligationPages, query, limit, source,
-		"catalog.tenant_id = $1", tenant.String())
+	base, args := customers.Cut("catalog.tenant_id = $1", []any{tenant.String()},
+		visibleCaseReference("catalog.case_ref"))
+	page, err := openPage(ctx, catalogue.db, closureObligationPages, query, limit, source, base, args...)
 	if err != nil {
 		return fail(err)
 	}

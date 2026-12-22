@@ -15,6 +15,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
@@ -236,7 +237,7 @@ func TestTheMeasurementCatalogueKeepsVoidedRows(t *testing.T) {
 		t.Fatalf("作废事务：%v", err)
 	}
 
-	page, err := catalogue.ListActualMeasurements(ctx, weight.Key.TenantID, 10, firstPage(t, ports.ActualMeasurementPages))
+	page, err := catalogue.ListActualMeasurements(ctx, weight.Key.TenantID, customerscope.All(), 10, firstPage(t, ports.ActualMeasurementPages))
 	if err != nil {
 		t.Fatalf("全册：%v", err)
 	}
@@ -254,7 +255,7 @@ func TestTheMeasurementCatalogueKeepsVoidedRows(t *testing.T) {
 		t.Fatalf("被作废的那一行 = %+v，want 数字原样留着", first)
 	}
 
-	voidedOnly, err := catalogue.ListActualMeasurements(ctx, weight.Key.TenantID, 10, pageQuery(t, ports.ActualMeasurementPages, url.Values{
+	voidedOnly, err := catalogue.ListActualMeasurements(ctx, weight.Key.TenantID, customerscope.All(), 10, pageQuery(t, ports.ActualMeasurementPages, url.Values{
 		"voided": {"true"},
 	}))
 	if err != nil {
@@ -265,7 +266,7 @@ func TestTheMeasurementCatalogueKeepsVoidedRows(t *testing.T) {
 	}
 
 	other := ref(t, domain.NewTenantID, "tenant-b")
-	foreign, err := catalogue.ListActualMeasurements(ctx, other, 10, firstPage(t, ports.ActualMeasurementPages))
+	foreign, err := catalogue.ListActualMeasurements(ctx, other, customerscope.All(), 10, firstPage(t, ports.ActualMeasurementPages))
 	if err != nil {
 		t.Fatalf("他租户：%v", err)
 	}

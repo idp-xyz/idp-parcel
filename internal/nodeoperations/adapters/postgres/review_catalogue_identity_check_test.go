@@ -5,6 +5,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // Covers: 票 no-reception-source/05「复核目录待识别行带核对态」的存储面（ADR-0199 决定五）——待识别册与收寄册上，未核对与
@@ -24,7 +25,7 @@ func TestCataloguesCarryTheIdentityCheckOfPendingUnits(t *testing.T) {
 		"SYN-SCAN-NRS05-FORMED":    ports.IdentityCheckAbsent,
 	}
 
-	items, err := rowsOf(catalogue.ListUnidentifiedItems(ctx, ref(t, domain.NewTenantID, tenant), 10, firstPage(t, ports.UnidentifiedItemPages)))
+	items, err := rowsOf(catalogue.ListUnidentifiedItems(ctx, ref(t, domain.NewTenantID, tenant), customerscope.All(), 10, firstPage(t, ports.UnidentifiedItemPages)))
 	if err != nil {
 		t.Fatalf("上列待识别册：%v", err)
 	}
@@ -37,7 +38,7 @@ func TestCataloguesCarryTheIdentityCheckOfPendingUnits(t *testing.T) {
 		}
 	}
 
-	rows, err := rowsOf(catalogue.ListReceptions(ctx, ref(t, domain.NewTenantID, tenant), 10, firstPage(t, ports.ReceptionPages)))
+	rows, err := rowsOf(catalogue.ListReceptions(ctx, ref(t, domain.NewTenantID, tenant), customerscope.All(), 10, firstPage(t, ports.ReceptionPages)))
 	if err != nil {
 		t.Fatalf("上列收寄册：%v", err)
 	}

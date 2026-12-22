@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	tfhttp "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
@@ -31,7 +32,7 @@ type scopeViewStub struct {
 }
 
 func (stub *scopeViewStub) ListByScope(
-	_ context.Context, tenant domain.TenantID, scope domain.HandoverScopeReference,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, scope domain.HandoverScopeReference,
 ) ([]ports.TransportHandoverRecord, error) {
 	stub.askedTenant, stub.askedScope = tenant.String(), scope.String()
 	return stub.records, stub.err

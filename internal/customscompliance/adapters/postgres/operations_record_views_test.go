@@ -9,6 +9,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 func newOperationsRecordViews(t *testing.T) (*adapter.OperationsRecordViews, *viewFixture) {
@@ -91,7 +92,7 @@ func TestOperationsViewsListCasesWithUnitsAndClosureIsolatedByTenant(t *testing.
 	views, fixture := newOperationsRecordViews(t)
 	seedDemoShapedChain(t, fixture)
 
-	cases, err := rowsOf(views.ListCustomsCases(t.Context(), recordTenant(t, "SYN-TENANT-01"), 10, firstPage(t, ports.CustomsCasePages)))
+	cases, err := rowsOf(views.ListCustomsCases(t.Context(), recordTenant(t, "SYN-TENANT-01"), customerscope.All(), 10, firstPage(t, ports.CustomsCasePages)))
 	if err != nil {
 		t.Fatalf("上列案件：%v", err)
 	}
@@ -107,7 +108,7 @@ func TestOperationsViewsListCasesWithUnitsAndClosureIsolatedByTenant(t *testing.
 		t.Fatalf("关案记录走样：%+v", got.Closure)
 	}
 
-	one, err := rowsOf(views.ListCustomsCases(t.Context(), recordTenant(t, "SYN-TENANT-01"), 10,
+	one, err := rowsOf(views.ListCustomsCases(t.Context(), recordTenant(t, "SYN-TENANT-01"), customerscope.All(), 10,
 		pageQuery(t, ports.CustomsCasePages, url.Values{"case": {"CASE-OTHER"}})))
 	if err != nil || len(one) != 0 {
 		t.Fatalf("按他租户案件号单份读回必须答空：%v %+v", err, one)
@@ -119,7 +120,7 @@ func TestOperationsViewsListSubmissionVersionsWithSendFactAndReceipts(t *testing
 	views, fixture := newOperationsRecordViews(t)
 	seedDemoShapedChain(t, fixture)
 
-	versions, err := rowsOf(views.ListSubmissionVersions(t.Context(), recordTenant(t, "SYN-TENANT-01"), 10,
+	versions, err := rowsOf(views.ListSubmissionVersions(t.Context(), recordTenant(t, "SYN-TENANT-01"), customerscope.All(), 10,
 		firstPage(t, ports.SubmissionVersionPages)))
 	if err != nil {
 		t.Fatalf("上列提交版本：%v", err)
@@ -132,7 +133,7 @@ func TestOperationsViewsListSubmissionVersionsWithSendFactAndReceipts(t *testing
 		len(attempt.Receipts) != 1 || attempt.Receipts[0].Source != "rcpt-1" {
 		t.Fatalf("尝试、发送事实或回执走样：%+v", attempt)
 	}
-	if other, err := rowsOf(views.ListSubmissionVersions(t.Context(), recordTenant(t, "SYN-TENANT-02"), 10,
+	if other, err := rowsOf(views.ListSubmissionVersions(t.Context(), recordTenant(t, "SYN-TENANT-02"), customerscope.All(), 10,
 		firstPage(t, ports.SubmissionVersionPages))); err != nil || len(other) != 0 {
 		t.Fatalf("他租户不得看见提交版本：%v %+v", err, other)
 	}
@@ -143,7 +144,7 @@ func TestOperationsViewsListExternalResultsWithReleaseAndUnattributable(t *testi
 	views, fixture := newOperationsRecordViews(t)
 	seedDemoShapedChain(t, fixture)
 
-	results, err := rowsOf(views.ListExternalResults(t.Context(), recordTenant(t, "SYN-TENANT-01"), "", 10,
+	results, err := rowsOf(views.ListExternalResults(t.Context(), recordTenant(t, "SYN-TENANT-01"), customerscope.All(), "", 10,
 		firstPage(t, ports.ExternalResultPages)))
 	if err != nil {
 		t.Fatalf("上列外部结果：%v", err)
@@ -164,7 +165,7 @@ func TestOperationsViewsListExternalResultsWithReleaseAndUnattributable(t *testi
 	if !lost.Unattributable || lost.SubmissionVersion != "" || lost.Release != nil {
 		t.Fatalf("归属不上的响应不得被猜出版本或放行：%+v", lost)
 	}
-	scoped, err := rowsOf(views.ListExternalResults(t.Context(), recordTenant(t, "SYN-TENANT-01"), "SUBV-1", 10,
+	scoped, err := rowsOf(views.ListExternalResults(t.Context(), recordTenant(t, "SYN-TENANT-01"), customerscope.All(), "SUBV-1", 10,
 		pageQuery(t, ports.ExternalResultPages, url.Values{"version": {"SUBV-1"}})))
 	if err != nil || len(scoped) != 1 {
 		t.Fatalf("按版本过滤走样：%v %+v", err, scoped)
@@ -176,7 +177,7 @@ func TestOperationsViewsListActionAdmissionJudgements(t *testing.T) {
 	views, fixture := newOperationsRecordViews(t)
 	seedDemoShapedChain(t, fixture)
 
-	judgements, err := rowsOf(views.ListActionAdmissionJudgements(t.Context(), recordTenant(t, "SYN-TENANT-01"), 10,
+	judgements, err := rowsOf(views.ListActionAdmissionJudgements(t.Context(), recordTenant(t, "SYN-TENANT-01"), customerscope.All(), 10,
 		pageQuery(t, ports.AdmissionJudgementPages, url.Values{"object": {"PCL-1"}})))
 	if err != nil || len(judgements) != 1 {
 		t.Fatalf("判断册上列走样：%v %+v", err, judgements)
@@ -186,11 +187,11 @@ func TestOperationsViewsListActionAdmissionJudgements(t *testing.T) {
 		judgement.Findings[0].Bases[0].Sources[0] != "RES-REL" || !judgement.Zones[0].Registered {
 		t.Fatalf("判断记录走样：%+v", judgement)
 	}
-	if none, err := rowsOf(views.ListActionAdmissionJudgements(t.Context(), recordTenant(t, "SYN-TENANT-01"), 10,
+	if none, err := rowsOf(views.ListActionAdmissionJudgements(t.Context(), recordTenant(t, "SYN-TENANT-01"), customerscope.All(), 10,
 		pageQuery(t, ports.AdmissionJudgementPages, url.Values{"object": {"PCL-NONE"}}))); err != nil || len(none) != 0 {
 		t.Fatalf("无判断的对象必须答有答案的空：%v %+v", err, none)
 	}
-	if other, err := rowsOf(views.ListActionAdmissionJudgements(t.Context(), recordTenant(t, "SYN-TENANT-02"), 10,
+	if other, err := rowsOf(views.ListActionAdmissionJudgements(t.Context(), recordTenant(t, "SYN-TENANT-02"), customerscope.All(), 10,
 		firstPage(t, ports.AdmissionJudgementPages))); err != nil || len(other) != 0 {
 		t.Fatalf("他租户不得看见判断册：%v %+v", err, other)
 	}
@@ -200,10 +201,10 @@ func TestOperationsViewsListActionAdmissionJudgements(t *testing.T) {
 func TestOperationsViewsEmptyRegistersAnswerEmptyAndRejectNonPositiveLimit(t *testing.T) {
 	views, _ := newOperationsRecordViews(t)
 	tenant := recordTenant(t, "SYN-TENANT-01")
-	if cases, err := rowsOf(views.ListCustomsCases(t.Context(), tenant, 10, firstPage(t, ports.CustomsCasePages))); err != nil || len(cases) != 0 {
+	if cases, err := rowsOf(views.ListCustomsCases(t.Context(), tenant, customerscope.All(), 10, firstPage(t, ports.CustomsCasePages))); err != nil || len(cases) != 0 {
 		t.Fatalf("空库案件：%v %+v", err, cases)
 	}
-	if _, err := views.ListSubmissionVersions(t.Context(), tenant, 0, firstPage(t, ports.SubmissionVersionPages)); err == nil {
+	if _, err := views.ListSubmissionVersions(t.Context(), tenant, customerscope.All(), 0, firstPage(t, ports.SubmissionVersionPages)); err == nil {
 		t.Fatal("limit 为 0 必须拒")
 	}
 }
@@ -271,7 +272,7 @@ func TestUnadmittedObjectsAreThoseWhoseLatestJudgementDoesNotAdmit(t *testing.T)
 	rejudge(t, fixture, tenant, "J-T2", at(10))
 	seedJudgement(t, fixture, "SYN-TENANT-02", "J-X1", "PCL-X", at(1), "BLOCKED")
 
-	listed, err := views.ListUnadmittedObjects(t.Context(), recordTenant(t, tenant), 10, firstPage(t, ports.UnadmittedObjectPages))
+	listed, err := views.ListUnadmittedObjects(t.Context(), recordTenant(t, tenant), customerscope.All(), 10, firstPage(t, ports.UnadmittedObjectPages))
 	if err != nil {
 		t.Fatalf("上列卡关对象：%v", err)
 	}
@@ -292,15 +293,15 @@ func TestUnadmittedObjectsAreThoseWhoseLatestJudgementDoesNotAdmit(t *testing.T)
 		t.Fatalf("判断行形与判断册不同：%+v", listed.Rows[0])
 	}
 
-	page, err := views.ListUnadmittedObjects(t.Context(), recordTenant(t, tenant), 1, firstPage(t, ports.UnadmittedObjectPages))
+	page, err := views.ListUnadmittedObjects(t.Context(), recordTenant(t, tenant), customerscope.All(), 1, firstPage(t, ports.UnadmittedObjectPages))
 	if err != nil || page.Count != len(want) || len(page.Rows) != 1 || page.Rows[0].Object != "PCL-C" {
 		t.Fatalf("件数必须是全部而不是这一页：err=%v %+v", err, page)
 	}
-	none, err := views.ListUnadmittedObjects(t.Context(), recordTenant(t, "SYN-TENANT-03"), 10, firstPage(t, ports.UnadmittedObjectPages))
+	none, err := views.ListUnadmittedObjects(t.Context(), recordTenant(t, "SYN-TENANT-03"), customerscope.All(), 10, firstPage(t, ports.UnadmittedObjectPages))
 	if err != nil || none.Count != 0 || len(none.Rows) != 0 {
 		t.Fatalf("没有判断的租户答 0 件：err=%v %+v", err, none)
 	}
-	if _, err := views.ListUnadmittedObjects(t.Context(), recordTenant(t, tenant), 0, firstPage(t, ports.UnadmittedObjectPages)); err == nil {
+	if _, err := views.ListUnadmittedObjects(t.Context(), recordTenant(t, tenant), customerscope.All(), 0, firstPage(t, ports.UnadmittedObjectPages)); err == nil {
 		t.Fatal("limit 为 0 必须拒")
 	}
 }
@@ -311,7 +312,7 @@ func TestOperationsViewsTellManualEntriesFromInterfaceDeliveredOnes(t *testing.T
 	seedDemoShapedChain(t, fixture)
 	tenant := recordTenant(t, "SYN-TENANT-01")
 
-	interfaceOnly, err := rowsOf(views.ListSubmissionVersions(t.Context(), tenant, 10, firstPage(t, ports.SubmissionVersionPages)))
+	interfaceOnly, err := rowsOf(views.ListSubmissionVersions(t.Context(), tenant, customerscope.All(), 10, firstPage(t, ports.SubmissionVersionPages)))
 	if err != nil || interfaceOnly[0].Attempts[0].SendFact == nil || interfaceOnly[0].Attempts[0].SendFact.ManualLodgement != nil {
 		t.Fatalf("发送口发出去的发送事实不得带人工递交留痕：%v %+v", err, interfaceOnly)
 	}
@@ -324,7 +325,7 @@ func TestOperationsViewsTellManualEntriesFromInterfaceDeliveredOnes(t *testing.T
 			(tenant_id, version_id, sequence, lodged_by, original_ref, reference, recorded_at)
 		 VALUES ('SYN-TENANT-01', 'SUBV-1', 1, 'SYN-OP-7', '单一窗口回执截图.png', 'ACK-778', $1)`, viewBaseAt.Add(time.Hour))
 
-	results, err := rowsOf(views.ListExternalResults(t.Context(), tenant, "", 10, firstPage(t, ports.ExternalResultPages)))
+	results, err := rowsOf(views.ListExternalResults(t.Context(), tenant, customerscope.All(), "", 10, firstPage(t, ports.ExternalResultPages)))
 	if err != nil {
 		t.Fatalf("上列外部结果：%v", err)
 	}
@@ -341,7 +342,7 @@ func TestOperationsViewsTellManualEntriesFromInterfaceDeliveredOnes(t *testing.T
 		}
 	}
 
-	versions, err := rowsOf(views.ListSubmissionVersions(t.Context(), tenant, 10, firstPage(t, ports.SubmissionVersionPages)))
+	versions, err := rowsOf(views.ListSubmissionVersions(t.Context(), tenant, customerscope.All(), 10, firstPage(t, ports.SubmissionVersionPages)))
 	if err != nil {
 		t.Fatalf("上列提交版本：%v", err)
 	}
@@ -382,7 +383,7 @@ func TestOperationsViewsListManifestReferencesAndTellManualVersions(t *testing.T
 	entry("MF-RESTATED", "v1", viewBaseAt)
 	reference("SYN-TENANT-02", "MF-OTHER", "v1", viewBaseAt, nil)
 
-	rows, err := rowsOf(views.ListExternalManifestReferences(t.Context(), tenant, 10, firstPage(t, ports.ExternalManifestReferencePages)))
+	rows, err := rowsOf(views.ListExternalManifestReferences(t.Context(), tenant, customerscope.All(), 10, firstPage(t, ports.ExternalManifestReferencePages)))
 	if err != nil {
 		t.Fatalf("上列舱单引用：%v", err)
 	}
@@ -403,12 +404,12 @@ func TestOperationsViewsListManifestReferencesAndTellManualVersions(t *testing.T
 	if rows[1].PriorVersion != "v1" {
 		t.Fatalf("前版没透出：%+v", rows[1])
 	}
-	narrowed, err := rowsOf(views.ListExternalManifestReferences(t.Context(), tenant, 10,
+	narrowed, err := rowsOf(views.ListExternalManifestReferences(t.Context(), tenant, customerscope.All(), 10,
 		pageQuery(t, ports.ExternalManifestReferencePages, url.Values{"q": {"mf-moved"}})))
 	if err != nil || len(narrowed) != 1 || narrowed[0].Manifest != "MF-MOVED" {
 		t.Fatalf("q 收窄走样：%v %+v", err, narrowed)
 	}
-	if empty, err := rowsOf(views.ListExternalManifestReferences(t.Context(), recordTenant(t, "SYN-TENANT-03"), 10,
+	if empty, err := rowsOf(views.ListExternalManifestReferences(t.Context(), recordTenant(t, "SYN-TENANT-03"), customerscope.All(), 10,
 		firstPage(t, ports.ExternalManifestReferencePages))); err != nil || len(empty) != 0 {
 		t.Fatalf("空册应答空列表：%v %+v", err, empty)
 	}
@@ -416,7 +417,7 @@ func TestOperationsViewsListManifestReferencesAndTellManualVersions(t *testing.T
 	var walked []string
 	after := url.Values{}
 	for range 4 {
-		page, err := views.ListExternalManifestReferences(t.Context(), tenant, 1, pageQuery(t, ports.ExternalManifestReferencePages, after))
+		page, err := views.ListExternalManifestReferences(t.Context(), tenant, customerscope.All(), 1, pageQuery(t, ports.ExternalManifestReferencePages, after))
 		if err != nil {
 			t.Fatalf("翻页：%v", err)
 		}
@@ -431,7 +432,7 @@ func TestOperationsViewsListManifestReferencesAndTellManualVersions(t *testing.T
 	if strings.Join(walked, ",") != "MF-MANUAL,MF-MOVED,MF-RESTATED" {
 		t.Fatalf("逐页走出来的次序 = %v", walked)
 	}
-	if _, err := views.ListExternalManifestReferences(t.Context(), tenant, 0, firstPage(t, ports.ExternalManifestReferencePages)); err == nil {
+	if _, err := views.ListExternalManifestReferences(t.Context(), tenant, customerscope.All(), 0, firstPage(t, ports.ExternalManifestReferencePages)); err == nil {
 		t.Fatal("页大小 0 没被拒")
 	}
 }

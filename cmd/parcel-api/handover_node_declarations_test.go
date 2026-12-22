@@ -10,6 +10,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	tfhttp "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/http"
 	tfpostgres "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
@@ -83,7 +84,7 @@ func (handoverNodesCatalogueIntake) IntakeCatalogueQuery(context.Context, *http.
 	if err != nil {
 		return tfhttp.CatalogueQuery{}, err
 	}
-	scope, err := tfdomain.NewOperationsQueryScope(reference, tenant)
+	scope, err := tfdomain.NewOperationsQueryScope(reference, tenant, customerscope.All())
 	if err != nil {
 		return tfhttp.CatalogueQuery{}, err
 	}

@@ -7,6 +7,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // AuthorizedRerouteDecision 是授权角色据一份改路建议形成的改路决定落册的那一份（ADR-0284 决定五）。Suggestion 是建议所在那次
@@ -128,7 +129,7 @@ type RerouteSuggestionDecisionRow struct {
 type RerouteSuggestionCatalogueRead interface {
 	ListRerouteSuggestions(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[RerouteSuggestionCatalogueRow], error)

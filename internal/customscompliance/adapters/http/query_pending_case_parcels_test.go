@@ -11,6 +11,7 @@ import (
 	customshttp "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/application"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 type stubPendingCaseParcels struct {
@@ -21,7 +22,7 @@ type stubPendingCaseParcels struct {
 }
 
 func (stub *stubPendingCaseParcels) ListPendingCaseParcels(
-	_ context.Context, tenant domain.TenantID, limit int,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int,
 ) (application.PendingCaseParcels, error) {
 	stub.gotTenant, stub.gotLimit = tenant.String(), limit
 	return stub.listed, stub.err

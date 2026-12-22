@@ -10,6 +10,7 @@ import (
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	adapter "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
@@ -323,7 +324,7 @@ func TestTheReviewCatalogueListsOnlyThisTenantsPendingDeliveries(t *testing.T) {
 		}
 		return register.SettleFormed(ctx, settled, task, pendingAnsweredAt.Add(time.Hour))
 	})
-	rows, err := rowsOf(catalogue.ListDeliveryDispatchPendings(t.Context(), mine.TenantID, 25, firstPage(t, ports.DeliveryDispatchPendingPages)))
+	rows, err := rowsOf(catalogue.ListDeliveryDispatchPendings(t.Context(), mine.TenantID, customerscope.All(), 25, firstPage(t, ports.DeliveryDispatchPendingPages)))
 	if err != nil {
 		t.Fatal(err)
 	}

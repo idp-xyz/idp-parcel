@@ -6,6 +6,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 关务运营查阅的四本记录读面（演示票 demo-2026-10-30/01）：案件与申报单元、提交版本与发送事实、外部监管结果
@@ -93,7 +94,7 @@ type CustomsCaseRecord struct {
 type CustomsCaseRecordRead interface {
 	ListCustomsCases(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[CustomsCaseRecord], error)
@@ -181,7 +182,7 @@ type MemberMeasurementNowRecord struct {
 type SubmissionRecordRead interface {
 	ListSubmissionVersions(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[SubmissionVersionRecord], error)
@@ -224,7 +225,7 @@ type ExternalResultViewRecord struct {
 type ExternalResultViewRead interface {
 	ListExternalResults(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		version string,
 		limit int,
 		query cataloguepage.Query,
@@ -275,7 +276,7 @@ type ActionAdmissionJudgementRecord struct {
 type ActionAdmissionJudgementRead interface {
 	ListActionAdmissionJudgements(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ActionAdmissionJudgementRecord], error)
@@ -298,7 +299,7 @@ type UnadmittedObjects struct {
 type UnadmittedObjectRead interface {
 	ListUnadmittedObjects(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (UnadmittedObjects, error)
@@ -338,7 +339,7 @@ type SupersededManifestEntry struct {
 type ExternalManifestReferenceRead interface {
 	ListExternalManifestReferences(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ExternalManifestReferenceRecord], error)

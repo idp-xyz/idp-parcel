@@ -7,6 +7,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // RoutePlanCatalogueReader 是路由判断两册端点消费的读口（票 admin-skeleton-closure-batch/03）。
@@ -16,13 +17,13 @@ import (
 type RoutePlanCatalogueReader interface {
 	ListInitialRoutes(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.InitialRouteCatalogueRow], error)
 	ListRouteReassessments(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.RouteReassessmentCatalogueRow], error)
@@ -105,7 +106,7 @@ func NewQueryRoutePlansEndpoint(
 
 		switch register {
 		case registerInitialRoute:
-			page, err := reader.ListInitialRoutes(ctx, tenant, limit, pageQuery)
+			page, err := reader.ListInitialRoutes(ctx, tenant, query.Scope.Customers(), limit, pageQuery)
 			if err != nil {
 				// 读不回是答案未形成（5xx），不伪装成空册——前者该重试，后者是终局答案。
 				writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
@@ -122,7 +123,7 @@ func NewQueryRoutePlansEndpoint(
 				Page:      page.Page(limit),
 			})
 		case registerReassessment:
-			page, err := reader.ListRouteReassessments(ctx, tenant, limit, pageQuery)
+			page, err := reader.ListRouteReassessments(ctx, tenant, query.Scope.Customers(), limit, pageQuery)
 			if err != nil {
 				writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 				return

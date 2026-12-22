@@ -18,7 +18,7 @@ func NewQueryCommissionWorkbenchEndpoint(intake CatalogueQueryIntake, reader por
 		if !ok {
 			return
 		}
-		read, err := reader.ReadCommissionWorkbench(request.Context(), query.Scope.Tenant())
+		read, err := reader.ReadCommissionWorkbench(request.Context(), query.Scope.Tenant(), query.Scope.Customers())
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

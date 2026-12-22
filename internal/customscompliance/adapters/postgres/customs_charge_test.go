@@ -15,6 +15,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	"go.idp.xyz/idp-parcel/migrations"
 )
@@ -334,7 +335,7 @@ func TestTheCasesListSaysWhoHandlesEachUnitAndHowTheChargeStands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cases, err := rowsOf(views.ListCustomsCases(t.Context(), tenant, 10, firstPage(t, ports.CustomsCasePages)))
+	cases, err := rowsOf(views.ListCustomsCases(t.Context(), tenant, customerscope.All(), 10, firstPage(t, ports.CustomsCasePages)))
 	if err != nil || len(cases) != 1 || len(cases[0].Units) != 2 {
 		t.Fatalf("案件 = %+v err=%v", cases, err)
 	}

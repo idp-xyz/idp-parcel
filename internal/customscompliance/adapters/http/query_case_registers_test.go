@@ -13,6 +13,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // stubCaseRegisters 是读口替身：记录收到的键，交回预置的册子或故障。
@@ -27,21 +28,21 @@ type stubCaseRegisters struct {
 }
 
 func (stub *stubCaseRegisters) ListReadinessJudgments(
-	_ context.Context, tenant domain.TenantID, limit int, _ cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, _ cataloguepage.Query,
 ) (cataloguepage.Result[domain.ReadinessJudgment], error) {
 	stub.gotTenant, stub.gotLimit = tenant.String(), limit
 	return cataloguepage.Result[domain.ReadinessJudgment]{Rows: stub.judgments, Total: int64(len(stub.judgments))}, stub.err
 }
 
 func (stub *stubCaseRegisters) ListSubmissionAuthorities(
-	_ context.Context, tenant domain.TenantID, limit int, _ cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, _ cataloguepage.Query,
 ) (cataloguepage.Result[domain.SubmissionAuthorization], error) {
 	stub.gotTenant, stub.gotLimit = tenant.String(), limit
 	return cataloguepage.Result[domain.SubmissionAuthorization]{Rows: stub.authorizations, Total: int64(len(stub.authorizations))}, stub.err
 }
 
 func (stub *stubCaseRegisters) ListClosureObligations(
-	_ context.Context, tenant domain.TenantID, limit int, _ cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, _ cataloguepage.Query,
 ) (cataloguepage.Result[ports.ClosureObligationCatalogueEntry], error) {
 	stub.gotTenant, stub.gotLimit = tenant.String(), limit
 	return cataloguepage.Result[ports.ClosureObligationCatalogueEntry]{Rows: stub.obligations, Total: int64(len(stub.obligations))}, stub.err
@@ -52,21 +53,21 @@ func (stub *stubCaseRegisters) ListClosureObligations(
 type unreachableCaseRegisters struct{ t *testing.T }
 
 func (stub unreachableCaseRegisters) ListReadinessJudgments(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[domain.ReadinessJudgment], error) {
 	stub.t.Fatal("a refused request reached the case registers")
 	return cataloguepage.Result[domain.ReadinessJudgment]{}, nil
 }
 
 func (stub unreachableCaseRegisters) ListSubmissionAuthorities(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[domain.SubmissionAuthorization], error) {
 	stub.t.Fatal("a refused request reached the case registers")
 	return cataloguepage.Result[domain.SubmissionAuthorization]{}, nil
 }
 
 func (stub unreachableCaseRegisters) ListClosureObligations(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.ClosureObligationCatalogueEntry], error) {
 	stub.t.Fatal("a refused request reached the case registers")
 	return cataloguepage.Result[ports.ClosureObligationCatalogueEntry]{}, nil

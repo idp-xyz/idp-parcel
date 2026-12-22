@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
 )
@@ -220,7 +221,7 @@ func TestTrackingProjectionPagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 			})
 		},
 		inserted: 6,
-		list:     fixture.projections.ListCurrent,
+		list:     seeingAll(fixture.projections.ListCurrent),
 		id:       func(projection domain.TrackingProjection) string { return projection.Parcel().String() },
 		want:     numbered("SYN-PARCEL-", 5, 4, 3, 2, 1),
 		narrowed: []narrowing{
@@ -262,7 +263,7 @@ func TestExceptionCasePagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 			}
 		},
 		inserted: 6,
-		list:     fixture.review.ListExceptionCases,
+		list:     seeingAll(fixture.review.ListExceptionCases),
 		id:       func(row ports.ExceptionCaseCatalogueRow) string { return row.CaseID },
 		want:     numbered("SYN-CASE-", 5, 4, 3, 2, 1),
 		narrowed: []narrowing{
@@ -340,7 +341,7 @@ func TestSignalEpisodePagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 			})
 		},
 		inserted: 6,
-		list:     fixture.review.ListSignalEpisodes,
+		list:     seeingAll(fixture.review.ListSignalEpisodes),
 		id:       func(row ports.SignalEpisodeCatalogueRow) string { return row.EpisodeID },
 		want:     numbered("SYN-EPISODE-", 5, 4, 3, 2, 1),
 		narrowed: []narrowing{
@@ -413,7 +414,7 @@ func TestDispositionRequestPagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 			})
 		},
 		inserted: 6,
-		list:     fixture.review.ListDispositionRequests,
+		list:     seeingAll(fixture.review.ListDispositionRequests),
 		id:       func(row ports.DispositionRequestCatalogueRow) string { return row.RequestID },
 		want:     numbered("SYN-REQUEST-", 5, 4, 3, 2, 1),
 		narrowed: []narrowing{
@@ -476,7 +477,7 @@ func TestCustomerNotificationPagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 			})
 		},
 		inserted: 6,
-		list:     fixture.review.ListCustomerNotifications,
+		list:     seeingAll(fixture.review.ListCustomerNotifications),
 		id:       func(row ports.CustomerNotificationCatalogueRow) string { return row.NotificationID },
 		want:     numbered("SYN-NOTICE-", 5, 4, 3, 2, 1),
 		narrowed: []narrowing{
@@ -543,7 +544,7 @@ func TestClaimItemPagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 			})
 		},
 		inserted: 0,
-		list:     fixture.review.ListClaimItems,
+		list:     seeingAll(fixture.review.ListClaimItems),
 		id:       claimID,
 		want:     numbered("SYN-BATCH-A/SYN-ITEM-", 5, 4, 3, 2, 1),
 		narrowed: []narrowing{
@@ -578,7 +579,7 @@ func TestRecoveryMatterPagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 			})
 		},
 		inserted: 6,
-		list:     fixture.review.ListRecoveryMatters,
+		list:     seeingAll(fixture.review.ListRecoveryMatters),
 		id:       func(row ports.RecoveryMatterCatalogueRow) string { return row.MatterID },
 		want:     numbered("SYN-MATTER-", 5, 4, 3, 2, 1),
 		narrowed: []narrowing{
@@ -869,5 +870,14 @@ func TestConflictSignalRuleCataloguePagesAnswerTheSingleRow(t *testing.T) {
 		pageQuery(t, ports.ConflictSignalRuleCataloguePages, selector))
 	if err != nil || len(empty.Rows) != 0 || empty.Total != 0 || empty.Next != "" {
 		t.Fatalf("空册：行 %d total = %d err = %v", len(empty.Rows), empty.Total, err)
+	}
+}
+
+// seeingAll 把按客户收窄的读口接成看得见全部客户的那一个：翻页与筛选的用例不问客户。
+func seeingAll[Row any](
+	list func(context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query) (cataloguepage.Result[Row], error),
+) func(context.Context, domain.TenantID, int, cataloguepage.Query) (cataloguepage.Result[Row], error) {
+	return func(ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[Row], error) {
+		return list(ctx, tenant, customerscope.All(), limit, query)
 	}
 }

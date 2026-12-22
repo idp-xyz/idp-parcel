@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
@@ -82,7 +83,7 @@ func (double *carrierPickupRegistryDouble) FindCurrentByObject(_ context.Context
 	return ports.CarrierFirstEffectivePickupRecord{}, false, nil
 }
 
-func (double *carrierPickupRegistryDouble) ListByObject(_ context.Context, tenant domain.TenantID, object domain.CarriedObjectReference) ([]ports.CarrierFirstEffectivePickupRecord, error) {
+func (double *carrierPickupRegistryDouble) ListByObject(_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, object domain.CarriedObjectReference) ([]ports.CarrierFirstEffectivePickupRecord, error) {
 	var records []ports.CarrierFirstEffectivePickupRecord
 	for _, row := range double.rows {
 		if row.TenantID == tenant && row.Object == object {

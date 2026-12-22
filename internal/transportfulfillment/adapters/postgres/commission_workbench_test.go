@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"testing"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	adapter "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
 )
@@ -16,7 +17,7 @@ func TestTheCommissionWorkbenchShowsWhichSegmentsStillNeedACommission(t *testing
 	}
 	current := func() (string, int) {
 		t.Helper()
-		read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant)
+		read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant, customerscope.All())
 		if err != nil {
 			t.Fatalf("读工作清单：%v", err)
 		}
@@ -48,7 +49,7 @@ func TestTheCommissionWorkbenchShowsWhichSegmentsStillNeedACommission(t *testing
 		t.Fatalf("解除之后仍答委托 %s", commission)
 	}
 
-	read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant)
+	read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant, customerscope.All())
 	commissions := read.Commissions
 	if err != nil || len(commissions) != 1 || read.CommissionTotal != 1 {
 		t.Fatalf("委托 %d 份（册上 %d 份），err = %v", len(commissions), read.CommissionTotal, err)
@@ -106,7 +107,7 @@ VALUES ('tenant-1', 'commission-1', 2, 'SYN-AGREEMENT-1', 'v2', 'SYN-AGREEMENT-1
 		t.Fatalf("插入换版：%v", err)
 	}
 
-	read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant)
+	read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant, customerscope.All())
 	if err != nil {
 		t.Fatalf("读工作清单：%v", err)
 	}
@@ -151,7 +152,7 @@ VALUES ('tenant-1', 'SYN-SEG-OLD-UNASSIGNED', false, '2020-01-01T00:00:00Z')`); 
 		t.Fatalf("插入更早的段：%v", err)
 	}
 	workbench := adapter.NewCommissionWorkbenchListing(t, rig.stores.db, 1)
-	read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant)
+	read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant, customerscope.All())
 	if err != nil {
 		t.Fatalf("读工作清单：%v", err)
 	}
@@ -172,7 +173,7 @@ func TestTheCommissionWorkbenchLeavesOutSelfPerformedSegments(t *testing.T) {
 	}
 	read := func() (listed bool, segments, awaiting int) {
 		t.Helper()
-		answer, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant)
+		answer, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant, customerscope.All())
 		if err != nil {
 			t.Fatalf("读工作清单：%v", err)
 		}

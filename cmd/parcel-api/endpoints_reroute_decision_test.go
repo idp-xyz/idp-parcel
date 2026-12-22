@@ -8,6 +8,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 func init() {
@@ -23,7 +24,7 @@ func (unwiredRerouteDecision) Decide(context.Context, nrapplication.DecideRerout
 type unwiredRerouteSuggestions struct{}
 
 func (unwiredRerouteSuggestions) ListRerouteSuggestions(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.RerouteSuggestionCatalogueRow], error) {
 	return cataloguepage.Result[ports.RerouteSuggestionCatalogueRow]{}, errors.New("parcel-api: reroute suggestion catalogue not wired")
 }

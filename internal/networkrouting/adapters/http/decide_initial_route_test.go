@@ -14,6 +14,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本文件钉并列裁决口与并列读面的传输形状（ADR-0309 决定二、五、六；ADR-0022）：与授权改路决定口同一种授予、同一套认证与接入各格，
@@ -132,7 +133,7 @@ type tieReader struct {
 }
 
 func (reader *tieReader) ListInitialRouteTies(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.InitialRouteTieCatalogueRow], error) {
 	reader.called, reader.tenant, reader.limit, reader.query = true, tenant, limit, query
 	return cataloguepage.Result[ports.InitialRouteTieCatalogueRow]{Rows: reader.rows, Next: reader.next, Total: reader.total}, reader.err

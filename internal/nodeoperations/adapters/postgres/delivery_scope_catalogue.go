@@ -11,6 +11,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // DeliveryScopeCatalogue 实现 ports.DeliveryScopeCatalogueRead：送站预报册与送站交接单册的运营查阅读（迁移 0013；票
@@ -93,7 +94,7 @@ type listedPreAdvice struct {
 // ListDeliveryPreAdvices 列预报的一页，缺省按预计送达倒序、同刻按标识倒序；再按这一页的标识取各自的撤回。
 func (catalogue *DeliveryScopeCatalogue) ListDeliveryPreAdvices(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	filter ports.DeliveryScopeCatalogueFilter,
 	limit int,
 	query cataloguepage.Query,
@@ -105,8 +106,9 @@ func (catalogue *DeliveryScopeCatalogue) ListDeliveryPreAdvices(
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
 	node, from, until, documentNumber := catalogueFilterArgs(filter)
-	plan, err := preAdvicePages.Plan(query, listedPreAdvices,
-		[]any{tenant.String(), node, from, until, documentNumber}, limit)
+	base, args := customers.Cut(listedPreAdvices, []any{tenant.String(), node, from, until, documentNumber},
+		customerscope.Account("customer_account_id"))
+	plan, err := preAdvicePages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -227,7 +229,7 @@ type listedHandoverNote struct {
 // ListDeliveryHandoverNotes 列交接单的一页，缺省按开立倒序、同刻按标识倒序，每行另带名下成员数；再按这一页的标识取各自的关闭与结论。
 func (catalogue *DeliveryScopeCatalogue) ListDeliveryHandoverNotes(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	filter ports.DeliveryScopeCatalogueFilter,
 	limit int,
 	query cataloguepage.Query,
@@ -239,8 +241,9 @@ func (catalogue *DeliveryScopeCatalogue) ListDeliveryHandoverNotes(
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
 	node, from, until, documentNumber := catalogueFilterArgs(filter)
-	plan, err := handoverNotePages.Plan(query, listedHandoverNotes,
-		[]any{tenant.String(), node, from, until, documentNumber}, limit)
+	base, args := customers.Cut(listedHandoverNotes, []any{tenant.String(), node, from, until, documentNumber},
+		customerscope.Accounts("note.claimed_account_ids"))
+	plan, err := handoverNotePages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}

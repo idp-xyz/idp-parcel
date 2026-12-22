@@ -11,6 +11,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // OperationsRecordViews 实现关务运营查阅的记录读面：案件、提交版本、外部监管结果、动作准入判断册，以及从判断册里
@@ -87,7 +88,7 @@ var customsCasePages = ports.CustomsCasePages.MustBind(cataloguepage.Columns{
 
 func (views *OperationsRecordViews) ListCustomsCases(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.CustomsCaseRecord], error) {
@@ -95,7 +96,9 @@ func (views *OperationsRecordViews) ListCustomsCases(
 		return cataloguepage.Result[ports.CustomsCaseRecord]{}, fmt.Errorf("list customs cases: %w", err)
 	}
 	const source = "customs_compliance.customs_case AS c"
-	page, err := openPage(ctx, views.db, customsCasePages, query, limit, source, "c.tenant_id = $1", tenant.String())
+	base, args := customers.Cut("c.tenant_id = $1", []any{tenant.String()},
+		visibleCase("c"))
+	page, err := openPage(ctx, views.db, customsCasePages, query, limit, source, base, args...)
 	if err != nil {
 		return fail(err)
 	}
@@ -278,7 +281,7 @@ var submissionVersionPages = ports.SubmissionVersionPages.MustBind(cataloguepage
 
 func (views *OperationsRecordViews) ListSubmissionVersions(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.SubmissionVersionRecord], error) {
@@ -286,7 +289,9 @@ func (views *OperationsRecordViews) ListSubmissionVersions(
 		return cataloguepage.Result[ports.SubmissionVersionRecord]{}, fmt.Errorf("list submission versions: %w", err)
 	}
 	const source = "customs_compliance.declaration_submission AS s"
-	page, err := openPage(ctx, views.db, submissionVersionPages, query, limit, source, "s.tenant_id = $1", tenant.String())
+	base, args := customers.Cut("s.tenant_id = $1", []any{tenant.String()},
+		visibleUnit("s.unit_id"))
+	page, err := openPage(ctx, views.db, submissionVersionPages, query, limit, source, base, args...)
 	if err != nil {
 		return fail(err)
 	}
@@ -419,7 +424,7 @@ var externalResultPages = ports.ExternalResultPages.MustBind(cataloguepage.Colum
 // ListExternalResults 的 version 是选择器的取值（ExternalResultPages）：空即不收窄，非空只答归属于该提交版本的。
 func (views *OperationsRecordViews) ListExternalResults(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	version string,
 	limit int,
 	query cataloguepage.Query,
@@ -427,9 +432,9 @@ func (views *OperationsRecordViews) ListExternalResults(
 	fail := func(err error) (cataloguepage.Result[ports.ExternalResultViewRecord], error) {
 		return cataloguepage.Result[ports.ExternalResultViewRecord]{}, fmt.Errorf("list external results: %w", err)
 	}
-	page, err := openPage(ctx, views.db, externalResultPages, query, limit,
-		"customs_compliance.external_result AS e",
-		"e.tenant_id = $1 AND ($2 = '' OR e.submission_version = $2)", tenant.String(), version)
+	base, args := customers.Cut("e.tenant_id = $1 AND ($2 = '' OR e.submission_version = $2)", []any{tenant.String(), version},
+		visibleSubmission("e.submission_version"))
+	page, err := openPage(ctx, views.db, externalResultPages, query, limit, "customs_compliance.external_result AS e", base, args...)
 	if err != nil {
 		return fail(err)
 	}
@@ -511,7 +516,7 @@ var admissionJudgementPages = ports.AdmissionJudgementPages.MustBind(cataloguepa
 
 func (views *OperationsRecordViews) ListActionAdmissionJudgements(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ActionAdmissionJudgementRecord], error) {
@@ -520,7 +525,9 @@ func (views *OperationsRecordViews) ListActionAdmissionJudgements(
 			fmt.Errorf("list action admission judgements: %w", err)
 	}
 	const source = "customs_compliance.action_admission_judgement"
-	page, err := openPage(ctx, views.db, admissionJudgementPages, query, limit, source, "tenant_id = $1", tenant.String())
+	base, args := customers.Cut("tenant_id = $1", []any{tenant.String()},
+		customerscope.Object("object_ref"))
+	page, err := openPage(ctx, views.db, admissionJudgementPages, query, limit, source, base, args...)
 	if err != nil {
 		return fail(err)
 	}
@@ -700,7 +707,7 @@ const unadmittedStuck = `WITH latest_at AS (
 // 进来的判断会让件数与这一页对不上。这一页一行都没有时没有行可带件数，才另问一句只数件数的，那时也没有行可与件数对不上。
 func (views *OperationsRecordViews) ListUnadmittedObjects(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (ports.UnadmittedObjects, error) {
@@ -710,7 +717,9 @@ func (views *OperationsRecordViews) ListUnadmittedObjects(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := unadmittedObjectPages.Plan(query, "", []any{tenant.String(), unadmittedAnswers, answerSeverity}, limit)
+	base, args := customers.Cut("", []any{tenant.String(), unadmittedAnswers, answerSeverity},
+		customerscope.Object("object_ref"))
+	plan, err := unadmittedObjectPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -718,7 +727,7 @@ func (views *OperationsRecordViews) ListUnadmittedObjects(
 	if err != nil {
 		return fail(err)
 	}
-	counts := "(" + plan.CountSQL("stuck AS counted") + "), (SELECT count(*) FROM stuck)"
+	counts := "(" + plan.CountSQL("stuck AS counted") + "), (SELECT count(*) FROM stuck WHERE " + base + ")"
 	rows, err := querier.Query(ctx, unadmittedStuck+plan.PageSQL(
 		`judgement_id, object_ref, intent_kind, node_ref, onward_node_ref, action_at,
 		        cross_zone, answer, zones, findings, judged_at, `+counts,
@@ -787,7 +796,7 @@ var externalManifestReferencePages = ports.ExternalManifestReferencePages.MustBi
 // 的接受时刻，所以两边相等即同一次录入。
 func (views *OperationsRecordViews) ListExternalManifestReferences(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ExternalManifestReferenceRecord], error) {
@@ -795,7 +804,9 @@ func (views *OperationsRecordViews) ListExternalManifestReferences(
 		return cataloguepage.Result[ports.ExternalManifestReferenceRecord]{}, fmt.Errorf("list external manifest references: %w", err)
 	}
 	const source = "customs_compliance.external_manifest_reference AS m"
-	page, err := openPage(ctx, views.db, externalManifestReferencePages, query, limit, source, "m.tenant_id = $1", tenant.String())
+	base, args := customers.Cut("m.tenant_id = $1", []any{tenant.String()},
+		visibleScope("m.scope_ref"))
+	page, err := openPage(ctx, views.db, externalManifestReferencePages, query, limit, source, base, args...)
 	if err != nil {
 		return fail(err)
 	}

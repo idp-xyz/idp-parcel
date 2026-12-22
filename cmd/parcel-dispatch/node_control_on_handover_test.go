@@ -16,6 +16,7 @@ import (
 	nopostgres "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
 	nodomain "go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	noports "go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/dispatch"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
@@ -148,7 +149,7 @@ func controlTransitions(t *testing.T, db *bentopg.DB) []noports.PhysicalControlT
 	if err != nil {
 		t.Fatalf("解出转移册的缺省查询：%v", err)
 	}
-	page, err := catalogue.ListPhysicalControlTransitions(t.Context(), mustNO(t, nodomain.NewTenantID, nodeControlTenant), 50, query)
+	page, err := catalogue.ListPhysicalControlTransitions(t.Context(), mustNO(t, nodomain.NewTenantID, nodeControlTenant), customerscope.All(), 50, query)
 	if err != nil {
 		t.Fatalf("上列转移册：%v", err)
 	}

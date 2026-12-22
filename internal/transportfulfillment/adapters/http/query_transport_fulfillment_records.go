@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
@@ -26,31 +27,31 @@ type ReviewCatalogueReader interface {
 		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.CapacityPoolCatalogueRow], error)
 	ListTransportHandovers(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.TransportHandoverCatalogueRow], error)
 	ListEffectiveDeliveries(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.EffectiveDeliveryCatalogueRow], error)
 	ListCarrierMasterDocuments(
 		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.CarrierMasterDocumentCatalogueRow], error)
 	ListTransportPreparations(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.TransportPreparationCatalogueRow], error)
 	ListDeliveryDispatchPendings(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.DeliveryDispatchPendingRecord], error)
 	ListOpenDeliveryTasks(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.OpenDeliveryTaskRow], error)
 	ListDeliveredAttempts(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.DeliveredAttemptRow], error)
 	ListDeliveryDispatchReaskCadences(
 		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.DeliveryDispatchReaskCadenceRecord], error)
 	ListActualFulfillmentUnformed(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ActualFulfillmentUnformedRecord], error)
 	ListBookingRequests(
 		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
@@ -59,19 +60,19 @@ type ReviewCatalogueReader interface {
 		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.BookingAnswerBounceCatalogueRow], error)
 	ListPendingAttemptResults(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.PendingAttemptResultRow], error)
 	ListActualFulfillmentSegments(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ActualFulfillmentSegmentCatalogueRow], error)
 	ListFulfillmentParticipations(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.FulfillmentParticipationCatalogueRow], error)
 	ListActualCarrierJudgmentVersions(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ActualCarrierJudgmentVersionRow], error)
 	ListSegmentCommissionAdoptions(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.SegmentCommissionAdoptionCatalogueRow], error)
 	ListSegmentAutoClosureRules(
 		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
@@ -190,37 +191,37 @@ func NewQueryTransportFulfillmentRecordsEndpoint(
 		case registryCapacityPool:
 			serveCapacityPools(response, request, reader, tenant, query.Limit, pageQuery)
 		case registryTransportHandover:
-			serveTransportHandovers(response, request, reader, tenant, query.Limit, pageQuery)
+			serveTransportHandovers(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryEffectiveDelivery:
-			serveEffectiveDeliveries(response, request, reader, tenant, query.Limit, pageQuery)
+			serveEffectiveDeliveries(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryCarrierMasterDocument:
 			serveCarrierMasterDocuments(response, request, reader, tenant, query.Limit, pageQuery)
 		case registryTransportPreparation:
-			serveTransportPreparations(response, request, reader, tenant, query.Limit, pageQuery)
+			serveTransportPreparations(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryDeliveryDispatchPending:
-			serveDeliveryDispatchPendings(response, request, reader, tenant, query.Limit, pageQuery)
+			serveDeliveryDispatchPendings(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryOpenDeliveryTask:
-			serveOpenDeliveryTasks(response, request, reader, tenant, query.Limit, pageQuery)
+			serveOpenDeliveryTasks(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryDeliveredAttempt:
-			serveDeliveredAttempts(response, request, reader, tenant, query.Limit, pageQuery)
+			serveDeliveredAttempts(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryReaskCadence:
 			serveReaskCadences(response, request, reader, tenant, query.Limit, pageQuery)
 		case registryActualFulfillmentUnformed:
-			serveActualFulfillmentUnformed(response, request, reader, tenant, query.Limit, pageQuery)
+			serveActualFulfillmentUnformed(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryBookingRequest:
 			serveBookingRequests(response, request, reader, tenant, query.Limit, pageQuery)
 		case registryBookingAnswerBounce:
 			serveBookingAnswerBounces(response, request, reader, tenant, query.Limit, pageQuery)
 		case registryPendingAttemptResult:
-			servePendingAttemptResults(response, request, reader, tenant, query.Limit, pageQuery)
+			servePendingAttemptResults(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryActualFulfillmentSegment:
-			serveActualFulfillmentSegments(response, request, reader, tenant, query.Limit, pageQuery)
+			serveActualFulfillmentSegments(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryFulfillmentParticipation:
-			serveFulfillmentParticipations(response, request, reader, tenant, query.Limit, pageQuery)
+			serveFulfillmentParticipations(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryActualCarrierJudgment:
-			serveActualCarrierJudgments(response, request, reader, tenant, query.Limit, pageQuery)
+			serveActualCarrierJudgments(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registrySegmentCommissionAdoption:
-			serveSegmentCommissionAdoptions(response, request, reader, tenant, query.Limit, pageQuery)
+			serveSegmentCommissionAdoptions(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registrySegmentAutoClosureRule:
 			serveSegmentAutoClosureRules(response, request, reader, tenant, query.Limit, pageQuery)
 		}
@@ -379,11 +380,11 @@ func serveTransportHandovers(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ReviewCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) {
-	page, err := reader.ListTransportHandovers(request.Context(), tenant, limit, query)
+	page, err := reader.ListTransportHandovers(request.Context(), tenant, customers, limit, query)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -420,11 +421,11 @@ func serveEffectiveDeliveries(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ReviewCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) {
-	page, err := reader.ListEffectiveDeliveries(request.Context(), tenant, limit, query)
+	page, err := reader.ListEffectiveDeliveries(request.Context(), tenant, customers, limit, query)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -497,11 +498,11 @@ func serveTransportPreparations(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ReviewCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) {
-	page, err := reader.ListTransportPreparations(request.Context(), tenant, limit, query)
+	page, err := reader.ListTransportPreparations(request.Context(), tenant, customers, limit, query)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -913,11 +914,11 @@ func serveDeliveryDispatchPendings(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ReviewCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) {
-	page, err := reader.ListDeliveryDispatchPendings(request.Context(), tenant, limit, query)
+	page, err := reader.ListDeliveryDispatchPendings(request.Context(), tenant, customers, limit, query)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -946,11 +947,11 @@ func serveOpenDeliveryTasks(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ReviewCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) {
-	page, err := reader.ListOpenDeliveryTasks(request.Context(), tenant, limit, query)
+	page, err := reader.ListOpenDeliveryTasks(request.Context(), tenant, customers, limit, query)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -974,11 +975,11 @@ func serveDeliveredAttempts(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ReviewCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) {
-	page, err := reader.ListDeliveredAttempts(request.Context(), tenant, limit, query)
+	page, err := reader.ListDeliveredAttempts(request.Context(), tenant, customers, limit, query)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -1039,11 +1040,11 @@ func serveActualFulfillmentUnformed(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ReviewCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) {
-	page, err := reader.ListActualFulfillmentUnformed(request.Context(), tenant, limit, query)
+	page, err := reader.ListActualFulfillmentUnformed(request.Context(), tenant, customers, limit, query)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -1246,11 +1247,11 @@ func servePendingAttemptResults(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ReviewCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) {
-	page, err := reader.ListPendingAttemptResults(request.Context(), tenant, limit, query)
+	page, err := reader.ListPendingAttemptResults(request.Context(), tenant, customers, limit, query)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return

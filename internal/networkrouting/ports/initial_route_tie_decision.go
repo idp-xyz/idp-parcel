@@ -6,6 +6,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // InitialRouteNotFormedRecord 是未形成登记读回的一行，只带决定面要用的件：判断键、最近一次停住的原因、那次交接的关联，以及
@@ -103,7 +104,7 @@ type InitialRouteTieDecisionRow struct {
 type InitialRouteTieCatalogueRead interface {
 	ListInitialRouteTies(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[InitialRouteTieCatalogueRow], error)

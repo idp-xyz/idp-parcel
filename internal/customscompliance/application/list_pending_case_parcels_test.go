@@ -10,6 +10,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/application"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 var pendingCaseAt = time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
@@ -126,7 +127,7 @@ func pendingHandlerWithCoverages(
 
 func listPending(t *testing.T, handler *application.ListPendingCaseParcelsHandler, limit int) application.PendingCaseParcels {
 	t.Helper()
-	listed, err := handler.ListPendingCaseParcels(t.Context(), mustValue(t, domain.NewTenantID, "SYN-TENANT-01"), limit)
+	listed, err := handler.ListPendingCaseParcels(t.Context(), mustValue(t, domain.NewTenantID, "SYN-TENANT-01"), customerscope.All(), limit)
 	if err != nil {
 		t.Fatalf("列待建清关单：%v", err)
 	}
@@ -263,7 +264,7 @@ func TestPendingCaseParcelsRefuseToAnswerFromAPartialRead(t *testing.T) {
 		"跨境包裹": pendingHandler(t, rules, &crossBorderDouble{err: failure}, &caseDirectionsDouble{}),
 		"案件册":  pendingHandler(t, rules, &crossBorderDouble{parcels: parcels}, &caseDirectionsDouble{err: failure}),
 	} {
-		if _, err := handler.ListPendingCaseParcels(t.Context(), tenant, 50); !errors.Is(err, failure) {
+		if _, err := handler.ListPendingCaseParcels(t.Context(), tenant, customerscope.All(), 50); !errors.Is(err, failure) {
 			t.Fatalf("%s读不动：err = %v", name, err)
 		}
 	}
@@ -317,7 +318,7 @@ func TestPendingCaseCandidatesAreNarrowedByTheJurisdictionCoverageInForce(t *tes
 
 	failure := errors.New("SYN-COVERAGE-DOWN")
 	broken := pendingHandlerWithCoverages(t, rules, parcels, &caseDirectionsDouble{}, &coveragesInForceDouble{err: failure})
-	if _, err := broken.ListPendingCaseParcels(t.Context(), mustValue(t, domain.NewTenantID, "SYN-TENANT-01"), 50); !errors.Is(err, failure) {
+	if _, err := broken.ListPendingCaseParcels(t.Context(), mustValue(t, domain.NewTenantID, "SYN-TENANT-01"), customerscope.All(), 50); !errors.Is(err, failure) {
 		t.Fatalf("覆盖读不动：err = %v", err)
 	}
 }

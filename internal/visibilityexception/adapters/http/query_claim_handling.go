@@ -3,6 +3,7 @@ package visibilityhttp
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/application"
@@ -30,7 +31,7 @@ type ClaimEntryOptionsReader interface {
 
 func NewQueryClaimHandlingEndpoint(intake OperationsTrackingIntake, reader ClaimHandlingReader) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		tenant, ok := operationsReadTenant(response, request, intake)
+		scope, ok := operationsReadScope(response, request, intake)
 		if !ok {
 			return
 		}
@@ -40,22 +41,26 @@ func NewQueryClaimHandlingEndpoint(intake OperationsTrackingIntake, reader Claim
 			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 			return
 		}
-		description, found, err := reader.DescribeClaim(request.Context(), tenant, claim)
+		description, found, err := reader.DescribeClaim(request.Context(), scope.Tenant(), claim)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
 		}
-		if !found {
+		// 别家客户的索赔同没有这一项一样答。
+		if !found || !scope.Customers().Sees(description.Claim.Customer.String()) {
 			writeJSON(response, http.StatusOK, claimHandlingResponse{Outcome: outcomeClaimNotFound})
 			return
 		}
+		description.Related = slices.DeleteFunc(slices.Clone(description.Related), func(related application.RelatedClaim) bool {
+			return !scope.Customers().Sees(related.Claim.Customer.String())
+		})
 		writeJSON(response, http.StatusOK, claimHandlingBodyOf(description))
 	})
 }
 
 func NewQueryClaimEntryOptionsEndpoint(intake OperationsTrackingIntake, reader ClaimEntryOptionsReader) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		tenant, ok := operationsReadTenant(response, request, intake)
+		scope, ok := operationsReadScope(response, request, intake)
 		if !ok {
 			return
 		}
@@ -64,12 +69,12 @@ func NewQueryClaimEntryOptionsEndpoint(intake OperationsTrackingIntake, reader C
 			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 			return
 		}
-		options, attributed, err := reader.Options(request.Context(), tenant, parcel)
+		options, attributed, err := reader.Options(request.Context(), scope.Tenant(), parcel)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
 		}
-		if !attributed {
+		if !attributed || !scope.Customers().Sees(options.Customer.String()) {
 			writeJSON(response, http.StatusOK, claimEntryOptionsResponse{Outcome: outcomeParcelNotAttributed})
 			return
 		}
@@ -89,19 +94,19 @@ func NewQueryClaimEntryOptionsEndpoint(intake OperationsTrackingIntake, reader C
 	})
 }
 
-// operationsReadTenant 是本文件两口共用的前半段：方法门与运营查阅读的准入。第二个返回值为假即答复已经写出。
-func operationsReadTenant(response http.ResponseWriter, request *http.Request, intake OperationsTrackingIntake) (domain.TenantID, bool) {
+// operationsReadScope 是本文件两口共用的前半段：方法门与运营查阅读的准入。第二个返回值为假即答复已经写出。
+func operationsReadScope(response http.ResponseWriter, request *http.Request, intake OperationsTrackingIntake) (domain.OperationsQueryScope, bool) {
 	if request.Method != http.MethodGet {
 		response.Header().Set("Allow", http.MethodGet)
 		writeProblem(response, http.StatusMethodNotAllowed, codeMethodNotAllowed)
-		return domain.TenantID{}, false
+		return domain.OperationsQueryScope{}, false
 	}
 	query, err := intake.IntakeOperationsQuery(request.Context(), request)
 	if err != nil {
 		writeOperationsIntakeProblem(response, err)
-		return domain.TenantID{}, false
+		return domain.OperationsQueryScope{}, false
 	}
-	return query.Scope.Tenant(), true
+	return query.Scope, true
 }
 
 type claimEntryOptionsResponse struct {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 )
 
@@ -73,5 +74,5 @@ type CommissionWorkbench struct {
 // CommissionWorkbenchRead 是管理台运输委托签的读面：段与委托各一批。还没指定委托的段排在前面，其余按记下的时刻倒序；
 // 委托按提交时间倒序。
 type CommissionWorkbenchRead interface {
-	ReadCommissionWorkbench(ctx context.Context, tenant domain.TenantID) (CommissionWorkbench, error)
+	ReadCommissionWorkbench(ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility) (CommissionWorkbench, error)
 }

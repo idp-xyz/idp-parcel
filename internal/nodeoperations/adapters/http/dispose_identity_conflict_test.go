@@ -16,6 +16,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本文件证身份冲突处置命令口（UC-NO-004；ADR-0210 决定六）：按 ADR-0022 把处置结果映射成响应——首次形成答 201，其余业务结果
@@ -474,7 +475,7 @@ type reviewUnitsCatalogue struct {
 }
 
 func (catalogue reviewUnitsCatalogue) ListIdentityReviewUnits(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.IdentityReviewUnitRow], error) {
 	catalogue.gotTenant, catalogue.gotLimit, catalogue.gotUnitsQuery = tenant.String(), limit, query
 	return cataloguepage.Result[ports.IdentityReviewUnitRow]{Rows: catalogue.reviewUnits, Next: catalogue.next, Total: catalogue.total}, nil
@@ -482,14 +483,14 @@ func (catalogue reviewUnitsCatalogue) ListIdentityReviewUnits(
 
 // ListIdentityReviewUnits 让既有的查阅目录替身也满足读口：它们只测别的册子，这一问交回空。
 func (stub *stubReviewCatalogue) ListIdentityReviewUnits(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.IdentityReviewUnitRow], error) {
 	stub.gotTenant, stub.gotLimit, stub.gotUnitsQuery = tenant.String(), limit, query
 	return cataloguepage.Result[ports.IdentityReviewUnitRow]{Next: stub.next, Total: stub.total}, stub.err
 }
 
 func (stub unreachableReviewCatalogue) ListIdentityReviewUnits(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.IdentityReviewUnitRow], error) {
 	stub.refuse("identity review unit")
 	return cataloguepage.Result[ports.IdentityReviewUnitRow]{}, nil

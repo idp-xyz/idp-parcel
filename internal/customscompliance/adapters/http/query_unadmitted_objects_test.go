@@ -12,6 +12,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 type stubUnadmittedObjects struct {
@@ -22,7 +23,7 @@ type stubUnadmittedObjects struct {
 }
 
 func (stub *stubUnadmittedObjects) ListUnadmittedObjects(
-	_ context.Context, tenant domain.TenantID, limit int, _ cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, _ cataloguepage.Query,
 ) (ports.UnadmittedObjects, error) {
 	stub.gotTenant, stub.gotLimit = tenant.String(), limit
 	return stub.listed, stub.err

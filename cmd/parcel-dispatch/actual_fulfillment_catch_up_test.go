@@ -15,6 +15,7 @@ import (
 	pcapplication "go.idp.xyz/idp-parcel/internal/partycommercial/application"
 	pcdomain "go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	pcports "go.idp.xyz/idp-parcel/internal/partycommercial/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	tfinbox "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/inbox"
 	tfpartycommercial "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/partycommercial"
@@ -248,7 +249,7 @@ func listedUnformed(t *testing.T, db *bentopg.DB, tenant string) []tfports.Actua
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed, err := catalogue.ListActualFulfillmentUnformed(t.Context(), mustTF(t, tfdomain.NewTenantID, tenant), 50, query)
+	listed, err := catalogue.ListActualFulfillmentUnformed(t.Context(), mustTF(t, tfdomain.NewTenantID, tenant), customerscope.All(), 50, query)
 	if err != nil {
 		t.Fatalf("查阅未形成：%v", err)
 	}

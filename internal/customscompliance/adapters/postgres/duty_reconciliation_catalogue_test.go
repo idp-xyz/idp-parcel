@@ -7,6 +7,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 func newDutyReconciliationCatalogue(t *testing.T) (*adapter.DutyReconciliationCatalogue, *viewFixture) {
@@ -27,7 +28,7 @@ func listCollaborations(
 ) []domain.DutyPaymentCollaboration {
 	t.Helper()
 	entries, err := rowsOf(catalogue.ListDutyCollaborations(t.Context(),
-		viewValue(t, domain.NewTenantID, tenant), limit, firstPage(t, ports.DutyCollaborationPages)))
+		viewValue(t, domain.NewTenantID, tenant), customerscope.All(), limit, firstPage(t, ports.DutyCollaborationPages)))
 	if err != nil {
 		t.Fatalf("上列协作事项册：%v", err)
 	}
@@ -42,7 +43,7 @@ func listVerifications(
 ) []ports.DutyVerificationRecord {
 	t.Helper()
 	records, err := rowsOf(catalogue.ListDutyVerifications(t.Context(),
-		viewValue(t, domain.NewTenantID, tenant), limit, firstPage(t, ports.DutyVerificationPages)))
+		viewValue(t, domain.NewTenantID, tenant), customerscope.All(), limit, firstPage(t, ports.DutyVerificationPages)))
 	if err != nil {
 		t.Fatalf("上列付款核对册：%v", err)
 	}
@@ -175,10 +176,10 @@ func TestDutyRegisterCataloguesGuardTheirLimits(t *testing.T) {
 	catalogue, fixture := newDutyReconciliationCatalogue(t)
 	tenant := viewValue(t, domain.NewTenantID, "tenant-a")
 	for _, limit := range []int{0, -1} {
-		if _, err := rowsOf(catalogue.ListDutyCollaborations(t.Context(), tenant, limit, firstPage(t, ports.DutyCollaborationPages))); err == nil {
+		if _, err := rowsOf(catalogue.ListDutyCollaborations(t.Context(), tenant, customerscope.All(), limit, firstPage(t, ports.DutyCollaborationPages))); err == nil {
 			t.Fatalf("limit=%d 的协作事项上列被接受了", limit)
 		}
-		if _, err := rowsOf(catalogue.ListDutyVerifications(t.Context(), tenant, limit, firstPage(t, ports.DutyVerificationPages))); err == nil {
+		if _, err := rowsOf(catalogue.ListDutyVerifications(t.Context(), tenant, customerscope.All(), limit, firstPage(t, ports.DutyVerificationPages))); err == nil {
 			t.Fatalf("limit=%d 的付款核对上列被接受了", limit)
 		}
 	}

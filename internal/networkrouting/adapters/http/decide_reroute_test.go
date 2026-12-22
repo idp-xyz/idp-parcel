@@ -15,6 +15,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本文件钉授权改路决定口与改路建议读面的传输形状（ADR-0284 决定一、六；ADR-0022）：租户与决定方取认证结果，载荷封闭；接入各格
@@ -190,7 +191,7 @@ type suggestionReader struct {
 }
 
 func (reader *suggestionReader) ListRerouteSuggestions(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.RerouteSuggestionCatalogueRow], error) {
 	reader.called, reader.tenant, reader.limit, reader.query = true, tenant, limit, query
 	return cataloguepage.Result[ports.RerouteSuggestionCatalogueRow]{Rows: reader.rows, Next: reader.next, Total: reader.total}, reader.err
@@ -207,7 +208,7 @@ func (readIntake) IntakeCatalogueQuery(context.Context, *http.Request) (networkh
 	if err != nil {
 		return networkhttp.NetworkCatalogQuery{}, err
 	}
-	scope, err := domain.NewOperationsQueryScope(reference, tenant)
+	scope, err := domain.NewOperationsQueryScope(reference, tenant, customerscope.All())
 	return networkhttp.NetworkCatalogQuery{Scope: scope, Limit: 200}, err
 }
 

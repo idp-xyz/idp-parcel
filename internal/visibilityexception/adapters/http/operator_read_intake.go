@@ -5,14 +5,15 @@ import (
 	"errors"
 	"net/http"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 )
 
-// OperatorOperationsReadAuthenticator 认证一次主数据与运营查阅读出示，交回操作者绑定的租户。失败只交回本包的格；
+// OperatorOperationsReadAuthenticator 认证一次主数据与运营查阅读出示，交回操作者绑定的租户与看得见的客户。失败只交回本包的格；
 // 从共享接入身份能力译过来的那一层在 adapters/accessidentity。
 type OperatorOperationsReadAuthenticator interface {
-	AuthenticateOperationsRead(ctx context.Context, bearerToken string) (domain.TenantID, error)
+	AuthenticateOperationsRead(ctx context.Context, bearerToken string) (domain.TenantID, customerscope.Visibility, error)
 }
 
 // OperatorOperationsReadIntake 是操作者渠道在运营查阅面的 Intake（ADR-0100 决定四），收 OperationsTrackingIntake 的各口
@@ -39,7 +40,7 @@ const (
 
 // IntakeOperationsQuery 不读请求体。租户只取自信封；定位与分派参数由各端点自己读。
 func (intake *OperatorOperationsReadIntake) IntakeOperationsQuery(ctx context.Context, request *http.Request) (OperationsTrackingQuery, error) {
-	tenant, err := intake.authenticator.AuthenticateOperationsRead(ctx, httpapi.BearerToken(request))
+	tenant, customers, err := intake.authenticator.AuthenticateOperationsRead(ctx, httpapi.BearerToken(request))
 	if err != nil {
 		return OperationsTrackingQuery{}, err
 	}
@@ -47,7 +48,7 @@ func (intake *OperatorOperationsReadIntake) IntakeOperationsQuery(ctx context.Co
 	if err != nil {
 		return OperationsTrackingQuery{}, err
 	}
-	scope, err := domain.NewOperationsQueryScope(reference, tenant)
+	scope, err := domain.NewOperationsQueryScope(reference, tenant, customers)
 	if err != nil {
 		return OperationsTrackingQuery{}, err
 	}

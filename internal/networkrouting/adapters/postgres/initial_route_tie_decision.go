@@ -12,6 +12,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // InitialRouteTieDecisions 实现 ports.InitialRouteTieDecisions 与并列读面（ADR-0309 决定四、六；迁移 0030）。
@@ -105,7 +106,7 @@ type scannedInitialRouteTie struct {
 // 按查询的筛选、q 与排序取游标之后的一页；缺省是最近停住的时刻倒序、同刻按包裹打头的判断键各段倒序。
 func (repository *InitialRouteTieDecisions) ListInitialRouteTies(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.InitialRouteTieCatalogueRow], error) {
@@ -115,7 +116,9 @@ func (repository *InitialRouteTieDecisions) ListInitialRouteTies(
 	if err := routePlanListLimit("list initial route ties", limit); err != nil {
 		return cataloguepage.Result[ports.InitialRouteTieCatalogueRow]{}, err
 	}
-	plan, err := initialRouteTiePages.Plan(query, "", []any{tenant.String()}, limit)
+	base, args := customers.Cut("", []any{tenant.String()},
+		customerscope.Account("customer_account_id"))
+	plan, err := initialRouteTiePages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}

@@ -8,6 +8,7 @@ import (
 	identity "go.idp.xyz/idp-parcel/internal/accessidentity"
 	nodeopshttp "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // Minter 是查阅读认证方对铸造操作者信封的最小依赖，identity.OperatorMinter 满足它。
@@ -30,17 +31,17 @@ func NewOperatorOperationsReadAuthenticator(minter Minter) (*OperatorOperationsR
 	return &OperatorOperationsReadAuthenticator{minter: minter}, nil
 }
 
-func (authenticator *OperatorOperationsReadAuthenticator) AuthenticateOperationsRead(ctx context.Context, bearerToken string) (domain.TenantID, error) {
+func (authenticator *OperatorOperationsReadAuthenticator) AuthenticateOperationsRead(ctx context.Context, bearerToken string) (domain.TenantID, customerscope.Visibility, error) {
 	envelope, err := authenticator.minter.MintOperator(ctx, identity.NewOperatorCredential(bearerToken),
 		identity.OperatorRequest{Face: identity.CapabilityMasterDataAndOperationsRead})
 	if err != nil {
-		return domain.TenantID{}, answerOperationsRead(err)
+		return domain.TenantID{}, customerscope.Visibility{}, answerOperationsRead(err)
 	}
 	tenant, err := domain.NewTenantID(envelope.TenantID())
 	if err != nil {
-		return domain.TenantID{}, fmt.Errorf("node operations accessidentity: tenant: %w", err)
+		return domain.TenantID{}, customerscope.Visibility{}, fmt.Errorf("node operations accessidentity: tenant: %w", err)
 	}
-	return tenant, nil
+	return tenant, customerscope.New(envelope.CustomerVisibility()), nil
 }
 
 // answerOperationsRead 把操作者铸造的格译成 nodeopshttp 的格。不与 answerWorkFact 合一：查阅读既不核设备，也不判准入范围，

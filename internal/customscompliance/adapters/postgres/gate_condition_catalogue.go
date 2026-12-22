@@ -11,6 +11,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // GateConditionCatalogue 实现 ports.GateConditionCatalogueRead：门禁条件目录与认定
@@ -78,7 +79,7 @@ type scannedGateCondition struct {
 
 func (catalogue *GateConditionCatalogue) ListGateConditions(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.GateConditionCatalogueEntry], error) {
@@ -86,8 +87,9 @@ func (catalogue *GateConditionCatalogue) ListGateConditions(
 		return cataloguepage.Result[ports.GateConditionCatalogueEntry]{}, fmt.Errorf("list gate conditions: %w", err)
 	}
 	// 规则表只为补列 LEFT JOIN 进来，每行至多一条，不改变行数：总数只数目录表。
-	page, err := openPage(ctx, catalogue.db, gateConditionPages, query, limit,
-		"customs_compliance.gate_condition_catalog AS catalog", "catalog.tenant_id = $1", tenant.String())
+	base, args := customers.Cut("catalog.tenant_id = $1", []any{tenant.String()},
+		visibleGateScope("catalog.scope_ref"))
+	page, err := openPage(ctx, catalogue.db, gateConditionPages, query, limit, "customs_compliance.gate_condition_catalog AS catalog", base, args...)
 	if err != nil {
 		return fail(err)
 	}

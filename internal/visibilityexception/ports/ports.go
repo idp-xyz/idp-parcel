@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 )
 
@@ -102,21 +103,23 @@ type ProjectionStore interface {
 //
 // ListCurrent 的翻页、排序与筛选照 ADR-0144（票 catalogue-read-pagination-rollout/03）：查询对象由端点按
 // TrackingProjectionPages 解出，读口答「本页投影 + 下一游标 + 总数」。
+//
+// ReadCurrent 与 ReadByVersion 按看得见的客户账户收：包裹是别家的，同没形成过投影一样答。投影自己的读写走 ProjectionStore，不收。
 type OperationsProjectionRead interface {
 	ListCurrent(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[domain.TrackingProjection], error)
-	FindCurrent(
+	ReadCurrent(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		parcel domain.TrackedParcelReference,
 	) (domain.TrackingProjection, bool, error)
-	FindByVersion(
+	ReadByVersion(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		version domain.ProjectionVersionID,
 	) (domain.TrackingProjection, bool, error)
 }

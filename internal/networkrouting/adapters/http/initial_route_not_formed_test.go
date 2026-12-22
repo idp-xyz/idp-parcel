@@ -13,6 +13,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 type notFormedReader struct {
@@ -27,7 +28,7 @@ type notFormedReader struct {
 }
 
 func (reader *notFormedReader) ListInitialRoutesNotFormed(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.InitialRouteNotFormedCatalogueRow], error) {
 	reader.called, reader.tenant, reader.limit, reader.query = true, tenant, limit, query
 	return cataloguepage.Result[ports.InitialRouteNotFormedCatalogueRow]{Rows: reader.rows, Next: reader.next, Total: reader.total}, reader.err

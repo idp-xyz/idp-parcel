@@ -12,6 +12,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本文件证节点作业查阅页的节点控制转移册（registry=physical-control，ADR-0214 决定三）的传输面，并给既有的几只查阅目录替身补上
@@ -24,7 +25,7 @@ type controlTransitionsCatalogue struct {
 }
 
 func (catalogue controlTransitionsCatalogue) ListPhysicalControlTransitions(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.PhysicalControlTransitionCatalogueRow], error) {
 	catalogue.gotTenant, catalogue.gotLimit, catalogue.gotQuery = tenant.String(), limit, query
 	return cataloguepage.Result[ports.PhysicalControlTransitionCatalogueRow]{
@@ -34,23 +35,23 @@ func (catalogue controlTransitionsCatalogue) ListPhysicalControlTransitions(
 
 // ListPhysicalControlTransitions 让既有的查阅目录替身也满足读口：它们只测别的册子，这一问交回空。
 func (stub *stubReviewCatalogue) ListPhysicalControlTransitions(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.PhysicalControlTransitionCatalogueRow], error) {
 	stub.gotTenant, stub.gotLimit, stub.gotQuery = tenant.String(), limit, query
 	return cataloguepage.Result[ports.PhysicalControlTransitionCatalogueRow]{Next: stub.next, Total: stub.total}, stub.err
 }
 
 func (stub unreachableReviewCatalogue) ListPhysicalControlTransitions(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.PhysicalControlTransitionCatalogueRow], error) {
 	stub.refuse("physical control transition")
 	return cataloguepage.Result[ports.PhysicalControlTransitionCatalogueRow]{}, nil
 }
 
 func (catalogue reviewUnitsCatalogue) ListPhysicalControlTransitions(
-	ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	ctx context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.PhysicalControlTransitionCatalogueRow], error) {
-	return catalogue.stubReviewCatalogue.ListPhysicalControlTransitions(ctx, tenant, limit, query)
+	return catalogue.stubReviewCatalogue.ListPhysicalControlTransitions(ctx, tenant, customerscope.All(), limit, query)
 }
 
 // Covers: `AT-NO-112` 的传输面（ADR-0214 决定三、五）——registry=physical-control 照行转写：转出那一行带控制四件与转出两件，没推进

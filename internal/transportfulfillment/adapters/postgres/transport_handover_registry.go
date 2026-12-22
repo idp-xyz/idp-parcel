@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
@@ -198,7 +199,7 @@ func (repository *TransportHandovers) FindSuccessor(
 // 空范围答空切片且不报错：「这个范围还没有交接」与「读不回来」的恢复动作不同。
 func (repository *TransportHandovers) ListByScope(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	scope domain.HandoverScopeReference,
 ) ([]ports.TransportHandoverRecord, error) {
 	querier, err := repository.db.ReadExecutor(ctx)
@@ -206,6 +207,10 @@ func (repository *TransportHandovers) ListByScope(
 		return nil, fmt.Errorf("list transport handovers by scope: %w", err)
 	}
 
+	visible, args := customers.Condition([]any{tenant.String(), scope.String()}, `(SELECT bool_and(COALESCE(`+
+		customerscope.Object("inside.object_ref")+`, false))
+		   FROM transport_fulfillment.transport_handover AS inside
+		  WHERE inside.tenant_id = $1 AND inside.scope_ref = $2)`)
 	rows, err := querier.Query(ctx,
 		`SELECT object_ref, handover_version,
 		        released_by, received_by, verdict,
@@ -216,9 +221,9 @@ func (repository *TransportHandovers) ListByScope(
 		   FROM transport_fulfillment.transport_handover
 		  WHERE tenant_id = $1
 		    AND scope_ref = $2
+		    AND `+visible+`
 		  ORDER BY object_ref, judged_at, handover_version`,
-		tenant.String(),
-		scope.String(),
+		args...,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list transport handovers by scope: %w", err)

@@ -5,6 +5,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本文件是节点作业查阅页的实际测量册（registry=measurement）。册上是全部测量，含已作废的：
@@ -16,11 +17,11 @@ func serveActualMeasurements(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ReviewCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) {
-	page, err := reader.ListActualMeasurements(request.Context(), tenant, limit, query)
+	page, err := reader.ListActualMeasurements(request.Context(), tenant, customers, limit, query)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return

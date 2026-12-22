@@ -51,8 +51,9 @@ func NewQueryHandoverScopeSummaryEndpoint(
 		}
 
 		result, err := summarizer.Summarize(request.Context(), application.SummarizeHandoverScopeQuery{
-			TenantID: query.Scope.Tenant(),
-			Scope:    scope,
+			TenantID:  query.Scope.Tenant(),
+			Customers: query.Scope.Customers(),
+			Scope:     scope,
 		})
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)

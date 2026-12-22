@@ -18,6 +18,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 var endpointBaseAt = time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
@@ -41,7 +42,7 @@ func (intake grantedCatalogueIntake) IntakeCatalogueQuery(
 	if err != nil {
 		return networkhttp.NetworkCatalogQuery{}, err
 	}
-	scope, err := domain.NewOperationsQueryScope(reference, tenant)
+	scope, err := domain.NewOperationsQueryScope(reference, tenant, customerscope.All())
 	if err != nil {
 		return networkhttp.NetworkCatalogQuery{}, err
 	}

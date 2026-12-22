@@ -8,6 +8,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // GateConditionCatalogueReader 是本端点消费的读口：门禁条件目录与认定两表的列表读面。
@@ -15,7 +16,7 @@ import (
 type GateConditionCatalogueReader interface {
 	ListGateConditions(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.GateConditionCatalogueEntry], error)
@@ -68,7 +69,7 @@ func NewQueryGateConditionsEndpoint(
 		}
 
 		page, err := reader.ListGateConditions(
-			request.Context(), query.Scope.Tenant(), query.Limit, pageQuery)
+			request.Context(), query.Scope.Tenant(), query.Scope.Customers(), query.Limit, pageQuery)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

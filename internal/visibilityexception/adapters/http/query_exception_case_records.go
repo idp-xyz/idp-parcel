@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
 )
@@ -14,7 +15,7 @@ import (
 type CaseReviewReader interface {
 	ListExceptionCases(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ExceptionCaseCatalogueRow], error)
@@ -57,7 +58,7 @@ func NewQueryExceptionCaseRecordsEndpoint(
 		if pageQuery.PageSize > 0 {
 			query.Limit = pageQuery.PageSize
 		}
-		page, err := reader.ListExceptionCases(request.Context(), query.Scope.Tenant(), query.Limit, pageQuery)
+		page, err := reader.ListExceptionCases(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), query.Limit, pageQuery)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

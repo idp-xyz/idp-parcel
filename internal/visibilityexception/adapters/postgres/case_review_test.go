@@ -9,6 +9,7 @@ import (
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	adapter "go.idp.xyz/idp-parcel/internal/visibilityexception/adapters/postgres"
@@ -130,7 +131,7 @@ func TestCaseReviewListsSignalEpisodesWithConclusions(t *testing.T) {
 			raisedRecord(t, foreign, "tenant-b", "parcel-9", "STALLED", domain.NoCaseNeeded))
 	})
 
-	rows, err := rowsOf(fixture.review.ListSignalEpisodes(ctx, tenant, 10, firstPage(t, ports.SignalEpisodePages)))
+	rows, err := rowsOf(fixture.review.ListSignalEpisodes(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.SignalEpisodePages)))
 	if err != nil {
 		t.Fatalf("上列发作期册：%v", err)
 	}
@@ -169,7 +170,7 @@ func TestCaseReviewListsSignalEpisodesWithConclusions(t *testing.T) {
 		t.Errorf("首启行结论变形：%+v", rows[1])
 	}
 
-	limited, err := rowsOf(fixture.review.ListSignalEpisodes(ctx, tenant, 1, firstPage(t, ports.SignalEpisodePages)))
+	limited, err := rowsOf(fixture.review.ListSignalEpisodes(ctx, tenant, customerscope.All(), 1, firstPage(t, ports.SignalEpisodePages)))
 	if err != nil || len(limited) != 1 || limited[0].EpisodeID != "ep-2" {
 		t.Errorf("页大小未生效：rows=%+v err=%v", limited, err)
 	}
@@ -191,7 +192,7 @@ func TestCaseReviewListsDispositionRequests(t *testing.T) {
 		return err
 	})
 
-	rows, err := rowsOf(fixture.review.ListDispositionRequests(ctx, tenant, 10, firstPage(t, ports.DispositionRequestPages)))
+	rows, err := rowsOf(fixture.review.ListDispositionRequests(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.DispositionRequestPages)))
 	if err != nil {
 		t.Fatalf("上列处置请求册：%v", err)
 	}
@@ -262,7 +263,7 @@ func TestCaseReviewListsExceptionCases(t *testing.T) {
 	fixture.insertReviewCase(t, "tenant-b", "case-9", "AWAITING_RESPONSE",
 		caseBaseAt, nil, nil, nil, nil)
 
-	rows, err := rowsOf(fixture.review.ListExceptionCases(ctx, tenant, 10, firstPage(t, ports.ExceptionCasePages)))
+	rows, err := rowsOf(fixture.review.ListExceptionCases(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.ExceptionCasePages)))
 	if err != nil {
 		t.Fatalf("上列案件册：%v", err)
 	}
@@ -357,7 +358,7 @@ func TestCaseReviewListsCustomerNotifications(t *testing.T) {
 		return err
 	})
 
-	rows, err := rowsOf(fixture.review.ListCustomerNotifications(ctx, tenant, 10, firstPage(t, ports.CustomerNotificationPages)))
+	rows, err := rowsOf(fixture.review.ListCustomerNotifications(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.CustomerNotificationPages)))
 	if err != nil {
 		t.Fatalf("上列通知册：%v", err)
 	}
@@ -440,7 +441,7 @@ func TestCaseReviewListsClaimItems(t *testing.T) {
 
 	saveClaim(receivedClaim(t, "batch-1", "item-9"), "tenant-b")
 
-	rows, err := rowsOf(fixture.review.ListClaimItems(ctx, tenant, 10, firstPage(t, ports.ClaimItemPages)))
+	rows, err := rowsOf(fixture.review.ListClaimItems(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.ClaimItemPages)))
 	if err != nil {
 		t.Fatalf("上列索赔项册：%v", err)
 	}
@@ -514,7 +515,7 @@ func TestCaseReviewListsRecoveryMatters(t *testing.T) {
 		return err
 	})
 
-	rows, err := rowsOf(fixture.review.ListRecoveryMatters(ctx, tenant, 10, firstPage(t, ports.RecoveryMatterPages)))
+	rows, err := rowsOf(fixture.review.ListRecoveryMatters(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.RecoveryMatterPages)))
 	if err != nil {
 		t.Fatalf("上列追偿事项册：%v", err)
 	}
@@ -533,7 +534,7 @@ func TestCaseReviewListsRecoveryMatters(t *testing.T) {
 		t.Errorf("刚立的一行变形：%+v", fresh)
 	}
 
-	page, err := fixture.review.ListRecoveryMatters(ctx, tenant, 10, pageQuery(t, ports.RecoveryMatterPages, params("stage", "AWAITING_PAYMENT")))
+	page, err := fixture.review.ListRecoveryMatters(ctx, tenant, customerscope.All(), 10, pageQuery(t, ports.RecoveryMatterPages, params("stage", "AWAITING_PAYMENT")))
 	if err != nil || len(page.Rows) != 1 || page.Rows[0].MatterID != "recovery-1" {
 		t.Fatalf("只看待收款 = %+v %v", page.Rows, err)
 	}
@@ -547,46 +548,46 @@ func TestCaseReviewRejectsNonPositiveLimitAndAnswersEmptyHonestly(t *testing.T) 
 	ctx := t.Context()
 	tenant := reviewValue(t, domain.NewTenantID, "tenant-a")
 
-	if _, err := rowsOf(fixture.review.ListSignalEpisodes(ctx, tenant, 0, firstPage(t, ports.SignalEpisodePages))); err == nil {
+	if _, err := rowsOf(fixture.review.ListSignalEpisodes(ctx, tenant, customerscope.All(), 0, firstPage(t, ports.SignalEpisodePages))); err == nil {
 		t.Error("零页大小的发作期上列没有被拒")
 	}
-	if _, err := rowsOf(fixture.review.ListDispositionRequests(ctx, tenant, -1, firstPage(t, ports.DispositionRequestPages))); err == nil {
+	if _, err := rowsOf(fixture.review.ListDispositionRequests(ctx, tenant, customerscope.All(), -1, firstPage(t, ports.DispositionRequestPages))); err == nil {
 		t.Error("负页大小的处置请求上列没有被拒")
 	}
-	if _, err := rowsOf(fixture.review.ListExceptionCases(ctx, tenant, 0, firstPage(t, ports.ExceptionCasePages))); err == nil {
+	if _, err := rowsOf(fixture.review.ListExceptionCases(ctx, tenant, customerscope.All(), 0, firstPage(t, ports.ExceptionCasePages))); err == nil {
 		t.Error("零页大小的案件上列没有被拒")
 	}
-	if _, err := rowsOf(fixture.review.ListCustomerNotifications(ctx, tenant, -1, firstPage(t, ports.CustomerNotificationPages))); err == nil {
+	if _, err := rowsOf(fixture.review.ListCustomerNotifications(ctx, tenant, customerscope.All(), -1, firstPage(t, ports.CustomerNotificationPages))); err == nil {
 		t.Error("负页大小的通知上列没有被拒")
 	}
-	if _, err := rowsOf(fixture.review.ListClaimItems(ctx, tenant, 0, firstPage(t, ports.ClaimItemPages))); err == nil {
+	if _, err := rowsOf(fixture.review.ListClaimItems(ctx, tenant, customerscope.All(), 0, firstPage(t, ports.ClaimItemPages))); err == nil {
 		t.Error("零页大小的索赔上列没有被拒")
 	}
-	if _, err := rowsOf(fixture.review.ListRecoveryMatters(ctx, tenant, -1, firstPage(t, ports.RecoveryMatterPages))); err == nil {
+	if _, err := rowsOf(fixture.review.ListRecoveryMatters(ctx, tenant, customerscope.All(), -1, firstPage(t, ports.RecoveryMatterPages))); err == nil {
 		t.Error("负页大小的追偿上列没有被拒")
 	}
 
-	episodes, err := rowsOf(fixture.review.ListSignalEpisodes(ctx, tenant, 5, firstPage(t, ports.SignalEpisodePages)))
+	episodes, err := rowsOf(fixture.review.ListSignalEpisodes(ctx, tenant, customerscope.All(), 5, firstPage(t, ports.SignalEpisodePages)))
 	if err != nil || len(episodes) != 0 {
 		t.Errorf("空发作期册：rows=%+v err=%v", episodes, err)
 	}
-	requests, err := rowsOf(fixture.review.ListDispositionRequests(ctx, tenant, 5, firstPage(t, ports.DispositionRequestPages)))
+	requests, err := rowsOf(fixture.review.ListDispositionRequests(ctx, tenant, customerscope.All(), 5, firstPage(t, ports.DispositionRequestPages)))
 	if err != nil || len(requests) != 0 {
 		t.Errorf("空处置请求册：rows=%+v err=%v", requests, err)
 	}
-	cases, err := rowsOf(fixture.review.ListExceptionCases(ctx, tenant, 5, firstPage(t, ports.ExceptionCasePages)))
+	cases, err := rowsOf(fixture.review.ListExceptionCases(ctx, tenant, customerscope.All(), 5, firstPage(t, ports.ExceptionCasePages)))
 	if err != nil || len(cases) != 0 {
 		t.Errorf("空案件册：rows=%+v err=%v", cases, err)
 	}
-	notifications, err := rowsOf(fixture.review.ListCustomerNotifications(ctx, tenant, 5, firstPage(t, ports.CustomerNotificationPages)))
+	notifications, err := rowsOf(fixture.review.ListCustomerNotifications(ctx, tenant, customerscope.All(), 5, firstPage(t, ports.CustomerNotificationPages)))
 	if err != nil || len(notifications) != 0 {
 		t.Errorf("空通知册：rows=%+v err=%v", notifications, err)
 	}
-	claims, err := rowsOf(fixture.review.ListClaimItems(ctx, tenant, 5, firstPage(t, ports.ClaimItemPages)))
+	claims, err := rowsOf(fixture.review.ListClaimItems(ctx, tenant, customerscope.All(), 5, firstPage(t, ports.ClaimItemPages)))
 	if err != nil || len(claims) != 0 {
 		t.Errorf("空索赔册：rows=%+v err=%v", claims, err)
 	}
-	recoveries, err := rowsOf(fixture.review.ListRecoveryMatters(ctx, tenant, 5, firstPage(t, ports.RecoveryMatterPages)))
+	recoveries, err := rowsOf(fixture.review.ListRecoveryMatters(ctx, tenant, customerscope.All(), 5, firstPage(t, ports.RecoveryMatterPages)))
 	if err != nil || len(recoveries) != 0 {
 		t.Errorf("空追偿册：rows=%+v err=%v", recoveries, err)
 	}
@@ -614,7 +615,7 @@ func TestCaseReviewTellsManuallyNotifiedFromPushedNotifications(t *testing.T) {
 		t.Fatalf("落人工告知留痕：%v", err)
 	}
 
-	rows, err := rowsOf(fixture.review.ListCustomerNotifications(ctx, tenant, 10, firstPage(t, ports.CustomerNotificationPages)))
+	rows, err := rowsOf(fixture.review.ListCustomerNotifications(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.CustomerNotificationPages)))
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("上列通知册：%v %+v", err, rows)
 	}

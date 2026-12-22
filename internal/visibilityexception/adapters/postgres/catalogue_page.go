@@ -8,6 +8,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 )
 
@@ -35,10 +36,29 @@ func readPage[Row any](
 	scan func(pgx.Rows) (Row, error),
 	position func(row Row, sortField string) cataloguepage.Position,
 ) (cataloguepage.Result[Row], error) {
+	return readVisiblePage(ctx, db, binding, query, tenant, tenantCondition, customerscope.All(), "", limit, sources, scan, position)
+}
+
+// readVisiblePage 同 readPage，另按 visible 把这一册收到 customers 看得见的那些行：本页、总数与分面同收。
+func readVisiblePage[Row any](
+	ctx context.Context,
+	db *bentopg.DB,
+	binding *cataloguepage.Binding,
+	query cataloguepage.Query,
+	tenant domain.TenantID,
+	tenantCondition string,
+	customers customerscope.Visibility,
+	visible string,
+	limit int,
+	sources pageSources,
+	scan func(pgx.Rows) (Row, error),
+	position func(row Row, sortField string) cataloguepage.Position,
+) (cataloguepage.Result[Row], error) {
 	if limit < 1 {
 		return cataloguepage.Result[Row]{}, fmt.Errorf("limit must be positive, got %d", limit)
 	}
-	plan, err := binding.Plan(query, tenantCondition, []any{tenant.String()}, limit)
+	base, args := customers.Cut(tenantCondition, []any{tenant.String()}, visible)
+	plan, err := binding.Plan(query, base, args, limit)
 	if err != nil {
 		return cataloguepage.Result[Row]{}, err
 	}
@@ -73,7 +93,7 @@ func readPage[Row any](
 	if err != nil {
 		return cataloguepage.Result[Row]{}, err
 	}
-	finished.Facets, err = countFacets(ctx, querier, binding, query, tenantCondition, tenant, sources.count)
+	finished.Facets, err = countFacets(ctx, querier, binding, query, base, args, sources.count)
 	if err != nil {
 		return cataloguepage.Result[Row]{}, err
 	}
@@ -86,11 +106,11 @@ func countFacets(
 	querier bentopg.Querier,
 	binding *cataloguepage.Binding,
 	query cataloguepage.Query,
-	tenantCondition string,
-	tenant domain.TenantID,
+	base string,
+	args []any,
 	source string,
 ) (cataloguepage.Facets, error) {
-	plans, err := binding.FacetPlans(query, tenantCondition, []any{tenant.String()})
+	plans, err := binding.FacetPlans(query, base, args)
 	if err != nil || len(plans) == 0 {
 		return nil, err
 	}

@@ -7,6 +7,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 const actualMeasurementRegister = "node_operations.actual_measurement"
@@ -24,7 +25,7 @@ var actualMeasurementPages = ports.ActualMeasurementPages.MustBind(cataloguepage
 // ListActualMeasurements 上列实际测量册的一页。作废不改测量行，voided 另看有没有作废指过来。
 func (catalogue *ReviewCatalogue) ListActualMeasurements(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ActualMeasurementCatalogueRow], error) {
@@ -34,7 +35,9 @@ func (catalogue *ReviewCatalogue) ListActualMeasurements(
 	if limit <= 0 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := actualMeasurementPages.Plan(query, "tenant_id = $1", []any{tenant.String()}, limit)
+	base, args := customers.Cut("tenant_id = $1", []any{tenant.String()},
+		customerscope.Object("object_id"))
+	plan, err := actualMeasurementPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}

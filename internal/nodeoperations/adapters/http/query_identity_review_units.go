@@ -5,6 +5,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本文件是节点作业查阅页按实物列的待识别实物册（registry=identity-review-unit）：一件有过待识别那一格的作业实物一行，带它各条判断链
@@ -20,11 +21,11 @@ func serveIdentityReviewUnits(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ReviewCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) {
-	page, err := reader.ListIdentityReviewUnits(request.Context(), tenant, limit, query)
+	page, err := reader.ListIdentityReviewUnits(request.Context(), tenant, customers, limit, query)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return

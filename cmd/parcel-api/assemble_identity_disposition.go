@@ -15,6 +15,7 @@ import (
 	nodeopsdomain "go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	nodeopsports "go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // transactionalIdentityDisposition 把身份冲突处置包进一笔事务，事务边界归装配点，理由同 transactionalIdentityRecheck：包裹锁、追加的
@@ -102,7 +103,7 @@ func identityDispositionWithin(db *bentopg.DB, deps nodeopsapp.DisposeIdentityCo
 // ListIdentityReviewUnits 让未接线的节点作业查阅读口也答按实物上列那一问，与它别的几问同一个答法。
 func (unwiredNodeOperationsRecords) ListIdentityReviewUnits(
 	context.Context,
-	nodeopsdomain.TenantID,
+	nodeopsdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[nodeopsports.IdentityReviewUnitRow], error) {

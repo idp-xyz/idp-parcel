@@ -16,6 +16,7 @@ import (
 	nodeopsapp "go.idp.xyz/idp-parcel/internal/nodeoperations/application"
 	nodomain "go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	noports "go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本文件对真实 PostgreSQL 16 证补录货物上的号码经生产装配（node-operations「补录货物上的号码」）：录错的号认不出，补录货上的号之后
@@ -183,7 +184,7 @@ func TestASupplementedMarkStaysOnTheRegisterForTheDoorbell(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed, err := catalogue.ListUnidentifiedItems(t.Context(), pending.Key.TenantID, 10, query)
+	listed, err := catalogue.ListUnidentifiedItems(t.Context(), pending.Key.TenantID, customerscope.All(), 10, query)
 	if err != nil {
 		t.Fatalf("按补录的号检索待识别册：%v", err)
 	}

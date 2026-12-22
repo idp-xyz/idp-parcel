@@ -8,6 +8,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // DutyCollaborationCatalogueReader 是本端点消费的读口：税费付款协作事项登记册的列表
@@ -15,7 +16,7 @@ import (
 type DutyCollaborationCatalogueReader interface {
 	ListDutyCollaborations(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[domain.DutyPaymentCollaboration], error)
@@ -66,7 +67,7 @@ func NewQueryDutyCollaborationsEndpoint(
 			query.Limit = pageQuery.PageSize
 		}
 
-		page, err := reader.ListDutyCollaborations(request.Context(), query.Scope.Tenant(), query.Limit, pageQuery)
+		page, err := reader.ListDutyCollaborations(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), query.Limit, pageQuery)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

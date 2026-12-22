@@ -3,6 +3,8 @@ package domain
 import (
 	"errors"
 	"fmt"
+
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 var ErrInvalidOperationsQueryScope = errors.New("transport fulfillment: invalid operations query scope")
@@ -29,6 +31,7 @@ func NewOperationsScopeReference(value string) (OperationsScopeReference, error)
 type OperationsQueryScope struct {
 	reference OperationsScopeReference
 	tenant    TenantID
+	customers customerscope.Visibility
 }
 
 // NewOperationsQueryScope 拒绝空租户与空引用：授权能力答不出租户时，该在接入处拒绝
@@ -37,6 +40,7 @@ type OperationsQueryScope struct {
 func NewOperationsQueryScope(
 	reference OperationsScopeReference,
 	tenant TenantID,
+	customers customerscope.Visibility,
 ) (OperationsQueryScope, error) {
 	if !reference.valid() {
 		return OperationsQueryScope{}, fmt.Errorf("%w: scope reference is required", ErrInvalidOperationsQueryScope)
@@ -44,7 +48,7 @@ func NewOperationsQueryScope(
 	if !tenant.valid() {
 		return OperationsQueryScope{}, fmt.Errorf("%w: tenant is required", ErrInvalidOperationsQueryScope)
 	}
-	return OperationsQueryScope{reference: reference, tenant: tenant}, nil
+	return OperationsQueryScope{reference: reference, tenant: tenant, customers: customers}, nil
 }
 
 func (scope OperationsQueryScope) Reference() OperationsScopeReference {
@@ -53,4 +57,9 @@ func (scope OperationsQueryScope) Reference() OperationsScopeReference {
 
 func (scope OperationsQueryScope) Tenant() TenantID {
 	return scope.tenant
+}
+
+// Customers 是这位操作者看得见哪些客户（ADR-0385）：记着客户、包裹或作业对象的册都按它收窄，配置与运力类的册不涉客户，不收。
+func (scope OperationsQueryScope) Customers() customerscope.Visibility {
+	return scope.customers
 }

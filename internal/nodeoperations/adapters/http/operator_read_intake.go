@@ -6,13 +6,14 @@ import (
 	"net/http"
 
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 )
 
-// OperatorOperationsReadAuthenticator 认证一次主数据与运营查阅读出示，交回操作者绑定的租户。失败只交回本包的格；
+// OperatorOperationsReadAuthenticator 认证一次主数据与运营查阅读出示，交回操作者绑定的租户与看得见的客户。失败只交回本包的格；
 // 从共享接入身份能力译过来的那一层在 adapters/accessidentity。
 type OperatorOperationsReadAuthenticator interface {
-	AuthenticateOperationsRead(ctx context.Context, bearerToken string) (domain.TenantID, error)
+	AuthenticateOperationsRead(ctx context.Context, bearerToken string) (domain.TenantID, customerscope.Visibility, error)
 }
 
 // OperatorOperationsReadIntake 是操作者渠道在节点作业查阅页的 Intake（ADR-0100 决定四）。查阅不登记、不编辑，不形成作业
@@ -38,7 +39,7 @@ const (
 
 // IntakeCatalogueQuery 不读请求体。租户只取自信封。
 func (intake *OperatorOperationsReadIntake) IntakeCatalogueQuery(ctx context.Context, request *http.Request) (CatalogueQuery, error) {
-	tenant, err := intake.authenticator.AuthenticateOperationsRead(ctx, httpapi.BearerToken(request))
+	tenant, customers, err := intake.authenticator.AuthenticateOperationsRead(ctx, httpapi.BearerToken(request))
 	if err != nil {
 		return CatalogueQuery{}, err
 	}
@@ -46,7 +47,7 @@ func (intake *OperatorOperationsReadIntake) IntakeCatalogueQuery(ctx context.Con
 	if err != nil {
 		return CatalogueQuery{}, err
 	}
-	scope, err := domain.NewOperationsQueryScope(reference, tenant)
+	scope, err := domain.NewOperationsQueryScope(reference, tenant, customers)
 	if err != nil {
 		return CatalogueQuery{}, err
 	}

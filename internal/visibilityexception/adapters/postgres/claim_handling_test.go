@@ -11,6 +11,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	adapter "go.idp.xyz/idp-parcel/internal/visibilityexception/adapters/postgres"
@@ -94,7 +95,7 @@ func TestTheClaimStageIsTheSameInTheDatabaseAndInTheDomain(t *testing.T) {
 	}
 	page := func(filters url.Values) cataloguepage.Result[ports.ClaimItemCatalogueRow] {
 		t.Helper()
-		result, err := fixture.review.ListClaimItems(ctx, tenant, 20, pageQuery(t, ports.ClaimItemPages, filters))
+		result, err := fixture.review.ListClaimItems(ctx, tenant, customerscope.All(), 20, pageQuery(t, ports.ClaimItemPages, filters))
 		if err != nil {
 			t.Fatal(err)
 		}

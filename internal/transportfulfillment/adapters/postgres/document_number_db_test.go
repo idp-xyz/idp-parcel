@@ -8,6 +8,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/docnumber"
 	"go.idp.xyz/idp-parcel/internal/platform/docnumber/docnumberpg"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
@@ -445,7 +446,7 @@ func TestRegistersThatReferToACommissionOrBookingReadItsNumber(t *testing.T) {
 		return unformeds.RecordUnformed(txCtx, unformedEntry(t, key, time.Date(2026, 10, 19, 8, 0, 0, 0, time.UTC), ports.UnformedNotConfigured),
 			time.Date(2026, 10, 21, 8, 0, 0, 0, time.UTC))
 	})
-	listed, err := rowsOf(catalogue.ListActualFulfillmentUnformed(ctx, key.TenantID, 10, firstPage(t, ports.ActualFulfillmentUnformedPages)))
+	listed, err := rowsOf(catalogue.ListActualFulfillmentUnformed(ctx, key.TenantID, customerscope.All(), 10, firstPage(t, ports.ActualFulfillmentUnformedPages)))
 	if err != nil || len(listed) != 1 || listed[0].CommissionDocumentNumber == nil {
 		t.Fatalf("未形成册：%v %d", err, len(listed))
 	}

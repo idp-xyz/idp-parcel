@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
@@ -48,13 +50,20 @@ const workbenchAdoptionSQL = `
 // 并不存在的事。已采用的段照列：段册的采用状况也是已采用优先于自营，这里与它同一谓词。列段与数段共用这一句。
 const workbenchSegmentScopeSQL = `segment.tenant_id = $1 AND (current.commission_id IS NOT NULL OR NOT ` + segmentSelfPerformedSQL + `)`
 
+// workbenchVisible 把一句里 {segment} 与 {commission} 两格填成这位操作者看得见哪些段与委托，总数与列表同收。
+func workbenchVisible(statement string, customers customerscope.Visibility, args ...any) (string, []any) {
+	segment, bound := customers.Condition(args, visibleSegment("segment.segment_ref"))
+	commission, _ := customers.Condition(args, customerscope.EachObject("ARRAY(SELECT jsonb_array_elements_text(commission.members))"))
+	return strings.NewReplacer("{segment}", segment, "{commission}", commission).Replace(statement), bound
+}
+
 const workbenchTotalsSQL = `
 SELECT count(*), count(*) FILTER (WHERE current.commission_id IS NULL),
-       (SELECT count(*) FROM transport_fulfillment.transport_commission AS commission WHERE commission.tenant_id = $1)
+       (SELECT count(*) FROM transport_fulfillment.transport_commission AS commission WHERE commission.tenant_id = $1 AND {commission})
   FROM transport_fulfillment.actual_fulfillment_segment AS segment
   LEFT JOIN LATERAL (` + workbenchAdoptionSQL + `
        ) AS current ON true
- WHERE ` + workbenchSegmentScopeSQL
+ WHERE ` + workbenchSegmentScopeSQL + ` AND {segment}`
 
 // 当前采用见 workbenchAdoptionSQL。承运方取把货送进段的那次交接的接收方——
 // 段由交接形成时，接收方就是在这一段上承担控制的一方。实际履约发生项的范围就是段（ADR-0209 决定二），按范围数。
@@ -97,7 +106,7 @@ SELECT segment.segment_ref, COALESCE(segment.service_action, ''), segment.closed
   FROM transport_fulfillment.actual_fulfillment_segment AS segment
   LEFT JOIN LATERAL (` + workbenchAdoptionSQL + `
        ) AS current ON true
- WHERE ` + workbenchSegmentScopeSQL + `
+ WHERE ` + workbenchSegmentScopeSQL + ` AND {segment}
  ORDER BY current.commission_id IS NULL DESC, segment.recorded_at DESC, segment.segment_ref
  LIMIT $2`
 
@@ -113,24 +122,25 @@ SELECT commission.commission_id, COALESCE(commission.document_number, ''), commi
          WHERE latest.tenant_id = commission.tenant_id AND latest.commission_id = commission.commission_id
          ORDER BY latest.revision DESC LIMIT 1
        ) AS revision ON true
- WHERE commission.tenant_id = $1
+ WHERE commission.tenant_id = $1 AND {commission}
  ORDER BY commission.submitted_at DESC, commission.commission_id
  LIMIT $2`
 
 func (workbench *CommissionWorkbench) ReadCommissionWorkbench(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 ) (ports.CommissionWorkbench, error) {
 	querier, err := workbench.db.ReadExecutor(ctx)
 	if err != nil {
 		return ports.CommissionWorkbench{}, err
 	}
 	var read ports.CommissionWorkbench
-	if err := querier.QueryRow(ctx, workbenchTotalsSQL, tenant.String()).
+	statement, args := workbenchVisible(workbenchTotalsSQL, customers, tenant.String())
+	if err := querier.QueryRow(ctx, statement, args...).
 		Scan(&read.SegmentTotal, &read.AwaitingTotal, &read.CommissionTotal); err != nil {
 		return ports.CommissionWorkbench{}, fmt.Errorf("数实际履约段与委托：%w", err)
 	}
-	read.Segments, read.Commissions, err = workbench.lists(ctx, querier, tenant)
+	read.Segments, read.Commissions, err = workbench.lists(ctx, querier, tenant, customers)
 	if err != nil {
 		return ports.CommissionWorkbench{}, err
 	}
@@ -141,8 +151,10 @@ func (workbench *CommissionWorkbench) lists(
 	ctx context.Context,
 	querier bentopg.Querier,
 	tenant domain.TenantID,
+	customers customerscope.Visibility,
 ) ([]ports.CommissionWorkbenchSegment, []ports.CommissionWorkbenchCommission, error) {
-	rows, err := querier.Query(ctx, workbenchSegmentsSQL, tenant.String(), workbench.limit)
+	statement, args := workbenchVisible(workbenchSegmentsSQL, customers, tenant.String(), workbench.limit)
+	rows, err := querier.Query(ctx, statement, args...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("读实际履约段：%w", err)
 	}
@@ -176,7 +188,8 @@ func (workbench *CommissionWorkbench) lists(
 		return nil, nil, fmt.Errorf("读实际履约段：%w", err)
 	}
 
-	rows, err = querier.Query(ctx, workbenchCommissionsSQL, tenant.String(), workbench.limit)
+	statement, args = workbenchVisible(workbenchCommissionsSQL, customers, tenant.String(), workbench.limit)
+	rows, err = querier.Query(ctx, statement, args...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("读运输委托：%w", err)
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
@@ -110,16 +111,17 @@ func (repository *CarrierFirstEffectivePickups) FindCurrentByObject(
 // ListByObject 交回该对象整条链，按判断形成时间、版本升序。
 func (repository *CarrierFirstEffectivePickups) ListByObject(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	object domain.CarriedObjectReference,
 ) ([]ports.CarrierFirstEffectivePickupRecord, error) {
 	querier, err := repository.db.ReadExecutor(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list carrier first effective pickups: %w", err)
 	}
+	visible, args := customers.Condition([]any{tenant.String(), object.String()}, customerscope.Object("p.object_ref"))
 	rows, err := querier.Query(ctx,
-		selectCarrierPickupColumns+` WHERE p.tenant_id = $1 AND p.object_ref = $2 ORDER BY p.judged_at, p.version`,
-		tenant.String(), object.String())
+		selectCarrierPickupColumns+` WHERE p.tenant_id = $1 AND p.object_ref = $2 AND `+visible+` ORDER BY p.judged_at, p.version`,
+		args...)
 	if err != nil {
 		return nil, fmt.Errorf("list carrier first effective pickups: %w", err)
 	}

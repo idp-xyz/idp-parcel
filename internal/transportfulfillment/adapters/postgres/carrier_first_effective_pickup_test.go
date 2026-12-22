@@ -12,6 +12,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	adapter "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
@@ -154,7 +155,7 @@ func TestThreeGenerationsOfOnePickupChainRoundTripAndTheNamedGenerationIsReturne
 	if !current.Pickup.Voided() || current.Pickup.Version().String() != "CFEV-RT3" {
 		t.Fatalf("链尾应是失效版本：%s %v", current.Pickup.Version(), current.Pickup.Result())
 	}
-	chain, err := repository.ListByObject(ctx, first.TenantID(), first.Object())
+	chain, err := repository.ListByObject(ctx, first.TenantID(), customerscope.All(), first.Object())
 	if err != nil || len(chain) != 3 || chain[0].Pickup.Version().String() != "CFEV-RT1" || chain[2].Pickup.Version().String() != "CFEV-RT3" {
 		t.Fatalf("整链：%v %d", err, len(chain))
 	}

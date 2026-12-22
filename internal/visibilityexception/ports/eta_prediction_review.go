@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 )
 
@@ -38,7 +39,7 @@ type ManualETAEntryNote struct {
 type ETAPredictionReviewRead interface {
 	ListCurrentETAPredictions(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ETAPredictionReviewRow], error)

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/application"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
@@ -278,7 +279,7 @@ func TestRecoveryOptionsNameWhoCarriedTheParcel(t *testing.T) {
 	fixture := newRecoveryFixture(t)
 	handler := fixture.handler(t)
 	parcel, kind := mustValue(t, domain.NewTrackedParcelReference, "parcel-1"), mustValue(t, domain.NewClaimKindReference, "LOSS")
-	options, known, err := handler.Options(t.Context(), recoveryTenant(t), parcel, kind)
+	options, known, err := handler.Options(t.Context(), recoveryTenant(t), customerscope.All(), parcel, kind)
 	if err != nil || !known || len(options.Candidates) != 2 {
 		t.Fatalf("能追的 = %+v %v %v", options, known, err)
 	}
@@ -288,16 +289,16 @@ func TestRecoveryOptionsNameWhoCarriedTheParcel(t *testing.T) {
 	if shicheng := options.Candidates[1].Agreed; shicheng.State != application.AgreementLimitNotStated {
 		t.Fatalf("石城 = %+v", shicheng)
 	}
-	options, _, err = handler.Options(t.Context(), recoveryTenant(t), parcel, domain.ClaimKindReference{})
+	options, _, err = handler.Options(t.Context(), recoveryTenant(t), customerscope.All(), parcel, domain.ClaimKindReference{})
 	if err != nil || options.Candidates[0].Agreed.State != application.AgreementLimitNotStated {
 		t.Fatalf("没选损失 = %+v %v", options, err)
 	}
 	mustOpen(t, handler, openRecovery(t, "SYN-HAIYU", "SYN-AGREEMENT-HAIYU/v2"))
-	if options, _, _ = handler.Options(t.Context(), recoveryTenant(t), parcel, kind); len(options.Matters) != 1 {
+	if options, _, _ = handler.Options(t.Context(), recoveryTenant(t), customerscope.All(), parcel, kind); len(options.Matters) != 1 {
 		t.Fatalf("已有的追偿 = %+v", options.Matters)
 	}
 	fixture.accounts = accountViewDouble{}
-	if _, known, err := fixture.handler(t).Options(t.Context(), recoveryTenant(t), parcel, kind); err != nil || known {
+	if _, known, err := fixture.handler(t).Options(t.Context(), recoveryTenant(t), customerscope.All(), parcel, kind); err != nil || known {
 		t.Fatalf("不是本租户的包裹 = %v %v", known, err)
 	}
 }
@@ -317,7 +318,7 @@ func TestADeadlineCountedFromDeliveryIsAddedOnceDelivered(t *testing.T) {
 	if len(matter.Deadlines()) != 0 {
 		t.Fatalf("还没签收就有了期限：%+v", matter.Deadlines())
 	}
-	described, found, err := handler.Describe(t.Context(), recoveryTenant(t), matter.ID())
+	described, found, err := handler.Describe(t.Context(), recoveryTenant(t), customerscope.All(), matter.ID())
 	if err != nil || !found || described.Agreed.State != application.AgreementLimitAwaitingDelivery || described.Agreed.Limit.ClaimDays != 30 {
 		t.Fatalf("全貌 = %+v %v %v", described.Agreed, found, err)
 	}

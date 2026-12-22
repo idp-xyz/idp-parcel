@@ -6,6 +6,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本文件是节点作业查阅页的伴生列表读端口（ADR-0077，票 admin-skeleton-closure-batch/05）：
@@ -199,44 +200,44 @@ type ConsolidationMemberCatalogueRow struct {
 type ReviewCatalogueRead interface {
 	ListReceptions(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ReceptionCatalogueRow], error)
 	ListUnidentifiedItems(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[UnidentifiedItemCatalogueRow], error)
 	ListConsolidationUnits(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ConsolidationUnitCatalogueRow], error)
 	ListConsolidationMembers(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ConsolidationMemberCatalogueRow], error)
 	// ListIdentityReviewUnits 按实物上列待识别实物页（IdentityReviewUnitRow）：limit 与 total 数的都是实物，不是版本。
 	ListIdentityReviewUnits(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[IdentityReviewUnitRow], error)
 	ListPhysicalControlTransitions(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[PhysicalControlTransitionCatalogueRow], error)
 	ListActualMeasurements(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ActualMeasurementCatalogueRow], error)

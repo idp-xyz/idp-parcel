@@ -9,6 +9,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 待建清关单一次只扫最近受理的这么多件跨境包裹，每页问这么多件。会没立案就出境的是新受理的那几件，所以扫最近的一段而不是最早的
@@ -91,7 +92,7 @@ func NewListPendingCaseParcelsHandler(deps ListPendingCaseParcelsDeps) (*ListPen
 // 整次报错，不交半份清单：漏掉的那几件正是会没立案就出境的。
 func (handler *ListPendingCaseParcelsHandler) ListPendingCaseParcels(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 ) (PendingCaseParcels, error) {
 	if limit <= 0 {
@@ -115,7 +116,7 @@ func (handler *ListPendingCaseParcelsHandler) ListPendingCaseParcels(
 		candidates.byDirection[rule.Direction] = append(candidates.byDirection[rule.Direction], rule)
 	}
 
-	scanned, olderUnscanned, err := handler.scanNewestWindow(ctx, tenant, candidates)
+	scanned, olderUnscanned, err := handler.scanNewestWindow(ctx, tenant, customers, candidates)
 	if err != nil {
 		return PendingCaseParcels{}, err
 	}
@@ -150,6 +151,7 @@ func (handler *ListPendingCaseParcelsHandler) ListPendingCaseParcels(
 func (handler *ListPendingCaseParcelsHandler) scanNewestWindow(
 	ctx context.Context,
 	tenant domain.TenantID,
+	customers customerscope.Visibility,
 	candidates pendingCaseCandidates,
 ) ([]PendingCaseParcel, bool, error) {
 	pending := []PendingCaseParcel{}
@@ -174,8 +176,8 @@ func (handler *ListPendingCaseParcelsHandler) scanNewestWindow(
 			return nil, false, fmt.Errorf("list pending case parcels: case directions: %w", err)
 		}
 		for _, parcel := range page {
-			// 已取消的不会再走，建了单也没有货可报。
-			if parcel.Cancelled {
+			// 已取消的不会再走，建了单也没有货可报；别家客户的不给看。
+			if parcel.Cancelled || !customers.Sees(parcel.Customer) {
 				continue
 			}
 			for _, side := range []struct {

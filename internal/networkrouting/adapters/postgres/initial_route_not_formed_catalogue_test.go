@@ -6,6 +6,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本文件对真实 PostgreSQL 16 证「没定出路线」的两条读法（迁移 0040）：候选成本待判断时各候选的头一处缺口随登记落库、读回；
@@ -50,7 +51,7 @@ func TestTheNotFormedRegisterListsOnlyParcelsStillWithoutARoute(t *testing.T) {
 		return err
 	})
 
-	rows, err := rowsOf(routes.ListInitialRoutesNotFormed(ctx, pending.TenantID, 10, firstPage(t, ports.InitialRouteNotFormedPages)))
+	rows, err := rowsOf(routes.ListInitialRoutesNotFormed(ctx, pending.TenantID, customerscope.All(), 10, firstPage(t, ports.InitialRouteNotFormedPages)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,18 +76,18 @@ func TestTheNotFormedRegisterListsOnlyParcelsStillWithoutARoute(t *testing.T) {
 	if err != nil {
 		t.Fatalf("解出按原因筛：%v", err)
 	}
-	if rows, err := rowsOf(routes.ListInitialRoutesNotFormed(ctx, pending.TenantID, 10, filtered)); err != nil ||
+	if rows, err := rowsOf(routes.ListInitialRoutesNotFormed(ctx, pending.TenantID, customerscope.All(), 10, filtered)); err != nil ||
 		len(rows) != 1 || rows[0].DeclaredParcelID != "parcel-config" {
 		t.Fatalf("按原因筛 = %+v err = %v", rows, err)
 	}
 	if _, err := ports.InitialRouteNotFormedPages.DecodeRaw("reason=CANDIDATES_TIED"); err == nil {
 		t.Fatal("并列不在本册的筛选词表里，却解出来了")
 	}
-	if rows, err := rowsOf(routes.ListInitialRoutesNotFormed(ctx, other.TenantID, 10, firstPage(t, ports.InitialRouteNotFormedPages))); err != nil ||
+	if rows, err := rowsOf(routes.ListInitialRoutesNotFormed(ctx, other.TenantID, customerscope.All(), 10, firstPage(t, ports.InitialRouteNotFormedPages))); err != nil ||
 		len(rows) != 1 || rows[0].DeclaredParcelID != "parcel-other" {
 		t.Fatalf("他租户 rows = %+v err = %v", rows, err)
 	}
-	if _, err := routes.ListInitialRoutesNotFormed(ctx, pending.TenantID, 0, firstPage(t, ports.InitialRouteNotFormedPages)); err == nil {
+	if _, err := routes.ListInitialRoutesNotFormed(ctx, pending.TenantID, customerscope.All(), 0, firstPage(t, ports.InitialRouteNotFormedPages)); err == nil {
 		t.Fatal("limit 0 没被拒")
 	}
 }

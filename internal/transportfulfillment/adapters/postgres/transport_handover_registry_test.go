@@ -10,6 +10,7 @@ import (
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	adapter "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
@@ -309,7 +310,7 @@ func TestListByScopeReturnsEveryRegisteredVersionOfTheScopeOnly(t *testing.T) {
 	mustSaveHandover(t, transactor, ctx, repository, scopedRecord(t, "tenant-b", "parcel-1", "scope-1", "HRV-000000000005"))
 
 	records, err := repository.ListByScope(ctx,
-		handoverValue(t, domain.NewTenantID, "tenant-1"),
+		handoverValue(t, domain.NewTenantID, "tenant-1"), customerscope.All(),
 		handoverValue(t, domain.NewHandoverScopeReference, "scope-1"))
 	if err != nil {
 		t.Fatalf("按范围列举：%v", err)
@@ -347,7 +348,7 @@ func TestListByScopeAnswersAnEmptyScopeWithoutError(t *testing.T) {
 	mustSaveHandover(t, transactor, ctx, repository, handedOverRecord(t, "HRV-000000000001"))
 
 	records, err := repository.ListByScope(ctx,
-		handoverValue(t, domain.NewTenantID, "tenant-1"),
+		handoverValue(t, domain.NewTenantID, "tenant-1"), customerscope.All(),
 		handoverValue(t, domain.NewHandoverScopeReference, "scope-never-used"))
 	if err != nil {
 		t.Fatalf("空范围不该报错：%v", err)

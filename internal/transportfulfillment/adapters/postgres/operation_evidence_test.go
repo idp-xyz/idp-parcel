@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
@@ -291,7 +292,7 @@ func TestTheJudgmentRecordsKeepTheirJudgeAndTheReviewFacesShowIt(t *testing.T) {
 		if err != nil || material.EffectiveJudgedBy.Present() {
 			t.Fatalf("素材版本读回判断人 = %q err=%v，want 没记下", material.EffectiveJudgedBy.String(), err)
 		}
-		rows, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, pending.Key.TenantID,
+		rows, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, pending.Key.TenantID, customerscope.All(),
 			segmentRef(t, domain.NewTrackingSourceReference, "aggregator-a"), ports.EveryCurrentVersion, 10, firstPage(t, ports.ExternalTrackingFactPages)))
 		if err != nil || len(rows) != 1 || rows[0].EffectiveJudgedBy != operatorADB {
 			t.Fatalf("查阅读面：%v %+v，want 一行、判断人 %q", err, rows, operatorADB)
@@ -318,7 +319,7 @@ func TestTheJudgmentRecordsKeepTheirJudgeAndTheReviewFacesShowIt(t *testing.T) {
 		if outcome := mustSaveCarrierPickup(t, transactor, ctx, repository, replay); outcome != ports.CarrierPickupAlreadyRegistered {
 			t.Fatalf("另一位操作者同版本再写 outcome = %d", outcome)
 		}
-		chain, err := repository.ListByObject(ctx, record.Key.TenantID, segmentRef(t, domain.NewCarriedObjectReference, "PCL-OE1"))
+		chain, err := repository.ListByObject(ctx, record.Key.TenantID, customerscope.All(), segmentRef(t, domain.NewCarriedObjectReference, "PCL-OE1"))
 		if err != nil || len(chain) != 1 || chain[0].JudgedBy.String() != operatorADB {
 			t.Fatalf("链读回：%v %+v，want 一版、判断人 %q", err, chain, operatorADB)
 		}

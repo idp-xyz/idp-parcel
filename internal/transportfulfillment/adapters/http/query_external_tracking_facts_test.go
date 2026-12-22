@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	tfhttp "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
@@ -34,7 +35,7 @@ type stubFactReview struct {
 
 func (stub *stubFactReview) ListCurrentExternalTrackingFacts(
 	_ context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, _ customerscope.Visibility,
 	source domain.TrackingSourceReference,
 	filter ports.EffectiveTimeReviewFilter,
 	limit int,
@@ -292,7 +293,7 @@ type stubPendingSources struct {
 	calls     int
 }
 
-func (stub *stubPendingSources) ListPendingEffectiveTimeSources(_ context.Context, tenant domain.TenantID) ([]ports.PendingEffectiveTimeSource, error) {
+func (stub *stubPendingSources) ListPendingEffectiveTimeSources(_ context.Context, tenant domain.TenantID, _ customerscope.Visibility) ([]ports.PendingEffectiveTimeSource, error) {
 	stub.calls++
 	stub.gotTenant = tenant.String()
 	return stub.sources, stub.err

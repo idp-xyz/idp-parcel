@@ -11,6 +11,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 )
 
@@ -48,7 +49,7 @@ func TestMemberWeightsRoundTripThroughBothReadsAndTheCatalogue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed, err := views.ListSubmissionVersions(ctx, record.Key.TenantID, 10, firstPage(t, ports.SubmissionVersionPages))
+	listed, err := views.ListSubmissionVersions(ctx, record.Key.TenantID, customerscope.All(), 10, firstPage(t, ports.SubmissionVersionPages))
 	if err != nil || len(listed.Rows) != 1 || len(listed.Rows[0].MemberWeights) != 2 ||
 		listed.Rows[0].MemberWeights[0].MeasurementSource != "SYN-WEIGH-1" ||
 		listed.Rows[0].MemberWeights[1].GrossWeightUnit != "G" {

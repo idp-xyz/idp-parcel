@@ -9,6 +9,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 var (
@@ -53,7 +54,7 @@ type scannedNotFormed struct {
 // 之后的一页；缺省是最近停住的时刻倒序、同刻按包裹打头的判断键各段倒序。
 func (repository *InitialRoutes) ListInitialRoutesNotFormed(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.InitialRouteNotFormedCatalogueRow], error) {
@@ -63,7 +64,9 @@ func (repository *InitialRoutes) ListInitialRoutesNotFormed(
 	if err := routePlanListLimit("list initial routes not formed", limit); err != nil {
 		return cataloguepage.Result[ports.InitialRouteNotFormedCatalogueRow]{}, err
 	}
-	plan, err := initialRouteNotFormedPages.Plan(query, "", []any{tenant.String()}, limit)
+	base, args := customers.Cut("", []any{tenant.String()},
+		customerscope.Account("customer_account_id"))
+	plan, err := initialRouteNotFormedPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}

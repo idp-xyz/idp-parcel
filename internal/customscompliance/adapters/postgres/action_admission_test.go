@@ -13,6 +13,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/application"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 )
 
@@ -591,7 +592,7 @@ func TestARecordedAdmissionRequestReadsBackAndClearsTheStuckObjectOnceConfigured
 	}
 	stuckCount := func() int {
 		t.Helper()
-		listed, err := views.ListUnadmittedObjects(t.Context(), tenant, 10, firstPage(t, ports.UnadmittedObjectPages))
+		listed, err := views.ListUnadmittedObjects(t.Context(), tenant, customerscope.All(), 10, firstPage(t, ports.UnadmittedObjectPages))
 		if err != nil {
 			t.Fatalf("列卡关：%v", err)
 		}

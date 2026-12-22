@@ -7,13 +7,14 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // RerouteSuggestionCatalogueReader 是改路建议读面消费的读口（ADR-0284 决定六）。
 type RerouteSuggestionCatalogueReader interface {
 	ListRerouteSuggestions(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.RerouteSuggestionCatalogueRow], error)
@@ -47,7 +48,7 @@ func NewQueryRerouteSuggestionsEndpoint(intake CatalogueQueryIntake, reader Rero
 		if pageQuery.PageSize > 0 {
 			query.Limit = pageQuery.PageSize
 		}
-		page, err := reader.ListRerouteSuggestions(request.Context(), query.Scope.Tenant(), query.Limit, pageQuery)
+		page, err := reader.ListRerouteSuggestions(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), query.Limit, pageQuery)
 		if err != nil {
 			// 读不回是答案未形成（5xx），不伪装成空册。
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)

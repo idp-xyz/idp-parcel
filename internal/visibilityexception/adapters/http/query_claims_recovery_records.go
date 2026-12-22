@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
 )
@@ -15,19 +16,19 @@ import (
 type ClaimsRecoveryReviewReader interface {
 	ListCustomerNotifications(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.CustomerNotificationCatalogueRow], error)
 	ListClaimItems(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ClaimItemCatalogueRow], error)
 	ListRecoveryMatters(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.RecoveryMatterCatalogueRow], error)
@@ -107,11 +108,11 @@ func NewQueryClaimsRecoveryRecordsEndpoint(
 
 		switch registry {
 		case registryCustomerNotification:
-			serveCustomerNotifications(response, request, reader, tenant, query.Limit, pageQuery)
+			serveCustomerNotifications(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryClaimItem:
-			serveClaimItems(response, request, reader, tenant, query.Limit, pageQuery)
+			serveClaimItems(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryRecoveryMatter:
-			serveRecoveryMatters(response, request, reader, tenant, query.Limit, pageQuery)
+			serveRecoveryMatters(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		}
 	})
 }
@@ -120,11 +121,11 @@ func serveCustomerNotifications(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ClaimsRecoveryReviewReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	pageQuery cataloguepage.Query,
 ) {
-	page, err := reader.ListCustomerNotifications(request.Context(), tenant, limit, pageQuery)
+	page, err := reader.ListCustomerNotifications(request.Context(), tenant, customers, limit, pageQuery)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -170,11 +171,11 @@ func serveClaimItems(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ClaimsRecoveryReviewReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	pageQuery cataloguepage.Query,
 ) {
-	page, err := reader.ListClaimItems(request.Context(), tenant, limit, pageQuery)
+	page, err := reader.ListClaimItems(request.Context(), tenant, customers, limit, pageQuery)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -241,11 +242,11 @@ func serveRecoveryMatters(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ClaimsRecoveryReviewReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	pageQuery cataloguepage.Query,
 ) {
-	page, err := reader.ListRecoveryMatters(request.Context(), tenant, limit, pageQuery)
+	page, err := reader.ListRecoveryMatters(request.Context(), tenant, customers, limit, pageQuery)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return

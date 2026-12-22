@@ -10,6 +10,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
 )
@@ -55,7 +56,7 @@ var signalEpisodePages = ports.SignalEpisodePages.MustBind(cataloguepage.Columns
 // 0002 另立的到达序 seq 是 FindLatest 的并列裁决序，不是行标识，不进游标。
 func (review *CaseReview) ListSignalEpisodes(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.SignalEpisodeCatalogueRow], error) {
@@ -63,7 +64,8 @@ func (review *CaseReview) ListSignalEpisodes(
 		LEFT JOIN visibility_exception.triage_conclusion c
 		  ON c.tenant_id = e.tenant_id
 		 AND c.episode_id = e.episode_id`
-	page, err := readPage(ctx, review.db, signalEpisodePages, query, tenant, "e.tenant_id = $1", limit,
+	page, err := readVisiblePage(ctx, review.db, signalEpisodePages, query, tenant, "e.tenant_id = $1", customers,
+		customerscope.Parcel("e.parcel_ref"), limit,
 		pageSources{
 			count: source,
 			page:  source,
@@ -143,7 +145,7 @@ var dispositionRequestPages = ports.DispositionRequestPages.MustBind(cataloguepa
 // 被替代的行照列——替代不是删除，版本链在册面上完整可见。所属案件的单据号按（租户，案件标识）左联带出。
 func (review *CaseReview) ListDispositionRequests(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.DispositionRequestCatalogueRow], error) {
@@ -151,7 +153,8 @@ func (review *CaseReview) ListDispositionRequests(
 		LEFT JOIN visibility_exception.exception_case c
 		  ON c.tenant_id = r.tenant_id
 		 AND c.case_id = r.case_id`
-	page, err := readPage(ctx, review.db, dispositionRequestPages, query, tenant, "r.tenant_id = $1", limit,
+	page, err := readVisiblePage(ctx, review.db, dispositionRequestPages, query, tenant, "r.tenant_id = $1", customers,
+		customerscope.Parcel("c.root_parcel"), limit,
 		pageSources{
 			count: source,
 			page:  source,
@@ -211,12 +214,13 @@ var exceptionCasePages = ports.ExceptionCasePages.MustBind(cataloguepage.Columns
 // ListExceptionCases 上列异常案件册，按查询的筛选、q 与排序取游标之后的一页；缺省是新近建立在前，同刻按案件标识倒序。
 func (review *CaseReview) ListExceptionCases(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ExceptionCaseCatalogueRow], error) {
 	const source = "visibility_exception.exception_case"
-	page, err := readPage(ctx, review.db, exceptionCasePages, query, tenant, "tenant_id = $1", limit,
+	page, err := readVisiblePage(ctx, review.db, exceptionCasePages, query, tenant, "tenant_id = $1", customers,
+		customerscope.Parcel("root_parcel"), limit,
 		pageSources{
 			count: source,
 			page:  source,
@@ -282,12 +286,13 @@ var customerNotificationPages = ports.CustomerNotificationPages.MustBind(catalog
 // 过程节点整列照 milestones jsonb 转写（写侧 notificationMilestoneRow 的键形状，两侧共一份）。
 func (review *CaseReview) ListCustomerNotifications(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.CustomerNotificationCatalogueRow], error) {
 	const source = "visibility_exception.customer_notification"
-	page, err := readPage(ctx, review.db, customerNotificationPages, query, tenant, "tenant_id = $1", limit,
+	page, err := readVisiblePage(ctx, review.db, customerNotificationPages, query, tenant, "tenant_id = $1", customers,
+		customerscope.Account("customer_ref"), limit,
 		pageSources{
 			count: source,
 			page:  source,
@@ -413,11 +418,12 @@ var claimItemPages = ports.ClaimItemPages.MustBind(cataloguepage.Columns{
 // 补充期限版本数按期限历史子表计——获批延期形成新版本原期限保留（0013），列面只计数不展开。
 func (review *CaseReview) ListClaimItems(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ClaimItemCatalogueRow], error) {
-	page, err := readPage(ctx, review.db, claimItemPages, query, tenant, "i.tenant_id = $1", limit,
+	page, err := readVisiblePage(ctx, review.db, claimItemPages, query, tenant, "i.tenant_id = $1", customers,
+		customerscope.Account("i.customer_ref"), limit,
 		pageSources{
 			count: "visibility_exception.claim_item i",
 			page: `visibility_exception.claim_item i
@@ -524,7 +530,7 @@ var recoveryMatterPages = ports.RecoveryMatterPages.MustBind(cataloguepage.Colum
 // ListRecoveryMatters 上列追偿事项册，按查询的筛选、q 与排序取游标之后的一页；缺省是新近立项在前，同刻按事项标识倒序。
 func (review *CaseReview) ListRecoveryMatters(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.RecoveryMatterCatalogueRow], error) {
@@ -536,7 +542,8 @@ func (review *CaseReview) ListRecoveryMatters(
 		  ON i.tenant_id = m.tenant_id
 		 AND i.batch_ref = m.claim_batch_ref
 		 AND i.item_id = m.claim_item_id`
-	page, err := readPage(ctx, review.db, recoveryMatterPages, query, tenant, "m.tenant_id = $1", limit,
+	page, err := readVisiblePage(ctx, review.db, recoveryMatterPages, query, tenant, "m.tenant_id = $1", customers,
+		customerscope.Parcel("m.parcel_ref"), limit,
 		pageSources{
 			count: matters,
 			page:  matters,

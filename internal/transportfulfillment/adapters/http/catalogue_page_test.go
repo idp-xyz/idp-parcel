@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	tfhttp "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
@@ -31,7 +32,7 @@ func pagedIntake() grantedCatalogueIntake {
 type unreachableFactReview struct{ t *testing.T }
 
 func (reader unreachableFactReview) ListCurrentExternalTrackingFacts(
-	context.Context, domain.TenantID, domain.TrackingSourceReference, ports.EffectiveTimeReviewFilter, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, domain.TrackingSourceReference, ports.EffectiveTimeReviewFilter, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.ExternalTrackingFactReviewRow], error) {
 	reader.t.Helper()
 	reader.t.Fatal("被拒的请求触到了外部承运轨迹事实的读口")

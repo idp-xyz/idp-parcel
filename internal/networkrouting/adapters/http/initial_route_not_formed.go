@@ -7,13 +7,14 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // InitialRouteNotFormedCatalogueReader 是「没定出路线」读面消费的读口。
 type InitialRouteNotFormedCatalogueReader interface {
 	ListInitialRoutesNotFormed(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.InitialRouteNotFormedCatalogueRow], error)
@@ -46,7 +47,7 @@ func NewQueryInitialRoutesNotFormedEndpoint(intake CatalogueQueryIntake, reader 
 		if pageQuery.PageSize > 0 {
 			query.Limit = pageQuery.PageSize
 		}
-		page, err := reader.ListInitialRoutesNotFormed(request.Context(), query.Scope.Tenant(), query.Limit, pageQuery)
+		page, err := reader.ListInitialRoutesNotFormed(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), query.Limit, pageQuery)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

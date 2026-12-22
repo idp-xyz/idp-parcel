@@ -8,6 +8,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 const physicalControlTransitionRegister = "node_operations.physical_control_transition"
@@ -26,7 +27,7 @@ var physicalControlTransitionPages = ports.PhysicalControlTransitionPages.MustBi
 // 看得见（ADR-0214 决定五、七）。
 func (catalogue *ReviewCatalogue) ListPhysicalControlTransitions(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.PhysicalControlTransitionCatalogueRow], error) {
@@ -36,7 +37,9 @@ func (catalogue *ReviewCatalogue) ListPhysicalControlTransitions(
 	if limit <= 0 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := physicalControlTransitionPages.Plan(query, "tenant_id = $1", []any{tenant.String()}, limit)
+	base, args := customers.Cut("tenant_id = $1", []any{tenant.String()},
+		customerscope.Object("handover_object"))
+	plan, err := physicalControlTransitionPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}

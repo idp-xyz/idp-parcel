@@ -4,13 +4,14 @@ import (
 	"context"
 	"net/http"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
 
 // CarrierPickupChainReader 是本端点消费的读口：一个载运对象的实际承运商首次有效收寄整条链（label-channel/31）。
 type CarrierPickupChainReader interface {
-	ListByObject(ctx context.Context, tenant domain.TenantID, object domain.CarriedObjectReference) ([]ports.CarrierFirstEffectivePickupRecord, error)
+	ListByObject(ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, object domain.CarriedObjectReference) ([]ports.CarrierFirstEffectivePickupRecord, error)
 }
 
 // 编译期锁缝：读口形状与登记册端口保持一致——本端点不新造查询语义。
@@ -41,7 +42,7 @@ func NewQueryCarrierFirstEffectivePickupsEndpoint(intake CatalogueQueryIntake, r
 			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 			return
 		}
-		records, err := reader.ListByObject(request.Context(), query.Scope.Tenant(), object)
+		records, err := reader.ListByObject(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), object)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

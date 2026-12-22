@@ -11,6 +11,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
@@ -298,7 +299,7 @@ var transportHandoverPages = ports.TransportHandoverPages.MustBind(cataloguepage
 // 倒序。
 func (catalogue *ReviewCatalogue) ListTransportHandovers(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.TransportHandoverCatalogueRow], error) {
@@ -308,7 +309,9 @@ func (catalogue *ReviewCatalogue) ListTransportHandovers(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := transportHandoverPages.Plan(query, "tenant_id = $1", []any{tenant.String()}, limit)
+	base, args := customers.Cut("tenant_id = $1", []any{tenant.String()},
+		customerscope.Object("object_ref"))
+	plan, err := transportHandoverPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -391,7 +394,7 @@ var effectiveDeliveryPages = ports.EffectiveDeliveryPages.MustBind(cataloguepage
 // 历史版本按键与版本走详情读口，不在列面展开。
 func (catalogue *ReviewCatalogue) ListEffectiveDeliveries(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.EffectiveDeliveryCatalogueRow], error) {
@@ -401,7 +404,9 @@ func (catalogue *ReviewCatalogue) ListEffectiveDeliveries(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := effectiveDeliveryPages.Plan(query, "tenant_id = $1 AND is_current", []any{tenant.String()}, limit)
+	base, args := customers.Cut("tenant_id = $1 AND is_current", []any{tenant.String()},
+		customerscope.Object("object_ref"))
+	plan, err := effectiveDeliveryPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -588,7 +593,7 @@ var transportPreparationPages = ports.TransportPreparationPages.MustBind(catalog
 // 不经领域重建门——那是写路与按键读回的纪律。
 func (catalogue *ReviewCatalogue) ListTransportPreparations(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.TransportPreparationCatalogueRow], error) {
@@ -598,7 +603,9 @@ func (catalogue *ReviewCatalogue) ListTransportPreparations(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := transportPreparationPages.Plan(query, "tenant_id = $1", []any{tenant.String()}, limit)
+	base, args := customers.Cut("tenant_id = $1", []any{tenant.String()},
+		customerscope.Object("object_ref"))
+	plan, err := transportPreparationPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -665,7 +672,7 @@ var deliveryDispatchPendingPages = ports.DeliveryDispatchPendingPages.MustBind(c
 // 队列口不收游标，也不该为查阅页长出一个。
 func (catalogue *ReviewCatalogue) ListDeliveryDispatchPendings(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.DeliveryDispatchPendingRecord], error) {
@@ -675,7 +682,9 @@ func (catalogue *ReviewCatalogue) ListDeliveryDispatchPendings(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := deliveryDispatchPendingPages.Plan(query, deliveryDispatchPendingOpen, []any{tenant.String()}, limit)
+	base, args := customers.Cut(deliveryDispatchPendingOpen, []any{tenant.String()},
+		customerscope.Object("object_ref"))
+	plan, err := deliveryDispatchPendingPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -1119,7 +1128,7 @@ const pendingAttemptResults = `(
 // 最早的在前，同刻按（一侧、尝试、对象、来源身份）升序。揽收一侧带尝试提交的来源身份：更正口按它指名被更正的那一格。
 func (catalogue *ReviewCatalogue) ListPendingAttemptResults(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.PendingAttemptResultRow], error) {
@@ -1129,7 +1138,9 @@ func (catalogue *ReviewCatalogue) ListPendingAttemptResults(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := pendingAttemptResultPages.Plan(query, "", []any{tenant.String()}, limit)
+	base, args := customers.Cut("", []any{tenant.String()},
+		customerscope.Object("object_ref"))
+	plan, err := pendingAttemptResultPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}

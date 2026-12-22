@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	visibilityhttp "go.idp.xyz/idp-parcel/internal/visibilityexception/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
@@ -23,7 +24,7 @@ type etaPredictionReaderDouble struct {
 }
 
 func (double *etaPredictionReaderDouble) ListCurrentETAPredictions(
-	_ context.Context, _ domain.TenantID, _ int, query cataloguepage.Query,
+	_ context.Context, _ domain.TenantID, _ customerscope.Visibility, _ int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ETAPredictionReviewRow], error) {
 	double.calls++
 	double.query = query

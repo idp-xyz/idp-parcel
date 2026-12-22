@@ -6,6 +6,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // Covers: node-operations「手工登记收寄」——收寄册照来源文档转写录入人与原件；设备上报的行两格都空。
@@ -30,7 +31,7 @@ func TestReviewCatalogueTranscribesWhoEnteredAManualReception(t *testing.T) {
 	device.RecordedAt = receivedAt.Add(time.Minute)
 	saveReceptions(t, transactor, ctx, receptions, manual, device)
 
-	rows, err := rowsOf(catalogue.ListReceptions(ctx, ref(t, domain.NewTenantID, "tenant-a"), 10, firstPage(t, ports.ReceptionPages)))
+	rows, err := rowsOf(catalogue.ListReceptions(ctx, ref(t, domain.NewTenantID, "tenant-a"), customerscope.All(), 10, firstPage(t, ports.ReceptionPages)))
 	if err != nil {
 		t.Fatalf("上列收寄册：%v", err)
 	}

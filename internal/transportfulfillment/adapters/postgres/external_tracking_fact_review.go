@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
@@ -33,7 +34,7 @@ var externalTrackingFactPages = ports.ExternalTrackingFactPages.MustBind(catalog
 // 原义（filter），与查询对象上的筛选维 effectiveBasis 并列取交。
 func (repository *ExternalTrackingFacts) ListCurrentExternalTrackingFacts(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	source domain.TrackingSourceReference,
 	filter ports.EffectiveTimeReviewFilter,
 	limit int,
@@ -54,14 +55,14 @@ func (repository *ExternalTrackingFacts) ListCurrentExternalTrackingFacts(
 	default:
 		return fail(fmt.Errorf("filter %d is not one of pending-only, every-current-version", filter))
 	}
-	plan, err := externalTrackingFactPages.Plan(query,
-		`current.tenant_id = $1 AND current.source_ref = $2
+	base, args := customers.Cut(`current.tenant_id = $1 AND current.source_ref = $2
 		    AND NOT EXISTS (
 		        SELECT 1 FROM transport_fulfillment.external_carrier_tracking_fact AS successor
 		         WHERE successor.tenant_id = current.tenant_id
 		           AND successor.fact_ref = current.fact_ref
-		           AND successor.supersedes_version = current.version)`+pendingClause,
-		[]any{tenant.String(), source.String()}, limit)
+		           AND successor.supersedes_version = current.version)`+pendingClause, []any{tenant.String(), source.String()},
+		customerscope.Object("current.object_ref"))
+	plan, err := externalTrackingFactPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -173,7 +174,7 @@ func externalTrackingFactPosition(row ports.ExternalTrackingFactReviewRow, sortF
 // external_carrier_tracking_fact_pending_by_source），不扫整册。
 func (repository *ExternalTrackingFacts) ListPendingEffectiveTimeSources(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 ) ([]ports.PendingEffectiveTimeSource, error) {
 	fail := func(err error) ([]ports.PendingEffectiveTimeSource, error) {
 		return nil, fmt.Errorf("list pending effective time sources: %w", err)
@@ -182,6 +183,7 @@ func (repository *ExternalTrackingFacts) ListPendingEffectiveTimeSources(
 	if err != nil {
 		return fail(err)
 	}
+	visible, args := customers.Condition([]any{tenant.String(), ports.PendingEffectiveTimeSourceLimit}, customerscope.Object("current.object_ref"))
 	rows, err := querier.Query(ctx, `
 		SELECT current.source_ref, count(*)::bigint, min(current.received_at)
 		  FROM transport_fulfillment.external_carrier_tracking_fact AS current
@@ -192,9 +194,10 @@ func (repository *ExternalTrackingFacts) ListPendingEffectiveTimeSources(
 		        WHERE successor.tenant_id = current.tenant_id
 		          AND successor.fact_ref = current.fact_ref
 		          AND successor.supersedes_version = current.version)
+		   AND `+visible+`
 		 GROUP BY current.source_ref
 		 ORDER BY min(current.received_at), current.source_ref
-		 LIMIT $2`, tenant.String(), ports.PendingEffectiveTimeSourceLimit)
+		 LIMIT $2`, args...)
 	if err != nil {
 		return fail(err)
 	}

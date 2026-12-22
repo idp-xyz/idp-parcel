@@ -10,6 +10,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // DutyReconciliationCatalogue 一并实现 ports.DutyCollaborationCatalogueRead 与
@@ -63,7 +64,7 @@ type scannedDutyCollaboration struct {
 
 func (catalogue *DutyReconciliationCatalogue) ListDutyCollaborations(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[domain.DutyPaymentCollaboration], error) {
@@ -71,7 +72,9 @@ func (catalogue *DutyReconciliationCatalogue) ListDutyCollaborations(
 		return cataloguepage.Result[domain.DutyPaymentCollaboration]{}, fmt.Errorf("list duty collaborations: %w", err)
 	}
 	const source = "customs_compliance.duty_payment_collaboration"
-	page, err := openPage(ctx, catalogue.db, dutyCollaborationPages, query, limit, source, "tenant_id = $1", tenant.String())
+	base, args := customers.Cut("tenant_id = $1", []any{tenant.String()},
+		visibleScope("scope_ref"))
+	page, err := openPage(ctx, catalogue.db, dutyCollaborationPages, query, limit, source, base, args...)
 	if err != nil {
 		return fail(err)
 	}
@@ -147,7 +150,7 @@ type scannedDutyVerification struct {
 
 func (catalogue *DutyReconciliationCatalogue) ListDutyVerifications(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.DutyVerificationRecord], error) {
@@ -155,7 +158,9 @@ func (catalogue *DutyReconciliationCatalogue) ListDutyVerifications(
 		return cataloguepage.Result[ports.DutyVerificationRecord]{}, fmt.Errorf("list duty verifications: %w", err)
 	}
 	const source = "customs_compliance.duty_payment_verification"
-	page, err := openPage(ctx, catalogue.db, dutyVerificationPages, query, limit, source, "tenant_id = $1", tenant.String())
+	base, args := customers.Cut("tenant_id = $1", []any{tenant.String()},
+		visibleScope("scope_ref"))
+	page, err := openPage(ctx, catalogue.db, dutyVerificationPages, query, limit, source, base, args...)
 	if err != nil {
 		return fail(err)
 	}

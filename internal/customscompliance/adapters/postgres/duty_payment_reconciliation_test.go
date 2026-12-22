@@ -11,6 +11,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 税费付款协作、外部资金事实引用与税费付款核对三张表的往返用例（0016 建表，票
@@ -506,7 +507,7 @@ func TestVerificationsRoundTripTheProcedureTheyWereJudgedUnder(t *testing.T) {
 		current.Verification.Procedure() != underExport.Verification.Procedure() {
 		t.Fatalf("当前一版该是核对时刻更晚的出口那版并带程序：err=%v found=%v %+v", err, found, current)
 	}
-	listed, err := rowsOf(catalogue.ListDutyVerifications(t.Context(), tenantA(t), 10, firstPage(t, ports.DutyVerificationPages)))
+	listed, err := rowsOf(catalogue.ListDutyVerifications(t.Context(), tenantA(t), customerscope.All(), 10, firstPage(t, ports.DutyVerificationPages)))
 	if err != nil || len(listed) != 2 {
 		t.Fatalf("上列该两版：err=%v n=%d", err, len(listed))
 	}

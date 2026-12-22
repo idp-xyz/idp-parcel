@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"strings"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
@@ -57,10 +58,12 @@ func (reason HandoverScopeUndecidedReason) String() string {
 	}
 }
 
-// SummarizeHandoverScopeQuery 携带一次范围汇总查询。租户显式入参，不从 ctx 里补。
+// SummarizeHandoverScopeQuery 携带一次范围汇总查询。租户与看得见哪些客户都显式入参，不从 ctx 里补。
 type SummarizeHandoverScopeQuery struct {
 	TenantID domain.TenantID
-	Scope    string
+	// Customers 收窄整个范围：里头有一件看不见，这个范围就同没有交接一样答，不给半份件数。
+	Customers customerscope.Visibility
+	Scope     string
 }
 
 // SummarizeHandoverScopeResult 交回一次汇总的结果。汇总本体只在`已汇总`时在场。
@@ -117,7 +120,7 @@ func (handler *SummarizeHandoverScopeHandler) Summarize(
 		return SummarizeHandoverScopeResult{outcome: HandoverScopeInputNotAccepted}, nil
 	}
 
-	records, err := handler.scopes.ListByScope(ctx, query.TenantID, scope)
+	records, err := handler.scopes.ListByScope(ctx, query.TenantID, query.Customers, scope)
 	if err != nil {
 		return SummarizeHandoverScopeResult{
 			outcome:      HandoverScopeUndecided,

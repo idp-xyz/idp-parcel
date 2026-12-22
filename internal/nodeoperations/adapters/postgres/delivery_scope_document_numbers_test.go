@@ -9,6 +9,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
@@ -156,14 +157,14 @@ func TestDeliveryScopeRegistersKeepTheDocumentNumber(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	byNumber, err := rowsOf(catalogue.ListDeliveryPreAdvices(ctx, tenant, ports.DeliveryScopeCatalogueFilter{DocumentNumber: must(t, domain.NewDocumentNumber, "PA-20261102-00001")}, 10, firstPage(t, ports.DeliveryPreAdvicePages)))
+	byNumber, err := rowsOf(catalogue.ListDeliveryPreAdvices(ctx, tenant, customerscope.All(), ports.DeliveryScopeCatalogueFilter{DocumentNumber: must(t, domain.NewDocumentNumber, "PA-20261102-00001")}, 10, firstPage(t, ports.DeliveryPreAdvicePages)))
 	if err != nil || len(byNumber) != 1 || byNumber[0].PreAdvice.ID() != first.ID() {
 		t.Fatalf("按单据号列预报 = %d 份, %v", len(byNumber), err)
 	}
-	if none, err := rowsOf(catalogue.ListDeliveryPreAdvices(ctx, otherTenant, ports.DeliveryScopeCatalogueFilter{DocumentNumber: must(t, domain.NewDocumentNumber, "PA-20261102-00001")}, 10, firstPage(t, ports.DeliveryPreAdvicePages))); err != nil || len(none) != 0 {
+	if none, err := rowsOf(catalogue.ListDeliveryPreAdvices(ctx, otherTenant, customerscope.All(), ports.DeliveryScopeCatalogueFilter{DocumentNumber: must(t, domain.NewDocumentNumber, "PA-20261102-00001")}, 10, firstPage(t, ports.DeliveryPreAdvicePages))); err != nil || len(none) != 0 {
 		t.Fatalf("别的租户按同一单据号列出 %d 份, %v", len(none), err)
 	}
-	noteRows, err := rowsOf(catalogue.ListDeliveryHandoverNotes(ctx, tenant, ports.DeliveryScopeCatalogueFilter{DocumentNumber: must(t, domain.NewDocumentNumber, "HO-20261102-00001")}, 10, firstPage(t, ports.DeliveryHandoverNotePages)))
+	noteRows, err := rowsOf(catalogue.ListDeliveryHandoverNotes(ctx, tenant, customerscope.All(), ports.DeliveryScopeCatalogueFilter{DocumentNumber: must(t, domain.NewDocumentNumber, "HO-20261102-00001")}, 10, firstPage(t, ports.DeliveryHandoverNotePages)))
 	if err != nil || len(noteRows) != 1 || noteRows[0].State.Note.ID() != note.ID() {
 		t.Fatalf("按单据号列交接单 = %d 张, %v", len(noteRows), err)
 	}

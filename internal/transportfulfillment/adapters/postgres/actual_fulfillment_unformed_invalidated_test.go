@@ -7,6 +7,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	adapter "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
@@ -52,7 +53,7 @@ func TestTheUnformedRegisterSettlesAnInvalidatedOccurrenceAsInvalidatedByDecisio
 	if _, found, _ := register.FindByKey(ctx, absent); found {
 		t.Fatal("册上没有的那一件被了结出了一行")
 	}
-	if listed, err := rowsOf(register.ListActualFulfillmentUnformed(ctx, key.TenantID, 50, firstPage(t, ports.ActualFulfillmentUnformedPages))); err != nil || len(listed) != 0 {
+	if listed, err := rowsOf(register.ListActualFulfillmentUnformed(ctx, key.TenantID, customerscope.All(), 50, firstPage(t, ports.ActualFulfillmentUnformedPages))); err != nil || len(listed) != 0 {
 		t.Fatalf("查阅页列了 %+v %v", listed, err)
 	}
 

@@ -16,6 +16,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
@@ -223,7 +224,7 @@ func TestReceptionsPageWhileNewIntakesArrive(t *testing.T) {
 	)
 	tenantID := ref(t, domain.NewTenantID, tenant)
 	list := func(query cataloguepage.Query) (cataloguepage.Result[ports.ReceptionCatalogueRow], error) {
-		return fixture.catalogue.ListReceptions(ctx, tenantID, 2, query)
+		return fixture.catalogue.ListReceptions(ctx, tenantID, customerscope.All(), 2, query)
 	}
 
 	walked := walkWhileArriving(t, ports.ReceptionPages, url.Values{}, list, receptionRowID, func() {
@@ -251,7 +252,7 @@ func TestReceptionsPageWhileNewIntakesArrive(t *testing.T) {
 		"q=%25":                       0,
 		"q=_":                         0,
 	})
-	page, err := fixture.catalogue.ListReceptions(ctx, ref(t, domain.NewTenantID, "SYN-TENANT-CRPR06-NONE"), 2, firstPage(t, ports.ReceptionPages))
+	page, err := fixture.catalogue.ListReceptions(ctx, ref(t, domain.NewTenantID, "SYN-TENANT-CRPR06-NONE"), customerscope.All(), 2, firstPage(t, ports.ReceptionPages))
 	expectEmpty(t, page, err)
 }
 
@@ -272,7 +273,7 @@ func TestUnidentifiedItemsPageWhileNewPendingItemsArrive(t *testing.T) {
 	)
 	tenantID := ref(t, domain.NewTenantID, tenant)
 	list := func(query cataloguepage.Query) (cataloguepage.Result[ports.UnidentifiedItemCatalogueRow], error) {
-		return fixture.catalogue.ListUnidentifiedItems(ctx, tenantID, 2, query)
+		return fixture.catalogue.ListUnidentifiedItems(ctx, tenantID, customerscope.All(), 2, query)
 	}
 
 	walked := walkWhileArriving(t, ports.UnidentifiedItemPages, url.Values{}, list, unidentifiedItemID, func() {
@@ -300,7 +301,7 @@ func TestUnidentifiedItemsPageWhileNewPendingItemsArrive(t *testing.T) {
 		"q=%25":                         0,
 		"q=_":                           0,
 	})
-	page, err := fixture.catalogue.ListUnidentifiedItems(ctx, ref(t, domain.NewTenantID, "SYN-TENANT-CRPR06-NONE"), 2, firstPage(t, ports.UnidentifiedItemPages))
+	page, err := fixture.catalogue.ListUnidentifiedItems(ctx, ref(t, domain.NewTenantID, "SYN-TENANT-CRPR06-NONE"), customerscope.All(), 2, firstPage(t, ports.UnidentifiedItemPages))
 	expectEmpty(t, page, err)
 }
 
@@ -323,7 +324,7 @@ func TestIdentityReviewUnitsPageOnTheirLatestRecording(t *testing.T) {
 	)
 	tenantID := ref(t, domain.NewTenantID, tenant)
 	list := func(query cataloguepage.Query) (cataloguepage.Result[ports.IdentityReviewUnitRow], error) {
-		return fixture.catalogue.ListIdentityReviewUnits(ctx, tenantID, 2, query)
+		return fixture.catalogue.ListIdentityReviewUnits(ctx, tenantID, customerscope.All(), 2, query)
 	}
 
 	first, err := list(firstPage(t, ports.IdentityReviewUnitPages))
@@ -357,7 +358,7 @@ func TestIdentityReviewUnitsPageOnTheirLatestRecording(t *testing.T) {
 		"q=%25":           0,
 		"q=_":             0,
 	})
-	page, err := fixture.catalogue.ListIdentityReviewUnits(ctx, ref(t, domain.NewTenantID, "SYN-TENANT-CRPR06-NONE"), 2, firstPage(t, ports.IdentityReviewUnitPages))
+	page, err := fixture.catalogue.ListIdentityReviewUnits(ctx, ref(t, domain.NewTenantID, "SYN-TENANT-CRPR06-NONE"), customerscope.All(), 2, firstPage(t, ports.IdentityReviewUnitPages))
 	expectEmpty(t, page, err)
 }
 
@@ -393,7 +394,7 @@ func TestIdentityReviewUnitsAreLoudAboutPendingRowsWithoutAUnit(t *testing.T) {
 		query := pageQuery(t, ports.IdentityReviewUnitPages, values)
 		seen := 0
 		for pages := 1; ; pages++ {
-			page, err := fixture.catalogue.ListIdentityReviewUnits(ctx, tiedID, 2, query)
+			page, err := fixture.catalogue.ListIdentityReviewUnits(ctx, tiedID, customerscope.All(), 2, query)
 			if err != nil {
 				if !strings.Contains(err.Error(), missingUnit) {
 					t.Fatalf("%q 第 %d 页报的不是缺作业实物那一句：%v", values.Encode(), pages, err)
@@ -420,7 +421,7 @@ func TestIdentityReviewUnitsAreLoudAboutPendingRowsWithoutAUnit(t *testing.T) {
 	)
 	dropUnit(probed, "SYN-SRC-CRPR06-PX")
 	probedID := ref(t, domain.NewTenantID, probed)
-	first, err := fixture.catalogue.ListIdentityReviewUnits(ctx, probedID, 2, firstPage(t, ports.IdentityReviewUnitPages))
+	first, err := fixture.catalogue.ListIdentityReviewUnits(ctx, probedID, customerscope.All(), 2, firstPage(t, ports.IdentityReviewUnitPages))
 	if err != nil {
 		t.Fatalf("第一页只有两件完好的实物、缺键那一组只是多取的那一行，却答不出：%v", err)
 	}
@@ -431,7 +432,7 @@ func TestIdentityReviewUnitsAreLoudAboutPendingRowsWithoutAUnit(t *testing.T) {
 	if want := []string{"SYN-HU-CRPR06-PA", "SYN-HU-CRPR06-PB"}; !reflect.DeepEqual(units, want) || first.Next == "" || first.Total != 4 {
 		t.Fatalf("第一页 = %v、next %q、total %d，want %v、有下一页、total 4", units, first.Next, first.Total, want)
 	}
-	_, err = fixture.catalogue.ListIdentityReviewUnits(ctx, probedID, 2, nextPage(t, ports.IdentityReviewUnitPages, url.Values{}, first.Next))
+	_, err = fixture.catalogue.ListIdentityReviewUnits(ctx, probedID, customerscope.All(), 2, nextPage(t, ports.IdentityReviewUnitPages, url.Values{}, first.Next))
 	if err == nil || !strings.Contains(err.Error(), missingUnit) {
 		t.Fatalf("第二页含缺键那一组，应报缺作业实物那一句：%v", err)
 	}
@@ -476,7 +477,7 @@ func TestConsolidationUnitsPageByUnitIDWhileNewUnitsOpen(t *testing.T) {
 	}
 	updateConsolidation(t, fixture.transactor, ctx, fixture.units, tenant, sealed)
 	list := func(query cataloguepage.Query) (cataloguepage.Result[ports.ConsolidationUnitCatalogueRow], error) {
-		return fixture.catalogue.ListConsolidationUnits(ctx, tenant, 2, query)
+		return fixture.catalogue.ListConsolidationUnits(ctx, tenant, customerscope.All(), 2, query)
 	}
 
 	walked := walkWhileArriving(t, ports.ConsolidationUnitPages, url.Values{}, list, consolidationUnitID, func() {
@@ -504,7 +505,7 @@ func TestConsolidationUnitsPageByUnitIDWhileNewUnitsOpen(t *testing.T) {
 		"q=%25":                 0,
 		"q=_":                   0,
 	})
-	page, err := fixture.catalogue.ListConsolidationUnits(ctx, ref(t, domain.NewTenantID, "SYN-TENANT-CRPR06-NONE"), 2, firstPage(t, ports.ConsolidationUnitPages))
+	page, err := fixture.catalogue.ListConsolidationUnits(ctx, ref(t, domain.NewTenantID, "SYN-TENANT-CRPR06-NONE"), customerscope.All(), 2, firstPage(t, ports.ConsolidationUnitPages))
 	expectEmpty(t, page, err)
 }
 
@@ -556,7 +557,7 @@ func TestConsolidationMembersPageWhileNewFactsArrive(t *testing.T) {
 		saveConsolidationFact(t, fixture.transactor, ctx, fixture.facts, record)
 	}
 	list := func(query cataloguepage.Query) (cataloguepage.Result[ports.ConsolidationMemberCatalogueRow], error) {
-		return fixture.catalogue.ListConsolidationMembers(ctx, tenant, 2, query)
+		return fixture.catalogue.ListConsolidationMembers(ctx, tenant, customerscope.All(), 2, query)
 	}
 
 	walked := walkWhileArriving(t, ports.ConsolidationMemberPages, url.Values{}, list, consolidationMemberID, func() {
@@ -584,7 +585,7 @@ func TestConsolidationMembersPageWhileNewFactsArrive(t *testing.T) {
 		"q=%25":                             0,
 		"q=_":                               0,
 	})
-	page, err := fixture.catalogue.ListConsolidationMembers(ctx, ref(t, domain.NewTenantID, "SYN-TENANT-CRPR06-NONE"), 2, firstPage(t, ports.ConsolidationMemberPages))
+	page, err := fixture.catalogue.ListConsolidationMembers(ctx, ref(t, domain.NewTenantID, "SYN-TENANT-CRPR06-NONE"), customerscope.All(), 2, firstPage(t, ports.ConsolidationMemberPages))
 	expectEmpty(t, page, err)
 }
 
@@ -634,7 +635,7 @@ func TestPhysicalControlTransitionsPageWhileNewTransitionsArrive(t *testing.T) {
 	)
 	tenant := ref(t, domain.NewTenantID, controlTenant)
 	list := func(query cataloguepage.Query) (cataloguepage.Result[ports.PhysicalControlTransitionCatalogueRow], error) {
-		return fixture.catalogue.ListPhysicalControlTransitions(ctx, tenant, 2, query)
+		return fixture.catalogue.ListPhysicalControlTransitions(ctx, tenant, customerscope.All(), 2, query)
 	}
 
 	walked := walkWhileArriving(t, ports.PhysicalControlTransitionPages, url.Values{}, list, controlTransitionObject, func() {
@@ -663,7 +664,7 @@ func TestPhysicalControlTransitionsPageWhileNewTransitionsArrive(t *testing.T) {
 		"q=%25":                            0,
 		"q=_":                              0,
 	})
-	page, err := fixture.catalogue.ListPhysicalControlTransitions(ctx, ref(t, domain.NewTenantID, "SYN-TENANT-CRPR06-NONE"), 2, firstPage(t, ports.PhysicalControlTransitionPages))
+	page, err := fixture.catalogue.ListPhysicalControlTransitions(ctx, ref(t, domain.NewTenantID, "SYN-TENANT-CRPR06-NONE"), customerscope.All(), 2, firstPage(t, ports.PhysicalControlTransitionPages))
 	expectEmpty(t, page, err)
 }
 
@@ -696,7 +697,7 @@ func TestDeliveryPreAdvicesPageWhileNewPreAdvicesArrive(t *testing.T) {
 	tenantID := must(t, domain.NewTenantID, tenant)
 	listAt := func(filter ports.DeliveryScopeCatalogueFilter) func(cataloguepage.Query) (cataloguepage.Result[domain.DeliveryPreAdviceState], error) {
 		return func(query cataloguepage.Query) (cataloguepage.Result[domain.DeliveryPreAdviceState], error) {
-			return fixture.catalogue.ListDeliveryPreAdvices(ctx, tenantID, filter, 2, query)
+			return fixture.catalogue.ListDeliveryPreAdvices(ctx, tenantID, customerscope.All(), filter, 2, query)
 		}
 	}
 	list := listAt(ports.DeliveryScopeCatalogueFilter{})
@@ -734,7 +735,7 @@ func TestDeliveryPreAdvicesPageWhileNewPreAdvicesArrive(t *testing.T) {
 		"node=" + pagesHub:                    3,
 		"node=" + pagesHub + "&q=CRPR06-EDGE": 0,
 	})
-	page, err := fixture.catalogue.ListDeliveryPreAdvices(ctx, must(t, domain.NewTenantID, "SYN-TENANT-CRPR06-NONE"), ports.DeliveryScopeCatalogueFilter{}, 2, firstPage(t, ports.DeliveryPreAdvicePages))
+	page, err := fixture.catalogue.ListDeliveryPreAdvices(ctx, must(t, domain.NewTenantID, "SYN-TENANT-CRPR06-NONE"), customerscope.All(), ports.DeliveryScopeCatalogueFilter{}, 2, firstPage(t, ports.DeliveryPreAdvicePages))
 	expectEmpty(t, page, err)
 }
 
@@ -768,7 +769,7 @@ func TestDeliveryHandoverNotesPageWhileNewNotesOpen(t *testing.T) {
 	tenantID := must(t, domain.NewTenantID, tenant)
 	listAt := func(filter ports.DeliveryScopeCatalogueFilter) func(cataloguepage.Query) (cataloguepage.Result[ports.DeliveryHandoverNoteCatalogueRow], error) {
 		return func(query cataloguepage.Query) (cataloguepage.Result[ports.DeliveryHandoverNoteCatalogueRow], error) {
-			return fixture.catalogue.ListDeliveryHandoverNotes(ctx, tenantID, filter, 2, query)
+			return fixture.catalogue.ListDeliveryHandoverNotes(ctx, tenantID, customerscope.All(), filter, 2, query)
 		}
 	}
 	list := listAt(ports.DeliveryScopeCatalogueFilter{})
@@ -802,7 +803,7 @@ func TestDeliveryHandoverNotesPageWhileNewNotesOpen(t *testing.T) {
 		"q=%25":               0,
 		"q=_":                 0,
 	})
-	page, err := fixture.catalogue.ListDeliveryHandoverNotes(ctx, must(t, domain.NewTenantID, "SYN-TENANT-CRPR06-NONE"), ports.DeliveryScopeCatalogueFilter{}, 2, firstPage(t, ports.DeliveryHandoverNotePages))
+	page, err := fixture.catalogue.ListDeliveryHandoverNotes(ctx, must(t, domain.NewTenantID, "SYN-TENANT-CRPR06-NONE"), customerscope.All(), ports.DeliveryScopeCatalogueFilter{}, 2, firstPage(t, ports.DeliveryHandoverNotePages))
 	expectEmpty(t, page, err)
 }
 
@@ -914,7 +915,7 @@ func TestDeliveryScopeStatusDimensionsAgreeWithTheAnswerFields(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			page, err := fixture.catalogue.ListDeliveryPreAdvices(ctx, tenantID, ports.DeliveryScopeCatalogueFilter{}, 10,
+			page, err := fixture.catalogue.ListDeliveryPreAdvices(ctx, tenantID, customerscope.All(), ports.DeliveryScopeCatalogueFilter{}, 10,
 				pageQuery(t, ports.DeliveryPreAdvicePages, values))
 			if err != nil {
 				t.Fatalf("取页：%v", err)
@@ -942,7 +943,7 @@ func TestDeliveryScopeStatusDimensionsAgreeWithTheAnswerFields(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			page, err := fixture.catalogue.ListDeliveryHandoverNotes(ctx, tenantID, ports.DeliveryScopeCatalogueFilter{}, 10,
+			page, err := fixture.catalogue.ListDeliveryHandoverNotes(ctx, tenantID, customerscope.All(), ports.DeliveryScopeCatalogueFilter{}, 10,
 				pageQuery(t, ports.DeliveryHandoverNotePages, values))
 			if err != nil {
 				t.Fatalf("取页：%v", err)

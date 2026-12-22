@@ -9,6 +9,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
@@ -125,7 +126,7 @@ var actualFulfillmentSegmentPages = ports.ActualFulfillmentSegmentPages.MustBind
 // 委托的单据号只对切出的本页现读。
 func (catalogue *ReviewCatalogue) ListActualFulfillmentSegments(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ActualFulfillmentSegmentCatalogueRow], error) {
@@ -135,8 +136,9 @@ func (catalogue *ReviewCatalogue) ListActualFulfillmentSegments(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	args := []any{tenant.String()}
-	plan, err := actualFulfillmentSegmentPages.Plan(query, "", args, limit)
+	base, args := customers.Cut("", []any{tenant.String()},
+		visibleSegment("listed.segment_ref"))
+	plan, err := actualFulfillmentSegmentPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -156,7 +158,7 @@ func (catalogue *ReviewCatalogue) ListActualFulfillmentSegments(
 	if err != nil {
 		return fail(err)
 	}
-	if page, err = withListedFacets(ctx, querier, actualFulfillmentSegmentPages, actualFulfillmentSegmentListed, query, args, page); err != nil {
+	if page, err = withListedFacets(ctx, querier, actualFulfillmentSegmentPages, actualFulfillmentSegmentListed, query, base, args, page); err != nil {
 		return fail(err)
 	}
 	var commissions []string
@@ -303,7 +305,7 @@ var fulfillmentParticipationPages = ports.FulfillmentParticipationPages.MustBind
 // ListFulfillmentParticipations 上列履约参与的各版本：缺省先入场的在前，同刻按（段，对象，入场依据）正序。
 func (catalogue *ReviewCatalogue) ListFulfillmentParticipations(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.FulfillmentParticipationCatalogueRow], error) {
@@ -313,7 +315,9 @@ func (catalogue *ReviewCatalogue) ListFulfillmentParticipations(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := fulfillmentParticipationPages.Plan(query, "", []any{tenant.String()}, limit)
+	base, args := customers.Cut("", []any{tenant.String()},
+		customerscope.Object("object_ref"))
+	plan, err := fulfillmentParticipationPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -370,7 +374,7 @@ var actualCarrierJudgmentPages = ports.ActualCarrierJudgmentPages.MustBind(catal
 // ListActualCarrierJudgmentVersions 上列实际承运商判断的各版本：缺省新形成的在前，同刻按（段，版本序号）倒序。
 func (catalogue *ReviewCatalogue) ListActualCarrierJudgmentVersions(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ActualCarrierJudgmentVersionRow], error) {
@@ -380,7 +384,9 @@ func (catalogue *ReviewCatalogue) ListActualCarrierJudgmentVersions(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := actualCarrierJudgmentPages.Plan(query, "tenant_id = $1", []any{tenant.String()}, limit)
+	base, args := customers.Cut("tenant_id = $1", []any{tenant.String()},
+		visibleSegment("actual_carrier_judgment_version.segment_ref"))
+	plan, err := actualCarrierJudgmentPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -462,7 +468,7 @@ var segmentCommissionAdoptionPages = ports.SegmentCommissionAdoptionPages.MustBi
 // 本页现读。
 func (catalogue *ReviewCatalogue) ListSegmentCommissionAdoptions(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.SegmentCommissionAdoptionCatalogueRow], error) {
@@ -472,7 +478,9 @@ func (catalogue *ReviewCatalogue) ListSegmentCommissionAdoptions(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := segmentCommissionAdoptionPages.Plan(query, "", []any{tenant.String()}, limit)
+	base, args := customers.Cut("", []any{tenant.String()},
+		visibleSegment("listed.segment_ref"))
+	plan, err := segmentCommissionAdoptionPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -563,10 +571,11 @@ func withListedFacets[Row any](
 	binding *cataloguepage.Binding,
 	listed string,
 	query cataloguepage.Query,
+	base string,
 	args []any,
 	page cataloguepage.Result[Row],
 ) (cataloguepage.Result[Row], error) {
-	plans, err := binding.FacetPlans(query, "", args)
+	plans, err := binding.FacetPlans(query, base, args)
 	if err != nil || len(plans) == 0 {
 		return page, err
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	visibilityhttp "go.idp.xyz/idp-parcel/internal/visibilityexception/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 )
@@ -44,7 +45,7 @@ type projectionReaderDouble struct {
 
 func (double *projectionReaderDouble) ListCurrent(
 	_ context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, _ customerscope.Visibility,
 	_ int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[domain.TrackingProjection], error) {
@@ -59,9 +60,9 @@ func (double *projectionReaderDouble) ListCurrent(
 	return cataloguepage.Result[domain.TrackingProjection]{Rows: double.listed, Next: double.next, Total: double.total}, nil
 }
 
-func (double *projectionReaderDouble) FindCurrent(
+func (double *projectionReaderDouble) ReadCurrent(
 	_ context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, _ customerscope.Visibility,
 	parcel domain.TrackedParcelReference,
 ) (domain.TrackingProjection, bool, error) {
 	if double.err != nil {
@@ -74,9 +75,9 @@ func (double *projectionReaderDouble) FindCurrent(
 	return projection, found, nil
 }
 
-func (double *projectionReaderDouble) FindByVersion(
+func (double *projectionReaderDouble) ReadByVersion(
 	_ context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, _ customerscope.Visibility,
 	version domain.ProjectionVersionID,
 ) (domain.TrackingProjection, bool, error) {
 	if double.err != nil {
@@ -96,6 +97,7 @@ func operationsScope(t *testing.T) visibilityhttp.OperationsTrackingQuery {
 	scope, err := domain.NewOperationsQueryScope(
 		value(t, domain.NewOperationsScopeReference, "ops-scope-1"),
 		value(t, domain.NewTenantID, "tenant-1"),
+		customerscope.All(),
 	)
 	if err != nil {
 		t.Fatalf("构造运营作用域：%v", err)
@@ -364,21 +366,21 @@ func TestOperationsQueryRejectsAmbiguousLocators(t *testing.T) {
 type unreachableProjectionReader struct{ t *testing.T }
 
 func (reader unreachableProjectionReader) ListCurrent(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[domain.TrackingProjection], error) {
 	reader.t.Error("请求走到了追踪投影的列表读口")
 	return cataloguepage.Result[domain.TrackingProjection]{}, nil
 }
 
-func (reader unreachableProjectionReader) FindCurrent(
-	context.Context, domain.TenantID, domain.TrackedParcelReference,
+func (reader unreachableProjectionReader) ReadCurrent(
+	context.Context, domain.TenantID, customerscope.Visibility, domain.TrackedParcelReference,
 ) (domain.TrackingProjection, bool, error) {
 	reader.t.Error("请求走到了按包裹取当前版的读口")
 	return domain.TrackingProjection{}, false, nil
 }
 
-func (reader unreachableProjectionReader) FindByVersion(
-	context.Context, domain.TenantID, domain.ProjectionVersionID,
+func (reader unreachableProjectionReader) ReadByVersion(
+	context.Context, domain.TenantID, customerscope.Visibility, domain.ProjectionVersionID,
 ) (domain.TrackingProjection, bool, error) {
 	reader.t.Error("请求走到了按版本读回的读口")
 	return domain.TrackingProjection{}, false, nil

@@ -8,6 +8,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // DutyVerificationCatalogueReader 是本端点消费的读口：税费付款核对登记册的列表读面。
@@ -15,7 +16,7 @@ import (
 type DutyVerificationCatalogueReader interface {
 	ListDutyVerifications(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.DutyVerificationRecord], error)
@@ -64,7 +65,7 @@ func NewQueryDutyVerificationsEndpoint(
 			query.Limit = pageQuery.PageSize
 		}
 
-		page, err := reader.ListDutyVerifications(request.Context(), query.Scope.Tenant(), query.Limit, pageQuery)
+		page, err := reader.ListDutyVerifications(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), query.Limit, pageQuery)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

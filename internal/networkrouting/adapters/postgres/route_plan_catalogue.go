@@ -10,6 +10,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // RoutePlanCatalogue 实现路由判断两册的列表读端口（票 admin-skeleton-closure-batch/03，
@@ -69,7 +70,7 @@ type scannedInitialRoute struct {
 // 之后的一页；缺省是落册时刻倒序、同刻按判断键各段倒序。
 func (catalogue *RoutePlanCatalogue) ListInitialRoutes(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.InitialRouteCatalogueRow], error) {
@@ -79,7 +80,9 @@ func (catalogue *RoutePlanCatalogue) ListInitialRoutes(
 	if err := routePlanListLimit("list initial routes", limit); err != nil {
 		return cataloguepage.Result[ports.InitialRouteCatalogueRow]{}, err
 	}
-	plan, err := initialRoutePages.Plan(query, "r.tenant_id = $1", []any{tenant.String()}, limit)
+	base, args := customers.Cut("r.tenant_id = $1", []any{tenant.String()},
+		customerscope.Account("r.customer_account_id"))
+	plan, err := initialRoutePages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -253,7 +256,7 @@ var routeReassessmentPages = ports.RouteReassessmentPages.MustBind(cataloguepage
 // 一页；缺省是落册时刻倒序、同刻按触发关联倒序。
 func (catalogue *RoutePlanCatalogue) ListRouteReassessments(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.RouteReassessmentCatalogueRow], error) {
@@ -263,7 +266,9 @@ func (catalogue *RoutePlanCatalogue) ListRouteReassessments(
 	if err := routePlanListLimit("list route reassessments", limit); err != nil {
 		return cataloguepage.Result[ports.RouteReassessmentCatalogueRow]{}, err
 	}
-	plan, err := routeReassessmentPages.Plan(query, "tenant_id = $1", []any{tenant.String()}, limit)
+	base, args := customers.Cut("tenant_id = $1", []any{tenant.String()},
+		customerscope.Account("customer_account_id"))
+	plan, err := routeReassessmentPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}

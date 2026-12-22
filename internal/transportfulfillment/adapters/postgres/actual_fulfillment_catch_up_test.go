@@ -11,6 +11,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	adapter "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
@@ -260,7 +261,7 @@ func TestTheUnformedRegisterTracksAndListsOnlyWhatIsStillUnformed(t *testing.T) 
 		t.Fatalf("第一次就答的不计费 = %+v %v %v", free, found, err)
 	}
 
-	listed, err := rowsOf(register.ListActualFulfillmentUnformed(ctx, early.TenantID, 50, firstPage(t, ports.ActualFulfillmentUnformedPages)))
+	listed, err := rowsOf(register.ListActualFulfillmentUnformed(ctx, early.TenantID, customerscope.All(), 50, firstPage(t, ports.ActualFulfillmentUnformedPages)))
 	if err != nil || len(listed) != 2 || listed[0].Entry.Key != early || listed[1].Entry.Key != late {
 		t.Fatalf("列表 = %+v %v", listed, err)
 	}
@@ -443,7 +444,7 @@ func TestTheUnformedRegisterKeepsAFormationDefect(t *testing.T) {
 		got.Entry.Revision != 0 || got.Entry.Agreement != (domain.SupplierAgreementVersion{}) {
 		t.Fatalf("缺陷那一条读回 = %+v %v %v", got, found, err)
 	}
-	if listed, err := rowsOf(register.ListActualFulfillmentUnformed(t.Context(), key.TenantID, 10, firstPage(t, ports.ActualFulfillmentUnformedPages))); err != nil || len(listed) != 1 {
+	if listed, err := rowsOf(register.ListActualFulfillmentUnformed(t.Context(), key.TenantID, customerscope.All(), 10, firstPage(t, ports.ActualFulfillmentUnformedPages))); err != nil || len(listed) != 1 {
 		t.Fatalf("缺陷那一条不上列：%+v %v", listed, err)
 	}
 

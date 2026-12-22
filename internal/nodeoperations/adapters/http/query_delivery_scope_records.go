@@ -4,11 +4,13 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本文件是送站预报与送站交接单的运营查阅读（票 ps-external-mark-relations/13；UC-NO-006「权限、隔离与审计」）：管理台按节点与业务时刻列
@@ -26,7 +28,7 @@ import (
 type DeliveryScopeCatalogueReader interface {
 	ListDeliveryPreAdvices(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		filter ports.DeliveryScopeCatalogueFilter,
 		limit int,
 		query cataloguepage.Query,
@@ -38,7 +40,7 @@ type DeliveryScopeCatalogueReader interface {
 	) (domain.DeliveryPreAdviceState, bool, error)
 	ListDeliveryHandoverNotes(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		filter ports.DeliveryScopeCatalogueFilter,
 		limit int,
 		query cataloguepage.Query,
@@ -160,7 +162,7 @@ func NewQueryDeliveryPreAdvicesEndpoint(intake CatalogueQueryIntake, reader Deli
 			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 			return
 		}
-		page, err := reader.ListDeliveryPreAdvices(request.Context(), query.Scope.Tenant(), filter, query.Limit, pageQuery)
+		page, err := reader.ListDeliveryPreAdvices(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), filter, query.Limit, pageQuery)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
@@ -188,7 +190,7 @@ func NewQueryDeliveryPreAdviceEndpoint(intake CatalogueQueryIntake, reader Deliv
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
 		}
-		if !found {
+		if !found || !query.Scope.Customers().Sees(state.PreAdvice.CustomerAccount().String()) {
 			writeProblem(response, http.StatusNotFound, codeDeliveryPreAdviceNotVisible)
 			return
 		}
@@ -219,7 +221,7 @@ func NewQueryDeliveryHandoverNotesEndpoint(intake CatalogueQueryIntake, reader D
 			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 			return
 		}
-		page, err := reader.ListDeliveryHandoverNotes(request.Context(), query.Scope.Tenant(), filter, query.Limit, pageQuery)
+		page, err := reader.ListDeliveryHandoverNotes(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), filter, query.Limit, pageQuery)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
@@ -247,7 +249,7 @@ func NewQueryDeliveryHandoverNoteEndpoint(intake CatalogueQueryIntake, reader De
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
 		}
-		if !found {
+		if !found || !seesHandoverNote(query.Scope.Customers(), detail.State.Note) {
 			writeProblem(response, http.StatusNotFound, codeDeliveryHandoverNoteNotVisible)
 			return
 		}
@@ -389,4 +391,15 @@ func documentNumberingFields(numbering domain.DocumentNumbering) (number, absenc
 		return "", reason.String()
 	}
 	return "", ""
+}
+
+// seesHandoverNote 判一张交接单看不看得见：它认领的客户账户都看得见才算，没认领谁的说不出是哪家的。与列表同一条。
+func seesHandoverNote(customers customerscope.Visibility, note domain.DeliveryHandoverNote) bool {
+	if customers.All() {
+		return true
+	}
+	claimed := note.ClaimedAccounts()
+	return len(claimed) > 0 && !slices.ContainsFunc(claimed, func(account domain.CustomerAccountReference) bool {
+		return !customers.Sees(account.String())
+	})
 }

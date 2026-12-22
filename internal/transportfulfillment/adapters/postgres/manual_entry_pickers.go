@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
@@ -36,7 +37,7 @@ var openDeliveryTaskPages = ports.OpenDeliveryTaskPages.MustBind(cataloguepage.C
 // ListOpenDeliveryTasks 上列开着的末端派送任务：缺省刚建的在前，同刻按任务倒序。
 func (catalogue *ReviewCatalogue) ListOpenDeliveryTasks(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.OpenDeliveryTaskRow], error) {
@@ -46,7 +47,9 @@ func (catalogue *ReviewCatalogue) ListOpenDeliveryTasks(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := openDeliveryTaskPages.Plan(query, "", []any{tenant.String()}, limit)
+	base, args := customers.Cut("", []any{tenant.String()},
+		customerscope.EachObject("open_task.objects"))
+	plan, err := openDeliveryTaskPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -109,7 +112,7 @@ var deliveredAttemptPages = ports.DeliveredAttemptPages.MustBind(cataloguepage.C
 // ListDeliveredAttempts 上列至少有一件妥投的派送尝试：缺省到场最晚的在前，同刻按尝试倒序。
 func (catalogue *ReviewCatalogue) ListDeliveredAttempts(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.DeliveredAttemptRow], error) {
@@ -119,7 +122,9 @@ func (catalogue *ReviewCatalogue) ListDeliveredAttempts(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := deliveredAttemptPages.Plan(query, "", []any{tenant.String()}, limit)
+	base, args := customers.Cut("", []any{tenant.String()},
+		customerscope.EachObject("delivered.objects"))
+	plan, err := deliveredAttemptPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}

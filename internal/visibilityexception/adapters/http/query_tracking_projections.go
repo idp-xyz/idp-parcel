@@ -8,12 +8,13 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
 )
 
 // OperationsTrackingQuery 是一次已授权的运营追踪查阅(ADR-0076、CONTEXT「运营追踪
-// 查阅」)。作用域来自认证与授权结果,授权边界只有租户——没有客户维;页大小由接入面
+// 查阅」)。作用域来自认证与授权结果,授权边界是租户与看得见的客户账户(ADR-0385);页大小由接入面
 // 按渠道契约裁决——两样都不采信调用方自报。
 type OperationsTrackingQuery struct {
 	Scope domain.OperationsQueryScope
@@ -35,18 +36,18 @@ type OperationsTrackingIntake interface {
 type OperationsProjectionReader interface {
 	ListCurrent(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[domain.TrackingProjection], error)
-	FindCurrent(
+	ReadCurrent(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		parcel domain.TrackedParcelReference,
 	) (domain.TrackingProjection, bool, error)
-	FindByVersion(
+	ReadByVersion(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		version domain.ProjectionVersionID,
 	) (domain.TrackingProjection, bool, error)
 }
@@ -109,11 +110,11 @@ func NewQueryTrackingProjectionsEndpoint(
 
 		switch {
 		case hasParcel:
-			serveCurrentProjection(response, request, values, reader, tenant)
+			serveCurrentProjection(response, request, values, reader, tenant, query.Scope.Customers())
 		case hasVersion:
-			serveProjectionVersion(response, request, values, reader, tenant)
+			serveProjectionVersion(response, request, values, reader, tenant, query.Scope.Customers())
 		default:
-			serveProjectionList(response, request, values, reader, tenant, query.Limit)
+			serveProjectionList(response, request, values, reader, tenant, query.Scope.Customers(), query.Limit)
 		}
 	})
 }
@@ -123,7 +124,7 @@ func serveProjectionList(
 	request *http.Request,
 	values url.Values,
 	reader OperationsProjectionReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 ) {
 	pageQuery, err := ports.TrackingProjectionPages.Decode(values)
@@ -134,7 +135,7 @@ func serveProjectionList(
 	if pageQuery.PageSize > 0 {
 		limit = pageQuery.PageSize
 	}
-	page, err := reader.ListCurrent(request.Context(), tenant, limit, pageQuery)
+	page, err := reader.ListCurrent(request.Context(), tenant, customers, limit, pageQuery)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -156,14 +157,14 @@ func serveCurrentProjection(
 	request *http.Request,
 	values url.Values,
 	reader OperationsProjectionReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 ) {
 	parcel, err := domain.NewTrackedParcelReference(values.Get("parcel"))
 	if err != nil {
 		writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 		return
 	}
-	projection, found, err := reader.FindCurrent(request.Context(), tenant, parcel)
+	projection, found, err := reader.ReadCurrent(request.Context(), tenant, customers, parcel)
 	if err != nil {
 		// 读不回是答案未形成,不是「无投影」——伪装成后者会让一次该重试的故障变成终局。
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
@@ -186,14 +187,14 @@ func serveProjectionVersion(
 	request *http.Request,
 	values url.Values,
 	reader OperationsProjectionReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 ) {
 	version, err := domain.NewProjectionVersionID(values.Get("version"))
 	if err != nil {
 		writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 		return
 	}
-	projection, found, err := reader.FindByVersion(request.Context(), tenant, version)
+	projection, found, err := reader.ReadByVersion(request.Context(), tenant, customers, version)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return

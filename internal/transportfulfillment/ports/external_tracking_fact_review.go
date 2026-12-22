@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 )
 
@@ -79,7 +80,7 @@ func (filter EffectiveTimeReviewFilter) String() string {
 type ExternalTrackingFactReviewRead interface {
 	ListCurrentExternalTrackingFacts(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		source domain.TrackingSourceReference,
 		filter EffectiveTimeReviewFilter,
 		limit int,
@@ -102,5 +103,5 @@ const PendingEffectiveTimeSourceLimit = 200
 // PendingEffectiveTimeSourceRead 按租户答「此刻哪些轨迹源有待判断的当前版」，等得最久的源在前。没有待判断的源不在其中——
 // 判断人不必知道源的编码就能找到该判的那几家。「待判断的当前版」与 ExternalTrackingFactReviewRead 的待判断视图同一口径。
 type PendingEffectiveTimeSourceRead interface {
-	ListPendingEffectiveTimeSources(ctx context.Context, tenant domain.TenantID) ([]PendingEffectiveTimeSource, error)
+	ListPendingEffectiveTimeSources(ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility) ([]PendingEffectiveTimeSource, error)
 }

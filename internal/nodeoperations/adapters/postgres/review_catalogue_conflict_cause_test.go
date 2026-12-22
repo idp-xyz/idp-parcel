@@ -5,6 +5,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // Covers: ADR-0211 决定一的复核目录存储面——待识别册每一行带它记下的冲突来由；不记冲突的、与来由这一格落地之前的冲突行都不带。
@@ -17,7 +18,7 @@ func TestUnidentifiedItemsCarryTheirConflictCause(t *testing.T) {
 	pending := recheckablePending(t, tenant, "SYN-SCAN-NRI07-ZERO", "SYN-INTAKEV-NRI07-ZERO", mark)
 	saveReceptions(t, transactor, ctx, receptions, ambiguous, legacy, pending)
 
-	rows, err := rowsOf(catalogue.ListUnidentifiedItems(ctx, ref(t, domain.NewTenantID, tenant), 10, firstPage(t, ports.UnidentifiedItemPages)))
+	rows, err := rowsOf(catalogue.ListUnidentifiedItems(ctx, ref(t, domain.NewTenantID, tenant), customerscope.All(), 10, firstPage(t, ports.UnidentifiedItemPages)))
 	if err != nil {
 		t.Fatalf("上列待识别册：%v", err)
 	}

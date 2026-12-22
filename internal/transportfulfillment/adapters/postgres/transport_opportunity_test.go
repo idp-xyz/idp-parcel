@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	adapter "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
@@ -274,7 +275,7 @@ func TestPreparationAnswersEveryOutcomeOnTheRegisters(t *testing.T) {
 		t.Fatalf("冲突覆盖了原结果：锚 %q", anchor)
 	}
 
-	rows, err := rowsOf(stores.catalogue.ListTransportPreparations(t.Context(), tenant, 10, firstPage(t, ports.TransportPreparationPages)))
+	rows, err := rowsOf(stores.catalogue.ListTransportPreparations(t.Context(), tenant, customerscope.All(), 10, firstPage(t, ports.TransportPreparationPages)))
 	if err != nil {
 		t.Fatalf("上列准备结果册：%v", err)
 	}
@@ -292,7 +293,7 @@ func TestPreparationAnswersEveryOutcomeOnTheRegisters(t *testing.T) {
 		}
 	}
 	if other, err := rowsOf(stores.catalogue.ListTransportPreparations(t.Context(),
-		deliveryValue(t, domain.NewTenantID, "SYN-TENANT-02"), 10, firstPage(t, ports.TransportPreparationPages))); err != nil || len(other) != 0 {
+		deliveryValue(t, domain.NewTenantID, "SYN-TENANT-02"), customerscope.All(), 10, firstPage(t, ports.TransportPreparationPages))); err != nil || len(other) != 0 {
 		t.Fatalf("他租户看见了：%d %v", len(other), err)
 	}
 }
@@ -316,7 +317,7 @@ func TestPreparationWritesNothingWhenUndecidedOrWithoutARoute(t *testing.T) {
 	if noRoute.Outcome() != application.PreparationRunNoRoute {
 		t.Fatalf("无路线 = %s", noRoute.Outcome())
 	}
-	if rows, err := rowsOf(stores.catalogue.ListTransportPreparations(t.Context(), tenant, 10, firstPage(t, ports.TransportPreparationPages))); err != nil || len(rows) != 0 {
+	if rows, err := rowsOf(stores.catalogue.ListTransportPreparations(t.Context(), tenant, customerscope.All(), 10, firstPage(t, ports.TransportPreparationPages))); err != nil || len(rows) != 0 {
 		t.Fatalf("未决或无路线写了结果：%d %v", len(rows), err)
 	}
 }

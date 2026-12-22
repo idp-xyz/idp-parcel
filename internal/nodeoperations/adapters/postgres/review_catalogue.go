@@ -11,6 +11,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // ReviewCatalogue 实现 ports.ReviewCatalogueRead：节点作业查阅页的列表读面
@@ -57,7 +58,7 @@ const listedReceptions = `tenant_id = $1 AND kind IN ('INTAKE_FORMED', 'PENDING_
 // ListReceptions 上列收寄登记册的一页：缺省新近登记在前，同刻按来源标识倒序。
 func (catalogue *ReviewCatalogue) ListReceptions(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ReceptionCatalogueRow], error) {
@@ -67,7 +68,9 @@ func (catalogue *ReviewCatalogue) ListReceptions(
 	if limit <= 0 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := receptionPages.Plan(query, listedReceptions, []any{tenant.String()}, limit)
+	base, args := customers.Cut(listedReceptions, []any{tenant.String()},
+		visibleReception("intake", "candidates"))
+	plan, err := receptionPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -183,7 +186,7 @@ const pendingIdentification = `r.tenant_id = $1 AND r.kind = 'PENDING_IDENTIFICA
 // FindLastAssignedHandoverNote 同一问法（只看归入，业务时间倒序、同刻按落册先后），走同一本部分索引。
 func (catalogue *ReviewCatalogue) ListUnidentifiedItems(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.UnidentifiedItemCatalogueRow], error) {
@@ -193,7 +196,9 @@ func (catalogue *ReviewCatalogue) ListUnidentifiedItems(
 	if limit <= 0 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := unidentifiedItemPages.Plan(query, pendingIdentification, []any{tenant.String()}, limit)
+	base, args := customers.Cut(pendingIdentification, []any{tenant.String()},
+		visibleReception("r.intake", "r.candidates"))
+	plan, err := unidentifiedItemPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -317,7 +322,7 @@ var consolidationUnitPages = ports.ConsolidationUnitPages.MustBind(cataloguepage
 // 最近封签在 SQL 里取快照数组末元素：写侧按封装次序追加快照，末元素即最近一次。
 func (catalogue *ReviewCatalogue) ListConsolidationUnits(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ConsolidationUnitCatalogueRow], error) {
@@ -327,7 +332,9 @@ func (catalogue *ReviewCatalogue) ListConsolidationUnits(
 	if limit <= 0 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := consolidationUnitPages.Plan(query, "tenant_id = $1", []any{tenant.String()}, limit)
+	base, args := customers.Cut("tenant_id = $1", []any{tenant.String()},
+		visibleConsolidationUnit)
+	plan, err := consolidationUnitPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -414,7 +421,7 @@ const listedConsolidationMembers = `tenant_id = $1 AND action IN ('ADD_MEMBER', 
 // 方向依据记录经领域重建门读回，与按键读回走同一份行模型；一行坏记录让整页答不出，而不是悄悄显示成依据齐全。
 func (catalogue *ReviewCatalogue) ListConsolidationMembers(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ConsolidationMemberCatalogueRow], error) {
@@ -424,7 +431,9 @@ func (catalogue *ReviewCatalogue) ListConsolidationMembers(
 	if limit <= 0 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := consolidationMemberPages.Plan(query, listedConsolidationMembers, []any{tenant.String()}, limit)
+	base, args := customers.Cut(listedConsolidationMembers, []any{tenant.String()},
+		customerscope.Object("member_id"))
+	plan, err := consolidationMemberPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}

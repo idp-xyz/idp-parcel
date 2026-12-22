@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
@@ -127,7 +128,7 @@ func TestAPreparationThatReadsAPoolHalfwayThroughAReleaseAnswersUndecided(t *tes
 	if result.Outcome() != application.PreparationRunUndecided || result.UndecidedReason() != application.CapacityPoolsUnavailable {
 		t.Fatalf("半截的池 = %s（%s），want 未决、池册读不动", result.Outcome(), result.UndecidedReason())
 	}
-	if rows, err := rowsOf(stores.catalogue.ListTransportPreparations(t.Context(), tenant, 10, firstPage(t, ports.TransportPreparationPages))); err != nil || len(rows) != 0 {
+	if rows, err := rowsOf(stores.catalogue.ListTransportPreparations(t.Context(), tenant, customerscope.All(), 10, firstPage(t, ports.TransportPreparationPages))); err != nil || len(rows) != 0 {
 		t.Fatalf("按半截的池落了结果：%d %v", len(rows), err)
 	}
 }

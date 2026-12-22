@@ -7,6 +7,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	adapter "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
@@ -55,7 +56,7 @@ func TestReviewCatalogueSaysWhoEnteredAManualHandover(t *testing.T) {
 		t.Fatalf("记人工登记留痕：%v", err)
 	}
 
-	rows, err := rowsOf(stores.catalogue.ListTransportHandovers(ctx, tenant, 10, firstPage(t, ports.TransportHandoverPages)))
+	rows, err := rowsOf(stores.catalogue.ListTransportHandovers(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.TransportHandoverPages)))
 	if err != nil {
 		t.Fatalf("上列交接册：%v", err)
 	}

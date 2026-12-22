@@ -9,6 +9,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本文件对真实 PostgreSQL 16 证身份冲突处置的存储面（ADR-0210 决定三、八；票 no-reception-identity/06）：处置文档随处置版落册
@@ -223,7 +224,7 @@ func TestIdentityReviewUnitsListEveryChainHeadWithItsDisposition(t *testing.T) {
 	designated, notIt := dispositionOfOneMark(t)
 	saveReceptions(t, transactor, ctx, receptions, early, conflict, late, other, solo, designated, notIt)
 
-	units, err := rowsOf(catalogue.ListIdentityReviewUnits(ctx, ref(t, domain.NewTenantID, dispositionTenant), 10, firstPage(t, ports.IdentityReviewUnitPages)))
+	units, err := rowsOf(catalogue.ListIdentityReviewUnits(ctx, ref(t, domain.NewTenantID, dispositionTenant), customerscope.All(), 10, firstPage(t, ports.IdentityReviewUnitPages)))
 	if err != nil {
 		t.Fatalf("按实物上列：%v", err)
 	}
@@ -255,7 +256,7 @@ func TestIdentityReviewUnitsListEveryChainHeadWithItsDisposition(t *testing.T) {
 	if len(b.Heads) != 1 || b.Heads[0].Kind != "INTAKE_FORMED" || b.Heads[0].Association != "SYN-PARCEL-NRI06-X" || !b.Heads[0].Disposition.Recorded() {
 		t.Fatalf("B 的链头 = %+v, want 指定一件的处置版", b.Heads)
 	}
-	if _, err := catalogue.ListIdentityReviewUnits(ctx, ref(t, domain.NewTenantID, dispositionTenant), 0, firstPage(t, ports.IdentityReviewUnitPages)); err == nil {
+	if _, err := catalogue.ListIdentityReviewUnits(ctx, ref(t, domain.NewTenantID, dispositionTenant), customerscope.All(), 0, firstPage(t, ports.IdentityReviewUnitPages)); err == nil {
 		t.Fatal("页大小 0 没拒")
 	}
 }
@@ -294,7 +295,7 @@ func TestTheDispositionReadsLeaveMergeRecordsOut(t *testing.T) {
 	if got := sourceIDsOf(rows); !slices.Equal(got, []string{conflict.Key.SourceID, notIt.Key.SourceID, early.Key.SourceID}) {
 		t.Fatalf("按实物读 = %v, want 不含并入行", got)
 	}
-	units, err := rowsOf(catalogue.ListIdentityReviewUnits(ctx, ref(t, domain.NewTenantID, dispositionTenant), 10, firstPage(t, ports.IdentityReviewUnitPages)))
+	units, err := rowsOf(catalogue.ListIdentityReviewUnits(ctx, ref(t, domain.NewTenantID, dispositionTenant), customerscope.All(), 10, firstPage(t, ports.IdentityReviewUnitPages)))
 	if err != nil {
 		t.Fatalf("按实物上列：%v", err)
 	}

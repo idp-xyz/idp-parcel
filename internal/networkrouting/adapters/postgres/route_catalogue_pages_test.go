@@ -16,6 +16,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
@@ -176,7 +177,7 @@ func pagedRouteRegisters() map[string]pagedRouteRegister {
 					insertJudgmentRow(t, pool, t.Context(), keyRowOf(parcelKey(t, parcel)), "", at)
 				}
 				list := func(limit int, query cataloguepage.Query) ([]string, string, int64) {
-					page, err := catalogue.ListInitialRoutes(t.Context(), pagingTenantID(t), limit, query)
+					page, err := catalogue.ListInitialRoutes(t.Context(), pagingTenantID(t), customerscope.All(), limit, query)
 					if err != nil {
 						t.Fatalf("上列：%v", err)
 					}
@@ -194,7 +195,7 @@ func pagedRouteRegisters() map[string]pagedRouteRegister {
 						correlation, "STILL_APPLICABLE", "SYN-PLAN-1#v1", "", "", at)
 				}
 				list := func(limit int, query cataloguepage.Query) ([]string, string, int64) {
-					page, err := catalogue.ListRouteReassessments(t.Context(), pagingTenantID(t), limit, query)
+					page, err := catalogue.ListRouteReassessments(t.Context(), pagingTenantID(t), customerscope.All(), limit, query)
 					if err != nil {
 						t.Fatalf("上列：%v", err)
 					}
@@ -211,7 +212,7 @@ func pagedRouteRegisters() map[string]pagedRouteRegister {
 					saveSynSuggestion(t, stores, parcelKey(t, "SYN-PARCEL-"+correlation), correlation, at)
 				}
 				list := func(limit int, query cataloguepage.Query) ([]string, string, int64) {
-					page, err := stores.catalogue.ListRerouteSuggestions(t.Context(), pagingTenantID(t), limit, query)
+					page, err := stores.catalogue.ListRerouteSuggestions(t.Context(), pagingTenantID(t), customerscope.All(), limit, query)
 					if err != nil {
 						t.Fatalf("上列：%v", err)
 					}
@@ -228,7 +229,7 @@ func pagedRouteRegisters() map[string]pagedRouteRegister {
 					recordSynTie(t, routes, transactor, parcelKey(t, parcel), at)
 				}
 				list := func(limit int, query cataloguepage.Query) ([]string, string, int64) {
-					page, err := ties.ListInitialRouteTies(t.Context(), pagingTenantID(t), limit, query)
+					page, err := ties.ListInitialRouteTies(t.Context(), pagingTenantID(t), customerscope.All(), limit, query)
 					if err != nil {
 						t.Fatalf("上列：%v", err)
 					}
@@ -322,7 +323,7 @@ func TestInitialRoutesTiedOnTheRecordedTimeAreSeparatedByEveryKeySegment(t *test
 
 	collected := collectOneByOne(t, ports.InitialRoutePages, int64(len(tiedOnTheSortValue)),
 		func(query cataloguepage.Query) ([]string, string, int64) {
-			page, err := catalogue.ListInitialRoutes(t.Context(), pagingTenantID(t), 1, query)
+			page, err := catalogue.ListInitialRoutes(t.Context(), pagingTenantID(t), customerscope.All(), 1, query)
 			if err != nil {
 				t.Fatalf("上列：%v", err)
 			}
@@ -352,7 +353,7 @@ func TestInitialRouteTiesSettledAtTheSameTimeAreSeparatedByEveryKeySegment(t *te
 
 	collected := collectOneByOne(t, ports.InitialRouteTiePages, int64(len(tiedOnTheSortValue)),
 		func(query cataloguepage.Query) ([]string, string, int64) {
-			page, err := ties.ListInitialRouteTies(t.Context(), pagingTenantID(t), 1, query)
+			page, err := ties.ListInitialRouteTies(t.Context(), pagingTenantID(t), customerscope.All(), 1, query)
 			if err != nil {
 				t.Fatalf("上列：%v", err)
 			}
@@ -424,7 +425,7 @@ func TestInitialRouteFiltersAndKeywordNarrowTheRowsAndTheTotal(t *testing.T) {
 		"服务目的不进 q":    {url.Values{"q": {"SYN-PURPOSE"}}, []string{}},
 		"q 的百分号按字面算":  {url.Values{"q": {"%"}}, []string{}},
 	}, func(query cataloguepage.Query) ([]string, string, int64) {
-		page, err := catalogue.ListInitialRoutes(ctx, pagingTenantID(t), 10, query)
+		page, err := catalogue.ListInitialRoutes(ctx, pagingTenantID(t), customerscope.All(), 10, query)
 		if err != nil {
 			t.Fatalf("上列：%v", err)
 		}
@@ -456,7 +457,7 @@ func TestRouteReassessmentFiltersAndKeywordNarrowTheRowsAndTheTotal(t *testing.T
 		"服务目的不进 q":    {url.Values{"q": {"SYN-PURPOSE"}}, []string{}},
 		"q 的百分号按字面算":  {url.Values{"q": {"%"}}, []string{"SYN-CORR-4%"}},
 	}, func(query cataloguepage.Query) ([]string, string, int64) {
-		page, err := catalogue.ListRouteReassessments(ctx, pagingTenantID(t), 10, query)
+		page, err := catalogue.ListRouteReassessments(ctx, pagingTenantID(t), customerscope.All(), 10, query)
 		if err != nil {
 			t.Fatalf("上列：%v", err)
 		}
@@ -486,7 +487,7 @@ func TestRerouteSuggestionFiltersAndKeywordNarrowTheRowsAndTheTotal(t *testing.T
 		"服务目的不进 q":   {url.Values{"q": {"SYN-PURPOSE"}}, []string{}},
 		"q 的百分号按字面算": {url.Values{"q": {"%"}}, []string{}},
 	}, func(query cataloguepage.Query) ([]string, string, int64) {
-		page, err := stores.catalogue.ListRerouteSuggestions(t.Context(), pagingTenantID(t), 10, query)
+		page, err := stores.catalogue.ListRerouteSuggestions(t.Context(), pagingTenantID(t), customerscope.All(), 10, query)
 		if err != nil {
 			t.Fatalf("上列：%v", err)
 		}
@@ -515,7 +516,7 @@ func TestInitialRouteTieFiltersAndKeywordNarrowTheRowsAndTheTotal(t *testing.T) 
 		"服务目的不进 q":   {url.Values{"q": {"SYN-PURPOSE"}}, []string{}},
 		"q 的百分号按字面算": {url.Values{"q": {"%"}}, []string{}},
 	}, func(query cataloguepage.Query) ([]string, string, int64) {
-		page, err := ties.ListInitialRouteTies(t.Context(), pagingTenantID(t), 10, query)
+		page, err := ties.ListInitialRouteTies(t.Context(), pagingTenantID(t), customerscope.All(), 10, query)
 		if err != nil {
 			t.Fatalf("上列：%v", err)
 		}

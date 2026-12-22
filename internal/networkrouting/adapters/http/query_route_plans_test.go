@@ -13,6 +13,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本文件对路由判断两册端点（票 admin-skeleton-closure-batch/03）证传输面，判据与
@@ -35,14 +36,14 @@ type stubRoutePlanReader struct {
 }
 
 func (stub *stubRoutePlanReader) ListInitialRoutes(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.InitialRouteCatalogueRow], error) {
 	stub.called, stub.gotTenant, stub.gotLimit, stub.gotQuery = true, tenant.String(), limit, query
 	return cataloguepage.Result[ports.InitialRouteCatalogueRow]{Rows: stub.judgments, Next: stub.next, Total: stub.total}, stub.err
 }
 
 func (stub *stubRoutePlanReader) ListRouteReassessments(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.RouteReassessmentCatalogueRow], error) {
 	stub.called, stub.gotTenant, stub.gotLimit, stub.gotQuery = true, tenant.String(), limit, query
 	return cataloguepage.Result[ports.RouteReassessmentCatalogueRow]{
@@ -55,14 +56,14 @@ func (stub *stubRoutePlanReader) ListRouteReassessments(
 type unreachableRoutePlanReader struct{ t *testing.T }
 
 func (reader unreachableRoutePlanReader) ListInitialRoutes(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.InitialRouteCatalogueRow], error) {
 	reader.t.Fatal("读口不该被触到")
 	return cataloguepage.Result[ports.InitialRouteCatalogueRow]{}, nil
 }
 
 func (reader unreachableRoutePlanReader) ListRouteReassessments(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.RouteReassessmentCatalogueRow], error) {
 	reader.t.Fatal("读口不该被触到")
 	return cataloguepage.Result[ports.RouteReassessmentCatalogueRow]{}, nil

@@ -16,6 +16,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
@@ -294,7 +295,7 @@ func TestPreAdviceAndHandoverNoteListsReadThroughTheirIndexes(t *testing.T) {
 		{
 			name: "预报", relation: "delivery_pre_advice", nodeIndex: preAdviceNodeIndex, tenantIndex: preAdviceTenantIndex,
 			list: func(t *testing.T, filter ports.DeliveryScopeCatalogueFilter) ([]listedRow, error) {
-				states, err := rowsOf(fixture.catalogue.ListDeliveryPreAdvices(ctx, tenant, filter, planPageSize, firstPage(t, ports.DeliveryPreAdvicePages)))
+				states, err := rowsOf(fixture.catalogue.ListDeliveryPreAdvices(ctx, tenant, customerscope.All(), filter, planPageSize, firstPage(t, ports.DeliveryPreAdvicePages)))
 				rows := make([]listedRow, 0, len(states))
 				for _, state := range states {
 					rows = append(rows, listedRow{
@@ -307,7 +308,7 @@ func TestPreAdviceAndHandoverNoteListsReadThroughTheirIndexes(t *testing.T) {
 		{
 			name: "交接单", relation: "delivery_handover_note", nodeIndex: handoverNoteNodeIndex, tenantIndex: handoverNoteTenantIndex,
 			list: func(t *testing.T, filter ports.DeliveryScopeCatalogueFilter) ([]listedRow, error) {
-				notes, err := rowsOf(fixture.catalogue.ListDeliveryHandoverNotes(ctx, tenant, filter, planPageSize, firstPage(t, ports.DeliveryHandoverNotePages)))
+				notes, err := rowsOf(fixture.catalogue.ListDeliveryHandoverNotes(ctx, tenant, customerscope.All(), filter, planPageSize, firstPage(t, ports.DeliveryHandoverNotePages)))
 				rows := make([]listedRow, 0, len(notes))
 				for _, row := range notes {
 					if row.MemberCount != 2 {

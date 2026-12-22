@@ -8,6 +8,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // CaseRegisterCatalogueReader 是本端点消费的读口：案件配置各册（就绪判断、提交
@@ -16,19 +17,19 @@ import (
 type CaseRegisterCatalogueReader interface {
 	ListReadinessJudgments(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[domain.ReadinessJudgment], error)
 	ListSubmissionAuthorities(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[domain.SubmissionAuthorization], error)
 	ListClosureObligations(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ClosureObligationCatalogueEntry], error)
@@ -113,11 +114,11 @@ func NewQueryCaseRegistersEndpoint(
 
 		switch registry {
 		case registryReadiness:
-			serveReadinessJudgments(response, request, reader, tenant, query.Limit, pageQuery)
+			serveReadinessJudgments(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registrySubmissionAuthority:
-			serveSubmissionAuthorities(response, request, reader, tenant, query.Limit, pageQuery)
+			serveSubmissionAuthorities(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryClosureObligation:
-			serveClosureObligations(response, request, reader, tenant, query.Limit, pageQuery)
+			serveClosureObligations(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		}
 	})
 }
@@ -126,11 +127,11 @@ func serveReadinessJudgments(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader CaseRegisterCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	pageQuery cataloguepage.Query,
 ) {
-	page, err := reader.ListReadinessJudgments(request.Context(), tenant, limit, pageQuery)
+	page, err := reader.ListReadinessJudgments(request.Context(), tenant, customers, limit, pageQuery)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -160,11 +161,11 @@ func serveSubmissionAuthorities(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader CaseRegisterCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	pageQuery cataloguepage.Query,
 ) {
-	page, err := reader.ListSubmissionAuthorities(request.Context(), tenant, limit, pageQuery)
+	page, err := reader.ListSubmissionAuthorities(request.Context(), tenant, customers, limit, pageQuery)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -194,11 +195,11 @@ func serveClosureObligations(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader CaseRegisterCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	pageQuery cataloguepage.Query,
 ) {
-	page, err := reader.ListClosureObligations(request.Context(), tenant, limit, pageQuery)
+	page, err := reader.ListClosureObligations(request.Context(), tenant, customers, limit, pageQuery)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return

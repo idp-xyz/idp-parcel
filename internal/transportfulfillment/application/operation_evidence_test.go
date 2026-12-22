@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
@@ -251,7 +252,7 @@ func TestACarrierPickupJudgmentRecordsItsJudgeAndAReplayByAnotherKeepsIt(t *test
 		if conflict := fixture.judge(t, conflicting); conflict.Outcome() != application.CarrierPickupContentConflict || len(fixture.pickups.rows) != 1 {
 			t.Fatalf("另一位操作者异内容 = %s、链上 %d 版，want PICKUP_CONTENT_CONFLICT、1 版", conflict.Outcome(), len(fixture.pickups.rows))
 		}
-		chain, err := fixture.pickups.ListByObject(t.Context(), mustTenant(t, "tenant-1"), mustRefValue(t, domain.NewCarriedObjectReference, "PCL-1"))
+		chain, err := fixture.pickups.ListByObject(t.Context(), mustTenant(t, "tenant-1"), customerscope.All(), mustRefValue(t, domain.NewCarriedObjectReference, "PCL-1"))
 		if err != nil || len(chain) != 1 || chain[0].JudgedBy.String() != firstOperator {
 			t.Fatalf("链读回：%v %+v，want 一版、判断人 %q", err, chain, firstOperator)
 		}

@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
 )
@@ -14,7 +15,7 @@ const outcomeETAPredictionsListed = "ETA_PREDICTIONS_LISTED"
 // ETAPredictionReviewReader 是 ETA 预测查阅端点消费的读口。
 type ETAPredictionReviewReader interface {
 	ListCurrentETAPredictions(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ETAPredictionReviewRow], error)
 }
 
@@ -76,7 +77,7 @@ func NewQueryETAPredictionsEndpoint(intake OperationsTrackingIntake, reader ETAP
 		if pageQuery.PageSize > 0 {
 			query.Limit = pageQuery.PageSize
 		}
-		page, err := reader.ListCurrentETAPredictions(request.Context(), query.Scope.Tenant(), query.Limit, pageQuery)
+		page, err := reader.ListCurrentETAPredictions(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), query.Limit, pageQuery)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

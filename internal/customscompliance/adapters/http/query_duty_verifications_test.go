@@ -13,6 +13,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // stubDutyVerifications 是读口替身：记录收到的键，交回预置的册子或故障。
@@ -25,7 +26,7 @@ type stubDutyVerifications struct {
 }
 
 func (stub *stubDutyVerifications) ListDutyVerifications(
-	_ context.Context, tenant domain.TenantID, limit int, _ cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, _ cataloguepage.Query,
 ) (cataloguepage.Result[ports.DutyVerificationRecord], error) {
 	stub.gotTenant, stub.gotLimit = tenant.String(), limit
 	return cataloguepage.Result[ports.DutyVerificationRecord]{Rows: stub.records, Total: int64(len(stub.records))}, stub.err
@@ -35,7 +36,7 @@ func (stub *stubDutyVerifications) ListDutyVerifications(
 type unreachableDutyVerifications struct{ t *testing.T }
 
 func (stub unreachableDutyVerifications) ListDutyVerifications(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.DutyVerificationRecord], error) {
 	stub.t.Fatal("a refused request reached the duty verification register")
 	return cataloguepage.Result[ports.DutyVerificationRecord]{}, nil

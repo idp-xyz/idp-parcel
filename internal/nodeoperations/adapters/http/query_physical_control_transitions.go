@@ -5,6 +5,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本文件是节点作业查阅页的节点控制转移册（registry=physical-control，ADR-0214 决定三）：权威运输交接推进节点控制时留下的各行，转出、
@@ -19,11 +20,11 @@ func servePhysicalControlTransitions(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ReviewCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) {
-	page, err := reader.ListPhysicalControlTransitions(request.Context(), tenant, limit, query)
+	page, err := reader.ListPhysicalControlTransitions(request.Context(), tenant, customers, limit, query)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return

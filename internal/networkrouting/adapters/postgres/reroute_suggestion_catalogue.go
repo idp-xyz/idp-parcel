@@ -11,6 +11,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // RerouteSuggestionCatalogue 实现改路建议的列表读端口（ADR-0284 决定六）：管理台据它看哪几份建议待决定、各有哪几条候选。
@@ -77,7 +78,7 @@ type scannedRerouteSuggestion struct {
 // ListRerouteSuggestions 上列本租户带建议的复核，按查询的筛选、q 与排序取游标之后的一页；缺省是落册时刻倒序、同刻按关联倒序。
 func (catalogue *RerouteSuggestionCatalogue) ListRerouteSuggestions(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.RerouteSuggestionCatalogueRow], error) {
@@ -87,7 +88,9 @@ func (catalogue *RerouteSuggestionCatalogue) ListRerouteSuggestions(
 	if err := routePlanListLimit("list reroute suggestions", limit); err != nil {
 		return cataloguepage.Result[ports.RerouteSuggestionCatalogueRow]{}, err
 	}
-	plan, err := rerouteSuggestionPages.Plan(query, "", []any{tenant.String()}, limit)
+	base, args := customers.Cut("", []any{tenant.String()},
+		customerscope.Account("customer_account_id"))
+	plan, err := rerouteSuggestionPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}

@@ -7,6 +7,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/customscompliance/application"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 const outcomePendingCaseParcelsListed = "PENDING_CASE_PARCELS_LISTED"
@@ -14,7 +15,7 @@ const outcomePendingCaseParcelsListed = "PENDING_CASE_PARCELS_LISTED"
 // PendingCaseParcelReader 是待建清关单端点消费的读口：应用编排那一只，它跨着 parcel-shipment 的已接受委托与本上下文的规则册、
 // 案件册拼答案，不是单表读面。
 type PendingCaseParcelReader interface {
-	ListPendingCaseParcels(ctx context.Context, tenant domain.TenantID, limit int) (application.PendingCaseParcels, error)
+	ListPendingCaseParcels(ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int) (application.PendingCaseParcels, error)
 }
 
 var _ PendingCaseParcelReader = (*application.ListPendingCaseParcelsHandler)(nil)
@@ -101,7 +102,7 @@ func NewQueryPendingCaseParcelsEndpoint(intake CatalogueQueryIntake, reader Pend
 			writeCatalogueIntakeProblem(response, err)
 			return
 		}
-		listed, err := reader.ListPendingCaseParcels(request.Context(), query.Scope.Tenant(), query.Limit)
+		listed, err := reader.ListPendingCaseParcels(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), query.Limit)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

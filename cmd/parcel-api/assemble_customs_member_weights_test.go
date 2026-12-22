@@ -205,8 +205,19 @@ func registerCustomsReader(t *testing.T, fixture *customsDecisionFixture) string
 	if err != nil {
 		t.Fatal(err)
 	}
+	everyCustomer, err := accessidentity.NewDataVisibility(accessidentity.DataVisibilityCustomerAccount, accessidentity.DataVisibilityAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	visibility, err := accessidentity.NewDataVisibilityGrant(customsDecisionTenant, "SYN-GRANT-CMW-CUSTOMERS", operator, everyCustomer, interval, "SYN-GRANT-BASIS-CMW")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := fixture.db.Transactor().WithinTransaction(t.Context(), func(ctx context.Context) error {
 		if _, err := fixture.operators.RegisterOperator(ctx, binding); err != nil {
+			return err
+		}
+		if _, err := fixture.operators.RegisterGrant(ctx, visibility); err != nil {
 			return err
 		}
 		_, err := fixture.operators.RegisterGrant(ctx, grant)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	identity "go.idp.xyz/idp-parcel/internal/accessidentity"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	tfhttp "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 )
@@ -25,15 +26,15 @@ func NewOperatorOperationsReadAuthenticator(minter Minter) (*OperatorOperationsR
 	return &OperatorOperationsReadAuthenticator{minter: minter}, nil
 }
 
-func (authenticator *OperatorOperationsReadAuthenticator) AuthenticateOperationsRead(ctx context.Context, bearerToken string) (domain.TenantID, error) {
+func (authenticator *OperatorOperationsReadAuthenticator) AuthenticateOperationsRead(ctx context.Context, bearerToken string) (domain.TenantID, customerscope.Visibility, error) {
 	envelope, err := authenticator.minter.MintOperator(ctx, identity.NewOperatorCredential(bearerToken),
 		identity.OperatorRequest{Face: identity.CapabilityMasterDataAndOperationsRead})
 	if err != nil {
-		return domain.TenantID{}, answer(err)
+		return domain.TenantID{}, customerscope.Visibility{}, answer(err)
 	}
 	tenant, err := domain.NewTenantID(envelope.TenantID())
 	if err != nil {
-		return domain.TenantID{}, fmt.Errorf("transport fulfillment accessidentity: tenant: %w", err)
+		return domain.TenantID{}, customerscope.Visibility{}, fmt.Errorf("transport fulfillment accessidentity: tenant: %w", err)
 	}
-	return tenant, nil
+	return tenant, customerscope.New(envelope.CustomerVisibility()), nil
 }

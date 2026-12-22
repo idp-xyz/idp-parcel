@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	visibilityapplication "go.idp.xyz/idp-parcel/internal/visibilityexception/application"
 	visibilitydomain "go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 )
@@ -36,13 +37,13 @@ func (unwiredRecoveries) Close(context.Context, visibilityapplication.CloseRecov
 }
 
 func (unwiredRecoveries) Describe(
-	context.Context, visibilitydomain.TenantID, visibilitydomain.RecoveryMatterID,
+	context.Context, visibilitydomain.TenantID, customerscope.Visibility, visibilitydomain.RecoveryMatterID,
 ) (visibilityapplication.RecoveryDescription, bool, error) {
 	return visibilityapplication.RecoveryDescription{}, false, errors.New("unwired")
 }
 
 func (unwiredRecoveries) Options(
-	context.Context, visibilitydomain.TenantID, visibilitydomain.TrackedParcelReference, visibilitydomain.ClaimKindReference,
+	context.Context, visibilitydomain.TenantID, customerscope.Visibility, visibilitydomain.TrackedParcelReference, visibilitydomain.ClaimKindReference,
 ) (visibilityapplication.RecoveryOptions, bool, error) {
 	return visibilityapplication.RecoveryOptions{}, false, errors.New("unwired")
 }

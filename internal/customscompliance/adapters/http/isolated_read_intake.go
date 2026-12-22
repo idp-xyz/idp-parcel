@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // IsolatedOperationsReadIntake 是隔离读面准入（ADR-0078）的注入式放行：作用域与页大小
@@ -38,7 +39,7 @@ func NewIsolatedOperationsReadIntake(
 	if err != nil {
 		return IsolatedOperationsReadIntake{}, fmt.Errorf("customs compliance http: isolated read intake: %w", err)
 	}
-	scope, err := domain.NewOperationsQueryScope(reference, tenantID)
+	scope, err := domain.NewOperationsQueryScope(reference, tenantID, customerscope.All())
 	if err != nil {
 		return IsolatedOperationsReadIntake{}, fmt.Errorf("customs compliance http: isolated read intake: %w", err)
 	}

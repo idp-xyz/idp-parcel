@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
 )
@@ -14,13 +15,13 @@ import (
 type TriageReviewReader interface {
 	ListSignalEpisodes(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.SignalEpisodeCatalogueRow], error)
 	ListDispositionRequests(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.DispositionRequestCatalogueRow], error)
@@ -100,9 +101,9 @@ func NewQueryExceptionTriageRecordsEndpoint(
 
 		switch registry {
 		case registrySignalEpisode:
-			serveSignalEpisodes(response, request, reader, tenant, query.Limit, pageQuery)
+			serveSignalEpisodes(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryDispositionRequest:
-			serveDispositionRequests(response, request, reader, tenant, query.Limit, pageQuery)
+			serveDispositionRequests(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		}
 	})
 }
@@ -111,11 +112,11 @@ func serveSignalEpisodes(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader TriageReviewReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	pageQuery cataloguepage.Query,
 ) {
-	page, err := reader.ListSignalEpisodes(request.Context(), tenant, limit, pageQuery)
+	page, err := reader.ListSignalEpisodes(request.Context(), tenant, customers, limit, pageQuery)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -163,11 +164,11 @@ func serveDispositionRequests(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader TriageReviewReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	pageQuery cataloguepage.Query,
 ) {
-	page, err := reader.ListDispositionRequests(request.Context(), tenant, limit, pageQuery)
+	page, err := reader.ListDispositionRequests(request.Context(), tenant, customers, limit, pageQuery)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return

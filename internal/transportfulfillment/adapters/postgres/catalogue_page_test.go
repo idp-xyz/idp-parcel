@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	adapter "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
@@ -322,7 +323,7 @@ func TestEveryTransportFulfillmentCataloguePagesWithoutRepeatsOrGapsAndCountsUnd
 				return record.Key.Object.String() + "|" + record.Key.Version.String()
 			},
 			list: func(tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[ports.TransportHandoverCatalogueRow], error) {
-				return stores.catalogue.ListTransportHandovers(t.Context(), tenant, limit, query)
+				return stores.catalogue.ListTransportHandovers(t.Context(), tenant, customerscope.All(), limit, query)
 			},
 			key:           func(row ports.TransportHandoverCatalogueRow) string { return row.Object + "|" + row.Version },
 			newestFirst:   true,
@@ -347,7 +348,7 @@ func TestEveryTransportFulfillmentCataloguePagesWithoutRepeatsOrGapsAndCountsUnd
 				return record.Key.Object.String()
 			},
 			list: func(tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[ports.EffectiveDeliveryCatalogueRow], error) {
-				return stores.catalogue.ListEffectiveDeliveries(t.Context(), tenant, limit, query)
+				return stores.catalogue.ListEffectiveDeliveries(t.Context(), tenant, customerscope.All(), limit, query)
 			},
 			key:           func(row ports.EffectiveDeliveryCatalogueRow) string { return row.Object },
 			newestFirst:   true,
@@ -423,7 +424,7 @@ func TestEveryTransportFulfillmentCataloguePagesWithoutRepeatsOrGapsAndCountsUnd
 				return leg + "|" + object
 			},
 			list: func(tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[ports.TransportPreparationCatalogueRow], error) {
-				return stores.catalogue.ListTransportPreparations(t.Context(), tenant, limit, query)
+				return stores.catalogue.ListTransportPreparations(t.Context(), tenant, customerscope.All(), limit, query)
 			},
 			key:           func(row ports.TransportPreparationCatalogueRow) string { return row.PlannedLeg + "|" + row.Object },
 			newestFirst:   true,
@@ -454,7 +455,7 @@ func TestEveryTransportFulfillmentCataloguePagesWithoutRepeatsOrGapsAndCountsUnd
 				return key.Segment.String() + "|" + key.Object.String()
 			},
 			list: func(tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[ports.DeliveryDispatchPendingRecord], error) {
-				return catalogue.ListDeliveryDispatchPendings(t.Context(), tenant, limit, query)
+				return catalogue.ListDeliveryDispatchPendings(t.Context(), tenant, customerscope.All(), limit, query)
 			},
 			key: func(row ports.DeliveryDispatchPendingRecord) string {
 				return row.Key.Segment.String() + "|" + row.Key.Object.String()
@@ -534,7 +535,7 @@ func TestEveryTransportFulfillmentCataloguePagesWithoutRepeatsOrGapsAndCountsUnd
 				return key.Segment.String() + "|" + key.Object.String()
 			},
 			list: func(tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[ports.ActualFulfillmentUnformedRecord], error) {
-				return stores.catalogue.ListActualFulfillmentUnformed(t.Context(), tenant, limit, query)
+				return stores.catalogue.ListActualFulfillmentUnformed(t.Context(), tenant, customerscope.All(), limit, query)
 			},
 			key: func(row ports.ActualFulfillmentUnformedRecord) string {
 				return row.Entry.Key.Segment.String() + "|" + row.Entry.Key.Object.String()
@@ -659,7 +660,7 @@ func TestEveryTransportFulfillmentCataloguePagesWithoutRepeatsOrGapsAndCountsUnd
 				return ports.PendingAttemptSideDelivery + "|" + attemptID + "|" + object + "|"
 			},
 			list: func(tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[ports.PendingAttemptResultRow], error) {
-				return rig.catalogue.ListPendingAttemptResults(t.Context(), tenant, limit, query)
+				return rig.catalogue.ListPendingAttemptResults(t.Context(), tenant, customerscope.All(), limit, query)
 			},
 			key: func(row ports.PendingAttemptResultRow) string {
 				return row.Side + "|" + row.Attempt + "|" + row.Object + "|" + row.SourceID
@@ -689,7 +690,7 @@ func TestEveryTransportFulfillmentCataloguePagesWithoutRepeatsOrGapsAndCountsUnd
 				return record.Key.Fact.String() + "|" + record.Key.Version.String()
 			},
 			list: func(tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[ports.ExternalTrackingFactReviewRow], error) {
-				return repository.ListCurrentExternalTrackingFacts(t.Context(), tenant, source, ports.EveryCurrentVersion, limit, query)
+				return repository.ListCurrentExternalTrackingFacts(t.Context(), tenant, customerscope.All(), source, ports.EveryCurrentVersion, limit, query)
 			},
 			key:           func(row ports.ExternalTrackingFactReviewRow) string { return row.Fact + "|" + row.Version },
 			alternateSort: "-receivedAt",

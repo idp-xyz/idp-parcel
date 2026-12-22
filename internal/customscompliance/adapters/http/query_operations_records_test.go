@@ -12,6 +12,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 type stubCaseRecords struct {
@@ -22,7 +23,7 @@ type stubCaseRecords struct {
 }
 
 func (stub *stubCaseRecords) ListCustomsCases(
-	_ context.Context, tenant domain.TenantID, _ int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, _ int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.CustomsCaseRecord], error) {
 	stub.gotTenant, stub.gotFilter = tenant.String(), query.Filters["case"]
 	return cataloguepage.Result[ports.CustomsCaseRecord]{Rows: stub.records, Total: int64(len(stub.records))}, stub.err

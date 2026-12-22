@@ -12,6 +12,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	adapter "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
@@ -149,7 +150,7 @@ func TestSegmentCataloguesPageWithoutRepeatsOrGapsAndCountUnderTheirConditions(t
 				return segment
 			},
 			list: func(tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[ports.ActualFulfillmentSegmentCatalogueRow], error) {
-				return stores.catalogue.ListActualFulfillmentSegments(t.Context(), tenant, limit, query)
+				return stores.catalogue.ListActualFulfillmentSegments(t.Context(), tenant, customerscope.All(), limit, query)
 			},
 			key:           func(row ports.ActualFulfillmentSegmentCatalogueRow) string { return row.Segment },
 			newestFirst:   true,
@@ -181,7 +182,7 @@ func TestSegmentCataloguesPageWithoutRepeatsOrGapsAndCountUnderTheirConditions(t
 				return segment + "|" + object + "|" + basis
 			},
 			list: func(tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[ports.FulfillmentParticipationCatalogueRow], error) {
-				return stores.catalogue.ListFulfillmentParticipations(t.Context(), tenant, limit, query)
+				return stores.catalogue.ListFulfillmentParticipations(t.Context(), tenant, customerscope.All(), limit, query)
 			},
 			key: func(row ports.FulfillmentParticipationCatalogueRow) string {
 				return row.Segment + "|" + row.Object + "|" + row.EntryBasis
@@ -211,7 +212,7 @@ func TestSegmentCataloguesPageWithoutRepeatsOrGapsAndCountUnderTheirConditions(t
 				return segment + "|1"
 			},
 			list: func(tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[ports.ActualCarrierJudgmentVersionRow], error) {
-				return stores.catalogue.ListActualCarrierJudgmentVersions(t.Context(), tenant, limit, query)
+				return stores.catalogue.ListActualCarrierJudgmentVersions(t.Context(), tenant, customerscope.All(), limit, query)
 			},
 			key: func(row ports.ActualCarrierJudgmentVersionRow) string {
 				return fmt.Sprintf("%s|%d", row.Segment, row.Version)
@@ -269,7 +270,7 @@ func TestSegmentStandingsAreDerivedFromTheWriteSidePredicates(t *testing.T) {
 	stores.openCatalogueJudgment(t, tenant, "SYN-SEG-OPEN", pagedAt.Add(time.Minute))
 
 	tenantID := segmentRef(t, domain.NewTenantID, tenant)
-	listed, err := stores.catalogue.ListActualFulfillmentSegments(t.Context(), tenantID, 10,
+	listed, err := stores.catalogue.ListActualFulfillmentSegments(t.Context(), tenantID, customerscope.All(), 10,
 		segmentQuery(t, ports.ActualFulfillmentSegmentPages, url.Values{}))
 	if err != nil {
 		t.Fatal(err)
@@ -315,7 +316,7 @@ func TestSegmentStandingsAreDerivedFromTheWriteSidePredicates(t *testing.T) {
 		t.Fatalf("在场的段、已关的段、没有一次离场的段都不该答待关起点：open=%v shut=%v void=%v",
 			open.AwaitingClosureSince, shut.AwaitingClosureSince, void.AwaitingClosureSince)
 	}
-	traced, err := stores.catalogue.ListActualFulfillmentSegments(t.Context(), tenantID, 10,
+	traced, err := stores.catalogue.ListActualFulfillmentSegments(t.Context(), tenantID, customerscope.All(), 10,
 		segmentQuery(t, ports.ActualFulfillmentSegmentPages, url.Values{"q": {"syn-parcel-6"}}))
 	if err != nil || len(traced.Rows) != 1 || traced.Rows[0].Segment != "SYN-SEG-CHAIN" {
 		t.Fatalf("按货检索应找得到它进过又被改判失效的段：%+v err=%v", traced.Rows, err)
@@ -324,7 +325,7 @@ func TestSegmentStandingsAreDerivedFromTheWriteSidePredicates(t *testing.T) {
 		t.Fatalf("成立时刻取段内最早入场：%s", open.EstablishedAt)
 	}
 
-	closed, err := stores.catalogue.ListActualFulfillmentSegments(t.Context(), tenantID, 10,
+	closed, err := stores.catalogue.ListActualFulfillmentSegments(t.Context(), tenantID, customerscope.All(), 10,
 		segmentQuery(t, ports.ActualFulfillmentSegmentPages, url.Values{"standing": {"CLOSED"}}))
 	if err != nil || len(closed.Rows) != 1 || closed.Rows[0].Segment != "SYN-SEG-SHUT" {
 		t.Fatalf("只看已关：%+v err=%v", closed.Rows, err)
@@ -335,13 +336,13 @@ func TestSegmentStandingsAreDerivedFromTheWriteSidePredicates(t *testing.T) {
 			t.Fatalf("段状况分面 = %+v，应为 %v（不含自己那一维）", closed.Facets["standing"], want)
 		}
 	}
-	pending, err := stores.catalogue.ListActualFulfillmentSegments(t.Context(), tenantID, 10,
+	pending, err := stores.catalogue.ListActualFulfillmentSegments(t.Context(), tenantID, customerscope.All(), 10,
 		segmentQuery(t, ports.ActualFulfillmentSegmentPages, url.Values{"carrierStanding": {"PENDING"}}))
 	if err != nil || len(pending.Rows) != 1 || pending.Rows[0].Segment != "SYN-SEG-OPEN" {
 		t.Fatalf("承运商待确认：%+v err=%v", pending.Rows, err)
 	}
 
-	participations, err := stores.catalogue.ListFulfillmentParticipations(t.Context(), tenantID, 10,
+	participations, err := stores.catalogue.ListFulfillmentParticipations(t.Context(), tenantID, customerscope.All(), 10,
 		segmentQuery(t, ports.FulfillmentParticipationPages, url.Values{"segment": {"SYN-SEG-CHAIN"}}))
 	if err != nil {
 		t.Fatal(err)
@@ -357,7 +358,7 @@ func TestSegmentStandingsAreDerivedFromTheWriteSidePredicates(t *testing.T) {
 		states["SYN-HANDOVER/6-v2"].State != ports.ParticipationStateVoided {
 		t.Fatalf("参与状况 = %+v", states)
 	}
-	delivered, err := stores.catalogue.ListFulfillmentParticipations(t.Context(), tenantID, 10,
+	delivered, err := stores.catalogue.ListFulfillmentParticipations(t.Context(), tenantID, customerscope.All(), 10,
 		segmentQuery(t, ports.FulfillmentParticipationPages, url.Values{"object": {"SYN-PARCEL-3"}}))
 	if err != nil || len(delivered.Rows) != 1 {
 		t.Fatalf("按对象读：%+v err=%v", delivered.Rows, err)
@@ -379,7 +380,7 @@ func TestAdoptionGenerationsAndWithdrawalsAreListedPerSegment(t *testing.T) {
 	}
 	segmentHead := func() ports.ActualFulfillmentSegmentCatalogueRow {
 		t.Helper()
-		listed, err := catalogue.ListActualFulfillmentSegments(t.Context(), rig.tenant, 10,
+		listed, err := catalogue.ListActualFulfillmentSegments(t.Context(), rig.tenant, customerscope.All(), 10,
 			segmentQuery(t, ports.ActualFulfillmentSegmentPages, url.Values{"segment": {"SEG-ADOPT"}}))
 		if err != nil || len(listed.Rows) != 1 {
 			t.Fatalf("读段头：%+v err=%v", listed.Rows, err)
@@ -400,7 +401,7 @@ func TestAdoptionGenerationsAndWithdrawalsAreListedPerSegment(t *testing.T) {
 	if head := segmentHead(); head.Adoption == nil || !head.Adoption.Withdrawn || head.AdoptionStanding != ports.AdoptionStandingNotAdopted {
 		t.Fatalf("解除之后段头应标出最新一代已解除：%+v", head.Adoption)
 	}
-	notAdopted, err := catalogue.ListActualFulfillmentSegments(t.Context(), rig.tenant, 10,
+	notAdopted, err := catalogue.ListActualFulfillmentSegments(t.Context(), rig.tenant, customerscope.All(), 10,
 		segmentQuery(t, ports.ActualFulfillmentSegmentPages, url.Values{"adoptionStanding": {"NOT_ADOPTED"}}))
 	if err != nil || len(notAdopted.Rows) != 1 {
 		t.Fatalf("解除之后应答未采用：%+v err=%v", notAdopted.Rows, err)
@@ -413,7 +414,7 @@ func TestAdoptionGenerationsAndWithdrawalsAreListedPerSegment(t *testing.T) {
 		t.Fatalf("再采用之后的段头 = %+v", head.Adoption)
 	}
 
-	listed, err := catalogue.ListSegmentCommissionAdoptions(t.Context(), rig.tenant, 10,
+	listed, err := catalogue.ListSegmentCommissionAdoptions(t.Context(), rig.tenant, customerscope.All(), 10,
 		segmentQuery(t, ports.SegmentCommissionAdoptionPages, url.Values{"segment": {"SEG-ADOPT"}}))
 	if err != nil || len(listed.Rows) != 2 || listed.Total != 2 {
 		t.Fatalf("采用册：%+v err=%v", listed.Rows, err)

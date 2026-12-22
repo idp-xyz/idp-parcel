@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 	"go.idp.xyz/idp-parcel/migrations"
@@ -158,7 +159,7 @@ func TestHandoverGateReadingsRoundTripThroughEveryReadPath(t *testing.T) {
 	gateNode := handoverValue(t, domain.NewNetworkNodeReference, "SYN-NODE-SZX-GATE")
 	mustSaveHandover(t, stores.transactor, ctx, stores.handovers,
 		handedOverRecordWithNodes(t, "HRV-G-5", domain.HandoverNodeDeclarations{Releasing: gateNode, Onward: gateNode}))
-	scoped, err := stores.handovers.ListByScope(ctx, first.Key.TenantID, first.Key.Scope)
+	scoped, err := stores.handovers.ListByScope(ctx, first.Key.TenantID, customerscope.All(), first.Key.Scope)
 	if err != nil || len(scoped) != 5 {
 		t.Fatalf("按范围读：%v rows=%d", err, len(scoped))
 	}
@@ -182,7 +183,7 @@ func TestHandoverGateReadingsRoundTripThroughEveryReadPath(t *testing.T) {
 		}
 	}
 
-	rows, err := rowsOf(stores.catalogue.ListTransportHandovers(ctx, first.Key.TenantID, 10, firstPage(t, ports.TransportHandoverPages)))
+	rows, err := rowsOf(stores.catalogue.ListTransportHandovers(ctx, first.Key.TenantID, customerscope.All(), 10, firstPage(t, ports.TransportHandoverPages)))
 	if err != nil || len(rows) != 5 {
 		t.Fatalf("上列交接册：%v rows=%d", err, len(rows))
 	}

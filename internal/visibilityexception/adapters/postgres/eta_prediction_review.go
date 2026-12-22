@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
 )
@@ -23,7 +24,7 @@ var etaPredictionPages = ports.ETAPredictionPages.MustBind(cataloguepage.Columns
 // 重建是写路与按键读回的纪律，检索列面把登记的字段原样透出。留痕按版本标识对：一版至多一条，新版本出来后旧版的留痕不跟过去。
 func (repository *ETAs) ListCurrentETAPredictions(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ETAPredictionReviewRow], error) {
@@ -32,7 +33,8 @@ func (repository *ETAs) ListCurrentETAPredictions(
 		     ON v.tenant_id = c.tenant_id AND v.version_id = c.version_id
 		   LEFT JOIN visibility_exception.eta_manual_entry AS entry
 		     ON entry.tenant_id = v.tenant_id AND entry.version_id = v.version_id`
-	page, err := readPage(ctx, repository.db, etaPredictionPages, query, tenant, "c.tenant_id = $1", limit,
+	page, err := readVisiblePage(ctx, repository.db, etaPredictionPages, query, tenant, "c.tenant_id = $1", customers,
+		customerscope.Parcel("v.parcel_ref"), limit,
 		pageSources{
 			count: source,
 			page:  source,

@@ -9,6 +9,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 func weightTolerance(t *testing.T, delta, unit string) domain.WeightDiscrepancyGateRule {
@@ -115,7 +116,7 @@ func TestGateConditionCatalogueListsTheWeightDiscrepancyRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries, err := rowsOf(catalogue.ListGateConditions(t.Context(), tenant, 10, firstPage(t, ports.GateConditionPages)))
+	entries, err := rowsOf(catalogue.ListGateConditions(t.Context(), tenant, customerscope.All(), 10, firstPage(t, ports.GateConditionPages)))
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("上列：err=%v entries=%d", err, len(entries))
 	}

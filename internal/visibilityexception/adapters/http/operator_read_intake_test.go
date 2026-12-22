@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	visibilityhttp "go.idp.xyz/idp-parcel/internal/visibilityexception/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 )
@@ -22,14 +23,15 @@ type operationsReader struct {
 	presented *string
 }
 
-func (reader operationsReader) AuthenticateOperationsRead(_ context.Context, bearerToken string) (domain.TenantID, error) {
+func (reader operationsReader) AuthenticateOperationsRead(_ context.Context, bearerToken string) (domain.TenantID, customerscope.Visibility, error) {
 	if reader.presented != nil {
 		*reader.presented = bearerToken
 	}
 	if reader.err != nil {
-		return domain.TenantID{}, reader.err
+		return domain.TenantID{}, customerscope.Visibility{}, reader.err
 	}
-	return domain.NewTenantID(reader.tenant)
+	tenant, err := domain.NewTenantID(reader.tenant)
+	return tenant, customerscope.New(false, []string{"SYN-ACCOUNT-01"}), err
 }
 
 func operatorReadIntake(t *testing.T, reader operationsReader) *visibilityhttp.OperatorOperationsReadIntake {
@@ -71,6 +73,9 @@ func TestOperatorReadIntakeTakesTheTenantFromTheEnvelope(t *testing.T) {
 	if query.Scope.Tenant().String() != "SYN-TENANT-01" || query.Scope.Reference().String() != "MASTER_DATA_AND_OPERATIONS_READ" ||
 		query.Limit != 200 || body.read {
 		t.Fatalf("tenant %s reference %s limit %d bodyRead %v", query.Scope.Tenant(), query.Scope.Reference(), query.Limit, body.read)
+	}
+	if customers := query.Scope.Customers(); customers.All() || !customers.Sees("SYN-ACCOUNT-01") || customers.Sees("SYN-ACCOUNT-02") {
+		t.Fatalf("信封上的客户范围没落到作用域上：%v", customers.Accounts())
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	customsapp "go.idp.xyz/idp-parcel/internal/customscompliance/application"
 	customsdomain "go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	customsports "go.idp.xyz/idp-parcel/internal/customscompliance/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
@@ -151,7 +152,7 @@ func TestTheWiredCredentialAndDutyRegistrationsRecordAgainstARealDatabase(t *tes
 		if err != nil {
 			t.Fatalf("解码核对册首页：%v", err)
 		}
-		listed, err := catalogue.ListDutyVerifications(ctx, tenant, 50, firstPage)
+		listed, err := catalogue.ListDutyVerifications(ctx, tenant, customerscope.All(), 50, firstPage)
 		if err != nil {
 			t.Fatalf("读回核对册：%v", err)
 		}

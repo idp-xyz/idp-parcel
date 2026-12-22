@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
@@ -29,7 +30,7 @@ type handoverScopeViewDouble struct {
 
 func (double *handoverScopeViewDouble) ListByScope(
 	_ context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, _ customerscope.Visibility,
 	scope domain.HandoverScopeReference,
 ) ([]ports.TransportHandoverRecord, error) {
 	double.calls++

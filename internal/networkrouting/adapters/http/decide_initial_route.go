@@ -9,6 +9,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 )
 
@@ -179,7 +180,7 @@ func tieKeyBody(key domain.InitialRouteJudgmentKey) *initialRouteTieKey {
 type InitialRouteTieCatalogueReader interface {
 	ListInitialRouteTies(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.InitialRouteTieCatalogueRow], error)
@@ -213,7 +214,7 @@ func NewQueryInitialRouteTiesEndpoint(intake CatalogueQueryIntake, reader Initia
 		if pageQuery.PageSize > 0 {
 			query.Limit = pageQuery.PageSize
 		}
-		page, err := reader.ListInitialRouteTies(request.Context(), query.Scope.Tenant(), query.Limit, pageQuery)
+		page, err := reader.ListInitialRouteTies(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), query.Limit, pageQuery)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

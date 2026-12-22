@@ -16,6 +16,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // pageRecorder 是本上下文各册读口的同一个替身：记下端点交来的租户、页大小与查询对象（外部结果另记版本选择器），交回预置的
@@ -56,7 +57,7 @@ func recorded[Row any](
 }
 
 func (recorder *pageRecorder) ListCustomsCases(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.CustomsCaseRecord], error) {
 	return recorded[ports.CustomsCaseRecord](recorder, tenant, limit, query)
 }
@@ -71,32 +72,32 @@ func (catalogueMemberWeights) LoadMemberMeasuredWeight(
 }
 
 func (recorder *pageRecorder) ListSubmissionVersions(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.SubmissionVersionRecord], error) {
 	return recorded[ports.SubmissionVersionRecord](recorder, tenant, limit, query)
 }
 
 func (recorder *pageRecorder) ListExternalResults(
-	_ context.Context, tenant domain.TenantID, version string, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, version string, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ExternalResultViewRecord], error) {
 	recorder.version = version
 	return recorded[ports.ExternalResultViewRecord](recorder, tenant, limit, query)
 }
 
 func (recorder *pageRecorder) ListExternalManifestReferences(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ExternalManifestReferenceRecord], error) {
 	return recorded[ports.ExternalManifestReferenceRecord](recorder, tenant, limit, query)
 }
 
 func (recorder *pageRecorder) ListActionAdmissionJudgements(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ActionAdmissionJudgementRecord], error) {
 	return recorded[ports.ActionAdmissionJudgementRecord](recorder, tenant, limit, query)
 }
 
 func (recorder *pageRecorder) ListUnadmittedObjects(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (ports.UnadmittedObjects, error) {
 	result, err := recorded[ports.ActionAdmissionJudgementRecord](recorder, tenant, limit, query)
 	return ports.UnadmittedObjects{Result: result, Count: recorder.count}, err
@@ -115,25 +116,25 @@ func (recorder *pageRecorder) ListInterpretationRules(
 }
 
 func (recorder *pageRecorder) ListReadinessJudgments(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[domain.ReadinessJudgment], error) {
 	return recorded[domain.ReadinessJudgment](recorder, tenant, limit, query)
 }
 
 func (recorder *pageRecorder) ListSubmissionAuthorities(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[domain.SubmissionAuthorization], error) {
 	return recorded[domain.SubmissionAuthorization](recorder, tenant, limit, query)
 }
 
 func (recorder *pageRecorder) ListClosureObligations(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ClosureObligationCatalogueEntry], error) {
 	return recorded[ports.ClosureObligationCatalogueEntry](recorder, tenant, limit, query)
 }
 
 func (recorder *pageRecorder) ListGateConditions(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.GateConditionCatalogueEntry], error) {
 	return recorded[ports.GateConditionCatalogueEntry](recorder, tenant, limit, query)
 }
@@ -175,13 +176,13 @@ func (recorder *pageRecorder) ListCredentials(
 }
 
 func (recorder *pageRecorder) ListDutyCollaborations(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[domain.DutyPaymentCollaboration], error) {
 	return recorded[domain.DutyPaymentCollaboration](recorder, tenant, limit, query)
 }
 
 func (recorder *pageRecorder) ListDutyVerifications(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.DutyVerificationRecord], error) {
 	return recorded[ports.DutyVerificationRecord](recorder, tenant, limit, query)
 }
@@ -677,7 +678,7 @@ type manifestReferenceReaderDouble struct {
 }
 
 func (double manifestReferenceReaderDouble) ListExternalManifestReferences(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.ExternalManifestReferenceRecord], error) {
 	return cataloguepage.Result[ports.ExternalManifestReferenceRecord]{Rows: double.rows, Total: int64(len(double.rows))}, nil
 }

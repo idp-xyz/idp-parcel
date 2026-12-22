@@ -10,6 +10,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	"go.idp.xyz/idp-parcel/migrations"
 )
@@ -198,11 +199,11 @@ func TestCatalogueRowsCarryTheDeliveryScopeCheck(t *testing.T) {
 	saveReceptions(t, transactor, ctx, receptions, formed, unverified, legacy)
 
 	tenantID := ref(t, domain.NewTenantID, tenant)
-	listed, err := rowsOf(catalogue.ListReceptions(ctx, tenantID, 10, firstPage(t, ports.ReceptionPages)))
+	listed, err := rowsOf(catalogue.ListReceptions(ctx, tenantID, customerscope.All(), 10, firstPage(t, ports.ReceptionPages)))
 	if err != nil {
 		t.Fatalf("上列收寄册：%v", err)
 	}
-	unidentified, err := rowsOf(catalogue.ListUnidentifiedItems(ctx, tenantID, 10, firstPage(t, ports.UnidentifiedItemPages)))
+	unidentified, err := rowsOf(catalogue.ListUnidentifiedItems(ctx, tenantID, customerscope.All(), 10, firstPage(t, ports.UnidentifiedItemPages)))
 	if err != nil {
 		t.Fatalf("上列待识别册：%v", err)
 	}

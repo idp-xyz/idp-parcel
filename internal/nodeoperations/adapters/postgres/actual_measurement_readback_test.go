@@ -11,6 +11,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
@@ -151,7 +152,7 @@ func TestTheMeasurementCatalogueDoesNotTranscribeARowWrittenPastTheDomain(t *tes
 			if err != nil {
 				t.Fatalf("构造查阅册：%v", err)
 			}
-			page, err := catalogue.ListActualMeasurements(ctx, key.TenantID, 10, firstPage(t, ports.ActualMeasurementPages))
+			page, err := catalogue.ListActualMeasurements(ctx, key.TenantID, customerscope.All(), 10, firstPage(t, ports.ActualMeasurementPages))
 			if err == nil {
 				t.Fatalf("查阅册列出 %d 行，want 报错", len(page.Rows))
 			}
@@ -163,7 +164,7 @@ func TestTheMeasurementCatalogueDoesNotTranscribeARowWrittenPastTheDomain(t *tes
 		if err != nil {
 			t.Fatalf("构造查阅册：%v", err)
 		}
-		page, err := catalogue.ListActualMeasurements(ctx, key.TenantID, 10, firstPage(t, ports.ActualMeasurementPages))
+		page, err := catalogue.ListActualMeasurements(ctx, key.TenantID, customerscope.All(), 10, firstPage(t, ports.ActualMeasurementPages))
 		if err != nil || len(page.Rows) != 1 || page.Rows[0].SourceID != "raw-genuine" {
 			t.Fatalf("查阅册 = %+v, err %v，want 列出那一行", page.Rows, err)
 		}

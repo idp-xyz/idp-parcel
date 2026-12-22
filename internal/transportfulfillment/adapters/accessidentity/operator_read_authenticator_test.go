@@ -29,15 +29,19 @@ func operationsReader(t *testing.T, register registryRegister) *tfaccess.Operato
 // 未授予，不带令牌答令牌不过。
 func TestOperationsReadAuthenticatesWithoutAdmission(t *testing.T) {
 	granted := operationsReader(t, registryRegister{faces: []identity.CapabilityFace{identity.CapabilityMasterDataAndOperationsRead}})
-	tenant, err := granted.AuthenticateOperationsRead(context.Background(), "presented.operator.token")
+	tenant, customers, err := granted.AuthenticateOperationsRead(context.Background(), "presented.operator.token")
 	if err != nil || tenant.String() != operatorTenant {
 		t.Fatalf("tenant = %q, err = %v", tenant.String(), err)
 	}
+	// 没授过客户范围的什么都看不见，不当成看得见全部。
+	if customers.All() || len(customers.Accounts()) != 0 {
+		t.Fatalf("没授客户范围却看得见客户：%v", customers.Accounts())
+	}
 	writer := operationsReader(t, registryRegister{faces: []identity.CapabilityFace{identity.CapabilityRegistryConfigurationWrite}})
-	if _, err := writer.AuthenticateOperationsRead(context.Background(), "presented.operator.token"); !errors.Is(err, tfhttp.ErrOperatorNotGranted) {
+	if _, _, err := writer.AuthenticateOperationsRead(context.Background(), "presented.operator.token"); !errors.Is(err, tfhttp.ErrOperatorNotGranted) {
 		t.Fatalf("writer: err = %v, want ErrOperatorNotGranted", err)
 	}
-	if _, err := granted.AuthenticateOperationsRead(context.Background(), ""); !errors.Is(err, tfhttp.ErrOperatorCredentialRejected) {
+	if _, _, err := granted.AuthenticateOperationsRead(context.Background(), ""); !errors.Is(err, tfhttp.ErrOperatorCredentialRejected) {
 		t.Fatalf("no token: err = %v, want ErrOperatorCredentialRejected", err)
 	}
 }

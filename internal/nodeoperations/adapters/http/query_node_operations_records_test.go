@@ -14,6 +14,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 var catalogueBaseAt = time.Date(2026, 8, 28, 9, 0, 0, 0, time.UTC)
@@ -37,7 +38,7 @@ func (intake grantedCatalogueIntake) IntakeCatalogueQuery(
 	if err != nil {
 		return nodeopshttp.CatalogueQuery{}, err
 	}
-	scope, err := domain.NewOperationsQueryScope(reference, tenant)
+	scope, err := domain.NewOperationsQueryScope(reference, tenant, customerscope.All())
 	if err != nil {
 		return nodeopshttp.CatalogueQuery{}, err
 	}
@@ -66,35 +67,35 @@ func (stub unreachableReviewCatalogue) refuse(register string) {
 }
 
 func (stub unreachableReviewCatalogue) ListReceptions(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.ReceptionCatalogueRow], error) {
 	stub.refuse("reception")
 	return cataloguepage.Result[ports.ReceptionCatalogueRow]{}, nil
 }
 
 func (stub unreachableReviewCatalogue) ListUnidentifiedItems(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.UnidentifiedItemCatalogueRow], error) {
 	stub.refuse("unidentified item")
 	return cataloguepage.Result[ports.UnidentifiedItemCatalogueRow]{}, nil
 }
 
 func (stub unreachableReviewCatalogue) ListConsolidationUnits(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.ConsolidationUnitCatalogueRow], error) {
 	stub.refuse("consolidation unit")
 	return cataloguepage.Result[ports.ConsolidationUnitCatalogueRow]{}, nil
 }
 
 func (stub unreachableReviewCatalogue) ListConsolidationMembers(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.ConsolidationMemberCatalogueRow], error) {
 	stub.refuse("consolidation member")
 	return cataloguepage.Result[ports.ConsolidationMemberCatalogueRow]{}, nil
 }
 
 func (stub unreachableReviewCatalogue) ListActualMeasurements(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.ActualMeasurementCatalogueRow], error) {
 	stub.refuse("actual measurement")
 	return cataloguepage.Result[ports.ActualMeasurementCatalogueRow]{}, nil
@@ -118,35 +119,35 @@ type stubReviewCatalogue struct {
 }
 
 func (stub *stubReviewCatalogue) ListReceptions(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ReceptionCatalogueRow], error) {
 	stub.gotTenant, stub.gotLimit, stub.gotQuery = tenant.String(), limit, query
 	return cataloguepage.Result[ports.ReceptionCatalogueRow]{Rows: stub.receptions, Next: stub.next, Total: stub.total}, stub.err
 }
 
 func (stub *stubReviewCatalogue) ListUnidentifiedItems(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.UnidentifiedItemCatalogueRow], error) {
 	stub.gotTenant, stub.gotLimit, stub.gotQuery = tenant.String(), limit, query
 	return cataloguepage.Result[ports.UnidentifiedItemCatalogueRow]{Rows: stub.items, Next: stub.next, Total: stub.total}, stub.err
 }
 
 func (stub *stubReviewCatalogue) ListConsolidationUnits(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ConsolidationUnitCatalogueRow], error) {
 	stub.gotTenant, stub.gotLimit, stub.gotQuery = tenant.String(), limit, query
 	return cataloguepage.Result[ports.ConsolidationUnitCatalogueRow]{Rows: stub.units, Next: stub.next, Total: stub.total}, stub.err
 }
 
 func (stub *stubReviewCatalogue) ListConsolidationMembers(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ConsolidationMemberCatalogueRow], error) {
 	stub.gotTenant, stub.gotLimit, stub.gotQuery = tenant.String(), limit, query
 	return cataloguepage.Result[ports.ConsolidationMemberCatalogueRow]{Rows: stub.members, Next: stub.next, Total: stub.total}, stub.err
 }
 
 func (stub *stubReviewCatalogue) ListActualMeasurements(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ActualMeasurementCatalogueRow], error) {
 	stub.gotTenant, stub.gotLimit, stub.gotQuery = tenant.String(), limit, query
 	return cataloguepage.Result[ports.ActualMeasurementCatalogueRow]{Next: stub.next, Total: stub.total}, stub.err
@@ -281,7 +282,7 @@ type unitsDownCatalogue struct {
 }
 
 func (catalogue *unitsDownCatalogue) ListIdentityReviewUnits(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.IdentityReviewUnitRow], error) {
 	catalogue.asked = true
 	return cataloguepage.Result[ports.IdentityReviewUnitRow]{}, errors.New("database is down")

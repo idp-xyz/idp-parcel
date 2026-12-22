@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 )
 
@@ -72,7 +73,7 @@ type CarrierFirstEffectivePickupRegistry interface {
 	) (CarrierFirstEffectivePickupRecord, bool, error)
 	ListByObject(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		object domain.CarriedObjectReference,
 	) ([]CarrierFirstEffectivePickupRecord, error)
 	Save(ctx context.Context, record CarrierFirstEffectivePickupRecord) (CarrierPickupSaveOutcome, error)

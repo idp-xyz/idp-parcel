@@ -28,9 +28,13 @@ func operationsReader(t *testing.T, verifier identity.OperatorCredentialVerifier
 // 这一面若判了准入，这里就会答不在准入范围。
 func TestOperationsReaderAuthenticatesToTheBoundTenantWithoutAnAdmissionCheck(t *testing.T) {
 	built := operationsReader(t, operatorVerifier{}, operatorRegister{faces: []identity.CapabilityFace{identity.CapabilityMasterDataAndOperationsRead}})
-	tenant, err := built.AuthenticateOperationsRead(context.Background(), "presented.operator.token")
+	tenant, customers, err := built.AuthenticateOperationsRead(context.Background(), "presented.operator.token")
 	if err != nil || tenant.String() != operatorTenant {
 		t.Fatalf("tenant = %q, err = %v", tenant.String(), err)
+	}
+	// 没授过客户范围的什么都看不见，不当成看得见全部。
+	if customers.All() || len(customers.Accounts()) != 0 {
+		t.Fatalf("没授客户范围却看得见客户：%v", customers.Accounts())
 	}
 }
 
@@ -53,7 +57,7 @@ func TestOperationsReadGradesTranslateIntoVisibilityGrades(t *testing.T) {
 	grades := []error{visibilityhttp.ErrAccessChannelNotConfigured, visibilityhttp.ErrOperatorCredentialRejected, visibilityhttp.ErrOperatorNotGranted, visibilityhttp.ErrIdentityDependencyUnavailable}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
-			_, err := operationsReader(t, testCase.verifier, testCase.register).AuthenticateOperationsRead(context.Background(), testCase.token)
+			_, _, err := operationsReader(t, testCase.verifier, testCase.register).AuthenticateOperationsRead(context.Background(), testCase.token)
 			for _, grade := range grades {
 				if errors.Is(err, grade) != (grade == testCase.want) {
 					t.Fatalf("err = %v: errors.Is(%v) = %v", err, grade, errors.Is(err, grade))

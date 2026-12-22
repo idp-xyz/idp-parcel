@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"testing"
 )
 
@@ -16,7 +17,7 @@ func TestOperationsQueryScopeRequiresBothDimensions(t *testing.T) {
 		t.Fatalf("NewTenantID: %v", err)
 	}
 
-	scope, err := NewOperationsQueryScope(reference, tenant)
+	scope, err := NewOperationsQueryScope(reference, tenant, customerscope.All())
 	if err != nil {
 		t.Fatalf("NewOperationsQueryScope: %v", err)
 	}
@@ -25,10 +26,10 @@ func TestOperationsQueryScopeRequiresBothDimensions(t *testing.T) {
 	}
 
 	// 空租户拒构造:授权能力答不出租户时该在接入处拒绝,不造空作用域。
-	if _, err := NewOperationsQueryScope(reference, TenantID{}); !errors.Is(err, ErrInvalidOperationsQueryScope) {
+	if _, err := NewOperationsQueryScope(reference, TenantID{}, customerscope.All()); !errors.Is(err, ErrInvalidOperationsQueryScope) {
 		t.Fatalf("blank tenant: err = %v, want ErrInvalidOperationsQueryScope", err)
 	}
-	if _, err := NewOperationsQueryScope(OperationsScopeReference{}, tenant); !errors.Is(err, ErrInvalidOperationsQueryScope) {
+	if _, err := NewOperationsQueryScope(OperationsScopeReference{}, tenant, customerscope.All()); !errors.Is(err, ErrInvalidOperationsQueryScope) {
 		t.Fatalf("blank reference: err = %v, want ErrInvalidOperationsQueryScope", err)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	visibilityhttp "go.idp.xyz/idp-parcel/internal/visibilityexception/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
@@ -39,7 +40,7 @@ func (double *claimsReaderDouble) record(tenant domain.TenantID, limit int, quer
 }
 
 func (double *claimsReaderDouble) ListCustomerNotifications(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.CustomerNotificationCatalogueRow], error) {
 	if err := double.record(tenant, limit, query); err != nil {
 		return cataloguepage.Result[ports.CustomerNotificationCatalogueRow]{}, err
@@ -48,7 +49,7 @@ func (double *claimsReaderDouble) ListCustomerNotifications(
 }
 
 func (double *claimsReaderDouble) ListClaimItems(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ClaimItemCatalogueRow], error) {
 	if err := double.record(tenant, limit, query); err != nil {
 		return cataloguepage.Result[ports.ClaimItemCatalogueRow]{}, err
@@ -57,7 +58,7 @@ func (double *claimsReaderDouble) ListClaimItems(
 }
 
 func (double *claimsReaderDouble) ListRecoveryMatters(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.RecoveryMatterCatalogueRow], error) {
 	if err := double.record(tenant, limit, query); err != nil {
 		return cataloguepage.Result[ports.RecoveryMatterCatalogueRow]{}, err
@@ -73,21 +74,21 @@ func (reader unreachableClaimsReader) fail() {
 }
 
 func (reader unreachableClaimsReader) ListCustomerNotifications(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.CustomerNotificationCatalogueRow], error) {
 	reader.fail()
 	return cataloguepage.Result[ports.CustomerNotificationCatalogueRow]{}, nil
 }
 
 func (reader unreachableClaimsReader) ListClaimItems(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.ClaimItemCatalogueRow], error) {
 	reader.fail()
 	return cataloguepage.Result[ports.ClaimItemCatalogueRow]{}, nil
 }
 
 func (reader unreachableClaimsReader) ListRecoveryMatters(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.RecoveryMatterCatalogueRow], error) {
 	reader.fail()
 	return cataloguepage.Result[ports.RecoveryMatterCatalogueRow]{}, nil

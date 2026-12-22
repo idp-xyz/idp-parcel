@@ -15,6 +15,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
@@ -371,14 +372,14 @@ func TestAMergeRecordIsNotReadAsAnIntakeOrAnAssociation(t *testing.T) {
 	intoPending := mergedRow(t, sameUnitTenant, "SYN-SCAN-NRS04-04", "SYN-UNIT-NRS04-P", "SYN-NODE-NRS04", pending.JudgmentVersion.String())
 	saveReceptions(t, transactor, ctx, receptions, formed, pending, intoFormed, intoPending)
 
-	listed, err := rowsOf(catalogue.ListReceptions(ctx, tenant, 10, firstPage(t, ports.ReceptionPages)))
+	listed, err := rowsOf(catalogue.ListReceptions(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.ReceptionPages)))
 	if err != nil {
 		t.Fatalf("上列收寄册：%v", err)
 	}
 	if got := receptionSourcesOf(listed); !slices.Equal(got, []string{"SYN-SCAN-NRS04-01", "SYN-SCAN-NRS04-02"}) {
 		t.Errorf("收寄册列出 %v, want 只有两条判断", got)
 	}
-	unidentified, err := rowsOf(catalogue.ListUnidentifiedItems(ctx, tenant, 10, firstPage(t, ports.UnidentifiedItemPages)))
+	unidentified, err := rowsOf(catalogue.ListUnidentifiedItems(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.UnidentifiedItemPages)))
 	if err != nil {
 		t.Fatalf("上列待识别册：%v", err)
 	}

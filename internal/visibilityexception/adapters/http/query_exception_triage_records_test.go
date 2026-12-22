@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	visibilityhttp "go.idp.xyz/idp-parcel/internal/visibilityexception/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
@@ -38,7 +39,7 @@ func (double *triageReaderDouble) record(tenant domain.TenantID, limit int, quer
 }
 
 func (double *triageReaderDouble) ListSignalEpisodes(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.SignalEpisodeCatalogueRow], error) {
 	if err := double.record(tenant, limit, query); err != nil {
 		return cataloguepage.Result[ports.SignalEpisodeCatalogueRow]{}, err
@@ -47,7 +48,7 @@ func (double *triageReaderDouble) ListSignalEpisodes(
 }
 
 func (double *triageReaderDouble) ListDispositionRequests(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.DispositionRequestCatalogueRow], error) {
 	if err := double.record(tenant, limit, query); err != nil {
 		return cataloguepage.Result[ports.DispositionRequestCatalogueRow]{}, err
@@ -60,14 +61,14 @@ func (double *triageReaderDouble) ListDispositionRequests(
 type unreachableTriageReader struct{ t *testing.T }
 
 func (reader unreachableTriageReader) ListSignalEpisodes(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.SignalEpisodeCatalogueRow], error) {
 	reader.t.Error("a request passed the unconfigured intake and reached the triage reader")
 	return cataloguepage.Result[ports.SignalEpisodeCatalogueRow]{}, nil
 }
 
 func (reader unreachableTriageReader) ListDispositionRequests(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.DispositionRequestCatalogueRow], error) {
 	reader.t.Error("a request passed the unconfigured intake and reached the triage reader")
 	return cataloguepage.Result[ports.DispositionRequestCatalogueRow]{}, nil

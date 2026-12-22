@@ -12,6 +12,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
@@ -212,7 +213,7 @@ var actualFulfillmentUnformedPages = ports.ActualFulfillmentUnformedPages.MustBi
 // （段，对象）升序。了结的不上列：这一页是要人去补的清单，不是发生项的历史。
 func (register *ActualFulfillmentUnformeds) ListActualFulfillmentUnformed(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ActualFulfillmentUnformedRecord], error) {
@@ -222,7 +223,9 @@ func (register *ActualFulfillmentUnformeds) ListActualFulfillmentUnformed(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := actualFulfillmentUnformedPages.Plan(query, "tenant_id = $1 AND state = 'UNFORMED'", []any{tenant.String()}, limit)
+	base, args := customers.Cut("tenant_id = $1 AND state = 'UNFORMED'", []any{tenant.String()},
+		customerscope.Object("object_ref"))
+	plan, err := actualFulfillmentUnformedPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -364,9 +367,9 @@ func unformedReasonOf(raw string) ports.ActualFulfillmentUnformedReason {
 // 方法一处。
 func (catalogue *ReviewCatalogue) ListActualFulfillmentUnformed(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ActualFulfillmentUnformedRecord], error) {
-	return (&ActualFulfillmentUnformeds{db: catalogue.db}).ListActualFulfillmentUnformed(ctx, tenant, limit, query)
+	return (&ActualFulfillmentUnformeds{db: catalogue.db}).ListActualFulfillmentUnformed(ctx, tenant, customers, limit, query)
 }

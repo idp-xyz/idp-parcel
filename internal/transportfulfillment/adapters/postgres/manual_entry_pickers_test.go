@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	adapter "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
@@ -77,7 +78,7 @@ func TestManualEntryPickerRegistersPageWithoutRepeatsOrGaps(t *testing.T) {
 				return task
 			},
 			list: func(tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[ports.OpenDeliveryTaskRow], error) {
-				return stores.catalogue.ListOpenDeliveryTasks(t.Context(), tenant, limit, query)
+				return stores.catalogue.ListOpenDeliveryTasks(t.Context(), tenant, customerscope.All(), limit, query)
 			},
 			key:           func(row ports.OpenDeliveryTaskRow) string { return row.Task },
 			newestFirst:   true,
@@ -106,7 +107,7 @@ func TestManualEntryPickerRegistersPageWithoutRepeatsOrGaps(t *testing.T) {
 				return attempt
 			},
 			list: func(tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[ports.DeliveredAttemptRow], error) {
-				return rig.catalogue.ListDeliveredAttempts(t.Context(), tenant, limit, query)
+				return rig.catalogue.ListDeliveredAttempts(t.Context(), tenant, customerscope.All(), limit, query)
 			},
 			key:           func(row ports.DeliveredAttemptRow) string { return row.Attempt },
 			newestFirst:   true,
@@ -141,7 +142,7 @@ func TestOnlyOpenDeliveryTasksOfThisTenantAreListedWithTheirGoodsInOrder(t *test
 	closed.Task = completed
 	save(closed)
 
-	rows, err := rowsOf(stores.catalogue.ListOpenDeliveryTasks(ctx, deliveryValue(t, domain.NewTenantID, pagedTenant), 10,
+	rows, err := rowsOf(stores.catalogue.ListOpenDeliveryTasks(ctx, deliveryValue(t, domain.NewTenantID, pagedTenant), customerscope.All(), 10,
 		firstPage(t, ports.OpenDeliveryTaskPages)))
 	if err != nil {
 		t.Fatalf("上列：%v", err)
@@ -175,7 +176,7 @@ func TestAnAttemptIsListedOnceOneOfItsGoodsIsDeliveredEvenAfterACorrection(t *te
 	tenant := deliveryValue(t, domain.NewTenantID, "tenant-a")
 	list := func() []ports.DeliveredAttemptRow {
 		t.Helper()
-		rows, err := rowsOf(rig.catalogue.ListDeliveredAttempts(ctx, tenant, 10, firstPage(t, ports.DeliveredAttemptPages)))
+		rows, err := rowsOf(rig.catalogue.ListDeliveredAttempts(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.DeliveredAttemptPages)))
 		if err != nil {
 			t.Fatalf("上列：%v", err)
 		}

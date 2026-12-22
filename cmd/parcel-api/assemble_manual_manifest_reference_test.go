@@ -16,6 +16,7 @@ import (
 	customsapp "go.idp.xyz/idp-parcel/internal/customscompliance/application"
 	customsdomain "go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	customsports "go.idp.xyz/idp-parcel/internal/customscompliance/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
@@ -196,7 +197,7 @@ func TestACarrierDeclarationSupersedesTheHandEnteredManifestAndKeepsWhatWasEnter
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed, err := views.ListExternalManifestReferences(t.Context(), byHand.TenantID, 10, query)
+	listed, err := views.ListExternalManifestReferences(t.Context(), byHand.TenantID, customerscope.All(), 10, query)
 	if err != nil || len(listed.Rows) != 1 {
 		t.Fatalf("上列：%v %+v", err, listed)
 	}

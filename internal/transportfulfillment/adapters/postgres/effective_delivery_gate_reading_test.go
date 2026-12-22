@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 	"go.idp.xyz/idp-parcel/migrations"
@@ -119,7 +120,7 @@ func TestDeliveryGateReadingsRoundTripThroughEveryReadPath(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("登一份停在本上下文这一侧的交付：%v", err)
 	}
-	rows, err := rowsOf(stores.catalogue.ListEffectiveDeliveries(ctx, record.Key.TenantID, 10, firstPage(t, ports.EffectiveDeliveryPages)))
+	rows, err := rowsOf(stores.catalogue.ListEffectiveDeliveries(ctx, record.Key.TenantID, customerscope.All(), 10, firstPage(t, ports.EffectiveDeliveryPages)))
 	if err != nil || len(rows) != 1 || rows[0].GateReading != "UNDECIDED" {
 		t.Fatalf("查阅册 = %+v %v，want 列出整格 UNDECIDED", rows, err)
 	}

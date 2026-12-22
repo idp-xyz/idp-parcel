@@ -10,6 +10,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 关务运营查阅的四本记录读面（演示票 demo-2026-10-30/01）：案件、提交版本、外部监管结果、动作准入判断册。
@@ -33,25 +34,25 @@ const (
 // ActionAdmissionJudgementReader 是各端点消费的读口，编译期锁缝与端口保持一致。
 type CustomsCaseRecordReader interface {
 	ListCustomsCases(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.CustomsCaseRecord], error)
 }
 
 type SubmissionRecordReader interface {
 	ListSubmissionVersions(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.SubmissionVersionRecord], error)
 }
 
 type ExternalResultViewReader interface {
 	ListExternalResults(
-		ctx context.Context, tenant domain.TenantID, version string, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, version string, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ExternalResultViewRecord], error)
 }
 
 type ActionAdmissionJudgementReader interface {
 	ListActionAdmissionJudgements(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ActionAdmissionJudgementRecord], error)
 }
 
@@ -70,7 +71,7 @@ func serveRecordList[Record any, Body any](
 	outcome string,
 	key string,
 	read func(
-		request *http.Request, values url.Values, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		request *http.Request, values url.Values, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[Record], error),
 	transcribe func(Record) Body,
 ) http.Handler {
@@ -98,7 +99,7 @@ func serveRecordList[Record any, Body any](
 		if pageQuery.PageSize > 0 {
 			query.Limit = pageQuery.PageSize
 		}
-		page, err := read(request, values, query.Scope.Tenant(), query.Limit, pageQuery)
+		page, err := read(request, values, query.Scope.Tenant(), query.Scope.Customers(), query.Limit, pageQuery)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
@@ -222,9 +223,9 @@ type caseClosureBody struct {
 func NewQueryCustomsCasesEndpoint(intake CatalogueQueryIntake, reader CustomsCaseRecordReader) http.Handler {
 	return serveRecordList(intake, ports.CustomsCasePages, outcomeCustomsCasesListed, "cases",
 		func(
-			request *http.Request, _ url.Values, tenant domain.TenantID, limit int, query cataloguepage.Query,
+			request *http.Request, _ url.Values, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 		) (cataloguepage.Result[ports.CustomsCaseRecord], error) {
-			return reader.ListCustomsCases(request.Context(), tenant, limit, query)
+			return reader.ListCustomsCases(request.Context(), tenant, customers, limit, query)
 		},
 		func(record ports.CustomsCaseRecord) customsCaseBody {
 			body := customsCaseBody{
@@ -360,9 +361,9 @@ func NewQuerySubmissionVersionsEndpoint(
 ) http.Handler {
 	return serveRecordList(intake, ports.SubmissionVersionPages, outcomeSubmissionVersionsListed, "submissions",
 		func(
-			request *http.Request, _ url.Values, tenant domain.TenantID, limit int, query cataloguepage.Query,
+			request *http.Request, _ url.Values, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 		) (cataloguepage.Result[ports.SubmissionVersionRecord], error) {
-			page, err := reader.ListSubmissionVersions(request.Context(), tenant, limit, query)
+			page, err := reader.ListSubmissionVersions(request.Context(), tenant, customers, limit, query)
 			if err != nil {
 				return page, err
 			}
@@ -549,9 +550,9 @@ type releaseBody struct {
 func NewQueryExternalResultsEndpoint(intake CatalogueQueryIntake, reader ExternalResultViewReader) http.Handler {
 	return serveRecordList(intake, ports.ExternalResultPages, outcomeExternalResultsListed, "results",
 		func(
-			request *http.Request, values url.Values, tenant domain.TenantID, limit int, query cataloguepage.Query,
+			request *http.Request, values url.Values, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 		) (cataloguepage.Result[ports.ExternalResultViewRecord], error) {
-			return reader.ListExternalResults(request.Context(), tenant, values.Get("version"), limit, query)
+			return reader.ListExternalResults(request.Context(), tenant, customers, values.Get("version"), limit, query)
 		},
 		func(record ports.ExternalResultViewRecord) externalResultBody {
 			body := externalResultBody{
@@ -620,9 +621,9 @@ type admissionBasisBody struct {
 func NewQueryActionAdmissionJudgementsEndpoint(intake CatalogueQueryIntake, reader ActionAdmissionJudgementReader) http.Handler {
 	return serveRecordList(intake, ports.AdmissionJudgementPages, outcomeAdmissionJudgementsListed, "judgements",
 		func(
-			request *http.Request, _ url.Values, tenant domain.TenantID, limit int, query cataloguepage.Query,
+			request *http.Request, _ url.Values, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 		) (cataloguepage.Result[ports.ActionAdmissionJudgementRecord], error) {
-			return reader.ListActionAdmissionJudgements(request.Context(), tenant, limit, query)
+			return reader.ListActionAdmissionJudgements(request.Context(), tenant, customers, limit, query)
 		},
 		admissionJudgementBodyOf)
 }
@@ -665,7 +666,7 @@ func admissionJudgementBodyOf(record ports.ActionAdmissionJudgementRecord) admis
 // UnadmittedObjectReader 是卡关对象查阅消费的读口。
 type UnadmittedObjectReader interface {
 	ListUnadmittedObjects(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (ports.UnadmittedObjects, error)
 }
 
@@ -709,7 +710,7 @@ func NewQueryUnadmittedObjectsEndpoint(intake CatalogueQueryIntake, reader Unadm
 		if pageQuery.PageSize > 0 {
 			query.Limit = pageQuery.PageSize
 		}
-		listed, err := reader.ListUnadmittedObjects(request.Context(), query.Scope.Tenant(), query.Limit, pageQuery)
+		listed, err := reader.ListUnadmittedObjects(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), query.Limit, pageQuery)
 		if err != nil {
 			// 读不回不伪装成 0 件：首页把 0 读成「没有卡关的」，卡住的包裹就更没人看见了。
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
@@ -736,7 +737,7 @@ const outcomeExternalManifestReferencesListed = "EXTERNAL_MANIFEST_REFERENCES_LI
 // ExternalManifestReferenceReader 是舱单引用查阅端点消费的读口。
 type ExternalManifestReferenceReader interface {
 	ListExternalManifestReferences(
-		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ExternalManifestReferenceRecord], error)
 }
 
@@ -774,9 +775,9 @@ type supersededManifestEntryBody struct {
 func NewQueryExternalManifestReferencesEndpoint(intake CatalogueQueryIntake, reader ExternalManifestReferenceReader) http.Handler {
 	return serveRecordList(intake, ports.ExternalManifestReferencePages, outcomeExternalManifestReferencesListed, "manifests",
 		func(
-			request *http.Request, _ url.Values, tenant domain.TenantID, limit int, query cataloguepage.Query,
+			request *http.Request, _ url.Values, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 		) (cataloguepage.Result[ports.ExternalManifestReferenceRecord], error) {
-			return reader.ListExternalManifestReferences(request.Context(), tenant, limit, query)
+			return reader.ListExternalManifestReferences(request.Context(), tenant, customers, limit, query)
 		},
 		func(record ports.ExternalManifestReferenceRecord) externalManifestReferenceBody {
 			body := externalManifestReferenceBody{

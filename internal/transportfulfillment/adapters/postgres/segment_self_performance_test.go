@@ -9,6 +9,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	adapter "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
@@ -82,7 +83,7 @@ func (rig selfPerformanceRig) withdrawSelfPerformance(t *testing.T, generation i
 
 func (rig selfPerformanceRig) head(t *testing.T) ports.ActualFulfillmentSegmentCatalogueRow {
 	t.Helper()
-	listed, err := rig.catalogue.ListActualFulfillmentSegments(t.Context(), rig.tenant, 10,
+	listed, err := rig.catalogue.ListActualFulfillmentSegments(t.Context(), rig.tenant, customerscope.All(), 10,
 		segmentQuery(t, ports.ActualFulfillmentSegmentPages, url.Values{"segment": {"SEG-ADOPT"}}))
 	if err != nil || len(listed.Rows) != 1 {
 		t.Fatalf("读段头：%+v err=%v", listed.Rows, err)
@@ -92,7 +93,7 @@ func (rig selfPerformanceRig) head(t *testing.T) ports.ActualFulfillmentSegmentC
 
 func (rig selfPerformanceRig) notAdopted(t *testing.T) int {
 	t.Helper()
-	listed, err := rig.catalogue.ListActualFulfillmentSegments(t.Context(), rig.tenant, 10,
+	listed, err := rig.catalogue.ListActualFulfillmentSegments(t.Context(), rig.tenant, customerscope.All(), 10,
 		segmentQuery(t, ports.ActualFulfillmentSegmentPages, url.Values{"adoptionStanding": {"NOT_ADOPTED"}}))
 	if err != nil {
 		t.Fatal(err)

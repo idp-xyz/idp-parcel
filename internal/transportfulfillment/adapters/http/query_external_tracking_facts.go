@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
@@ -15,7 +16,7 @@ import (
 type ExternalTrackingFactReviewReader interface {
 	ListCurrentExternalTrackingFacts(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		source domain.TrackingSourceReference,
 		filter ports.EffectiveTimeReviewFilter,
 		limit int,
@@ -94,7 +95,7 @@ func NewQueryExternalTrackingFactsEndpoint(
 			query.Limit = pageQuery.PageSize
 		}
 
-		page, err := reader.ListCurrentExternalTrackingFacts(request.Context(), query.Scope.Tenant(), source, filter, query.Limit, pageQuery)
+		page, err := reader.ListCurrentExternalTrackingFacts(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), source, filter, query.Limit, pageQuery)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
@@ -177,7 +178,7 @@ func manualEntryBodyOf(note *ports.ManualEntryNote) *manualEntryBody {
 
 // PendingEffectiveTimeSourceReader 是下面那个端点消费的读口。
 type PendingEffectiveTimeSourceReader interface {
-	ListPendingEffectiveTimeSources(ctx context.Context, tenant domain.TenantID) ([]ports.PendingEffectiveTimeSource, error)
+	ListPendingEffectiveTimeSources(ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility) ([]ports.PendingEffectiveTimeSource, error)
 }
 
 var _ PendingEffectiveTimeSourceReader = ports.PendingEffectiveTimeSourceRead(nil)
@@ -199,7 +200,7 @@ func NewQueryPendingEffectiveTimeSourcesEndpoint(intake CatalogueQueryIntake, re
 		if !ok {
 			return
 		}
-		sources, err := reader.ListPendingEffectiveTimeSources(request.Context(), query.Scope.Tenant())
+		sources, err := reader.ListPendingEffectiveTimeSources(request.Context(), query.Scope.Tenant(), query.Scope.Customers())
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

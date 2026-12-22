@@ -6,6 +6,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本文件是送站预报册与送站交接单册的运营查阅读端口（票 ps-external-mark-relations/13；UC-NO-006「权限、隔离与审计」）：管理台按节点与
@@ -48,7 +49,7 @@ type DeliveryHandoverNoteDetail struct {
 type DeliveryScopeCatalogueRead interface {
 	ListDeliveryPreAdvices(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		filter DeliveryScopeCatalogueFilter,
 		limit int,
 		query cataloguepage.Query,
@@ -60,7 +61,7 @@ type DeliveryScopeCatalogueRead interface {
 	) (domain.DeliveryPreAdviceState, bool, error)
 	ListDeliveryHandoverNotes(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		filter DeliveryScopeCatalogueFilter,
 		limit int,
 		query cataloguepage.Query,

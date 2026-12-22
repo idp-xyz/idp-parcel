@@ -11,6 +11,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/networkrouting/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
@@ -128,7 +129,7 @@ func TestTieDecisionEvidenceAndTheTieReadFaceStates(t *testing.T) {
 		t.Fatal("同一判断键第二次记裁决证据没被拒")
 	}
 
-	rows, err := rowsOf(ties.ListInitialRouteTies(ctx, decided.TenantID, 10, firstPage(t, ports.InitialRouteTiePages)))
+	rows, err := rowsOf(ties.ListInitialRouteTies(ctx, decided.TenantID, customerscope.All(), 10, firstPage(t, ports.InitialRouteTiePages)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,11 +151,11 @@ func TestTieDecisionEvidenceAndTheTieReadFaceStates(t *testing.T) {
 	if states["parcel-pending"].HasDecision {
 		t.Fatal("待决定的带了决定")
 	}
-	if other, err := rowsOf(ties.ListInitialRouteTies(ctx, scalar(t, domain.NewTenantID, "tenant-2"), 10,
+	if other, err := rowsOf(ties.ListInitialRouteTies(ctx, scalar(t, domain.NewTenantID, "tenant-2"), customerscope.All(), 10,
 		firstPage(t, ports.InitialRouteTiePages))); err != nil || len(other) != 0 {
 		t.Fatalf("他租户 rows = %v err = %v", other, err)
 	}
-	if _, err := ties.ListInitialRouteTies(ctx, decided.TenantID, 0, firstPage(t, ports.InitialRouteTiePages)); err == nil {
+	if _, err := ties.ListInitialRouteTies(ctx, decided.TenantID, customerscope.All(), 0, firstPage(t, ports.InitialRouteTiePages)); err == nil {
 		t.Fatal("limit 0 没被拒")
 	}
 }

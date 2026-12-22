@@ -8,6 +8,7 @@ import (
 	nrdomain "go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	nrports "go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 )
 
@@ -40,7 +41,7 @@ func TestARegisteredCostCardRedrivesTheNotFormedInitialRouteThroughProductionRou
 		t.Fatalf("构造初始路由库：%v", err)
 	}
 	tenant := mustNR(t, nrdomain.NewTenantID, demoTenant)
-	listed, err := routes.ListInitialRoutesNotFormed(t.Context(), tenant, 10, firstNotFormedPage(t))
+	listed, err := routes.ListInitialRoutesNotFormed(t.Context(), tenant, customerscope.All(), 10, firstNotFormedPage(t))
 	if err != nil || len(listed.Rows) != 1 {
 		t.Fatalf("「没定出路线」册 = %+v err = %v, want 一件", listed.Rows, err)
 	}
@@ -70,7 +71,7 @@ func TestARegisteredCostCardRedrivesTheNotFormedInitialRouteThroughProductionRou
 	if n := fixture.countRouteHandoffLogs(t); n != 1 {
 		t.Fatalf("route_handoff_log 行数 = %d, want 1——重驱按原交接关联重放，不另立一份交接", n)
 	}
-	if listed, err := routes.ListInitialRoutesNotFormed(t.Context(), tenant, 10, firstNotFormedPage(t)); err != nil || len(listed.Rows) != 0 {
+	if listed, err := routes.ListInitialRoutesNotFormed(t.Context(), tenant, customerscope.All(), 10, firstNotFormedPage(t)); err != nil || len(listed.Rows) != 0 {
 		t.Fatalf("定出路线之后「没定出路线」册 = %+v err = %v, want 空", listed.Rows, err)
 	}
 	if queued, err := routes.ListRedrivableNotFormed(t.Context(), tenant, nil, 10); err != nil || len(queued) != 0 {

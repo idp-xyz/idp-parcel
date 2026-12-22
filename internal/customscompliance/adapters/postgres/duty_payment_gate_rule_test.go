@@ -11,6 +11,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 「税费付款」那一道的三件真库往返（0019，票 sa-cc/06）：规则行写读、付款核对「当前版」读口、门禁记录
@@ -330,7 +331,7 @@ func TestTheGateCatalogueListsTheDutyPaymentRuleBesideFindings(t *testing.T) {
 		t.Fatalf("构造目录读口：%v", err)
 	}
 
-	entries, err := rowsOf(catalogue.ListGateConditions(t.Context(), tenant, 10, firstPage(t, ports.GateConditionPages)))
+	entries, err := rowsOf(catalogue.ListGateConditions(t.Context(), tenant, customerscope.All(), 10, firstPage(t, ports.GateConditionPages)))
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("上列：err=%v entries=%d", err, len(entries))
 	}

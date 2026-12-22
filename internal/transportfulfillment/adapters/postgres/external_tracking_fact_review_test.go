@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
@@ -75,7 +76,7 @@ func TestListingCurrentFactsSeparatesPendingFromJudgedAndFollowsTheChain(t *test
 	tenantID := segmentRef(t, domain.NewTenantID, tenant)
 	sourceA := segmentRef(t, domain.NewTrackingSourceReference, "syn-source-a")
 
-	pending, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, tenantID, sourceA, ports.PendingEffectiveTimeOnly, 50, firstPage(t, ports.ExternalTrackingFactPages)))
+	pending, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, tenantID, customerscope.All(), sourceA, ports.PendingEffectiveTimeOnly, 50, firstPage(t, ports.ExternalTrackingFactPages)))
 	if err != nil {
 		t.Fatalf("待判断上列：%v", err)
 	}
@@ -94,7 +95,7 @@ func TestListingCurrentFactsSeparatesPendingFromJudgedAndFollowsTheChain(t *test
 		t.Fatalf("发生/接收时间没有原样透出：%s / %s", row.OccurredAt, row.ReceivedAt)
 	}
 
-	current, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, tenantID, sourceA, ports.EveryCurrentVersion, 50, firstPage(t, ports.ExternalTrackingFactPages)))
+	current, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, tenantID, customerscope.All(), sourceA, ports.EveryCurrentVersion, 50, firstPage(t, ports.ExternalTrackingFactPages)))
 	if err != nil {
 		t.Fatalf("全部当前版上列：%v", err)
 	}
@@ -112,18 +113,18 @@ func TestListingCurrentFactsSeparatesPendingFromJudgedAndFollowsTheChain(t *test
 	}
 
 	sourceB := segmentRef(t, domain.NewTrackingSourceReference, "syn-source-b")
-	pendingOfB, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, tenantID, sourceB, ports.PendingEffectiveTimeOnly, 50, firstPage(t, ports.ExternalTrackingFactPages)))
+	pendingOfB, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, tenantID, customerscope.All(), sourceB, ports.PendingEffectiveTimeOnly, 50, firstPage(t, ports.ExternalTrackingFactPages)))
 	if err != nil || len(pendingOfB) != 1 || pendingOfB[0].Fact != "RVF-B1" {
 		t.Fatalf("源 B 的待判断当前版应只有 RVF-B1：%v %+v", err, pendingOfB)
 	}
 
-	limited, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, tenantID, sourceA, ports.EveryCurrentVersion, 1, firstPage(t, ports.ExternalTrackingFactPages)))
+	limited, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, tenantID, customerscope.All(), sourceA, ports.EveryCurrentVersion, 1, firstPage(t, ports.ExternalTrackingFactPages)))
 	if err != nil || len(limited) != 1 {
 		t.Fatalf("页大小应被尊重：%v %+v", err, limited)
 	}
 
 	// 按源汇总：两家源各一条待判断，等得更久的源 B 在前；源 A 已判的那条与被回指的旧版都不计。别的租户什么都没有。
-	sources, err := repository.ListPendingEffectiveTimeSources(ctx, tenantID)
+	sources, err := repository.ListPendingEffectiveTimeSources(ctx, tenantID, customerscope.All())
 	if err != nil || len(sources) != 2 {
 		t.Fatalf("应答出两家有待判断事实的源：%v %+v", err, sources)
 	}
@@ -133,7 +134,7 @@ func TestListingCurrentFactsSeparatesPendingFromJudgedAndFollowsTheChain(t *test
 	if sources[1].Source != "syn-source-a" || sources[1].Pending != 1 || !sources[1].OldestReceivedAt.Equal(base.Add(2*time.Hour+90*time.Second)) {
 		t.Fatalf("源 A 只该数还待判断的那一条：%+v", sources[1])
 	}
-	elsewhere, err := repository.ListPendingEffectiveTimeSources(ctx, segmentRef(t, domain.NewTenantID, "tenant-lc21-review-other"))
+	elsewhere, err := repository.ListPendingEffectiveTimeSources(ctx, segmentRef(t, domain.NewTenantID, "tenant-lc21-review-other"), customerscope.All())
 	if err != nil || len(elsewhere) != 0 {
 		t.Fatalf("别的租户不该看到这两家源：%v %+v", err, elsewhere)
 	}
@@ -145,13 +146,13 @@ func TestListingCurrentFactsRefusesMeaninglessInput(t *testing.T) {
 	tenantID := segmentRef(t, domain.NewTenantID, "tenant-lc21-review")
 	source := segmentRef(t, domain.NewTrackingSourceReference, "syn-source-a")
 
-	if _, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, tenantID, source, ports.EveryCurrentVersion, 0, firstPage(t, ports.ExternalTrackingFactPages))); err == nil {
+	if _, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, tenantID, customerscope.All(), source, ports.EveryCurrentVersion, 0, firstPage(t, ports.ExternalTrackingFactPages))); err == nil {
 		t.Fatal("非正页大小应被拒")
 	}
-	if _, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, tenantID, source, ports.EffectiveTimeReviewFilterInvalid, 10, firstPage(t, ports.ExternalTrackingFactPages))); err == nil {
+	if _, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, tenantID, customerscope.All(), source, ports.EffectiveTimeReviewFilterInvalid, 10, firstPage(t, ports.ExternalTrackingFactPages))); err == nil {
 		t.Fatal("封闭集外的过滤词应被拒，不得静默当成某一格")
 	}
-	empty, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, tenantID,
+	empty, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, tenantID, customerscope.All(),
 		segmentRef(t, domain.NewTrackingSourceReference, "syn-source-nobody"), ports.PendingEffectiveTimeOnly, 10, firstPage(t, ports.ExternalTrackingFactPages)))
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("没有事实的源如实交回空列表：%v %+v", err, empty)
@@ -192,7 +193,7 @@ func TestListingCurrentFactsCarriesWhoEnteredAManualFactEvenAfterItWasJudged(t *
 		t.Fatalf("判断版本落库 outcome = %s", outcome)
 	}
 
-	rows, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, segmentRef(t, domain.NewTenantID, tenant),
+	rows, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, segmentRef(t, domain.NewTenantID, tenant), customerscope.All(),
 		segmentRef(t, domain.NewTrackingSourceReference, "syn-source-m"), ports.EveryCurrentVersion, 50,
 		firstPage(t, ports.ExternalTrackingFactPages)))
 	if err != nil || len(rows) != 2 {

@@ -8,6 +8,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
 )
@@ -85,7 +86,7 @@ func TestEndingASignalEpisodeIsWrittenOnceAndReadBack(t *testing.T) {
 	if standing.ReleaseBasis != "SYN-RELEASE/FULL-1" || !standing.EndedAt.Equal(endedAt) {
 		t.Fatalf("册上的结束 = %q %s, want 先落的那一份", standing.ReleaseBasis, standing.EndedAt)
 	}
-	rows, err := rowsOf(fixture.review.ListSignalEpisodes(ctx, tenant, 10, firstPage(t, ports.SignalEpisodePages)))
+	rows, err := rowsOf(fixture.review.ListSignalEpisodes(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.SignalEpisodePages)))
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("上列发作期册：rows=%d err=%v", len(rows), err)
 	}

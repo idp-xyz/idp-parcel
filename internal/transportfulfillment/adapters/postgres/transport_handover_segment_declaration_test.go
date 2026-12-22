@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
@@ -59,7 +60,7 @@ func TestAHandoverSegmentDeclarationRoundTripsThroughEveryReadPath(t *testing.T)
 	}
 
 	mustSaveHandover(t, transactor, ctx, repository, handedOverRecord(t, "HRV-D-PLAIN"))
-	scoped, err := repository.ListByScope(ctx, pending.Key.TenantID, pending.Key.Scope)
+	scoped, err := repository.ListByScope(ctx, pending.Key.TenantID, customerscope.All(), pending.Key.Scope)
 	if err != nil || len(scoped) != 3 {
 		t.Fatalf("按范围读：%v rows=%d", err, len(scoped))
 	}

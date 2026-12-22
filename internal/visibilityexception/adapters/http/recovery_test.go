@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	visibilityhttp "go.idp.xyz/idp-parcel/internal/visibilityexception/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/application"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
@@ -238,11 +239,11 @@ type recoveryReaderStub struct {
 	askedKind   string
 }
 
-func (stub *recoveryReaderStub) Describe(context.Context, domain.TenantID, domain.RecoveryMatterID) (application.RecoveryDescription, bool, error) {
+func (stub *recoveryReaderStub) Describe(context.Context, domain.TenantID, customerscope.Visibility, domain.RecoveryMatterID) (application.RecoveryDescription, bool, error) {
 	return stub.description, stub.known, stub.err
 }
 
-func (stub *recoveryReaderStub) Options(_ context.Context, _ domain.TenantID, _ domain.TrackedParcelReference, kind domain.ClaimKindReference) (application.RecoveryOptions, bool, error) {
+func (stub *recoveryReaderStub) Options(_ context.Context, _ domain.TenantID, _ customerscope.Visibility, _ domain.TrackedParcelReference, kind domain.ClaimKindReference) (application.RecoveryOptions, bool, error) {
 	stub.askedKind = kind.String()
 	return stub.options, stub.known, stub.err
 }

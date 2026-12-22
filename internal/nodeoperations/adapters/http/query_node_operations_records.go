@@ -11,6 +11,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // ReviewCatalogueReader 是本端点消费的读口：节点作业查阅各本册子的列表读面，一册一个方法，
@@ -18,43 +19,43 @@ import (
 type ReviewCatalogueReader interface {
 	ListReceptions(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ReceptionCatalogueRow], error)
 	ListUnidentifiedItems(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.UnidentifiedItemCatalogueRow], error)
 	ListConsolidationUnits(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ConsolidationUnitCatalogueRow], error)
 	ListConsolidationMembers(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ConsolidationMemberCatalogueRow], error)
 	ListIdentityReviewUnits(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.IdentityReviewUnitRow], error)
 	ListPhysicalControlTransitions(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.PhysicalControlTransitionCatalogueRow], error)
 	ListActualMeasurements(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ActualMeasurementCatalogueRow], error)
@@ -141,19 +142,19 @@ func NewQueryNodeOperationsRecordsEndpoint(
 
 		switch registry {
 		case registryReception:
-			serveReceptions(response, request, reader, tenant, query.Limit, pageQuery)
+			serveReceptions(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryUnidentifiedItem:
-			serveUnidentifiedItems(response, request, reader, tenant, query.Limit, pageQuery)
+			serveUnidentifiedItems(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryIdentityReviewUnit:
-			serveIdentityReviewUnits(response, request, reader, tenant, query.Limit, pageQuery)
+			serveIdentityReviewUnits(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryConsolidationUnit:
-			serveConsolidationUnits(response, request, reader, tenant, query.Limit, pageQuery)
+			serveConsolidationUnits(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryConsolidationMember:
-			serveConsolidationMembers(response, request, reader, tenant, query.Limit, pageQuery)
+			serveConsolidationMembers(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryPhysicalControl:
-			servePhysicalControlTransitions(response, request, reader, tenant, query.Limit, pageQuery)
+			servePhysicalControlTransitions(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryMeasurement:
-			serveActualMeasurements(response, request, reader, tenant, query.Limit, pageQuery)
+			serveActualMeasurements(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		}
 	})
 }
@@ -165,11 +166,11 @@ func serveReceptions(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ReviewCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) {
-	page, err := reader.ListReceptions(request.Context(), tenant, limit, query)
+	page, err := reader.ListReceptions(request.Context(), tenant, customers, limit, query)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -208,11 +209,11 @@ func serveUnidentifiedItems(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ReviewCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) {
-	page, err := reader.ListUnidentifiedItems(request.Context(), tenant, limit, query)
+	page, err := reader.ListUnidentifiedItems(request.Context(), tenant, customers, limit, query)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -254,7 +255,7 @@ func serveUnidentifiedItems(
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
 	}
-	units, err := reader.ListIdentityReviewUnits(request.Context(), tenant, limit, unitsQuery)
+	units, err := reader.ListIdentityReviewUnits(request.Context(), tenant, customers, limit, unitsQuery)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -271,11 +272,11 @@ func serveConsolidationUnits(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ReviewCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) {
-	page, err := reader.ListConsolidationUnits(request.Context(), tenant, limit, query)
+	page, err := reader.ListConsolidationUnits(request.Context(), tenant, customers, limit, query)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -448,11 +449,11 @@ func serveConsolidationMembers(
 	response http.ResponseWriter,
 	request *http.Request,
 	reader ReviewCatalogueReader,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) {
-	page, err := reader.ListConsolidationMembers(request.Context(), tenant, limit, query)
+	page, err := reader.ListConsolidationMembers(request.Context(), tenant, customers, limit, query)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return

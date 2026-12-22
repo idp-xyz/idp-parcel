@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 )
 
@@ -240,7 +241,7 @@ type TransportHandoverRegistry interface {
 type HandoverScopeView interface {
 	ListByScope(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		scope domain.HandoverScopeReference,
 	) ([]TransportHandoverRecord, error)
 }

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 )
 
@@ -245,13 +246,13 @@ type RecoveryMatterCatalogueRow struct {
 type TriageReviewRead interface {
 	ListSignalEpisodes(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[SignalEpisodeCatalogueRow], error)
 	ListDispositionRequests(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[DispositionRequestCatalogueRow], error)
@@ -265,7 +266,7 @@ type TriageReviewRead interface {
 type CaseReviewRead interface {
 	ListExceptionCases(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ExceptionCaseCatalogueRow], error)
@@ -279,19 +280,19 @@ type CaseReviewRead interface {
 type ClaimsRecoveryReviewRead interface {
 	ListCustomerNotifications(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[CustomerNotificationCatalogueRow], error)
 	ListClaimItems(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ClaimItemCatalogueRow], error)
 	ListRecoveryMatters(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[RecoveryMatterCatalogueRow], error)

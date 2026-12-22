@@ -6,6 +6,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 func newGateConditionCatalogue(t *testing.T) (*adapter.GateConditionCatalogue, *viewFixture) {
@@ -26,7 +27,7 @@ func listGates(
 ) []ports.GateConditionCatalogueEntry {
 	t.Helper()
 	entries, err := rowsOf(catalogue.ListGateConditions(t.Context(),
-		viewValue(t, domain.NewTenantID, tenant), limit, firstPage(t, ports.GateConditionPages)))
+		viewValue(t, domain.NewTenantID, tenant), customerscope.All(), limit, firstPage(t, ports.GateConditionPages)))
 	if err != nil {
 		t.Fatalf("上列门禁条件目录：%v", err)
 	}
@@ -116,10 +117,10 @@ func TestGateConditionCataloguesSeparateUnregisteredFromNotGuarded(t *testing.T)
 func TestGateConditionCatalogueGuardsItsLimit(t *testing.T) {
 	catalogue, fixture := newGateConditionCatalogue(t)
 	tenant := viewValue(t, domain.NewTenantID, "tenant-a")
-	if _, err := rowsOf(catalogue.ListGateConditions(t.Context(), tenant, 0, firstPage(t, ports.GateConditionPages))); err == nil {
+	if _, err := rowsOf(catalogue.ListGateConditions(t.Context(), tenant, customerscope.All(), 0, firstPage(t, ports.GateConditionPages))); err == nil {
 		t.Fatal("limit=0 的门禁上列被接受了")
 	}
-	if _, err := rowsOf(catalogue.ListGateConditions(t.Context(), tenant, -1, firstPage(t, ports.GateConditionPages))); err == nil {
+	if _, err := rowsOf(catalogue.ListGateConditions(t.Context(), tenant, customerscope.All(), -1, firstPage(t, ports.GateConditionPages))); err == nil {
 		t.Fatal("limit=-1 的门禁上列被接受了")
 	}
 

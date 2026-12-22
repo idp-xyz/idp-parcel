@@ -14,6 +14,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	tfhttp "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/http"
@@ -83,7 +84,7 @@ func (fixture judgmentChainFixture) command(fact string, at time.Time) tfapp.Jud
 // currentVersions 取当前版读面上这条事实的全部当前版——分叉的链在这里就是不止一条。
 func (fixture judgmentChainFixture) currentVersions(t *testing.T, fact string) []string {
 	t.Helper()
-	views, err := tfRowsOf(fixture.facts.ListCurrentExternalTrackingFacts(t.Context(), fixture.tenant, fixture.source,
+	views, err := tfRowsOf(fixture.facts.ListCurrentExternalTrackingFacts(t.Context(), fixture.tenant, customerscope.All(), fixture.source,
 		tfports.EveryCurrentVersion, 100, tfFirstPage(t, tfports.ExternalTrackingFactPages)))
 	if err != nil {
 		t.Fatalf("读当前版：%v", err)

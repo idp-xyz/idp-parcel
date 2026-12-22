@@ -29,6 +29,7 @@ import (
 	commercialports "go.idp.xyz/idp-parcel/internal/partycommercial/ports"
 	govports "go.idp.xyz/idp-parcel/internal/pilotgovernance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	settlementhttp "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/http"
 	settlementapp "go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 	settlementdomain "go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
@@ -113,7 +114,7 @@ type unwiredNodeOperationsRecords struct{}
 
 func (unwiredNodeOperationsRecords) ListReceptions(
 	context.Context,
-	nodeopsdomain.TenantID,
+	nodeopsdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[nodeopsports.ReceptionCatalogueRow], error) {
@@ -122,7 +123,7 @@ func (unwiredNodeOperationsRecords) ListReceptions(
 
 func (unwiredNodeOperationsRecords) ListUnidentifiedItems(
 	context.Context,
-	nodeopsdomain.TenantID,
+	nodeopsdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[nodeopsports.UnidentifiedItemCatalogueRow], error) {
@@ -131,7 +132,7 @@ func (unwiredNodeOperationsRecords) ListUnidentifiedItems(
 
 func (unwiredNodeOperationsRecords) ListConsolidationUnits(
 	context.Context,
-	nodeopsdomain.TenantID,
+	nodeopsdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[nodeopsports.ConsolidationUnitCatalogueRow], error) {
@@ -140,7 +141,7 @@ func (unwiredNodeOperationsRecords) ListConsolidationUnits(
 
 func (unwiredNodeOperationsRecords) ListConsolidationMembers(
 	context.Context,
-	nodeopsdomain.TenantID,
+	nodeopsdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[nodeopsports.ConsolidationMemberCatalogueRow], error) {
@@ -436,7 +437,7 @@ type unwiredExternalTrackingFactReview struct{}
 
 func (unwiredExternalTrackingFactReview) ListCurrentExternalTrackingFacts(
 	context.Context,
-	tfdomain.TenantID,
+	tfdomain.TenantID, customerscope.Visibility,
 	tfdomain.TrackingSourceReference,
 	tfports.EffectiveTimeReviewFilter,
 	int,
@@ -446,7 +447,7 @@ func (unwiredExternalTrackingFactReview) ListCurrentExternalTrackingFacts(
 }
 
 // ListPendingEffectiveTimeSources 同上：读不回交回稳定错误，不答「没有待判断的源」。
-func (unwiredExternalTrackingFactReview) ListPendingEffectiveTimeSources(context.Context, tfdomain.TenantID) ([]tfports.PendingEffectiveTimeSource, error) {
+func (unwiredExternalTrackingFactReview) ListPendingEffectiveTimeSources(context.Context, tfdomain.TenantID, customerscope.Visibility) ([]tfports.PendingEffectiveTimeSource, error) {
 	return nil, errOrchestrationNotWired
 }
 
@@ -466,7 +467,7 @@ type unwiredCarrierPickupChain struct{}
 
 func (unwiredCarrierPickupChain) ListByObject(
 	context.Context,
-	tfdomain.TenantID,
+	tfdomain.TenantID, customerscope.Visibility,
 	tfdomain.CarriedObjectReference,
 ) ([]tfports.CarrierFirstEffectivePickupRecord, error) {
 	return nil, errOrchestrationNotWired
@@ -515,7 +516,7 @@ func (unwiredTransportFulfillmentRecords) ListCapacityPools(
 
 func (unwiredTransportFulfillmentRecords) ListTransportHandovers(
 	context.Context,
-	tfdomain.TenantID,
+	tfdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[tfports.TransportHandoverCatalogueRow], error) {
@@ -524,7 +525,7 @@ func (unwiredTransportFulfillmentRecords) ListTransportHandovers(
 
 func (unwiredTransportFulfillmentRecords) ListEffectiveDeliveries(
 	context.Context,
-	tfdomain.TenantID,
+	tfdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[tfports.EffectiveDeliveryCatalogueRow], error) {
@@ -542,7 +543,7 @@ func (unwiredTransportFulfillmentRecords) ListCarrierMasterDocuments(
 
 func (unwiredTransportFulfillmentRecords) ListDeliveryDispatchPendings(
 	context.Context,
-	tfdomain.TenantID,
+	tfdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[tfports.DeliveryDispatchPendingRecord], error) {
@@ -560,7 +561,7 @@ func (unwiredTransportFulfillmentRecords) ListDeliveryDispatchReaskCadences(
 
 func (unwiredTransportFulfillmentRecords) ListActualFulfillmentSegments(
 	context.Context,
-	tfdomain.TenantID,
+	tfdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[tfports.ActualFulfillmentSegmentCatalogueRow], error) {
@@ -569,7 +570,7 @@ func (unwiredTransportFulfillmentRecords) ListActualFulfillmentSegments(
 
 func (unwiredTransportFulfillmentRecords) ListFulfillmentParticipations(
 	context.Context,
-	tfdomain.TenantID,
+	tfdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[tfports.FulfillmentParticipationCatalogueRow], error) {
@@ -578,7 +579,7 @@ func (unwiredTransportFulfillmentRecords) ListFulfillmentParticipations(
 
 func (unwiredTransportFulfillmentRecords) ListActualCarrierJudgmentVersions(
 	context.Context,
-	tfdomain.TenantID,
+	tfdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[tfports.ActualCarrierJudgmentVersionRow], error) {
@@ -587,7 +588,7 @@ func (unwiredTransportFulfillmentRecords) ListActualCarrierJudgmentVersions(
 
 func (unwiredTransportFulfillmentRecords) ListSegmentCommissionAdoptions(
 	context.Context,
-	tfdomain.TenantID,
+	tfdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[tfports.SegmentCommissionAdoptionCatalogueRow], error) {
@@ -605,7 +606,7 @@ func (unwiredTransportFulfillmentRecords) ListSegmentAutoClosureRules(
 
 func (unwiredTransportFulfillmentRecords) ListActualFulfillmentUnformed(
 	context.Context,
-	tfdomain.TenantID,
+	tfdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[tfports.ActualFulfillmentUnformedRecord], error) {
@@ -614,7 +615,7 @@ func (unwiredTransportFulfillmentRecords) ListActualFulfillmentUnformed(
 
 func (unwiredTransportFulfillmentRecords) ListTransportPreparations(
 	context.Context,
-	tfdomain.TenantID,
+	tfdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[tfports.TransportPreparationCatalogueRow], error) {
@@ -641,7 +642,7 @@ func (unwiredTransportFulfillmentRecords) ListBookingAnswerBounces(
 
 func (unwiredTransportFulfillmentRecords) ListOpenDeliveryTasks(
 	context.Context,
-	tfdomain.TenantID,
+	tfdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[tfports.OpenDeliveryTaskRow], error) {
@@ -650,7 +651,7 @@ func (unwiredTransportFulfillmentRecords) ListOpenDeliveryTasks(
 
 func (unwiredTransportFulfillmentRecords) ListDeliveredAttempts(
 	context.Context,
-	tfdomain.TenantID,
+	tfdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[tfports.DeliveredAttemptRow], error) {
@@ -659,7 +660,7 @@ func (unwiredTransportFulfillmentRecords) ListDeliveredAttempts(
 
 func (unwiredTransportFulfillmentRecords) ListPendingAttemptResults(
 	context.Context,
-	tfdomain.TenantID,
+	tfdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[tfports.PendingAttemptResultRow], error) {
@@ -907,24 +908,24 @@ type unwiredProjectionViews struct{}
 
 func (unwiredProjectionViews) ListCurrent(
 	context.Context,
-	visibilitydomain.TenantID,
+	visibilitydomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[visibilitydomain.TrackingProjection], error) {
 	return cataloguepage.Result[visibilitydomain.TrackingProjection]{}, errOrchestrationNotWired
 }
 
-func (unwiredProjectionViews) FindCurrent(
+func (unwiredProjectionViews) ReadCurrent(
 	context.Context,
-	visibilitydomain.TenantID,
+	visibilitydomain.TenantID, customerscope.Visibility,
 	visibilitydomain.TrackedParcelReference,
 ) (visibilitydomain.TrackingProjection, bool, error) {
 	return visibilitydomain.TrackingProjection{}, false, errOrchestrationNotWired
 }
 
-func (unwiredProjectionViews) FindByVersion(
+func (unwiredProjectionViews) ReadByVersion(
 	context.Context,
-	visibilitydomain.TenantID,
+	visibilitydomain.TenantID, customerscope.Visibility,
 	visibilitydomain.ProjectionVersionID,
 ) (visibilitydomain.TrackingProjection, bool, error) {
 	return visibilitydomain.TrackingProjection{}, false, errOrchestrationNotWired
@@ -1805,7 +1806,7 @@ type unwiredRoutePlans struct{}
 
 func (unwiredRoutePlans) ListInitialRoutes(
 	context.Context,
-	networkdomain.TenantID,
+	networkdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[networkports.InitialRouteCatalogueRow], error) {
@@ -1814,7 +1815,7 @@ func (unwiredRoutePlans) ListInitialRoutes(
 
 func (unwiredRoutePlans) ListRouteReassessments(
 	context.Context,
-	networkdomain.TenantID,
+	networkdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[networkports.RouteReassessmentCatalogueRow], error) {
@@ -1892,7 +1893,7 @@ type unwiredCaseRegisters struct{}
 
 func (unwiredCaseRegisters) ListReadinessJudgments(
 	context.Context,
-	customsdomain.TenantID,
+	customsdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[customsdomain.ReadinessJudgment], error) {
@@ -1901,7 +1902,7 @@ func (unwiredCaseRegisters) ListReadinessJudgments(
 
 func (unwiredCaseRegisters) ListSubmissionAuthorities(
 	context.Context,
-	customsdomain.TenantID,
+	customsdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[customsdomain.SubmissionAuthorization], error) {
@@ -1910,7 +1911,7 @@ func (unwiredCaseRegisters) ListSubmissionAuthorities(
 
 func (unwiredCaseRegisters) ListClosureObligations(
 	context.Context,
-	customsdomain.TenantID,
+	customsdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[customsports.ClosureObligationCatalogueEntry], error) {
@@ -1923,7 +1924,7 @@ type unwiredGateConditions struct{}
 
 func (unwiredGateConditions) ListGateConditions(
 	context.Context,
-	customsdomain.TenantID,
+	customsdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[customsports.GateConditionCatalogueEntry], error) {
@@ -1973,7 +1974,7 @@ type unwiredDutyReconciliationCatalogue struct{}
 
 func (unwiredDutyReconciliationCatalogue) ListDutyCollaborations(
 	context.Context,
-	customsdomain.TenantID,
+	customsdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[customsdomain.DutyPaymentCollaboration], error) {
@@ -1982,7 +1983,7 @@ func (unwiredDutyReconciliationCatalogue) ListDutyCollaborations(
 
 func (unwiredDutyReconciliationCatalogue) ListDutyVerifications(
 	context.Context,
-	customsdomain.TenantID,
+	customsdomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[customsports.DutyVerificationRecord], error) {
@@ -2446,7 +2447,7 @@ type unwiredCaseReview struct{}
 
 func (unwiredCaseReview) ListSignalEpisodes(
 	context.Context,
-	visibilitydomain.TenantID,
+	visibilitydomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[visibilityports.SignalEpisodeCatalogueRow], error) {
@@ -2455,7 +2456,7 @@ func (unwiredCaseReview) ListSignalEpisodes(
 
 func (unwiredCaseReview) ListDispositionRequests(
 	context.Context,
-	visibilitydomain.TenantID,
+	visibilitydomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[visibilityports.DispositionRequestCatalogueRow], error) {
@@ -2464,7 +2465,7 @@ func (unwiredCaseReview) ListDispositionRequests(
 
 func (unwiredCaseReview) ListExceptionCases(
 	context.Context,
-	visibilitydomain.TenantID,
+	visibilitydomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[visibilityports.ExceptionCaseCatalogueRow], error) {
@@ -2473,7 +2474,7 @@ func (unwiredCaseReview) ListExceptionCases(
 
 func (unwiredCaseReview) ListCustomerNotifications(
 	context.Context,
-	visibilitydomain.TenantID,
+	visibilitydomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[visibilityports.CustomerNotificationCatalogueRow], error) {
@@ -2482,7 +2483,7 @@ func (unwiredCaseReview) ListCustomerNotifications(
 
 func (unwiredCaseReview) ListClaimItems(
 	context.Context,
-	visibilitydomain.TenantID,
+	visibilitydomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[visibilityports.ClaimItemCatalogueRow], error) {
@@ -2491,7 +2492,7 @@ func (unwiredCaseReview) ListClaimItems(
 
 func (unwiredCaseReview) ListRecoveryMatters(
 	context.Context,
-	visibilitydomain.TenantID,
+	visibilitydomain.TenantID, customerscope.Visibility,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[visibilityports.RecoveryMatterCatalogueRow], error) {
@@ -3039,7 +3040,7 @@ type unwiredCommissionWorkbench struct{}
 
 func (unwiredCommissionWorkbench) ReadCommissionWorkbench(
 	context.Context,
-	tfdomain.TenantID,
+	tfdomain.TenantID, customerscope.Visibility,
 ) (tfports.CommissionWorkbench, error) {
 	return tfports.CommissionWorkbench{}, errOrchestrationNotWired
 }

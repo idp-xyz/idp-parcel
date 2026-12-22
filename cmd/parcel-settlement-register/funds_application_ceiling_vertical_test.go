@@ -65,8 +65,7 @@ func (rig ceilingRig) seedFact(t *testing.T) {
 	if _, err := rig.pool.Exec(t.Context(), `INSERT INTO settlement_accounting.audited_payable
 		(tenant_id, payable_id, claim_id, line_ref, expected_version, legal_entity, account_id, currency, amount_minor,
 		 auditor_ref, audited_at, content_digest, recorded_at)
-		SELECT $1, 'SYN-PAYABLE-1', 'SYN-CLAIM-1', '1', 'v1', 'SYN-LE-01', 'SYN-ACC-AP-01', currency, 90000, 'SYN-AUDITOR', now(), 'd', now()
-		  FROM (VALUES ('USD')) AS paid(currency)`, claimTenant); err != nil {
+		VALUES ($1, 'SYN-PAYABLE-1', 'SYN-CLAIM-1', '1', 'v1', 'SYN-LE-01', 'SYN-ACC-AP-01', 'CNY', 90000, 'SYN-AUDITOR', now(), 'd', now())`, claimTenant); err != nil {
 		t.Fatalf("种审核应付：%v", err)
 	}
 	rig.run(t, commandExternalFundsFact, paymentDocument("SYN-FACT-CEILING-1", "5000"), exitRegistered, "FUNDS_FACT_ADOPTED")

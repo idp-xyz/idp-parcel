@@ -9,6 +9,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 func newCaseRegisterCatalogue(t *testing.T) (*adapter.CaseRegisterCatalogue, *viewFixture) {
@@ -29,7 +30,7 @@ func listReadiness(
 ) []domain.ReadinessJudgment {
 	t.Helper()
 	judgments, err := rowsOf(catalogue.ListReadinessJudgments(t.Context(),
-		viewValue(t, domain.NewTenantID, tenant), limit, firstPage(t, ports.ReadinessJudgmentPages)))
+		viewValue(t, domain.NewTenantID, tenant), customerscope.All(), limit, firstPage(t, ports.ReadinessJudgmentPages)))
 	if err != nil {
 		t.Fatalf("上列就绪判断：%v", err)
 	}
@@ -44,7 +45,7 @@ func listAuthorities(
 ) []domain.SubmissionAuthorization {
 	t.Helper()
 	authorizations, err := rowsOf(catalogue.ListSubmissionAuthorities(t.Context(),
-		viewValue(t, domain.NewTenantID, tenant), limit, firstPage(t, ports.SubmissionAuthorityPages)))
+		viewValue(t, domain.NewTenantID, tenant), customerscope.All(), limit, firstPage(t, ports.SubmissionAuthorityPages)))
 	if err != nil {
 		t.Fatalf("上列提交授权：%v", err)
 	}
@@ -59,7 +60,7 @@ func listObligations(
 ) []ports.ClosureObligationCatalogueEntry {
 	t.Helper()
 	entries, err := rowsOf(catalogue.ListClosureObligations(t.Context(),
-		viewValue(t, domain.NewTenantID, tenant), limit, firstPage(t, ports.ClosureObligationPages)))
+		viewValue(t, domain.NewTenantID, tenant), customerscope.All(), limit, firstPage(t, ports.ClosureObligationPages)))
 	if err != nil {
 		t.Fatalf("上列关闭义务目录：%v", err)
 	}
@@ -178,7 +179,7 @@ func TestReadinessAndAuthorityStatusDimensionAgreesWithTheEffectiveField(t *test
 	}
 	for name, test := range readiness {
 		t.Run("就绪判断/"+name, func(t *testing.T) {
-			page, err := catalogue.ListReadinessJudgments(t.Context(), tenant, 10, pageQuery(t, ports.ReadinessJudgmentPages, test.values))
+			page, err := catalogue.ListReadinessJudgments(t.Context(), tenant, customerscope.All(), 10, pageQuery(t, ports.ReadinessJudgmentPages, test.values))
 			if err != nil {
 				t.Fatalf("取页：%v", err)
 			}
@@ -201,7 +202,7 @@ func TestReadinessAndAuthorityStatusDimensionAgreesWithTheEffectiveField(t *test
 	}
 	for name, test := range authorities {
 		t.Run("提交授权/"+name, func(t *testing.T) {
-			page, err := catalogue.ListSubmissionAuthorities(t.Context(), tenant, 10, pageQuery(t, ports.SubmissionAuthorityPages, test.values))
+			page, err := catalogue.ListSubmissionAuthorities(t.Context(), tenant, customerscope.All(), 10, pageQuery(t, ports.SubmissionAuthorityPages, test.values))
 			if err != nil {
 				t.Fatalf("取页：%v", err)
 			}
@@ -287,13 +288,13 @@ func TestClosureObligationCataloguesSeparateUnregisteredFromEmpty(t *testing.T) 
 func TestCaseRegisterCatalogueGuardsItsLimit(t *testing.T) {
 	catalogue, fixture := newCaseRegisterCatalogue(t)
 	tenant := viewValue(t, domain.NewTenantID, "tenant-a")
-	if _, err := rowsOf(catalogue.ListReadinessJudgments(t.Context(), tenant, 0, firstPage(t, ports.ReadinessJudgmentPages))); err == nil {
+	if _, err := rowsOf(catalogue.ListReadinessJudgments(t.Context(), tenant, customerscope.All(), 0, firstPage(t, ports.ReadinessJudgmentPages))); err == nil {
 		t.Fatal("limit=0 的就绪上列被接受了")
 	}
-	if _, err := rowsOf(catalogue.ListSubmissionAuthorities(t.Context(), tenant, -1, firstPage(t, ports.SubmissionAuthorityPages))); err == nil {
+	if _, err := rowsOf(catalogue.ListSubmissionAuthorities(t.Context(), tenant, customerscope.All(), -1, firstPage(t, ports.SubmissionAuthorityPages))); err == nil {
 		t.Fatal("limit=-1 的授权上列被接受了")
 	}
-	if _, err := rowsOf(catalogue.ListClosureObligations(t.Context(), tenant, 0, firstPage(t, ports.ClosureObligationPages))); err == nil {
+	if _, err := rowsOf(catalogue.ListClosureObligations(t.Context(), tenant, customerscope.All(), 0, firstPage(t, ports.ClosureObligationPages))); err == nil {
 		t.Fatal("limit=0 的义务目录上列被接受了")
 	}
 

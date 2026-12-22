@@ -48,11 +48,11 @@ type claimTermSaveResponse struct {
 
 func NewQueryClaimTermsEndpoint(intake OperationsTrackingIntake, reader ClaimTermReader) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		tenant, ok := operationsReadTenant(response, request, intake)
+		scope, ok := operationsReadScope(response, request, intake)
 		if !ok {
 			return
 		}
-		terms, err := reader.ListTerms(request.Context(), tenant)
+		terms, err := reader.ListTerms(request.Context(), scope.Tenant())
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

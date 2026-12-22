@@ -13,6 +13,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 func TestSubmissionRecordsEchoMemberWeightsAndTheFiveMeasurementStates(t *testing.T) {
@@ -126,7 +127,7 @@ func TestHistoricalSubmissionRecordsDoNotAskForMeasurementsNow(t *testing.T) {
 type submissionVersions []ports.SubmissionVersionRecord
 
 func (rows submissionVersions) ListSubmissionVersions(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.SubmissionVersionRecord], error) {
 	return cataloguepage.Result[ports.SubmissionVersionRecord]{Rows: rows, Total: int64(len(rows))}, nil
 }

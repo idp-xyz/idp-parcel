@@ -6,6 +6,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // RedrivenByRegistration 答一格未形成能不能被一次网络定义或计价参数登记推动：能的，那两种登记信封到了就按租户把停在这
@@ -95,7 +96,7 @@ type InitialRouteEvidenceGapRow struct {
 type InitialRouteNotFormedCatalogueRead interface {
 	ListInitialRoutesNotFormed(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[InitialRouteNotFormedCatalogueRow], error)

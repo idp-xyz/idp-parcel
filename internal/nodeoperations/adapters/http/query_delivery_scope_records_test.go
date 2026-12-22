@@ -14,6 +14,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本文件钉送站预报与送站交接单运营查阅读的传输面（票 ps-external-mark-relations/13「做什么」的「查阅读口」；UC-NO-006「权限、隔离与审计」）：
@@ -41,7 +42,7 @@ type stubDeliveryScopeCatalogue struct {
 }
 
 func (stub *stubDeliveryScopeCatalogue) ListDeliveryPreAdvices(
-	_ context.Context, tenant domain.TenantID, filter ports.DeliveryScopeCatalogueFilter, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, filter ports.DeliveryScopeCatalogueFilter, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[domain.DeliveryPreAdviceState], error) {
 	stub.calls++
 	stub.gotTenant, stub.gotFilter, stub.gotLimit, stub.gotQuery = tenant.String(), filter, limit, query
@@ -58,7 +59,7 @@ func (stub *stubDeliveryScopeCatalogue) FindDeliveryPreAdvice(
 }
 
 func (stub *stubDeliveryScopeCatalogue) ListDeliveryHandoverNotes(
-	_ context.Context, tenant domain.TenantID, filter ports.DeliveryScopeCatalogueFilter, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, filter ports.DeliveryScopeCatalogueFilter, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.DeliveryHandoverNoteCatalogueRow], error) {
 	stub.calls++
 	stub.gotTenant, stub.gotFilter, stub.gotLimit, stub.gotQuery = tenant.String(), filter, limit, query

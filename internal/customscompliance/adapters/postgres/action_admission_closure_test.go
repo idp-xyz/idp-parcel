@@ -11,6 +11,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 了结一份没过门的判断，对象离开卡关清单而件数随之少一；被它取代的旧判断不因此冒出来；同一刻另一件没过门的请求照样列着；之后有
@@ -48,7 +49,7 @@ func TestAClosedJudgementLeavesTheStuckListUntilANewOneFails(t *testing.T) {
 	}
 	stuck := func(who string) (rows []string) {
 		t.Helper()
-		listed, err := views.ListUnadmittedObjects(t.Context(), recordTenant(t, who), 10, firstPage(t, ports.UnadmittedObjectPages))
+		listed, err := views.ListUnadmittedObjects(t.Context(), recordTenant(t, who), customerscope.All(), 10, firstPage(t, ports.UnadmittedObjectPages))
 		if err != nil {
 			t.Fatalf("列卡关：%v", err)
 		}
@@ -91,7 +92,7 @@ func TestAClosedJudgementLeavesTheStuckListUntilANewOneFails(t *testing.T) {
 	if _, found, err := store.FindActionAdmissionClosure(t.Context(), recordTenant(t, "SYN-TENANT-02"), "J-A2"); err != nil || found {
 		t.Fatalf("他租户读得到这条了结：%v / %v", found, err)
 	}
-	listed, err := views.ListActionAdmissionJudgements(t.Context(), recordTenant(t, tenant), 10, firstPage(t, ports.AdmissionJudgementPages))
+	listed, err := views.ListActionAdmissionJudgements(t.Context(), recordTenant(t, tenant), customerscope.All(), 10, firstPage(t, ports.AdmissionJudgementPages))
 	if err != nil || len(listed.Rows) != 5 {
 		t.Fatalf("判断册 = %d 行，err = %v", len(listed.Rows), err)
 	}

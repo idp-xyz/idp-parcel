@@ -14,6 +14,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 var catalogueBaseAt = time.Date(2026, 8, 14, 9, 0, 0, 0, time.UTC)
@@ -37,7 +38,7 @@ func (intake grantedCatalogueIntake) IntakeCatalogueQuery(
 	if err != nil {
 		return customshttp.CatalogueQuery{}, err
 	}
-	scope, err := domain.NewOperationsQueryScope(reference, tenant)
+	scope, err := domain.NewOperationsQueryScope(reference, tenant, customerscope.All())
 	if err != nil {
 		return customshttp.CatalogueQuery{}, err
 	}

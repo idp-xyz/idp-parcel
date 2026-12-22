@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/application"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
@@ -22,13 +23,13 @@ const (
 
 // RecoveryReader 交出追偿的两份只读答复。
 type RecoveryReader interface {
-	Describe(ctx context.Context, tenant domain.TenantID, id domain.RecoveryMatterID) (application.RecoveryDescription, bool, error)
-	Options(ctx context.Context, tenant domain.TenantID, parcel domain.TrackedParcelReference, kind domain.ClaimKindReference) (application.RecoveryOptions, bool, error)
+	Describe(ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, id domain.RecoveryMatterID) (application.RecoveryDescription, bool, error)
+	Options(ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, parcel domain.TrackedParcelReference, kind domain.ClaimKindReference) (application.RecoveryOptions, bool, error)
 }
 
 func NewQueryRecoveryMatterEndpoint(intake OperationsTrackingIntake, reader RecoveryReader) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		tenant, ok := operationsReadTenant(response, request, intake)
+		scope, ok := operationsReadScope(response, request, intake)
 		if !ok {
 			return
 		}
@@ -37,7 +38,7 @@ func NewQueryRecoveryMatterEndpoint(intake OperationsTrackingIntake, reader Reco
 			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 			return
 		}
-		description, found, err := reader.Describe(request.Context(), tenant, id)
+		description, found, err := reader.Describe(request.Context(), scope.Tenant(), scope.Customers(), id)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
@@ -54,7 +55,7 @@ func NewQueryRecoveryMatterEndpoint(intake OperationsTrackingIntake, reader Reco
 // NewQueryRecoveryOptionsEndpoint 的 kind 可缺：还没选是哪种损失时只列经手的各家，不算期限。
 func NewQueryRecoveryOptionsEndpoint(intake OperationsTrackingIntake, reader RecoveryReader) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		tenant, ok := operationsReadTenant(response, request, intake)
+		scope, ok := operationsReadScope(response, request, intake)
 		if !ok {
 			return
 		}
@@ -71,7 +72,7 @@ func NewQueryRecoveryOptionsEndpoint(intake OperationsTrackingIntake, reader Rec
 				return
 			}
 		}
-		options, known, err := reader.Options(request.Context(), tenant, parcel, kind)
+		options, known, err := reader.Options(request.Context(), scope.Tenant(), scope.Customers(), parcel, kind)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

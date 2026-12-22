@@ -12,6 +12,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/application"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
@@ -379,7 +380,7 @@ func TestTheRoutePlanCatalogueListsLegsEndingWithTheDeliveryLeg(t *testing.T) {
 		Key: key, Plan: planWithDeliveryLeg(t, key, "RPV-0064"), HasPlan: true,
 	})
 
-	rows, err := rowsOf(fixture.catalogue.ListInitialRoutes(ctx, key.TenantID, 10, firstPage(t, ports.InitialRoutePages)))
+	rows, err := rowsOf(fixture.catalogue.ListInitialRoutes(ctx, key.TenantID, customerscope.All(), 10, firstPage(t, ports.InitialRoutePages)))
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("上列：%d 行 err=%v", len(rows), err)
 	}

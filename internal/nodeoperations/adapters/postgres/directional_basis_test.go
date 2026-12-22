@@ -13,6 +13,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
@@ -346,7 +347,7 @@ func TestConsolidationMemberCatalogueListsAddAndRemoveFacts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造查阅目录：%v", err)
 	}
-	rows, err := rowsOf(catalogue.ListConsolidationMembers(ctx, tenant, 10, firstPage(t, ports.ConsolidationMemberPages)))
+	rows, err := rowsOf(catalogue.ListConsolidationMembers(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.ConsolidationMemberPages)))
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -362,7 +363,7 @@ func TestConsolidationMemberCatalogueListsAddAndRemoveFacts(t *testing.T) {
 	if !rows[2].DirectionalBasis.Recorded() || rows[2].DirectionalBasis.ServiceResult().Cancellation() != "CANCEL-1" {
 		t.Fatalf("judged add row basis = %v", rows[2].DirectionalBasis.Cells())
 	}
-	other, err := rowsOf(catalogue.ListConsolidationMembers(ctx, ref(t, domain.NewTenantID, "tenant-b"), 10, firstPage(t, ports.ConsolidationMemberPages)))
+	other, err := rowsOf(catalogue.ListConsolidationMembers(ctx, ref(t, domain.NewTenantID, "tenant-b"), customerscope.All(), 10, firstPage(t, ports.ConsolidationMemberPages)))
 	if err != nil || len(other) != 0 {
 		t.Fatalf("tenant-b = %+v err=%v", other, err)
 	}

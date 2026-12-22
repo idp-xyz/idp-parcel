@@ -11,6 +11,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本文件对真实 PostgreSQL 16 证节点控制转移册的转入一半（ADR-0214 决定七与文末票 62 补记，迁移 0018）：转入立起的控制落行、读回、
@@ -123,7 +124,7 @@ func TestATransferInIsStoredFoldedAndTransferredOutAgain(t *testing.T) {
 		t.Fatalf("转入立起的那一份被转出之后仍有 %d 份在身", len(active))
 	}
 
-	rows, err := rowsOf(fixture.catalogue.ListPhysicalControlTransitions(t.Context(), tenant, 10, firstPage(t, ports.PhysicalControlTransitionPages)))
+	rows, err := rowsOf(fixture.catalogue.ListPhysicalControlTransitions(t.Context(), tenant, customerscope.All(), 10, firstPage(t, ports.PhysicalControlTransitionPages)))
 	if err != nil || len(rows) != 3 {
 		t.Fatalf("上列 %d 行 err=%v", len(rows), err)
 	}

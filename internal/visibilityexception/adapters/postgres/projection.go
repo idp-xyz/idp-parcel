@@ -12,6 +12,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
 )
@@ -162,7 +163,7 @@ type scannedProjection struct {
 // 委托查阅读口同款）。答复只含当前标记指名的那一版;留存的历史版仍由 FindByVersion 按版本读回。
 func (repository *Projections) ListCurrent(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[domain.TrackingProjection], error) {
@@ -171,7 +172,8 @@ func (repository *Projections) ListCurrent(
 		  ON v.tenant_id = c.tenant_id
 		 AND v.parcel_ref = c.parcel_ref
 		 AND v.version_id = c.version_id`
-	page, err := readPage(ctx, repository.db, trackingProjectionPages, query, tenant, "c.tenant_id = $1", limit,
+	page, err := readVisiblePage(ctx, repository.db, trackingProjectionPages, query, tenant, "c.tenant_id = $1", customers,
+		customerscope.Parcel("c.parcel_ref"), limit,
 		pageSources{
 			count:     source,
 			page:      source,
@@ -410,4 +412,40 @@ func rebuildProjection(
 		}
 	}
 	return domain.RehydrateTrackingProjection(version, parcel, entries, derivedAt, prior)
+}
+
+func (repository *Projections) ReadCurrent(
+	ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, parcel domain.TrackedParcelReference,
+) (domain.TrackingProjection, bool, error) {
+	return repository.visibleProjection(ctx, tenant, customers)(repository.FindCurrent(ctx, tenant, parcel))
+}
+
+func (repository *Projections) ReadByVersion(
+	ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, version domain.ProjectionVersionID,
+) (domain.TrackingProjection, bool, error) {
+	return repository.visibleProjection(ctx, tenant, customers)(repository.FindByVersion(ctx, tenant, version))
+}
+
+// visibleProjection 把别家客户的投影答成没有。
+func (repository *Projections) visibleProjection(
+	ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility,
+) func(domain.TrackingProjection, bool, error) (domain.TrackingProjection, bool, error) {
+	return func(projection domain.TrackingProjection, found bool, err error) (domain.TrackingProjection, bool, error) {
+		if err != nil || !found || customers.All() {
+			return projection, found, err
+		}
+		querier, err := repository.db.ReadExecutor(ctx)
+		if err != nil {
+			return domain.TrackingProjection{}, false, fmt.Errorf("read visible projection: %w", err)
+		}
+		condition, args := customers.Condition([]any{tenant.String(), projection.Parcel().String()}, customerscope.Parcel("$2::text"))
+		var visible bool
+		if err := querier.QueryRow(ctx, "SELECT "+condition, args...).Scan(&visible); err != nil {
+			return domain.TrackingProjection{}, false, fmt.Errorf("read visible projection: %w", err)
+		}
+		if !visible {
+			return domain.TrackingProjection{}, false, nil
+		}
+		return projection, true, nil
+	}
 }

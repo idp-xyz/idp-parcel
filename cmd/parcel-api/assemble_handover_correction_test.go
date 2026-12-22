@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	tfpostgres "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
@@ -190,7 +191,7 @@ func TestTheWiredHandoverCorrectionChainStaysLinearAgainstARealDatabase(t *testi
 	if result, err := orchestrations.handover.Correct(t.Context(), retry); err != nil || result.Outcome() != tfapp.HandoverRegistrationConflict {
 		t.Fatalf("v1→v2-retry outcome = %v err = %v, want SOURCE_CONFLICT（v1 已有后继）", result.Outcome(), err)
 	}
-	records, err := handovers.ListByScope(t.Context(), mustValue(t, tfdomain.NewTenantID, "SYN-TENANT-1"),
+	records, err := handovers.ListByScope(t.Context(), mustValue(t, tfdomain.NewTenantID, "SYN-TENANT-1"), customerscope.All(),
 		mustValue(t, tfdomain.NewHandoverScopeReference, "SYN-HANDOVER-SCOPE-1"))
 	if err != nil {
 		t.Fatalf("按范围读交接：%v", err)

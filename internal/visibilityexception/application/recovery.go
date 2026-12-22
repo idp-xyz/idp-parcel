@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
 )
@@ -224,14 +225,14 @@ type RecoveryOptions struct {
 	Matters    []*domain.RecoveryMatter
 }
 
-// Options 的第二个返回值为假即没有这件包裹。kind 没选时不算期限。
+// Options 的第二个返回值为假即没有这件包裹，或它是看不见的客户的。kind 没选时不算期限。
 func (handler *RecoveryHandler) Options(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	parcel domain.TrackedParcelReference,
 	kind domain.ClaimKindReference,
 ) (RecoveryOptions, bool, error) {
-	if known, err := handler.parcelKnown(ctx, tenant, parcel); err != nil || !known {
+	if visible, err := handler.parcelVisible(ctx, tenant, customers, parcel); err != nil || !visible {
 		return RecoveryOptions{}, false, err
 	}
 	suppliers, err := handler.deps.Suppliers.SuppliersOfParcel(ctx, tenant, parcel)
@@ -264,6 +265,23 @@ func (handler *RecoveryHandler) parcelKnown(ctx context.Context, tenant domain.T
 		return false, fmt.Errorf("recovery: parcel: %w", err)
 	}
 	return attributed, nil
+}
+
+// parcelVisible 答查阅的人看不看得见这件包裹：看得见全部客户的只要它是本租户的，其余的要认得出它属于哪个客户、且看得见那个客户。
+func (handler *RecoveryHandler) parcelVisible(
+	ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, parcel domain.TrackedParcelReference,
+) (bool, error) {
+	if customers.All() {
+		return handler.parcelKnown(ctx, tenant, parcel)
+	}
+	account, attributed, err := handler.deps.Accounts.FindCustomerAccount(ctx, tenant, parcel)
+	if errors.Is(err, ports.ErrAmbiguousCustomerAccount) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("recovery: parcel: %w", err)
+	}
+	return attributed && customers.Sees(account.String()), nil
 }
 
 // agreedWith 照一家供应商用的那一版协议算期限。从它承运那天数起的，同一版协议下做过几次服务就取最早那一次：算早了只是提醒得早，
@@ -568,14 +586,17 @@ type RecoveryDescription struct {
 	Agreed AgreementDeadlines
 }
 
-// Describe 的第二个返回值为假即没有这一项。
+// Describe 的第二个返回值为假即没有这一项，或包裹是看不见的客户的。
 func (handler *RecoveryHandler) Describe(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	id domain.RecoveryMatterID,
 ) (RecoveryDescription, bool, error) {
 	matter, found, err := handler.deps.Matters.Find(ctx, tenant, id)
 	if err != nil || !found {
+		return RecoveryDescription{}, false, err
+	}
+	if visible, err := handler.parcelVisible(ctx, tenant, customers, matter.Parcel()); err != nil || !visible {
 		return RecoveryDescription{}, false, err
 	}
 	agreed, err := handler.AgreedDeadlines(ctx, tenant, matter)

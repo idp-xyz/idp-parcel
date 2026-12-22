@@ -13,6 +13,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本上下文各册在真库上的翻页用例（ADR-0144；该票 spec「完成判据」的真库那一条）：翻页期间插入新行不重出、不漏行，total 随筛选与
@@ -161,7 +162,7 @@ func pagedRegisters() []pagedRegister {
 					tenant, pick(n, "EXPORT", "IMPORT"), synKey("OBLIGATION")(n), synKey("CASE")(n), synKey("PARCEL")(n), viewBaseAt)
 			},
 			list: func(t *testing.T, fixture *viewFixture, tenant string, limit int, query cataloguepage.Query) keyedPage {
-				page, err := operations(t, fixture).ListCustomsCases(t.Context(), tenantOf(t, tenant), limit, query)
+				page, err := operations(t, fixture).ListCustomsCases(t.Context(), tenantOf(t, tenant), customerscope.All(), limit, query)
 				return keyed(t, page, err, func(row ports.CustomsCaseRecord) string { return row.Case })
 			},
 			filter: url.Values{"direction": {"EXPORT"}}, other: url.Values{"direction": {"IMPORT"}},
@@ -178,7 +179,7 @@ func pagedRegisters() []pagedRegister {
 					tenant, synKey("UNIT")(n), synKey("VERSION")(n), synKey("DIGEST")(n), synKey("PARCEL")(n), viewBaseAt, n > 2)
 			},
 			list: func(t *testing.T, fixture *viewFixture, tenant string, limit int, query cataloguepage.Query) keyedPage {
-				page, err := operations(t, fixture).ListSubmissionVersions(t.Context(), tenantOf(t, tenant), limit, query)
+				page, err := operations(t, fixture).ListSubmissionVersions(t.Context(), tenantOf(t, tenant), customerscope.All(), limit, query)
 				return keyed(t, page, err, func(row ports.SubmissionVersionRecord) string { return row.Unit })
 			},
 			filter: url.Values{"isCurrent": {"true"}}, other: url.Values{"isCurrent": {"false"}},
@@ -197,7 +198,7 @@ func pagedRegisters() []pagedRegister {
 					tenant, synKey("RESULT")(n), synKey("DIGEST")(n), pick(n, layer, nonLayer), minutes(n))
 			},
 			list: func(t *testing.T, fixture *viewFixture, tenant string, limit int, query cataloguepage.Query) keyedPage {
-				page, err := operations(t, fixture).ListExternalResults(t.Context(), tenantOf(t, tenant), "", limit, query)
+				page, err := operations(t, fixture).ListExternalResults(t.Context(), tenantOf(t, tenant), customerscope.All(), "", limit, query)
 				return keyed(t, page, err, func(row ports.ExternalResultViewRecord) string { return row.Source })
 			},
 			filter: url.Values{"layer": {layer}}, other: url.Values{"layer": {nonLayer}},
@@ -209,7 +210,7 @@ func pagedRegisters() []pagedRegister {
 				judgement(t, fixture, tenant, n, minutes(100-n), pick(n, "ADMITTED", "BLOCKED"))
 			},
 			list: func(t *testing.T, fixture *viewFixture, tenant string, limit int, query cataloguepage.Query) keyedPage {
-				page, err := operations(t, fixture).ListActionAdmissionJudgements(t.Context(), tenantOf(t, tenant), limit, query)
+				page, err := operations(t, fixture).ListActionAdmissionJudgements(t.Context(), tenantOf(t, tenant), customerscope.All(), limit, query)
 				return keyed(t, page, err, func(row ports.ActionAdmissionJudgementRecord) string { return row.Judgement })
 			},
 			filter: url.Values{"answer": {"ADMITTED"}}, other: url.Values{"answer": {"BLOCKED"}},
@@ -221,7 +222,7 @@ func pagedRegisters() []pagedRegister {
 				judgement(t, fixture, tenant, n, minutes(n), pick(n, "UNDECIDED", "BLOCKED"))
 			},
 			list: func(t *testing.T, fixture *viewFixture, tenant string, limit int, query cataloguepage.Query) keyedPage {
-				listed, err := operations(t, fixture).ListUnadmittedObjects(t.Context(), tenantOf(t, tenant), limit, query)
+				listed, err := operations(t, fixture).ListUnadmittedObjects(t.Context(), tenantOf(t, tenant), customerscope.All(), limit, query)
 				return keyed(t, listed.Result, err, func(row ports.ActionAdmissionJudgementRecord) string { return row.Object })
 			},
 			filter: url.Values{"answer": {"UNDECIDED"}}, other: url.Values{"answer": {"BLOCKED"}},
@@ -265,7 +266,7 @@ func pagedRegisters() []pagedRegister {
 					tenant, synKey("UNIT")(n), viewBaseAt, revokedBy(n), revokedAt(n))
 			},
 			list: func(t *testing.T, fixture *viewFixture, tenant string, limit int, query cataloguepage.Query) keyedPage {
-				page, err := caseRegisters(t, fixture).ListReadinessJudgments(t.Context(), tenantOf(t, tenant), limit, query)
+				page, err := caseRegisters(t, fixture).ListReadinessJudgments(t.Context(), tenantOf(t, tenant), customerscope.All(), limit, query)
 				return keyed(t, page, err, func(row domain.ReadinessJudgment) string { return row.Unit().String() })
 			},
 			filter: url.Values{"effective": {"false"}}, other: url.Values{"effective": {"true"}},
@@ -279,7 +280,7 @@ func pagedRegisters() []pagedRegister {
 					tenant, synKey("UNIT")(n), viewBaseAt, revokedBy(n), revokedAt(n))
 			},
 			list: func(t *testing.T, fixture *viewFixture, tenant string, limit int, query cataloguepage.Query) keyedPage {
-				page, err := caseRegisters(t, fixture).ListSubmissionAuthorities(t.Context(), tenantOf(t, tenant), limit, query)
+				page, err := caseRegisters(t, fixture).ListSubmissionAuthorities(t.Context(), tenantOf(t, tenant), customerscope.All(), limit, query)
 				return keyed(t, page, err, func(row domain.SubmissionAuthorization) string { return row.Unit().String() })
 			},
 			filter: url.Values{"effective": {"false"}}, other: url.Values{"effective": {"true"}},
@@ -293,7 +294,7 @@ func pagedRegisters() []pagedRegister {
 					tenant, synKey("CASE")(n), viewBaseAt)
 			},
 			list: func(t *testing.T, fixture *viewFixture, tenant string, limit int, query cataloguepage.Query) keyedPage {
-				page, err := caseRegisters(t, fixture).ListClosureObligations(t.Context(), tenantOf(t, tenant), limit, query)
+				page, err := caseRegisters(t, fixture).ListClosureObligations(t.Context(), tenantOf(t, tenant), customerscope.All(), limit, query)
 				return keyed(t, page, err, func(row ports.ClosureObligationCatalogueEntry) string { return row.Case.String() })
 			},
 		},
@@ -307,7 +308,7 @@ func pagedRegisters() []pagedRegister {
 			},
 			list: func(t *testing.T, fixture *viewFixture, tenant string, limit int, query cataloguepage.Query) keyedPage {
 				catalogue := built(adapter.NewGateConditionCatalogue(fixture.db))(t)
-				page, err := catalogue.ListGateConditions(t.Context(), tenantOf(t, tenant), limit, query)
+				page, err := catalogue.ListGateConditions(t.Context(), tenantOf(t, tenant), customerscope.All(), limit, query)
 				return keyed(t, page, err, func(row ports.GateConditionCatalogueEntry) string { return row.Scope.String() })
 			},
 			filter: url.Values{"action": {"OUTBOUND_RELEASE"}}, other: url.Values{"action": {"FINAL_DELIVERY"}},
@@ -423,7 +424,7 @@ func pagedRegisters() []pagedRegister {
 					tenant, synKey("SCOPE")(n), dutyRef, pick(n, "ASSESSED_DUTY", "EXPLICITLY_NOT_REQUIRED"), noPayBasis, viewBaseAt)
 			},
 			list: func(t *testing.T, fixture *viewFixture, tenant string, limit int, query cataloguepage.Query) keyedPage {
-				page, err := duty(t, fixture).ListDutyCollaborations(t.Context(), tenantOf(t, tenant), limit, query)
+				page, err := duty(t, fixture).ListDutyCollaborations(t.Context(), tenantOf(t, tenant), customerscope.All(), limit, query)
 				return keyed(t, page, err, func(row domain.DutyPaymentCollaboration) string { return row.Scope().String() })
 			},
 			filter: url.Values{"kind": {"ASSESSED_DUTY"}}, other: url.Values{"kind": {"EXPLICITLY_NOT_REQUIRED"}},
@@ -443,7 +444,7 @@ func pagedRegisters() []pagedRegister {
 					pick(n, "COVERED", "NONE"), pick(n, "NO_DELTA", "PENDING"), pick(n, "VALID", "PENDING"), viewBaseAt)
 			},
 			list: func(t *testing.T, fixture *viewFixture, tenant string, limit int, query cataloguepage.Query) keyedPage {
-				page, err := duty(t, fixture).ListDutyVerifications(t.Context(), tenantOf(t, tenant), limit, query)
+				page, err := duty(t, fixture).ListDutyVerifications(t.Context(), tenantOf(t, tenant), customerscope.All(), limit, query)
 				return keyed(t, page, err, func(row ports.DutyVerificationRecord) string { return row.Key.Duty.String() })
 			},
 			filter: url.Values{"coverage": {"COVERED"}}, other: url.Values{"coverage": {"NONE"}},
@@ -547,7 +548,7 @@ func TestTheUnadmittedBacklogStaysWholeUnderFiltersAndTheKeyword(t *testing.T) {
 		"零命中":  {values: url.Values{"q": {"%"}}, total: 0},
 	} {
 		t.Run(name, func(t *testing.T) {
-			listed, err := views.ListUnadmittedObjects(t.Context(), viewValue(t, domain.NewTenantID, pageTenant), 1,
+			listed, err := views.ListUnadmittedObjects(t.Context(), viewValue(t, domain.NewTenantID, pageTenant), customerscope.All(), 1,
 				pageQuery(t, ports.UnadmittedObjectPages, test.values))
 			if err != nil {
 				t.Fatal(err)
@@ -585,11 +586,11 @@ func TestTheKeywordOnParcelArraysMatchesElementsOnly(t *testing.T) {
 	for keyword, want := range map[string]int64{`"`: 0, ",": 0, "[": 0, "01SYN": 0, "parcel-02": 1} {
 		t.Run(keyword, func(t *testing.T) {
 			values := url.Values{"q": {keyword}}
-			cases, err := views.ListCustomsCases(t.Context(), tenant, 10, pageQuery(t, ports.CustomsCasePages, values))
+			cases, err := views.ListCustomsCases(t.Context(), tenant, customerscope.All(), 10, pageQuery(t, ports.CustomsCasePages, values))
 			if err != nil {
 				t.Fatal(err)
 			}
-			submissions, err := views.ListSubmissionVersions(t.Context(), tenant, 10,
+			submissions, err := views.ListSubmissionVersions(t.Context(), tenant, customerscope.All(), 10,
 				pageQuery(t, ports.SubmissionVersionPages, values))
 			if err != nil {
 				t.Fatal(err)

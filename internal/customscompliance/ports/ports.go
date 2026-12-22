@@ -14,6 +14,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 type Clock interface {
@@ -1057,19 +1058,19 @@ type ClosureObligationCatalogueEntry struct {
 type CaseRegisterCatalogueRead interface {
 	ListReadinessJudgments(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[domain.ReadinessJudgment], error)
 	ListSubmissionAuthorities(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[domain.SubmissionAuthorization], error)
 	ListClosureObligations(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ClosureObligationCatalogueEntry], error)
@@ -1105,7 +1106,7 @@ type GateConditionCatalogueEntry struct {
 type GateConditionCatalogueRead interface {
 	ListGateConditions(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[GateConditionCatalogueEntry], error)
@@ -1633,7 +1634,7 @@ type CredentialCatalogueRead interface {
 type DutyCollaborationCatalogueRead interface {
 	ListDutyCollaborations(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[domain.DutyPaymentCollaboration], error)
@@ -1650,7 +1651,7 @@ type DutyCollaborationCatalogueRead interface {
 type DutyVerificationCatalogueRead interface {
 	ListDutyVerifications(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[DutyVerificationRecord], error)

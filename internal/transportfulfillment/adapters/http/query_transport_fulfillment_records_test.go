@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	tfhttp "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
@@ -37,7 +38,7 @@ func (intake grantedCatalogueIntake) IntakeCatalogueQuery(
 	if err != nil {
 		return tfhttp.CatalogueQuery{}, err
 	}
-	scope, err := domain.NewOperationsQueryScope(reference, tenant)
+	scope, err := domain.NewOperationsQueryScope(reference, tenant, customerscope.All())
 	if err != nil {
 		return tfhttp.CatalogueQuery{}, err
 	}
@@ -87,14 +88,14 @@ func (stub unreachableReviewCatalogue) ListCapacityPools(
 }
 
 func (stub unreachableReviewCatalogue) ListTransportHandovers(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.TransportHandoverCatalogueRow], error) {
 	stub.refuse("transport handover")
 	return cataloguepage.Result[ports.TransportHandoverCatalogueRow]{}, nil
 }
 
 func (stub unreachableReviewCatalogue) ListEffectiveDeliveries(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.EffectiveDeliveryCatalogueRow], error) {
 	stub.refuse("effective delivery")
 	return cataloguepage.Result[ports.EffectiveDeliveryCatalogueRow]{}, nil
@@ -108,14 +109,14 @@ func (stub unreachableReviewCatalogue) ListCarrierMasterDocuments(
 }
 
 func (stub unreachableReviewCatalogue) ListTransportPreparations(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.TransportPreparationCatalogueRow], error) {
 	stub.refuse("transport preparation")
 	return cataloguepage.Result[ports.TransportPreparationCatalogueRow]{}, nil
 }
 
 func (stub unreachableReviewCatalogue) ListDeliveryDispatchPendings(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.DeliveryDispatchPendingRecord], error) {
 	stub.refuse("delivery dispatch pending")
 	return cataloguepage.Result[ports.DeliveryDispatchPendingRecord]{}, nil
@@ -129,7 +130,7 @@ func (stub unreachableReviewCatalogue) ListDeliveryDispatchReaskCadences(
 }
 
 func (stub unreachableReviewCatalogue) ListActualFulfillmentUnformed(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.ActualFulfillmentUnformedRecord], error) {
 	stub.refuse("actual fulfillment unformed")
 	return cataloguepage.Result[ports.ActualFulfillmentUnformedRecord]{}, nil
@@ -150,49 +151,49 @@ func (stub unreachableReviewCatalogue) ListBookingAnswerBounces(
 }
 
 func (stub unreachableReviewCatalogue) ListOpenDeliveryTasks(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.OpenDeliveryTaskRow], error) {
 	stub.refuse("open delivery task")
 	return cataloguepage.Result[ports.OpenDeliveryTaskRow]{}, nil
 }
 
 func (stub unreachableReviewCatalogue) ListDeliveredAttempts(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.DeliveredAttemptRow], error) {
 	stub.refuse("delivered attempt")
 	return cataloguepage.Result[ports.DeliveredAttemptRow]{}, nil
 }
 
 func (stub unreachableReviewCatalogue) ListPendingAttemptResults(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.PendingAttemptResultRow], error) {
 	stub.refuse("pending attempt result")
 	return cataloguepage.Result[ports.PendingAttemptResultRow]{}, nil
 }
 
 func (stub unreachableReviewCatalogue) ListActualFulfillmentSegments(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.ActualFulfillmentSegmentCatalogueRow], error) {
 	stub.refuse("actual fulfillment segment")
 	return cataloguepage.Result[ports.ActualFulfillmentSegmentCatalogueRow]{}, nil
 }
 
 func (stub unreachableReviewCatalogue) ListFulfillmentParticipations(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.FulfillmentParticipationCatalogueRow], error) {
 	stub.refuse("fulfillment participation")
 	return cataloguepage.Result[ports.FulfillmentParticipationCatalogueRow]{}, nil
 }
 
 func (stub unreachableReviewCatalogue) ListActualCarrierJudgmentVersions(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.ActualCarrierJudgmentVersionRow], error) {
 	stub.refuse("actual carrier judgment")
 	return cataloguepage.Result[ports.ActualCarrierJudgmentVersionRow]{}, nil
 }
 
 func (stub unreachableReviewCatalogue) ListSegmentCommissionAdoptions(
-	context.Context, domain.TenantID, int, cataloguepage.Query,
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.SegmentCommissionAdoptionCatalogueRow], error) {
 	stub.refuse("segment commission adoption")
 	return cataloguepage.Result[ports.SegmentCommissionAdoptionCatalogueRow]{}, nil
@@ -266,13 +267,13 @@ func (stub *stubReviewCatalogue) ListCapacityPools(
 }
 
 func (stub *stubReviewCatalogue) ListTransportHandovers(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.TransportHandoverCatalogueRow], error) {
 	return stubPage(stub, tenant, limit, query, stub.handovers)
 }
 
 func (stub *stubReviewCatalogue) ListEffectiveDeliveries(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.EffectiveDeliveryCatalogueRow], error) {
 	return stubPage(stub, tenant, limit, query, stub.deliveries)
 }
@@ -284,13 +285,13 @@ func (stub *stubReviewCatalogue) ListCarrierMasterDocuments(
 }
 
 func (stub *stubReviewCatalogue) ListTransportPreparations(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.TransportPreparationCatalogueRow], error) {
 	return stubPage(stub, tenant, limit, query, stub.preparations)
 }
 
 func (stub *stubReviewCatalogue) ListDeliveryDispatchPendings(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.DeliveryDispatchPendingRecord], error) {
 	return stubPage(stub, tenant, limit, query, stub.pendings)
 }
@@ -302,7 +303,7 @@ func (stub *stubReviewCatalogue) ListDeliveryDispatchReaskCadences(
 }
 
 func (stub *stubReviewCatalogue) ListActualFulfillmentUnformed(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ActualFulfillmentUnformedRecord], error) {
 	return stubPage(stub, tenant, limit, query, stub.unformed)
 }
@@ -320,43 +321,43 @@ func (stub *stubReviewCatalogue) ListBookingAnswerBounces(
 }
 
 func (stub *stubReviewCatalogue) ListOpenDeliveryTasks(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.OpenDeliveryTaskRow], error) {
 	return stubPage(stub, tenant, limit, query, stub.openTasks)
 }
 
 func (stub *stubReviewCatalogue) ListDeliveredAttempts(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.DeliveredAttemptRow], error) {
 	return stubPage(stub, tenant, limit, query, stub.delivered)
 }
 
 func (stub *stubReviewCatalogue) ListPendingAttemptResults(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.PendingAttemptResultRow], error) {
 	return stubPage(stub, tenant, limit, query, stub.pendingResults)
 }
 
 func (stub *stubReviewCatalogue) ListActualFulfillmentSegments(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ActualFulfillmentSegmentCatalogueRow], error) {
 	return stubPage(stub, tenant, limit, query, stub.segments)
 }
 
 func (stub *stubReviewCatalogue) ListFulfillmentParticipations(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.FulfillmentParticipationCatalogueRow], error) {
 	return stubPage(stub, tenant, limit, query, stub.participations)
 }
 
 func (stub *stubReviewCatalogue) ListActualCarrierJudgmentVersions(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ActualCarrierJudgmentVersionRow], error) {
 	return stubPage(stub, tenant, limit, query, stub.judgments)
 }
 
 func (stub *stubReviewCatalogue) ListSegmentCommissionAdoptions(
-	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.SegmentCommissionAdoptionCatalogueRow], error) {
 	return stubPage(stub, tenant, limit, query, stub.adoptions)
 }

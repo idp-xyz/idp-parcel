@@ -9,6 +9,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // identityReviewUnitPages 把 ports.IdentityReviewUnitPages 落到导出表 u 的两列上：作业实物与它待识别各版里最近一次的登记时刻。
@@ -43,7 +44,7 @@ const identityReviewUnits = `WITH u AS (
 // ports.IdentityReviewHead 的头注）；其余各格照行转写。
 func (catalogue *ReviewCatalogue) ListIdentityReviewUnits(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, customers customerscope.Visibility,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.IdentityReviewUnitRow], error) {
@@ -53,7 +54,9 @@ func (catalogue *ReviewCatalogue) ListIdentityReviewUnits(
 	if limit <= 0 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := identityReviewUnitPages.Plan(query, "", []any{tenant.String()}, limit)
+	base, args := customers.Cut("", []any{tenant.String()},
+		customerscope.Object("u.unit"))
+	plan, err := identityReviewUnitPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}

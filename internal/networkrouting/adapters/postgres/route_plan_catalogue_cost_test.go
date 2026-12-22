@@ -6,6 +6,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // Covers: 路线规划册把计划里逐段成本出处挂到对应那一段上透出——哪张卡、比较金额与币种、包裹事实依据、评价标识；内部段多带
@@ -42,7 +43,7 @@ func TestInitialRouteCatalogueListsTheCostCitedOnEachLeg(t *testing.T) {
 		t.Fatalf("插成计划行：%v", err)
 	}
 
-	rows, err := rowsOf(catalogue.ListInitialRoutes(ctx, tenant, 10, firstPage(t, ports.InitialRoutePages)))
+	rows, err := rowsOf(catalogue.ListInitialRoutes(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.InitialRoutePages)))
 	if err != nil {
 		t.Fatalf("上列初始路由：%v", err)
 	}
@@ -103,7 +104,7 @@ func TestInitialRouteCatalogueListsTheSelectedLineStrategyAndServiceProduct(t *t
 	shapePlan := []byte(strings.ReplaceAll(strings.ReplaceAll(string(plan), "SYN-PLAN-1#v1", shapeVersion), "SYN-LINE-FBA@3", "SYN-CAND-1"))
 	insert("SYN-PARCEL-OTHER-SHAPE", "ROUTE_FORMED", &shapeVersion, shapePlan, nil, nil)
 
-	rows, err := rowsOf(catalogue.ListInitialRoutes(ctx, tenant, 10, firstPage(t, ports.InitialRoutePages)))
+	rows, err := rowsOf(catalogue.ListInitialRoutes(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.InitialRoutePages)))
 	if err != nil {
 		t.Fatalf("上列初始路由：%v", err)
 	}

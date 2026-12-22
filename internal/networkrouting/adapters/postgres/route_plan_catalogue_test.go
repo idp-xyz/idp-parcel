@@ -12,6 +12,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/networkrouting/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
@@ -138,7 +139,7 @@ func TestInitialRouteCatalogueTranscribesJudgmentsWithApplicability(t *testing.T
 	insertApplicabilityRow(t, pool, ctx, "SYN-PLAN-THEIRS#v1", "CURRENTLY_EFFECTIVE", "", "", routePlanBaseAt)
 	// SYN-PLAN-4#v1 不登适用性：联查列如实缺席。
 
-	rows, err := rowsOf(catalogue.ListInitialRoutes(ctx, tenant, 10, firstPage(t, ports.InitialRoutePages)))
+	rows, err := rowsOf(catalogue.ListInitialRoutes(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.InitialRoutePages)))
 	if err != nil {
 		t.Fatalf("上列初始路由：%v", err)
 	}
@@ -195,7 +196,7 @@ func TestInitialRouteCatalogueTranscribesJudgmentsWithApplicability(t *testing.T
 		t.Fatalf("未登适用性的计划行变形：%+v", unregistered)
 	}
 
-	empty, err := rowsOf(catalogue.ListInitialRoutes(ctx, scalar(t, domain.NewTenantID, "tenant-empty"), 10,
+	empty, err := rowsOf(catalogue.ListInitialRoutes(ctx, scalar(t, domain.NewTenantID, "tenant-empty"), customerscope.All(), 10,
 		firstPage(t, ports.InitialRoutePages)))
 	if err != nil {
 		t.Fatalf("空租户上列：%v", err)
@@ -273,7 +274,7 @@ func TestRouteReassessmentCatalogueTranscribesTheColumnFace(t *testing.T) {
 	insertReassessmentRow(t, pool, ctx, "tenant-b", "SYN-CORR-THEIRS", "STILL_APPLICABLE",
 		"SYN-PLAN-THEIRS#v1", "", "", routePlanBaseAt.Add(2*time.Hour))
 
-	rows, err := rowsOf(catalogue.ListRouteReassessments(ctx, tenant, 10, firstPage(t, ports.RouteReassessmentPages)))
+	rows, err := rowsOf(catalogue.ListRouteReassessments(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.RouteReassessmentPages)))
 	if err != nil {
 		t.Fatalf("上列复核：%v", err)
 	}
@@ -299,17 +300,17 @@ func TestRouteReassessmentCatalogueTranscribesTheColumnFace(t *testing.T) {
 		t.Fatalf("两个时刻没透出：%+v", still)
 	}
 
-	if _, err := catalogue.ListRouteReassessments(ctx, tenant, 0, firstPage(t, ports.RouteReassessmentPages)); err == nil {
+	if _, err := catalogue.ListRouteReassessments(ctx, tenant, customerscope.All(), 0, firstPage(t, ports.RouteReassessmentPages)); err == nil {
 		t.Fatal("复核册 limit 0 未被拒")
 	}
-	limited, err := rowsOf(catalogue.ListInitialRoutes(ctx, tenant, 1, firstPage(t, ports.InitialRoutePages)))
+	limited, err := rowsOf(catalogue.ListInitialRoutes(ctx, tenant, customerscope.All(), 1, firstPage(t, ports.InitialRoutePages)))
 	if err != nil {
 		t.Fatalf("带 limit 上列：%v", err)
 	}
 	if len(limited) > 1 {
 		t.Fatalf("limit 1 交回 %d 行", len(limited))
 	}
-	if _, err := catalogue.ListInitialRoutes(ctx, tenant, -1, firstPage(t, ports.InitialRoutePages)); err == nil {
+	if _, err := catalogue.ListInitialRoutes(ctx, tenant, customerscope.All(), -1, firstPage(t, ports.InitialRoutePages)); err == nil {
 		t.Fatal("初始路由册 limit -1 未被拒")
 	}
 }

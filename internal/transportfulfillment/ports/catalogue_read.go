@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 )
 
@@ -317,13 +318,13 @@ type ReviewCatalogueRead interface {
 	) (cataloguepage.Result[CapacityPoolCatalogueRow], error)
 	ListTransportHandovers(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[TransportHandoverCatalogueRow], error)
 	ListEffectiveDeliveries(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[EffectiveDeliveryCatalogueRow], error)
@@ -335,7 +336,7 @@ type ReviewCatalogueRead interface {
 	) (cataloguepage.Result[CarrierMasterDocumentCatalogueRow], error)
 	ListTransportPreparations(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[TransportPreparationCatalogueRow], error)
@@ -343,13 +344,13 @@ type ReviewCatalogueRead interface {
 	// （DeliveredAttemptPages）：手工登派送结果与有效交付时挑一行带进表单。
 	ListOpenDeliveryTasks(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[OpenDeliveryTaskRow], error)
 	ListDeliveredAttempts(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[DeliveredAttemptRow], error)
@@ -357,7 +358,7 @@ type ReviewCatalogueRead interface {
 	// 运营人员看到的清单头上就是重问会先去问的那几件。
 	ListDeliveryDispatchPendings(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[DeliveryDispatchPendingRecord], error)
@@ -371,7 +372,7 @@ type ReviewCatalogueRead interface {
 	// ListActualFulfillmentUnformed 上列实际履约未形成册里还未形成的那几件（ADR-0231 决定六），参与终点最早的在前；了结的不上列。
 	ListActualFulfillmentUnformed(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ActualFulfillmentUnformedRecord], error)
@@ -393,7 +394,7 @@ type ReviewCatalogueRead interface {
 	// ListPendingAttemptResults 上列还在待确认的逐对象尝试结果（揽收与派送两侧合并，最早的先看），已更正的不在内。
 	ListPendingAttemptResults(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[PendingAttemptResultRow], error)
@@ -402,7 +403,7 @@ type ReviewCatalogueRead interface {
 	// （ActualFulfillmentSegmentPages）。
 	ListActualFulfillmentSegments(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ActualFulfillmentSegmentCatalogueRow], error)
@@ -410,7 +411,7 @@ type ReviewCatalogueRead interface {
 	// ListFulfillmentParticipations 上列履约参与的各版本（FulfillmentParticipationPages）。
 	ListFulfillmentParticipations(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[FulfillmentParticipationCatalogueRow], error)
@@ -418,7 +419,7 @@ type ReviewCatalogueRead interface {
 	// ListActualCarrierJudgmentVersions 上列实际承运商判断的各版本（ActualCarrierJudgmentPages）。
 	ListActualCarrierJudgmentVersions(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ActualCarrierJudgmentVersionRow], error)
@@ -426,7 +427,7 @@ type ReviewCatalogueRead interface {
 	// ListSegmentCommissionAdoptions 上列段采用委托的各代，连同解除（SegmentCommissionAdoptionPages）。
 	ListSegmentCommissionAdoptions(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[SegmentCommissionAdoptionCatalogueRow], error)

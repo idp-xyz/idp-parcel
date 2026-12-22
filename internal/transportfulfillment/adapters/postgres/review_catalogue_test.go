@@ -8,6 +8,7 @@ import (
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	adapter "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
@@ -299,7 +300,7 @@ func TestReviewCatalogueListsHandoverVersionChain(t *testing.T) {
 	mustSaveHandover(t, stores.transactor, ctx, stores.handovers, refusedRecord(t, "handover-v2"))
 	mustSaveHandover(t, stores.transactor, ctx, stores.handovers, catalogueHandoverRecord(t, "tenant-2", "parcel-9", "handover-v9"))
 
-	rows, err := rowsOf(stores.catalogue.ListTransportHandovers(ctx, tenant, 10, firstPage(t, ports.TransportHandoverPages)))
+	rows, err := rowsOf(stores.catalogue.ListTransportHandovers(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.TransportHandoverPages)))
 	if err != nil {
 		t.Fatalf("上列交接册：%v", err)
 	}
@@ -352,7 +353,7 @@ func TestReviewCatalogueListsOnlyCurrentEffectiveDeliveries(t *testing.T) {
 	mustSaveDelivery(t, stores.transactor, ctx, stores.deliveries,
 		catalogueDeliveryRecord(t, "tenant-2", "parcel-9", "attempt-9", "pod-9", "delivery-v9", deliveredAtFixture, "", time.Time{}))
 
-	rows, err := rowsOf(stores.catalogue.ListEffectiveDeliveries(ctx, tenant, 10, firstPage(t, ports.EffectiveDeliveryPages)))
+	rows, err := rowsOf(stores.catalogue.ListEffectiveDeliveries(ctx, tenant, customerscope.All(), 10, firstPage(t, ports.EffectiveDeliveryPages)))
 	if err != nil {
 		t.Fatalf("上列交付册：%v", err)
 	}
@@ -468,10 +469,10 @@ func TestFulfillmentReviewCatalogueRejectsNonPositiveLimitAndAnswersEmptyHonestl
 	if _, err := rowsOf(stores.catalogue.ListCapacityPools(ctx, tenant, -1, firstPage(t, ports.CapacityPoolPages))); err == nil {
 		t.Error("负页大小的容量池上列没有被拒")
 	}
-	if _, err := rowsOf(stores.catalogue.ListTransportHandovers(ctx, tenant, 0, firstPage(t, ports.TransportHandoverPages))); err == nil {
+	if _, err := rowsOf(stores.catalogue.ListTransportHandovers(ctx, tenant, customerscope.All(), 0, firstPage(t, ports.TransportHandoverPages))); err == nil {
 		t.Error("零页大小的交接上列没有被拒")
 	}
-	if _, err := rowsOf(stores.catalogue.ListEffectiveDeliveries(ctx, tenant, -1, firstPage(t, ports.EffectiveDeliveryPages))); err == nil {
+	if _, err := rowsOf(stores.catalogue.ListEffectiveDeliveries(ctx, tenant, customerscope.All(), -1, firstPage(t, ports.EffectiveDeliveryPages))); err == nil {
 		t.Error("负页大小的交付上列没有被拒")
 	}
 
@@ -490,11 +491,11 @@ func TestFulfillmentReviewCatalogueRejectsNonPositiveLimitAndAnswersEmptyHonestl
 	if err != nil || len(pools) != 0 {
 		t.Errorf("空容量池册：rows=%+v err=%v", pools, err)
 	}
-	handovers, err := rowsOf(stores.catalogue.ListTransportHandovers(ctx, tenant, 5, firstPage(t, ports.TransportHandoverPages)))
+	handovers, err := rowsOf(stores.catalogue.ListTransportHandovers(ctx, tenant, customerscope.All(), 5, firstPage(t, ports.TransportHandoverPages)))
 	if err != nil || len(handovers) != 0 {
 		t.Errorf("空交接册：rows=%+v err=%v", handovers, err)
 	}
-	deliveries, err := rowsOf(stores.catalogue.ListEffectiveDeliveries(ctx, tenant, 5, firstPage(t, ports.EffectiveDeliveryPages)))
+	deliveries, err := rowsOf(stores.catalogue.ListEffectiveDeliveries(ctx, tenant, customerscope.All(), 5, firstPage(t, ports.EffectiveDeliveryPages)))
 	if err != nil || len(deliveries) != 0 {
 		t.Errorf("空交付册：rows=%+v err=%v", deliveries, err)
 	}

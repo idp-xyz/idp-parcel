@@ -11,6 +11,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
 	"go.idp.xyz/idp-parcel/internal/accessidentity"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	tfhttp "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/http"
@@ -222,7 +223,7 @@ func TestEachOperationDecisionRecordsTheOperatorWhoMadeItAgainstARealDatabase(t 
 			 WHERE tenant_id = 'SYN-TENANT-01' AND fact_ref = 'SYN-EXTF-OE' AND version_origin = 'JUDGMENT'`); got != firstOperatorRecorded {
 			t.Fatalf("判断人 = %q，want %q", got, firstOperatorRecorded)
 		}
-		rows, err := tfRowsOf(facts.ListCurrentExternalTrackingFacts(t.Context(), tenant, source, tfports.EveryCurrentVersion, 10,
+		rows, err := tfRowsOf(facts.ListCurrentExternalTrackingFacts(t.Context(), tenant, customerscope.All(), source, tfports.EveryCurrentVersion, 10,
 			tfFirstPage(t, tfports.ExternalTrackingFactPages)))
 		if err != nil || len(rows) != 1 || rows[0].EffectiveJudgedBy != firstOperatorRecorded {
 			t.Fatalf("查阅读面：%v %+v", err, rows)
@@ -243,7 +244,7 @@ func TestEachOperationDecisionRecordsTheOperatorWhoMadeItAgainstARealDatabase(t 
 			 WHERE tenant_id = 'SYN-TENANT-01' AND object_ref = 'SYN-PARCEL-OE-CP'`); got != firstOperatorRecorded {
 			t.Fatalf("判断人 = %q，want %q", got, firstOperatorRecorded)
 		}
-		chain, err := pickups.ListByObject(t.Context(), mustValue(t, tfdomain.NewTenantID, "SYN-TENANT-01"),
+		chain, err := pickups.ListByObject(t.Context(), mustValue(t, tfdomain.NewTenantID, "SYN-TENANT-01"), customerscope.All(),
 			mustValue(t, tfdomain.NewCarriedObjectReference, "SYN-PARCEL-OE-CP"))
 		if err != nil || len(chain) != 1 || chain[0].JudgedBy.String() != firstOperatorRecorded {
 			t.Fatalf("收寄链读回：%v %+v", err, chain)

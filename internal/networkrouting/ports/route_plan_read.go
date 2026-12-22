@@ -6,6 +6,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 // 本文件是路由判断两册的伴生列表读端口（票 admin-skeleton-closure-batch/03，读面
@@ -124,13 +125,13 @@ type RouteReassessmentCatalogueRow struct {
 type RoutePlanCatalogueRead interface {
 	ListInitialRoutes(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[InitialRouteCatalogueRow], error)
 	ListRouteReassessments(
 		ctx context.Context,
-		tenant domain.TenantID,
+		tenant domain.TenantID, customers customerscope.Visibility,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[RouteReassessmentCatalogueRow], error)
