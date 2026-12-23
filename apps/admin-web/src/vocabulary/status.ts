@@ -275,7 +275,7 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   COLLECTED: info('已归集'),
   HANDED_FOR_PAYMENT: good('已交付汇付'),
 
-  // —— 清关 · customs-compliance 的其余封闭集（清关单页、合规限制与税费页、口岸路径页、规则库页）——
+  // —— 清关 · customs-compliance 的其余封闭集（清关单页、清关设置页、合规限制与税费页）——
   IMPORT: muted('进口'),
   EXPORT: muted('出口'),
   // 受放行检查约束的动作四值，词取 CONTEXT 硬句逐词。

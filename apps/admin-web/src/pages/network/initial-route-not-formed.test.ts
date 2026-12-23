@@ -79,7 +79,7 @@ test('证据不全按缺口说', () => {
     ],
   }));
   match(guidance.steps[0], /受理后不再改/);
-  match(guidance.steps[1], /「口岸与申报路径」/);
+  match(guidance.steps[1], /「清关设置」/);
   match(guidance.steps[2], /口岸还没登（SYN-PORT-02）/);
   match(guidance.steps[3], /^进口申报路径一条都没登/);
 });

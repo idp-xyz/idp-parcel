@@ -485,7 +485,7 @@ async function borderSides(): Promise<Collected<import('./golive-verdicts').Bord
 
 const declarationPathSidesCheck: GoLiveCheck = {
   label: '在用线路跨境的每一侧都有生效的申报路径',
-  page: 'customs-ports-paths',
+  page: 'compliance-rules',
   judge: async () =>
     fromAll(await Promise.all([borderSides(), candidatePorts(), declarationPaths()]), ([sides, ports, paths]) =>
       declarationPathSidesVerdict(sides, ports, paths, new Date()),
@@ -512,7 +512,7 @@ const releaseReadingCheck: GoLiveCheck = {
 
 const importJurisdictionCheck: GoLiveCheck = {
   label: '有进口清关时，网点关务区域写国家码、进口辖区登了覆盖',
-  page: 'customs-ports-paths',
+  page: 'compliance-rules',
   judge: async () => {
     const [lines, connections, rules, coverages, zones, countries] = await Promise.all([
       networkLines(),
@@ -541,7 +541,7 @@ const importJurisdictionCheck: GoLiveCheck = {
 
 const nodeZoneCheck: GoLiveCheck = {
   label: '在用线路经过的每个网点都已登记关务区域',
-  page: 'customs-ports-paths',
+  page: 'compliance-rules',
   judge: async () =>
     fromAll(await Promise.all([networkLines(), networkConnections(), customsNodeZones()]), ([lines, connections, zones]) =>
       nodeZoneVerdict(lines, connections, zones, new Date()),
@@ -550,7 +550,7 @@ const nodeZoneCheck: GoLiveCheck = {
 
 const gateRulesCheck: GoLiveCheck = {
   label: '需等待放行的每个作业步骤都已登记税费付款规则与毛重差异规则',
-  page: 'customs-restrictions',
+  page: 'compliance-rules',
   judge: async () => {
     const { labelFor } = await import('../../vocabulary/status');
     return fromAll(await Promise.all([gateCatalogue(), dutyPaymentGateRules(), weightDiscrepancyGateRules()]), ([gates, duty, weight]) =>
@@ -1328,14 +1328,14 @@ const steps: GoLiveStep[] = [
     title: '清关配置',
     goal: '配置口岸、申报路径与放行规则，使跨境包裹能判断是否需要清关、何时可以放行。',
     owner: '关务',
-    pages: ['customs-ports-paths', 'compliance-rules', 'customs-restrictions'],
+    pages: ['compliance-rules', 'customs-restrictions'],
     checks: [
       declarationPathSidesCheck,
       caseRequirementSidesCheck,
       releaseReadingCheck,
       check({
         label: '放行检查目录已登记',
-        page: 'customs-restrictions',
+        page: 'compliance-rules',
         load: async () => (await import('../customs/api')).listGateConditions(firstPage),
         judge: (body) => atLeastOne(body.gates, body.page, '份'),
       }),

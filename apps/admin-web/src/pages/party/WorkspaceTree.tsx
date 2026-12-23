@@ -41,6 +41,8 @@ export interface LineLook {
   next: NextStep | null;
   /** 点一下是打开它、双击才是展开收起的那几行。 */
   folds?: boolean;
+  /** 同一层里有的行能展开：不能展开的也空出箭头那一格，名称才对得齐。 */
+  spaced?: boolean;
 }
 export interface TreeStage {
   scroll: { ref: RefObject<HTMLDivElement | null>; style?: CSSProperties; onScroll?: UIEventHandler };
@@ -170,7 +172,7 @@ export function WorkspaceTree<Row extends TreePlace>({
                       <ChevronRight aria-hidden className={'h-3.5 w-3.5 transition-transform' + (row.open ? ' rotate-90' : '')} />
                     </button>
                   ) : (
-                    <span className={line.words === undefined && row.level > 0 ? 'w-[6px] shrink-0' : 'w-[14px] shrink-0'} />
+                    <span className={line.words === undefined && row.level > 0 && !line.spaced ? 'w-[6px] shrink-0' : 'w-[14px] shrink-0'} />
                   )}
                   {line.name}
                 </div>

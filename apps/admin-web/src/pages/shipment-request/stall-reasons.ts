@@ -87,7 +87,7 @@ const shipmentStallWords: Record<string, StallWords> = {
   },
   // 缺的是我们自己的关务登记，不是客户资料。登晚了的口岸与路径叫不醒它：判断时点固定在提交那一刻。
   REACHABILITY_CUSTOMS_NOT_CONFIGURED: {
-    text: '口岸或申报路径还没登齐，不用找客户；在「口岸与申报路径」登好后会自己续办，起用时间要不晚于这票运单的提交时间',
+    text: '口岸或申报路径还没登齐，不用找客户；在「清关设置」登好后会自己续办，起用时间要不晚于这票运单的提交时间',
   },
   REACHABILITY_REQUEST_CONFLICT: { text: '可达性判断请求两次内容不一致' },
   REACHABILITY_REQUEST_NOT_ACCEPTED: { text: '可达性判断请求未受理' },

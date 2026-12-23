@@ -4,27 +4,14 @@
 
 import type {
   CaseRegisterRegistry,
-  ComplianceRegistry,
   CustomsRegistrationKind,
   DutyRegistrationKind,
-  PortsPathsRegistry,
 } from './api';
-
-export const registryLabels: Record<ComplianceRegistry, string> = {
-  'case-requirement': '何时要立清关单',
-  interpretation: '海关回执怎么读',
-};
 
 export const caseRegisterLabels: Record<CaseRegisterRegistry, string> = {
   readiness: '申报就绪判断',
   'submission-authority': '提交授权',
   'closure-obligation': '关闭核对清单',
-};
-
-export const portsPathsRegistryLabels: Record<PortsPathsRegistry, string> = {
-  'candidate-port': '可用口岸',
-  'declaration-path': '申报路径',
-  'node-zone': '网点关务区域',
 };
 
 export function labelOf(table: Record<string, string>, code: string): string {

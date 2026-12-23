@@ -102,7 +102,7 @@ export function pendingCaseEmpty(body: PendingCaseParcelsResponseBody | null): {
   if (body && body.requiredRules === 0) {
     return {
       title: '还没有登记要建清关单的规则',
-      description: '合规规则里「何时要立清关单」没有一条答要建，所以这里不列任何运单。跨境运单要清关的，先去登规则。',
+      description: '「清关设置」里没有一种清关方式要立清关单，所以这里不列任何运单。跨境运单要清关的，先去登规则。',
     };
   }
   const ended = body && body.endedCount > 0 ? `另有 ${body.endedCount} 侧已经走完、一直没建过单，勾上面那一格查看。` : '';

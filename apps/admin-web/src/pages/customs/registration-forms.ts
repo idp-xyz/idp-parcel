@@ -1,4 +1,4 @@
-// 口岸与申报路径、合规限制与税费、合规规则三页各登记口，外加清关单页登记监管凭证的逐格表单（纯 TypeScript，node:test 钉着）。
+// 清关设置、合规限制与税费两页各登记口，外加清关单页登记监管凭证的逐格表单（纯 TypeScript，node:test 钉着）。
 //
 // 表单装出的就是受控登记命令 parcel-customs-register 吃的那一份快照，只差 tenantId 一格：在线口的租户取登录的操作者，带了即拒。
 // 键与形状照服务端清关登记的译装（registrationjson 包）写；监管程序、辖区、读法这些是租户的引用，表单不替租户挑默认值。
@@ -7,10 +7,8 @@
 // 「不是这一步的前提」也算登了。三张表单的提示照这一条写，见 presentation.ts 的 registrationFormHints。
 
 import {
-  guidedValuesOf,
   type GuidedFieldSpec,
   type GuidedFormDefinition,
-  type GuidedFormValues,
   type GuidedSelectOption,
 } from '../../components/guided-form/guided-forms';
 import { labelFor } from '../../vocabulary/status';
@@ -342,12 +340,4 @@ export function customsRegistrationForm(kind: CustomsFormKind, choices: CustomsF
         ],
       };
   }
-}
-
-/**
- * 网点关务区域「照这一版改出新版」的预填：网点与区域照抄这一版，经表单的反向换算摊回表单值；从何时起留空要人填——新版从哪一刻
- * 起是这次要说的话。挑选候选不影响反向换算，所以用空表。
- */
-export function nodeZoneNextVersionValues(version: { node: string; zone: string }): GuidedFormValues {
-  return guidedValuesOf(customsRegistrationForm('node-zone', emptyCustomsFormChoices).fields, { nodeRef: version.node, zoneRef: version.zone });
 }

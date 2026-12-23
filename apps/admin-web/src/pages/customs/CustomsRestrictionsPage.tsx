@@ -9,61 +9,45 @@ import { RegistrationRefreshScope, MultiRegistrationPanel, type RegistrationTarg
 import { StatusPill } from '../../components/StatusPill';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { useMayWriteRegistry } from '../use-operator-grants';
-import { labelFor } from '../../vocabulary/status';
 import { catalogueConditionsNarrow } from '../catalogue-query';
-import { catalogueViewState, formatInstant } from '../catalogue-view';
+import { catalogueViewState } from '../catalogue-view';
 import { matchesSearch } from '../party/list-order';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { pageEmptyNote } from '../settlement/list-conditions';
 import { PageOnlySearch } from '../visibility/page-only';
 import {
-  customsRegistrationEndpoints,
   dutyRegistrationEndpoints,
   dutyRegistrationOutcomeLabels,
   dutyUndecidedReasonLabels,
   listDutyCollaborations,
   listDutyVerifications,
-  listGateConditions,
-  listGateRules,
-  registryConditions,
-  registerCustomsConfiguration,
   registerDutyReconciliation,
-  registrationOutcomeLabels,
   type DutyRegistrationKind,
-  type GateConditionCatalogueRecord,
-  type GateRuleRegistry,
 } from './api';
 import {
   dutyRegistrationFormHints,
   dutyRegistrationSnapshotHints,
   dutyRegistrationTitles,
   problemNote,
-  registrationFormHints,
-  registrationSnapshotHints,
-  registrationTitles,
 } from './presentation';
 import { customsRegistrationForm, type CustomsFormChoices } from './registration-forms';
 import { useCustomsFormChoices } from './use-customs-choices';
-import { collaborationRows, dutyPaymentGateRuleRows, verificationRows, weightDiscrepancyGateRuleRows, type RegisterRow } from './register-rows';
-import { operatorWords } from '../settlement/supplier-bills';
-import { useOperatorNames } from '../operator-access/use-operator-names';
+import { collaborationRows, verificationRows, type RegisterRow } from './register-rows';
 import { technicalRows } from '../settlement/ops-ui';
 import { RefreshAction } from '../refresh-action';
 
-// 合规限制与税费页（主责上下文 customs-compliance：关务限制及解除、监管核定税费与放行门禁核对）。
-// 界面词与领域词的对照：放行检查 = 放行门禁核对（门禁条件册），税费付款事项 = 税费付款协作事项，税费付款核对同名；
+// 合规限制与税费页（主责上下文 customs-compliance：关务限制及解除、监管核定税费）。逐步的放行规则在「清关设置」里定。
+// 界面词与领域词的对照：税费付款事项 = 税费付款协作事项，税费付款核对同名；
 // 内部限制与监管核定税费两族的列表端点未建，如实占位。
 const info = moduleInfoById['customs-restrictions'];
 
-// 已接线的读签都按 ADR-0144 游标翻页（模板的翻页条），条数只数这一页。检索框下推成 `q`：门禁条件册覆盖申报范围与监管
-// 边界，付款事项册覆盖申报范围、税费与法定义务人，付款核对册覆盖税费、收付款流水与申报范围。检查项目、码的中文词与交接对象这几格
-// 读口检索不到，按它们找留一个只筛本页的小框，字面写明。三册另有 action、kind 与核对三轴各一维，页面今天没有对应的筛选条，不为此
-// 新加控件。
+// 已接线的读签都按 ADR-0144 游标翻页（模板的翻页条），条数只数这一页。检索框下推成 `q`：付款事项册覆盖申报
+// 范围、税费与法定义务人，付款核对册覆盖税费、收付款流水与申报范围。码的中文词与交接对象这几格读口检索不到，按它们找留一个只筛
+// 本页的小框，字面写明。两册另有 kind 与核对三轴各一维，页面今天没有对应的筛选条，不为此新加控件。
 //
-// 两条 CONTEXT 硬句落进表形：①「外部放行不自动解除内部限制，内部限制解除也不证明监管机构已经放行」——限制表把两类解除
-// 分成两列，永不合并为一个「已解除」；②「尚未放行或存在方向性限制时，必须阻断其明确约束的出库、装载出发、跨关务区域移动
-// 或交付」——放行检查绑定具体动作，判断不复用于其他动作或监管边界。
+// CONTEXT 硬句落进表形：「外部放行不自动解除内部限制，内部限制解除也不证明监管机构已经放行」——限制表把两类解除分成两列，永不
+// 合并为一个「已解除」。
 
 interface GateRow {
   key: string;
@@ -97,152 +81,9 @@ function techCol(pairs: [label: string, key: string][]): ListColumn<GateRow> {
   };
 }
 
-// —— 放行检查（门禁条件册）——
-
-// 三元键（范围·动作·边界）三列并列，是「门禁满足不生成放行，也不能复用于其他动作或监管边界」的表形。刻意不设「门禁
-// 判断」列：五值结论是门禁编排的判断语义，查阅面转述登记册本身。
-const gateConditionColumns: ListColumn<GateRow>[] = [
-  gateCol('scope', '申报范围', true, true),
-  gateCol('action', '检查哪一步', false, true),
-  gateCol('precondition', '检查项目', true),
-  pillCol('state', '认定', 'stateCode'),
-  gateCol('registeredAt', '登记时间', true, true),
-  techCol([
-    ['监管边界', 'boundary'],
-  ]),
-];
-
-function gateRows(gates: GateConditionCatalogueRecord[]): GateRow[] {
-  return gates.flatMap((gate) => {
-    const base = {
-      scope: gate.scope === '*' ? '全部报关批次' : gate.scope,
-      action: labelFor(gate.action),
-      boundary: gate.boundary,
-      registeredAt: formatInstant(gate.registeredAt),
-    };
-    // 不受门禁要登记方明说；登了目录又没有别的前提，是只等海关放行，不是放过。
-    // 行键循库主键 (tenant, scope_ref, action, boundary_ref)。
-    const key = `gate:${gate.scope}:${gate.action}:${gate.boundary}`;
-    if (gate.notGuarded) {
-      return [{ key, values: { ...base, precondition: '（这一步不用检查）', state: '无需检查', stateCode: 'NOT_GUARDED' } }];
-    }
-    if (gate.findings.length === 0) {
-      return [{ key, values: { ...base, precondition: '（海关放行）', state: '只等海关放行', stateCode: 'RELEASE_ONLY' } }];
-    }
-    return gate.findings.map((finding) => ({
-      key: `finding:${gate.scope}:${gate.action}:${gate.boundary}:${finding.precondition}`,
-      values: { ...base, precondition: finding.precondition, state: labelFor(finding.state), stateCode: finding.state },
-    }));
-  });
-}
-
-/** 一行里的各格都在页内补充检索的范围里：读口检索不覆盖的那几格（检查项目、码的中文词）正在其中。 */
+/** 一行里的各格都在页内补充检索的范围里：读口检索不覆盖的那几格（码的中文词、交接给谁）正在其中。 */
 function onPage<Row extends GateRow>(rows: Row[], refine: string): Row[] {
   return rows.filter((row) => matchesSearch(refine, Object.values(row.values)));
-}
-
-function ReleaseGatesTable() {
-  const [search, setSearch] = useTabViewState('ReleaseGatesTable.search', '');
-  const [refine, setRefine] = useTabViewState('ReleaseGatesTable.refine', '');
-  const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor('customs', conditions, listGateConditions, 'listGateConditions');
-  const gates = answer?.kind === 'outcome' ? answer.body.gates : [];
-  const rows = gateRows(gates);
-  const unmet = gates.reduce((sum, gate) => sum + gate.findings.filter((finding) => finding.state !== 'MET').length, 0);
-
-  return (
-    <ListPageTemplate<GateRow>
-      title="放行检查"
-      // 页头说本页最容易读错的那一格：没登记不等于不用检查。
-      description="货物出库、装车、跨关区、交付前要过的检查项目和每项的认定；没登记的那一步按未决处理，不是不用检查"
-      headerActions={<RefreshAction onRefresh={retry} />}
-      search={{ value: search, onChange: setSearch, placeholder: '搜申报范围、监管边界' }}
-      filters={<PageOnlySearch value={refine} onChange={setRefine} subject="检查项目、检查哪一步、认定" />}
-      filterSummary={answer?.kind === 'outcome' ? `本页 ${gates.length} 组 · 未满足或冲突 ${unmet} 项` : undefined}
-      columns={gateConditionColumns}
-      rows={onPage(rows, refine)}
-      rowKey={(row) => row.key}
-      emptyRowsNote={pageEmptyNote('检查项目', rows.length)}
-      pagination={pagination}
-      viewState={catalogueViewState(answer, rows.length, retry, {
-        module: info,
-        endpoint: 'GET /customs-gate-conditions',
-        emptyTitle: '还没有登记放行检查项目',
-        emptyDescription: '没登记检查项目的动作一律按未决处理，不会当作不用检查。请在「登记」里按申报范围和动作新增。',
-        narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
-      })}
-    />
-  );
-}
-
-// —— 两条门禁规则（税费付款、毛重差异）——
-//
-// 每把键（申报范围、检查哪一步、监管程序）一条、不分版本：同键换一条不同的规则答内容冲突，领域不给顶替的路——已按旧规则判过的
-// 放行检查引用的是它当时说的话。所以这两签只读，不摆「改规则」；个别报关批次要不同的规则，按批次另登一条，那一批次就整份只读
-// 自己的。
-
-const gateRuleTitles: Record<GateRuleRegistry, string> = { 'duty-payment': '税费付款规则', 'weight-discrepancy': '毛重差异规则' };
-
-const gateRuleDescriptions: Record<GateRuleRegistry, string> = {
-  'duty-payment': '放行检查的税费付款那一道怎么看付款核对；同一步同一监管程序只登一条，登过不能改：已按它判过的放行检查引用的是它当时的话',
-  'weight-discrepancy': '放行检查的毛重差异那一道容差多少；同一步同一监管程序只登一条，登过不能改：已按它判过的放行检查引用的是它当时的话',
-};
-
-function GateRulesTable({ registry }: { registry: GateRuleRegistry }) {
-  const names = useOperatorNames();
-  const [search, setSearch] = useTabViewState('GateRulesTable.search', '');
-  const [refine, setRefine] = useTabViewState('GateRulesTable.refine', '');
-  const conditions = registryConditions(registry, { q: useSettledKeyword(search) });
-  const { answer, pagination, retry } = useCatalogueCursor('customs', conditions, listGateRules, 'listGateRules');
-  const body = answer?.kind === 'outcome' ? answer.body : null;
-  const rows: RegisterRow[] =
-    body === null ? [] : body.outcome === 'DUTY_PAYMENT_GATE_RULES_LISTED' ? dutyPaymentGateRuleRows(body.rules) : weightDiscrepancyGateRuleRows(body.rules);
-  const registrantColumn: ListColumn<RegisterRow> = {
-    id: 'registeredBy',
-    header: '登记人',
-    className: 'whitespace-nowrap',
-    // 没记登记人的是命令行登的或登在记登记人之前的，写「未记录」，不当作任何人。
-    render: (row) => (row.values.registeredBy ? operatorWords(row.values.registeredBy, names) : '未记录'),
-  };
-  const columns: ListColumn<RegisterRow>[] = [
-    gateCol('scope', '申报范围', true, true) as ListColumn<RegisterRow>,
-    gateCol('action', '检查哪一步', false, true) as ListColumn<RegisterRow>,
-    gateCol('rule', '规则') as ListColumn<RegisterRow>,
-    ...(registry === 'duty-payment'
-      ? ([gateCol('coverage', '覆盖算放过'), gateCol('delta', '差额算放过'), gateCol('validity', '有效性算放过')] as ListColumn<RegisterRow>[])
-      : []),
-    gateCol('registeredAt', '登记时间', true, true) as ListColumn<RegisterRow>,
-    registrantColumn,
-    techCol([
-      ['监管程序', 'boundary'],
-      ['动作码', 'actionCode'],
-      ['登记人引用', 'registeredBy'],
-    ]) as ListColumn<RegisterRow>,
-  ];
-
-  return (
-    <ListPageTemplate<RegisterRow>
-      title={gateRuleTitles[registry]}
-      description={gateRuleDescriptions[registry]}
-      headerActions={<RefreshAction onRefresh={retry} />}
-      search={{ value: search, onChange: setSearch, placeholder: '搜申报范围、监管程序' }}
-      filters={<PageOnlySearch value={refine} onChange={setRefine} subject="检查哪一步、规则" />}
-      filterSummary={body ? `本页 ${rows.length} 条` : undefined}
-      columns={columns}
-      rows={onPage(rows, refine)}
-      rowKey={(row) => row.key}
-      emptyRowsNote={pageEmptyNote('规则', rows.length)}
-      pagination={pagination}
-      viewState={catalogueViewState(answer, rows.length, retry, {
-        module: info,
-        endpoint: `GET /customs-gate-rules?registry=${registry}`,
-        emptyTitle: `还没有登记${gateRuleTitles[registry]}`,
-        emptyDescription:
-          '要等放行的那一步缺这条规则，放行检查答「未配置」。在「登记」里按检查哪一步、监管程序登一条；不是这一步的前提也要登明，那也算登了。',
-        narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
-      })}
-    />
-  );
 }
 
 // —— 税费付款事项与税费付款核对两册 ——
@@ -413,10 +254,10 @@ function RegulatoryDutiesTable() {
   );
 }
 
-// —— 登记签：放行检查项目 + 税费付款事项与核对 ——
+// —— 登记签：税费付款事项与核对 ——
 //
-// 本页有在线登记口的是这三本；内部限制与海关核定税费两族连查阅端点都还没有，更没有登记用例可接。三本一页多册，按
-// MultiRegistrationPanel 选册——换册即换草稿，各册输入形状互不相容。协作与核对两口的答案代数是另一族，词表另给一张。
+// 本页有在线登记口的是这两本；内部限制与海关核定税费两族连查阅端点都还没有，更没有登记用例可接。两本一页多册，按
+// MultiRegistrationPanel 选册——换册即换草稿，各册输入形状互不相容。
 const dutyRegistrationTarget = (kind: DutyRegistrationKind, choices: CustomsFormChoices): RegistrationTarget => ({
   id: kind,
   label: dutyRegistrationTitles[kind],
@@ -432,19 +273,6 @@ const dutyRegistrationTarget = (kind: DutyRegistrationKind, choices: CustomsForm
 
 function registrationTargetsOf(choices: CustomsFormChoices): RegistrationTarget[] {
   return [
-    ...(['gate-catalog', 'duty-payment-gate-rule', 'weight-discrepancy-gate-rule'] as const).map(
-      (kind): RegistrationTarget => ({
-        id: kind,
-        label: registrationTitles[kind],
-        title: registrationTitles[kind],
-        endpoint: `POST ${customsRegistrationEndpoints[kind]}`,
-        snapshotHint: registrationFormHints[kind],
-        form: customsRegistrationForm(kind, choices),
-        snapshotFallback: registrationSnapshotHints[kind],
-        submit: (snapshot: unknown) => registerCustomsConfiguration(kind, snapshot),
-        outcomeLabels: registrationOutcomeLabels,
-      }),
-    ),
     dutyRegistrationTarget('duty-collaboration', choices),
     dutyRegistrationTarget('duty-payment-verification', choices),
     // 监管限制的建立与解除是运营决定，不是配置登记；后端口都在，先挂在这一签上。
@@ -460,35 +288,22 @@ function RestrictionsRegistration() {
 }
 
 /**
- * 合规限制与税费。已接线的读签在前（放行检查、两条门禁规则、税费付款事项、税费付款核对；规则紧挨放行检查，因为它们是放行检查
- * 那两道怎么判的登记，事项与核对随后，因为核对是放行检查「税费付款」那一道读的东西）；内部限制与海关核定税费两族列表端点未建，如实占位在后；登记签排在所有读签之后。
- * 放行检查通过也不生成放行：放行结果始终是海关的外部事实，本页各签都不表达它。
+ * 合规限制与税费。已接线的读签在前（税费付款事项、税费付款核对）；内部限制与海关核定税费两族列表端点未建，如实占位在后；登记签排在
+ * 所有读签之后。
  */
 export function CustomsRestrictionsPage() {
   const mayWrite = useMayWriteRegistry();
   return (
     <RegistrationRefreshScope>
       <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-        <ViewTabs defaultValue="gates" className="flex-1 flex flex-col overflow-hidden gap-0">
+        <ViewTabs defaultValue="duty-collaborations" className="flex-1 flex flex-col overflow-hidden gap-0">
           <TabsList className="px-4 shrink-0">
-            <TabsTrigger value="gates">放行检查</TabsTrigger>
-            <TabsTrigger value="duty-payment-rules">税费付款规则</TabsTrigger>
-            <TabsTrigger value="weight-discrepancy-rules">毛重差异规则</TabsTrigger>
             <TabsTrigger value="duty-collaborations">税费付款事项</TabsTrigger>
             <TabsTrigger value="duty-verifications">税费付款核对</TabsTrigger>
             <TabsTrigger value="restrictions">内部限制</TabsTrigger>
             <TabsTrigger value="duties">海关核定税费</TabsTrigger>
             {mayWrite ? <TabsTrigger value="register">登记</TabsTrigger> : null}
           </TabsList>
-          <TabsContent value="gates" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <ReleaseGatesTable />
-          </TabsContent>
-          <TabsContent value="duty-payment-rules" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <GateRulesTable registry="duty-payment" />
-          </TabsContent>
-          <TabsContent value="weight-discrepancy-rules" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <GateRulesTable registry="weight-discrepancy" />
-          </TabsContent>
           <TabsContent value="duty-collaborations" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
             <DutyCollaborationsTable />
           </TabsContent>

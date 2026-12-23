@@ -178,13 +178,13 @@ test('第 6、7、8、9 步各补的判据：方案单版、金额取整与择�
     ['每条在用线路的各段都挂了成本价', 'network-catalog', false],
   ]);
   deepEqual(labelsOf(8), [
-    ['在用线路跨境的每一侧都有生效的申报路径', 'customs-ports-paths', false],
+    ['在用线路跨境的每一侧都有生效的申报路径', 'compliance-rules', false],
     ['在用线路跨境的每一侧都已登记「何时要立清关单」', 'compliance-rules', false],
     ['要立清关单的每个辖区都已登记放行结果的读法', 'compliance-rules', false],
-    ['放行检查目录已登记', 'customs-restrictions', false],
-    ['需等待放行的每个作业步骤都已登记税费付款规则与毛重差异规则', 'customs-restrictions', false],
-    ['在用线路经过的每个网点都已登记关务区域', 'customs-ports-paths', false],
-    ['有进口清关时，网点关务区域写国家码、进口辖区登了覆盖', 'customs-ports-paths', false],
+    ['放行检查目录已登记', 'compliance-rules', false],
+    ['需等待放行的每个作业步骤都已登记税费付款规则与毛重差异规则', 'compliance-rules', false],
+    ['在用线路经过的每个网点都已登记关务区域', 'compliance-rules', false],
+    ['有进口清关时，网点关务区域写国家码、进口辖区登了覆盖', 'compliance-rules', false],
   ]);
   // 关务区域与两条规则有了读口，不再留给人核。
   equal(stepNumbered(8).manual, undefined);

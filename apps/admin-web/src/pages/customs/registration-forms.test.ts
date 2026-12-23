@@ -8,7 +8,7 @@ import {
   initialGuidedValues,
   type GuidedFormValues,
 } from '../../components/guided-form/guided-forms';
-import { customsRegistrationForm, emptyCustomsFormChoices, nodeZoneNextVersionValues, type CustomsFormKind } from './registration-forms';
+import { customsRegistrationForm, emptyCustomsFormChoices, type CustomsFormKind } from './registration-forms';
 import { registrationFormHints, registrationSnapshotHints, registrationTitles } from './presentation';
 
 // 本文件钉的是「表单装出的就是命令行吃的那一份」：演示租户的清关种子（scripts/demo-seeds/data/customs，哪份是哪一口照灌种脚本
@@ -210,23 +210,6 @@ test('监管凭证：次数额度原件没写就空着，填 0 与不填装出�
   equal(build('regulatory-credential', { ...base, uses: '-1' }).ok, false);
   const { validTo: _validTo, ...withoutEnd } = base;
   equal(build('regulatory-credential', withoutEnd).ok, false, '有效期两端都要填');
-});
-
-test('网点关务区域照这一版改出新版：网点与区域照抄，从何时起留空要人填，装出的报文缺这一格不成形', () => {
-  const values = nodeZoneNextVersionValues({ node: 'SYN-NODE-A', zone: 'SYN-ZONE-CN' });
-  equal(values.nodeRef, 'SYN-NODE-A');
-  equal(values.zoneRef, 'SYN-ZONE-CN');
-  equal(values.appliesFrom ?? '', '');
-  const form = customsRegistrationForm('node-zone', emptyCustomsFormChoices);
-  equal(buildGuidedPayload(form, { ...initialGuidedValues(form.fields), ...values }).ok, false);
-  const appliesFrom = '2027-01-01T00:00:00Z';
-  const filled = buildGuidedPayload(form, {
-    ...initialGuidedValues(form.fields),
-    ...values,
-    appliesFrom: guidedValuesOf(form.fields, { appliesFrom }).appliesFrom,
-  });
-  ok(filled.ok);
-  if (filled.ok) deepEqual(filled.payload, { nodeRef: 'SYN-NODE-A', zoneRef: 'SYN-ZONE-CN', appliesFrom });
 });
 
 // Covers: 辖区覆盖——选国家组把成员填进名单（国家组本身不进报文），填进来的照样能增删；名单空着不让提交。

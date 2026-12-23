@@ -1,7 +1,6 @@
 import type { ElementType } from 'react';
 import {
   AlertTriangle,
-  Anchor,
   BadgeCheck,
   BadgeDollarSign,
   Banknote,
@@ -149,7 +148,6 @@ export const parcelNavigationSections: NavigationSection[] = [
     title: '线路与运力',
     items: [
       { id: 'network-catalog', label: '网络与网点', icon: 'network-catalog' },
-      { id: 'customs-ports-paths', label: '口岸与申报路径', icon: 'customs-ports-paths' },
     ],
   },
   {
@@ -157,7 +155,7 @@ export const parcelNavigationSections: NavigationSection[] = [
     items: [
       { id: 'customs-cases', label: '清关单', icon: 'customs-cases' },
       { id: 'customs-restrictions', label: '合规限制与税费', icon: 'customs-restrictions' },
-      { id: 'compliance-rules', label: '合规规则', icon: 'compliance-rules' },
+      { id: 'compliance-rules', label: '清关设置', icon: 'compliance-rules' },
     ],
   },
   {
@@ -330,7 +328,6 @@ export const sidebarIconMap: Record<string, ElementType> = {
   'effective-time-judgment': CalendarClock,
   'customs-cases': Stamp,
   'compliance-rules': Library,
-  'customs-ports-paths': Anchor,
   'warehouse-dashboard': LayoutDashboard,
   'warehouse-monitor': Radar,
   'warehouse-catalogues': Warehouse,
@@ -568,12 +565,6 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
     owner: '网络与路由（network-routing）',
     source: 'docs/domain/network-routing/CONTEXT.md 包裹级路由计划、路由指令、路由偏离判断与受控改路历史',
   },
-  'customs-ports-paths': {
-    title: '口岸与申报路径',
-    summary: '可用的口岸与申报路径。',
-    owner: '关务与贸易合规（customs-compliance）',
-    source: 'docs/domain/CONTEXT-MAP.md customs-compliance ↔ network-routing：关务提供合规候选区域、口岸、申报路径、限制及解除结果，路由只在合格候选中选择',
-  },
 
   // —— 仓配系统（warehouse-fulfillment）——
   'warehouse-dashboard': {
@@ -738,14 +729,14 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
     source: 'docs/domain/customs-compliance/CONTEXT.md 稳定关务案件、申报单元、正式申报资料快照与不可覆盖提交版本',
   },
   'compliance-rules': {
-    title: '合规规则',
-    summary: '禁限运、归类、申报价值等合规判断规则的版本。',
+    title: '清关设置',
+    summary: '每一国出口、进口从哪个口岸过、怎么申报、要不要立清关单、哪几步要等放行。',
     owner: '关务与贸易合规（customs-compliance）',
     source: 'docs/domain/customs-compliance/CONTEXT.md 禁限运、归类、原产地、申报价值、监管凭证适用性等规则化合规判断及其规则版本、依据和决定方式',
   },
   'customs-restrictions': {
     title: '合规限制与税费',
-    summary: '合规限制及其解除、监管核定税费、放行检查。',
+    summary: '合规限制及其解除、税费付款事项与核对。',
     owner: '关务与贸易合规（customs-compliance）',
     source: 'docs/domain/customs-compliance/CONTEXT.md 关务限制及解除、监管核定税费与放行门禁核对',
   },

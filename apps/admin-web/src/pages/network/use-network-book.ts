@@ -16,7 +16,7 @@ import { networkBookOf, type CostCard, type NetworkBook, type NetworkRecords } f
 export const networkAnswersDomain = 'network';
 export const networkFamilies: readonly NetworkCatalogFamily[] = ['node', 'connection', 'line', 'service-area', 'service-calendar', 'availability-adjustment', 'route-strategy'];
 
-async function everyNetworkVersion(): Promise<ApiResult<NetworkRecords>> {
+export async function everyNetworkVersion(): Promise<ApiResult<NetworkRecords>> {
   const answers = await Promise.all(networkFamilies.map((family) => readWholeRegister((after) => listNetworkCatalog(networkCatalogConditions(family, { pageSize: 200 }), after), (body) => body.versions)));
   const records: Partial<Record<NetworkCatalogFamily, readonly NetworkVersionRecord[]>> = {};
   for (const [i, answer] of answers.entries()) {

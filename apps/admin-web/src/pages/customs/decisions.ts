@@ -125,7 +125,7 @@ export const caseEstablishmentOutcomeLabels: Record<string, string> = {
 };
 
 export const caseEstablishmentUndecidedLabels: Record<string, string> = {
-  CASE_REQUIREMENT_UNCONFIGURED: '这个辖区、方向和监管程序还没有登记要不要建清关单（合规规则 → 何时要立清关单）',
+  CASE_REQUIREMENT_UNCONFIGURED: '这个辖区、方向和监管程序还没有登记要不要建清关单，到「清关设置」里定',
   CASE_REQUIREMENT_UNAVAILABLE: '此刻读不到建案要求，请稍后重试',
   CASE_STORE_UNAVAILABLE: '此刻写不进清关单，请稍后重试',
   CASE_IDENTITY_UNAVAILABLE: '此刻取不到清关单标识，请稍后重试',

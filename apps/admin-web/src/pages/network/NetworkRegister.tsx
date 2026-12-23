@@ -378,9 +378,10 @@ export function NetworkRegister({
       viewState={catalogueViewState(answer, rows.length, retry, {
         module: moduleInfoById['network-catalog'],
         endpoint: `GET /network-catalog?family=${family}`,
-        emptyTitle: `还没有${familyLabels[family]}`,
-        emptyDescription: '登记以后每一版列在这里。',
-        narrowed: catalogueConditionsNarrow(conditions),
+        // 没检索时只是没列旧版：一条在用的都没有，不能说成「没有匹配」。
+        emptyTitle: ended ? `还没有${familyLabels[family]}` : `没有在用的${familyLabels[family]}`,
+        emptyDescription: ended ? '登记以后每一版列在这里。' : '登记以后每一版列在这里；登过的旧版勾上「含已截止的旧版」就看得到。',
+        narrowed: catalogueConditionsNarrow({ q: conditions.q }),
       })}
     />
   );

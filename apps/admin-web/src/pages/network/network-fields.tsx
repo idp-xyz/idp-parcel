@@ -117,7 +117,7 @@ export function useNetworkWrite({ unsaved, onDirty, onDone }: { unsaved: boolean
 export type NetworkWrite = ReturnType<typeof useNetworkWrite>;
 
 /** 右栏里的一张表单：上面填，底下「登记」。 */
-export function FormFrame({ icon, title, intro, write, submit, onSubmit, onClose, children }: { icon: LucideIcon; title: string; intro: string; write: NetworkWrite; submit: string; onSubmit: () => void; onClose: () => void; children: ReactNode }) {
+export function FormFrame({ icon, title, intro, write, submit, onSubmit, onClose, children }: { icon: LucideIcon; title: string; intro: string; write: Pick<NetworkWrite, 'form' | 'busy' | 'alarm'>; submit: string; onSubmit: () => void; onClose: () => void; children: ReactNode }) {
   return (
     <>
       <Sheet icon={icon} title={title} intro={intro} onClose={onClose}>

@@ -77,11 +77,11 @@ export function evidenceGapStep(gap: InitialRouteEvidenceGap): string {
     case 'CUSTOMS_ENDPOINT_COUNTRY_MISSING':
       return `受理时地址缺${detail ? ` ${detail} ` : ''}要素，受理后不再改：撤回重下，或到「改路建议」里处理。`;
     case 'CUSTOMS_PORT_COUNTRY_MISSING':
-      return `口岸没登国家${detail ? `（${detail}）` : ''}：到${page('customs-ports-paths')}补登。`;
+      return `口岸没登国家${detail ? `（${detail}）` : ''}：到${page('compliance-rules')}补登。`;
     case 'CUSTOMS_PORT_MISSING':
-      return `申报路径经过的口岸还没登${detail ? `（${detail}）` : ''}：到${page('customs-ports-paths')}登这个口岸，起用时间要不晚于受理时间。`;
+      return `申报路径经过的口岸还没登${detail ? `（${detail}）` : ''}：到${page('compliance-rules')}登这个口岸，起用时间要不晚于受理时间。`;
     case 'CUSTOMS_PORT_PATH_CATALOG_EMPTY':
-      return `${customsDirectionText(detail)}申报路径一条都没登：到${page('customs-ports-paths')}登口岸与申报路径，起用时间要不晚于受理时间。`;
+      return `${customsDirectionText(detail)}申报路径一条都没登：到${page('compliance-rules')}登口岸与申报路径，起用时间要不晚于受理时间。`;
     default:
       return `缺 ${gap.reference}：补齐之后会在「${gap.reassessment}」时再判。`;
   }
@@ -102,7 +102,7 @@ export function notFormedGuidanceOf(row: InitialRouteNotFormedRecord): NotFormed
       return {
         steps: row.gaps?.length
           ? row.gaps.map(evidenceGapStep)
-          : [`查收件地址是否齐全，并到${page('customs-ports-paths')}核对口岸与申报路径。`],
+          : [`查收件地址是否齐全，并到${page('compliance-rules')}核对口岸与申报路径。`],
         redrivenByRegistration,
       };
     case 'RANKING_FORM_NOT_CONFIGURED':

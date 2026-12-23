@@ -19,7 +19,7 @@ import { countByStatus, sortRowsBy, type RowStatus, type SortAccessor } from '..
 import { statusFilterParts } from '../visibility/status-filter';
 import { RowStatusPill } from '../visibility/ExceptionDetailPanel';
 
-// 线路与运力区各页的工作台外壳：网络与网点、服务区域、口岸与申报路径、路线规划、网点作业、运输班次、外部轨迹时间确认共用。
+// 线路与运力区各页的工作台外壳：网络与网点、路线规划、网点作业、运输班次、外部轨迹时间确认共用。
 // 形状是全站的单据工作台（templates/WorkbenchPageTemplate）：状态胶囊计数既是页头指标也是筛选、表头排序、右栏详情、键盘；
 // 这里只多管一件事——各页都有几本册在同一页里切换，切册的那排签放进工具条（sections），换册时由调用方给新的 key 重挂本件，
 // 筛选与选中跟着清掉，上一册的选中行不会落到下一册的同号行上。

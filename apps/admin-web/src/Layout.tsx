@@ -40,6 +40,7 @@ import { useSessionPrincipal } from './shell/session';
 import { useBoundTenant } from './pages/use-operator-binding';
 import { migrateApprovalHash } from './pages/operator-access/approval-address';
 import { migrateChannelHash } from './pages/party/channel-workspace-address';
+import { migratePortsPathsHash } from './pages/customs/customs-setup-address';
 import { migrateServiceAreasHash } from './pages/network/network-address';
 import { migrateSupplierAgreementsHash } from './pages/party/supplier-agreements-address';
 import { useNavigationStanding } from './pages/use-navigation-standing';
@@ -145,8 +146,8 @@ function applyHash(state: WorkspaceState, hash: string): WorkspaceState {
   return tab ? openTab(state, tab) : activateTab(state, null);
 }
 
-// 恢复收藏或在已打开的工作区跟随旧链接，都在分配标签之前迁移，避免多出「操作者与授予」「供应商协议」「渠道产品」「服务区域」标签和历史记录。
-const migrateHash = (hash: string) => migrateServiceAreasHash(migrateChannelHash(migrateSupplierAgreementsHash(migrateApprovalHash(hash))));
+// 恢复收藏或在已打开的工作区跟随旧链接，都在分配标签之前迁移，避免多出「操作者与授予」「供应商协议」「渠道产品」「服务区域」「口岸与申报路径」标签和历史记录。
+const migrateHash = (hash: string) => migratePortsPathsHash(migrateServiceAreasHash(migrateChannelHash(migrateSupplierAgreementsHash(migrateApprovalHash(hash)))));
 const hashMoves = (hash: string) => migrateHash(hash) !== hash;
 function currentWorkspaceHash(): string {
   const hash = migrateHash(window.location.hash);

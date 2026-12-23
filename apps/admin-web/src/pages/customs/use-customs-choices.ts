@@ -104,7 +104,6 @@ async function ruleJurisdictions(): Promise<string[]> {
 
 /**
  * 辖区覆盖那张表单的候选：目录里的全部国家 / 地区（不论启用没有）、随产品发布的国家组、建案要求规则里出现过的辖区。
- * 合规规则页只有这一张表单要候选，所以不读口岸、网点那几样。
  */
 export function useJurisdictionCoverageChoices(): CustomsFormChoices {
   const [groups, setGroups] = useState<CountryGroupRecord[]>([]);
