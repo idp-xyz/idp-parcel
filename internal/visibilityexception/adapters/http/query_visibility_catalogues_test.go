@@ -299,7 +299,7 @@ func TestVisibilityCataloguesListEachKindVerbatim(t *testing.T) {
 		authorizations: []ports.ClaimAuthorizationCatalogueRow{{
 			Customer: "CUST-02", Version: "auth/v2", ApprovedBy: "claims-ops",
 			Applicants: []string{},
-			Earlier: []ports.ClaimAuthorizationEarlierVersion{{Version: "auth/v1", ApprovedBy: "claims-ops", ReplacedAt: closedAt}},
+			Earlier:    []ports.ClaimAuthorizationEarlierVersion{{Version: "auth/v1", ApprovedBy: "claims-ops", ReplacedAt: closedAt}},
 		}},
 		disclosures: []ports.DisclosurePolicyCatalogueRow{{
 			Version:       "disclose/v1",
