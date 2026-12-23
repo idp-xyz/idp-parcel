@@ -1,20 +1,19 @@
 // 「没定出路线」一册的话：未形成原因与待判断缺口逐格说成白话，再说该去哪一页登什么。原因与缺口的词表照
 // internal/networkrouting/ports 的 InitialRouteNotFormedReason 与 CandidateCostPendingCause；页名取 navigation 的 moduleInfoById，
-// 网络页里的签名取 familyLabels，不抄第二份。单独成模块、不依赖 React：话说没说对拿 node:test 就能钉住。
+// 单独成模块、不依赖 React：话说没说对拿 node:test 就能钉住。
 
 import { moduleInfoById } from '../../navigation';
 import type { CandidateLegCostPending, InitialRouteEvidenceGap, InitialRouteNotFormedRecord } from './api';
-import { familyLabels } from './presentation';
 
 const page = (id: string) => `「${moduleInfoById[id].title}」`;
-const networkTab = (family: keyof typeof familyLabels) => `${page('network-catalog')}的「${familyLabels[family]}」签`;
+const network = page('network-catalog');
 
 /** 原因的白话：胶囊用破折号之前那半，说明进详情。并列不在本册，不列。 */
 export const initialRouteNotFormedReasonLabels: Readonly<Record<string, string>> = {
-  ROUTE_EVIDENCE_NOT_CONFIGURED: '网络没登——还没登网点与线路，或此刻没有适用这项服务的路线策略',
+  ROUTE_EVIDENCE_NOT_CONFIGURED: '网络没登——还没登网点与线路，或此刻没有适用这项服务的选线规则',
   CANDIDATE_SPACE_NOT_ESTABLISHED: '没有覆盖的服务区域——没有一条线路的服务区域覆盖这件包裹',
   CANDIDATE_EVIDENCE_INCOMPLETE: '依据不全——有备选路线缺地址或合规依据，判不了能不能走',
-  RANKING_FORM_NOT_CONFIGURED: '没定排序方式——路线策略没说备选路线按什么比',
+  RANKING_FORM_NOT_CONFIGURED: '没定怎么挑——选线规则没说备选路线按什么比',
   CANDIDATE_COSTS_PENDING: '成本算不出——备选路线的成本还缺东西',
   CANDIDATE_COSTS_UNPRICEABLE: '价格表算不了——备选路线都不能按现有价格表计价',
   CANDIDATE_COST_CURRENCIES_DIFFER: '币种不齐——各路线成本币种不同，又没登比较币种',
@@ -43,7 +42,7 @@ export function pendingCostStep(pending: CandidateLegCostPending): string {
   const plan = pending.plan ?? '';
   switch (pending.cause) {
     case 'LEG_BASIS_MISSING':
-      return `${where}没挂成本：到${networkTab('line')}给这一段挂上成本依据。`;
+      return `${where}没挂成本：到${network}点开这条线路，给这一段挂上成本价。`;
     case 'PLAN_NOT_REGISTERED':
       return `${where}引用的价格表 ${plan} 还没登：到${page('price-card-catalog')}登这张价格表。`;
     case 'POLICY_TEXT_MISSING':
@@ -51,13 +50,13 @@ export function pendingCostStep(pending: CandidateLegCostPending): string {
     case 'PARCEL_FACTS_MISSING':
       return `这件包裹没有能计价的重量（${where}起一段都没算）：客户补报重量，或收寄称重之后会再判。`;
     case 'LEG_INPUT_INCOMPLETE':
-      return `${where}按价格表 ${plan} 计价时缺计价区域：这张表没绑分区目录的，到${networkTab('line')}给这一段登计价区域；绑了的，查收件邮编在不在${page('price-card-catalog')}那张分区目录里。`;
+      return `${where}按价格表 ${plan} 计价时缺计价区域：这张表没绑分区目录的，到${network}改这条线路，给这一段写上分区；绑了的，查收件邮编在不在${page('price-card-catalog')}那张分区目录里。`;
     case 'EVALUATION_PENDING': {
       const issues = pending.issues?.length ? `（${pending.issues.join('、')}）` : '';
       return `${where}按价格表 ${plan} 计价时缺参考数据${issues}：到${page('reference-series')}登并复核在用的汇率或费率。`;
     }
     case 'LEG_CURRENCIES_DIFFER':
-      return `${candidateText(pending.candidate)}各段价格表币种不同：到${networkTab('route-strategy')}给路线策略登比较币种。`;
+      return `${candidateText(pending.candidate)}各段价格表币种不同：到${network}给这项服务的选线规则定比较币种。`;
     default:
       return `${where}还缺东西（${pending.cause}）。`;
   }
@@ -94,11 +93,11 @@ export function notFormedGuidanceOf(row: InitialRouteNotFormedRecord): NotFormed
   switch (row.reason) {
     case 'ROUTE_EVIDENCE_NOT_CONFIGURED':
       return {
-        steps: [`到${page('network-catalog')}登网点、运输连接与线路，并在${networkTab('route-strategy')}登一版适用这项服务、此刻生效的路线策略。`],
+        steps: [`到${network}登网点与线路，并给这项服务定一份此刻起用的选线规则。`],
         redrivenByRegistration,
       };
     case 'CANDIDATE_SPACE_NOT_ESTABLISHED':
-      return { steps: [`到${page('service-areas')}登覆盖收件地的服务区域。`], redrivenByRegistration };
+      return { steps: [`到${network}的「服务区域」登覆盖收件地的一片，写明由哪个网点派送。`], redrivenByRegistration };
     case 'CANDIDATE_EVIDENCE_INCOMPLETE':
       return {
         steps: row.gaps?.length
@@ -107,18 +106,18 @@ export function notFormedGuidanceOf(row: InitialRouteNotFormedRecord): NotFormed
         redrivenByRegistration,
       };
     case 'RANKING_FORM_NOT_CONFIGURED':
-      return { steps: [`到${networkTab('route-strategy')}登一版写明排序方式的路线策略。`], redrivenByRegistration };
+      return { steps: [`到${network}给这项服务定选线规则。`], redrivenByRegistration };
     case 'CANDIDATE_COSTS_PENDING':
       return {
         steps: row.pendingCosts?.length
           ? row.pendingCosts.map(pendingCostStep)
-          : [`这一件停住时还没记缺口明细：核对${networkTab('line')}各段的成本依据与计价区域、${page('price-card-catalog')}与${page('reference-series')}。`],
+          : [`这一件停住时还没记缺口明细：核对${network}里线路各段的成本价与分区、${page('price-card-catalog')}与${page('reference-series')}。`],
         redrivenByRegistration,
       };
     case 'CANDIDATE_COSTS_UNPRICEABLE':
       return { steps: [`到${page('price-card-catalog')}改价格表（档位、区域、重量段），让备选路线算得出价。`], redrivenByRegistration };
     case 'CANDIDATE_COST_CURRENCIES_DIFFER':
-      return { steps: [`到${networkTab('route-strategy')}给路线策略登比较币种。`], redrivenByRegistration };
+      return { steps: [`到${network}给这项服务的选线规则定比较币种。`], redrivenByRegistration };
     case 'COST_SOURCE_NOT_CONFIGURED':
       return { steps: ['这是部署配置的事，登记数据推不动它：请联系系统管理员接上成本计算。'], redrivenByRegistration };
     default:

@@ -117,8 +117,8 @@ export function connectionTravelVerdict(lines: readonly NetworkVersionRecord[], 
     now,
   );
   const used = unique(liveLines.flatMap((line) => line.segments ?? []));
-  if (used.length === 0) return { met: true, fact: '在用线路都不经运输连接' };
-  return everyCovered(used, (code) => (timed.get(code)?.bufferMinutes !== undefined ? null : code), '条在用线路经过的运输连接', '暂无在用的线路');
+  if (used.length === 0) return { met: true, fact: '在用线路都不经运输' };
+  return everyCovered(used, (code) => (timed.get(code)?.bufferMinutes !== undefined ? null : code), '条在用线路经过的运输', '暂无在用的线路');
 }
 
 /** 这本册此刻在用的有几个：同一编码只数此刻在用的那一版，截止了的旧版与还没生效的不算。 */
@@ -377,9 +377,9 @@ export function routeStrategyVerdict(lines: readonly NetworkVersionRecord[], str
       const fallsBack = named.length === 0 && scope !== routedForm;
       const matched = fallsBack ? naming(routedForm) : named;
       if (matched.length === 1) return null;
-      const where = fallsBack ? '没有指名它的路线策略，网络服务通用的' : '';
+      const where = fallsBack ? '没有指名它的选线规则，网络服务通用的' : '';
       return matched.length === 0
-        ? `${scope}（${where || '没有生效的路线策略'}${fallsBack ? '也没有' : ''}）`
+        ? `${scope}（${where || '没有生效的选线规则'}${fallsBack ? '也没有' : ''}）`
         : `${scope}（${where}同时有 ${matched.length} 份生效：${matched.join('、')}）`;
     },
     '个在用的适用范围',
@@ -392,9 +392,9 @@ export function freezeFormVerdict(strategies: readonly NetworkVersionRecord[], n
   const live = [...inForceByKey(strategies, (row) => row.code, now).values()];
   return everyCovered(
     unique(live.map((row) => row.code)),
-    (code) => (live.some((row) => row.code === code && !row.freezeForm) ? `${code}（没登冻结方式）` : null),
-    '份在用的路线策略',
-    '暂无在用的路线策略',
+    (code) => (live.some((row) => row.code === code && !row.freezeForm) ? `${code}（没定还剩几段路时不再改道）` : null),
+    '份在用的选线规则',
+    '暂无在用的选线规则',
   );
 }
 

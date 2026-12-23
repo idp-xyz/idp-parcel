@@ -65,7 +65,7 @@
 | 包裹事实出处 | `DECLARATION` `PHYSICAL` `DECLARATION_FALLBACK` `PHYSICAL_UNRESOLVED` `NONE` |
 | 可用性调整种类 | `SUSPENSION` `CLOSURE` `RESUMPTION` `SCOPE_ADJUSTMENT` |
 | 调整对象 | `NODE` `CONNECTION` `LINE` |
-| 线路段成本依据 | `SUPPLIER_BUY_PLAN` `INTERNAL_POLICY` |
+| 线路段成本依据 | `SUPPLIER_BUY_PLAN`（引采购价卡「编号/版本」）`INTERNAL_POLICY`（引内部方向的价格政策「编号/版本」，照它绑的那一版价卡取价） |
 | 建议状态（读面） | `PENDING` `DECIDED` `SUPERSEDED` |
 | 并列状态（读面） | `PENDING` `DECIDED` `FORMED_OTHERWISE` |
 
@@ -120,7 +120,7 @@
 - 交付段挂了成本依据就一并计价，序位排在全部节点间段之后；没挂时有节点间段的候选照旧只比节点间段，只有交付段的候选待判断。
 - 策略版本登了比较币种（登记快照的 `comparison_currency`，三位大写币种码）就换算后再比；没登而一条候选各段币种不齐就停下不比，这条候选待判断，未形成原因答 `CANDIDATE_COSTS_PENDING`。
 - 最低成本并列是冲突，交授权角色裁决，不按候选标识或任何无业务依据的次序收尾。同一份依据再判仍是同一个并列。
-- 没有可行候选时形成无当前有效路由，不建空计划、默认计划或占位计划。
+- 候选线路缺在用的运输或网点、段链接不上时，整份网络折不出来，同一服务的判断都停下报错；这条线路整条停运或关闭着时不进候选空间，别的线路照判。没有可行候选时形成无当前有效路由，不建空计划、默认计划或占位计划。
 - 同一封交接里，一件包裹路由未形成不连累已判成的包裹。同一判断键再停一次，登记按最新那一次改写；判成之后登记照留作出处，但不再算没定出路线。成本待判断另记各待判断候选的头一处缺口：哪一段、缺什么（`LEG_BASIS_MISSING` `PLAN_NOT_REGISTERED` `POLICY_TEXT_MISSING` `PARCEL_FACTS_MISSING` `LEG_INPUT_INCOMPLETE` `EVALUATION_PENDING` `LEG_CURRENCIES_DIFFER`）、哪张卡、计价侧的问题码。
 - 并列与 `COST_SOURCE_NOT_CONFIGURED` 之外的未形成，网络定义或计价参数（两个方向）一登记就按租户重驱：从 parcel-shipment 取回同一份接受决定与受理基线那一版的地理投影，按原交接关联重放再判，判成的出局，仍停住的改写原因。委托已不在那条基线上的不再驱。
 - 交付节点的服务日历登了派送时长，计划才带一段交付段；没登就止于交付节点。交付段从离开交付节点起算；日历另登了派送出车时刻，就从此后最近一次出车起算，离开不晚于当天出车即当天，晚了排次日。冻结与已执行前缀只数节点间段。

@@ -171,11 +171,11 @@ test('第 6、7、8、9 步各补的判据：方案单版、金额取整与择�
     ['产品渠道设置中的每个渠道都已列为择优取数的候选', 'channel-selection-decisions', false],
   ]);
   deepEqual(labelsOf(7).slice(4), [
-    ['每个适用范围都能取到唯一一份生效的路线策略', 'network-catalog', false],
-    ['每份在用的路线策略都已登记冻结方式', 'network-catalog', false],
-    ['在用线路经过的每个网点都已登记服务日历（含处理时长）', 'network-catalog', false],
-    ['在用线路经过的每条运输连接都已登记运输时长', 'network-catalog', false],
-    ['每条在用线路的各段都已关联成本依据', 'network-catalog', false],
+    ['每项服务都定了怎么选线路，而且只有一份', 'network-catalog', false],
+    ['每份选线规则都定了还剩几段路时不再改道', 'network-catalog', false],
+    ['在用线路经过的每个网点都写了处理多久', 'network-catalog', false],
+    ['在用线路经过的每条运输都写了路上多久', 'network-catalog', false],
+    ['每条在用线路的各段都挂了成本价', 'network-catalog', false],
   ]);
   deepEqual(labelsOf(8), [
     ['在用线路跨境的每一侧都有生效的申报路径', 'customs-ports-paths', false],
@@ -273,8 +273,8 @@ test('运输时长只看在用线路此刻经过的连接：连接日历要登�
   ];
   deepEqual(connectionTravelVerdict(lines, calendars, now), { met: false, fact: '缺：SYN-CONN-02' });
   const complete = [...calendars, { version: 2, effectiveFrom: since, targetKind: 'CONNECTION', targetCode: 'SYN-CONN-02', bufferMinutes: 0 }];
-  deepEqual(connectionTravelVerdict(lines, complete, now), { met: true, fact: '2 条在用线路经过的运输连接均已齐备' });
-  deepEqual(connectionTravelVerdict([lines[2]], [], now), { met: true, fact: '在用线路都不经运输连接' });
+  deepEqual(connectionTravelVerdict(lines, complete, now), { met: true, fact: '2 条在用线路经过的运输均已齐备' });
+  deepEqual(connectionTravelVerdict([lines[2]], [], now), { met: true, fact: '在用线路都不经运输' });
   deepEqual(connectionTravelVerdict([], complete, now), { met: false, fact: '暂无在用的线路' });
 });
 
@@ -534,7 +534,7 @@ test('路线策略按在用线路与在用策略的适用范围对：服务形�
   ];
   deepEqual(routeStrategyVerdict(lines, strategies, now), {
     met: false,
-    fact: '缺：NETWORK_SERVICE（同时有 2 份生效：SYN-RS-01、SYN-RS-02）、SYN-PRODUCT-ECON（没有指名它的路线策略，网络服务通用的同时有 2 份生效：SYN-RS-01、SYN-RS-02）',
+    fact: '缺：NETWORK_SERVICE（同时有 2 份生效：SYN-RS-01、SYN-RS-02）、SYN-PRODUCT-ECON（没有指名它的选线规则，网络服务通用的同时有 2 份生效：SYN-RS-01、SYN-RS-02）',
   });
   const settled = strategies.filter((strategy) => strategy.code !== 'SYN-RS-02');
   deepEqual(routeStrategyVerdict(lines, settled, now), { met: true, fact: '3 个在用的适用范围均已齐备' });
@@ -552,11 +552,11 @@ test('路线策略按在用线路与在用策略的适用范围对：服务形�
   deepEqual(routeStrategyVerdict(general, twoNamingExpress.slice(0, 2), now), { met: true, fact: '2 个在用的适用范围均已齐备' });
   deepEqual(routeStrategyVerdict(lines.slice(2, 3), strategies.slice(2), now), {
     met: false,
-    fact: '缺：SYN-PRODUCT-ECON（没有指名它的路线策略，网络服务通用的也没有）',
+    fact: '缺：SYN-PRODUCT-ECON（没有指名它的选线规则，网络服务通用的也没有）',
   });
   deepEqual(routeStrategyVerdict(lines.slice(0, 1), strategies.slice(2), now), {
     met: false,
-    fact: '缺：NETWORK_SERVICE（没有生效的路线策略）',
+    fact: '缺：NETWORK_SERVICE（没有生效的选线规则）',
   });
   deepEqual(routeStrategyVerdict([], strategies, now), { met: false, fact: '暂无在用的线路' });
 });
@@ -1041,7 +1041,7 @@ test('缺冻结方式的路线策略点名', () => {
   const at = new Date('2026-12-01T00:00:00Z');
   const old: NetworkVersionRecord = { code: 'SYN-RS-01', version: 1, effectiveFrom: '2026-01-01T00:00:00Z' };
   const settled: NetworkVersionRecord = { ...old, version: 2, freezeForm: 'REMAINING_SEGMENT_COUNT', freezeRemainingSegments: 0 };
-  deepEqual(freezeFormVerdict([old], at), { met: false, fact: '缺：SYN-RS-01（没登冻结方式）' });
-  deepEqual(freezeFormVerdict([old, settled], at), { met: true, fact: '1 份在用的路线策略均已齐备' });
-  deepEqual(freezeFormVerdict([], at), { met: false, fact: '暂无在用的路线策略' });
+  deepEqual(freezeFormVerdict([old], at), { met: false, fact: '缺：SYN-RS-01（没定还剩几段路时不再改道）' });
+  deepEqual(freezeFormVerdict([old, settled], at), { met: true, fact: '1 份在用的选线规则均已齐备' });
+  deepEqual(freezeFormVerdict([], at), { met: false, fact: '暂无在用的选线规则' });
 });

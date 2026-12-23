@@ -28,7 +28,7 @@ export interface NetworkFormChoices {
   /** 外包段挑的采购价卡方案，值是「方案标识/方案版本」。 */
   buyPlans: readonly GuidedSelectOption[];
   /** 自营段挑的内部价卡方案，值的写法同上。 */
-  internalPlans: readonly GuidedSelectOption[];
+  internalPolicies: readonly GuidedSelectOption[];
   timeZones: readonly GuidedSelectOption[];
   countries: readonly GuidedSelectOption[];
   currencies: readonly GuidedSelectOption[];
@@ -42,7 +42,7 @@ export const emptyNetworkFormChoices: NetworkFormChoices = {
   connections: [],
   lines: [],
   buyPlans: [],
-  internalPlans: [],
+  internalPolicies: [],
   timeZones: [],
   countries: [],
   currencies: [],
@@ -235,7 +235,7 @@ const thresholdCurrencyPath = 'auto_reroute_threshold_currency';
 const thresholdMinorPath = 'auto_reroute_improvement_threshold_minor';
 
 function strategyValidate(_values: GuidedFormValues, payload: Record<string, unknown>): string | null {
-  if (('freeze_form' in payload) !== ('freeze_remaining_segments' in payload)) return '冻结方式与剩余段数要一起填，或都不填';
+  if (('freeze_form' in payload) !== ('freeze_remaining_segments' in payload)) return '「何时不再改道」和「剩余段数」要一起填，或都不填';
   if (('auto_reroute_form' in payload) !== (thresholdMajorPath in payload)) return '自动改道方式与改善门槛要一起填，或都不填';
   if (thresholdMajorPath in payload) {
     const scale = currencyMinorScale(String(payload[thresholdCurrencyPath] ?? ''), currentRefdataNames());
@@ -289,14 +289,14 @@ export function networkRegistrationForm(
           ...effectiveFields,
           direct({
             path: 'segments',
-            label: '经过的运输连接（按先后）',
+            label: '经过的运输（按先后）',
             kind: 'rows',
-            rowLabel: '运输连接',
+            rowLabel: '运输',
             itemPath: 'connection',
             hint: '前一条的到达网点要是后一条的出发网点；只派送、不经连接的线路不填这里，填唯一网点',
             rowFields: [{ path: 'connection', label: '连接编码', kind: 'text', required: true, suggestions: choices.connections }],
           }),
-          direct({ path: 'sole_node', label: '唯一网点', kind: 'text', suggestions: choices.nodes, hint: '只派送、不经连接的线路填它，与运输连接二选一' }),
+          direct({ path: 'sole_node', label: '唯一网点', kind: 'text', suggestions: choices.nodes, hint: '只派送、不经连接的线路填它，与运输二选一' }),
           timeZoneField(choices),
           scopeField(choices),
           direct({
@@ -304,7 +304,7 @@ export function networkRegistrationForm(
             label: '各段的成本依据',
             kind: 'rows',
             rowLabel: '成本依据',
-            hint: '每一段挂一行：外包的挂采购价卡方案，自营的挂内部价卡方案。末端派送单独计价时才给交付段挂',
+            hint: '每一段挂一行：外包的挂采购价卡，自营的挂内部价格政策。末端派送单独计价时才给交付段挂',
             rowFields: [
               {
                 path: 'segment_index',
@@ -321,16 +321,16 @@ export function networkRegistrationForm(
                 required: true,
                 options: [
                   { value: 'SUPPLIER_BUY_PLAN', label: '外包段 · 采购价卡方案' },
-                  { value: 'INTERNAL_POLICY', label: '自营段 · 内部价卡方案' },
+                  { value: 'INTERNAL_POLICY', label: '自营段 · 内部价格政策' },
                 ],
               },
               {
                 path: 'reference',
-                label: '价卡方案',
+                label: '价卡或政策',
                 kind: 'text',
                 required: true,
-                placeholder: '方案标识/方案版本',
-                suggestions: (row) => (row.kind === 'SUPPLIER_BUY_PLAN' ? choices.buyPlans : row.kind === 'INTERNAL_POLICY' ? choices.internalPlans : []),
+                placeholder: '编号/版本',
+                suggestions: (row) => (row.kind === 'SUPPLIER_BUY_PLAN' ? choices.buyPlans : row.kind === 'INTERNAL_POLICY' ? choices.internalPolicies : []),
               },
             ],
           }),
@@ -432,8 +432,8 @@ export function networkRegistrationForm(
           ...effectiveFields,
           scopeField(choices),
           direct({ path: 'ranking_form', label: '排序方式', kind: 'select', options: options(['COST_SINGLE_DIMENSION']), hint: '可不填，不填即这一版没声明' }),
-          direct({ path: 'freeze_form', label: '冻结方式', kind: 'select', options: options(['REMAINING_SEGMENT_COUNT']) }),
-          direct({ path: 'freeze_remaining_segments', label: '剩余段数', kind: 'integer', allowZero: true, hint: '与冻结方式一起填' }),
+          direct({ path: 'freeze_form', label: '何时不再改道', kind: 'select', options: options(['REMAINING_SEGMENT_COUNT']) }),
+          direct({ path: 'freeze_remaining_segments', label: '剩余段数', kind: 'integer', allowZero: true, hint: '和上一格一起填' }),
           direct({ path: 'auto_reroute_form', label: '自动改道', kind: 'select', options: options(['COST_IMPROVEMENT']) }),
           direct({ path: thresholdMajorPath, label: '改善门槛（元）', kind: 'decimal', hint: '与自动改道一起填：新路线省下的成本严格大于它才自动改' }),
           direct({ path: thresholdCurrencyPath, label: '门槛币种', kind: 'text', suggestions: choices.currencies, hint: '门槛按这个币种的元填，提交时换成它的最小单位；它本身不登记' }),
@@ -494,7 +494,7 @@ export function networkFormValuesOf(
   return values;
 }
 
-/** 读口的一行 → 登记快照的写法（驼峰换成登记口的键）。读口不带的格（依据、冻结、自动改道）缺席。 */
+/** 读口的一行 → 登记快照的写法（驼峰换成登记口的键）。读口不带的格（依据）缺席。 */
 export function snapshotOfRecord(family: NetworkCatalogFamily, record: NetworkVersionRecord): Record<string, unknown> {
   const snapshot: Record<string, unknown> = {};
   const put = (key: string, value: unknown) => {
@@ -558,6 +558,10 @@ export function snapshotOfRecord(family: NetworkCatalogFamily, record: NetworkVe
       put('applicable_scopes', record.applicableScopes);
       put('ranking_form', record.rankingForm);
       put('comparison_currency', record.comparisonCurrency);
+      put('freeze_form', record.freezeForm);
+      put('freeze_remaining_segments', record.freezeRemainingSegments);
+      put('auto_reroute_form', record.autoRerouteForm);
+      put(thresholdMinorPath, record.autoRerouteImprovementThresholdMinor);
       break;
   }
   return snapshot;
@@ -594,18 +598,15 @@ export function codeChoicesOf(
   return [...latest.values()].map((record) => ({ value: record.code ?? '', label: labelOf(record) }));
 }
 
-/** 价卡方案 → 成本依据的候选：值是「方案标识/方案版本」，同一方案同一版本只留一项。 */
-export function planChoicesOf(
-  cards: readonly { planId: string; planVersion: string; direction: string }[],
-  direction: 'BUY' | 'INTERNAL',
-): GuidedSelectOption[] {
+/** 采购价卡 → 成本依据的候选：值是「编号/版本」，同一版只留一项。 */
+export function buyPlanChoicesOf(cards: readonly { planId: string; planVersion: string; direction: string }[]): GuidedSelectOption[] {
   const seen = new Set<string>();
   const choices: GuidedSelectOption[] = [];
   for (const card of cards) {
     const value = `${card.planId}/${card.planVersion}`;
-    if (card.direction !== direction || seen.has(value)) continue;
+    if (card.direction !== 'BUY' || seen.has(value)) continue;
     seen.add(value);
-    choices.push({ value, label: direction === 'BUY' ? '采购价卡方案' : '内部价卡方案' });
+    choices.push({ value, label: '采购价卡' });
   }
   return choices;
 }

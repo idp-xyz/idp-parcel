@@ -346,20 +346,20 @@ function inForceCheck(label: string, page: string, rows: () => Promise<Collected
 }
 
 const routeStrategyCheck: GoLiveCheck = {
-  label: '每个适用范围都能取到唯一一份生效的路线策略',
+  label: '每项服务都定了怎么选线路，而且只有一份',
   page: 'network-catalog',
   judge: async () =>
     fromAll(await Promise.all([networkLines(), routeStrategies()]), ([lines, strategies]) => routeStrategyVerdict(lines, strategies, new Date())),
 };
 
 const freezeFormCheck: GoLiveCheck = {
-  label: '每份在用的路线策略都已登记冻结方式',
+  label: '每份选线规则都定了还剩几段路时不再改道',
   page: 'network-catalog',
   judge: async () => fromAll([await routeStrategies()] as const, ([strategies]) => freezeFormVerdict(strategies, new Date())),
 };
 
 const nodeCalendarCheck: GoLiveCheck = {
-  label: '在用线路经过的每个网点都已登记服务日历（含处理时长）',
+  label: '在用线路经过的每个网点都写了处理多久',
   page: 'network-catalog',
   judge: async () =>
     fromAll(await Promise.all([networkLines(), networkConnections(), serviceCalendars()]), ([lines, connections, calendars]) =>
@@ -368,14 +368,14 @@ const nodeCalendarCheck: GoLiveCheck = {
 };
 
 const connectionTravelCheck: GoLiveCheck = {
-  label: '在用线路经过的每条运输连接都已登记运输时长',
+  label: '在用线路经过的每条运输都写了路上多久',
   page: 'network-catalog',
   judge: async () =>
     fromAll(await Promise.all([networkLines(), serviceCalendars()]), ([lines, calendars]) => connectionTravelVerdict(lines, calendars, new Date())),
 };
 
 const lineCostBasisCheck: GoLiveCheck = {
-  label: '每条在用线路的各段都已关联成本依据',
+  label: '每条在用线路的各段都挂了成本价',
   page: 'network-catalog',
   judge: async () => fromAll([await networkLines()] as const, ([lines]) => lineCostBasisVerdict(lines, new Date())),
 };
@@ -1310,12 +1310,12 @@ const steps: GoLiveStep[] = [
     title: '线路与运力',
     goal: '搭建运输网络，使每个包裹都能规划出路线与时刻。',
     owner: '业务配置员',
-    pages: ['network-catalog', 'service-areas'],
+    pages: ['network-catalog'],
     checks: [
       inForceCheck('至少一个在用的网点', 'network-catalog', networkNodes, '个'),
-      inForceCheck('至少一条在用的运输连接', 'network-catalog', networkConnections, '条'),
+      inForceCheck('至少一条在用的运输', 'network-catalog', networkConnections, '条'),
       inForceCheck('至少一条在用的线路', 'network-catalog', networkLines, '条'),
-      inForceCheck('至少一个在用的服务区域', 'service-areas', serviceAreas, '个'),
+      inForceCheck('至少一个在用的服务区域', 'network-catalog', serviceAreas, '个'),
       routeStrategyCheck,
       freezeFormCheck,
       nodeCalendarCheck,

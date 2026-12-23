@@ -3,17 +3,18 @@ import type { GuidedSelectOption } from '../../components/guided-form/guided-for
 import { labelFor } from '../../vocabulary/status';
 import { everyPage } from '../customs/every-page';
 import { listPriceCards, type PriceCardRecord } from '../pricing/api';
-import { listServiceProducts, type ServiceProductRecord } from '../party/api';
+import { listServiceProducts, type PricePolicyRecord, type ServiceProductRecord } from '../party/api';
 import { serviceFormLabels } from '../party/presentation';
 import { useRefdataNames } from '../use-refdata-names';
 import { listNetworkCatalog, networkCatalogConditions, type NetworkCatalogFamily, type NetworkVersionRecord } from './api';
 import { timeZoneLabel } from './network-rows';
 import { placeLabel } from './place-names';
-import { codeChoicesOf, planChoicesOf, type NetworkFormChoices } from './registration-forms';
+import { buyPlanChoicesOf, codeChoicesOf, type NetworkFormChoices } from './registration-forms';
+import { everyPricePolicy } from './use-network-book';
 import { usePlaceNames } from './use-place-names';
 
-// 登记表单挑选框的候选：网点、运输连接、线路读网络目录各册（走到末页），服务产品读商业目录（走到末页），价卡方案读价卡目录
-// 第一页，国家与币种读基础数据目录。
+// 登记表单挑选框的候选：网点、运输连接、线路读网络目录各册（走到末页），服务产品读商业目录（走到末页），采购价卡读价卡目录
+// 第一页，内部价格政策读商业规则（走到末页），国家与币种读基础数据目录。
 // 每次挂载读一次；读不回的那一样是空表，格照样能手填——候选只是省得人去别的页抄编码，不是准入。
 
 async function familyVersions(family: NetworkCatalogFamily): Promise<NetworkVersionRecord[]> {
@@ -43,15 +44,22 @@ async function priceCards(): Promise<PriceCardRecord[]> {
   return answer.kind === 'outcome' ? answer.body.cards : [];
 }
 
+/** 自营段认的是内部方向的价格政策，挂内部价卡的编号选路时取不到价。 */
+async function internalPolicies(): Promise<PricePolicyRecord[]> {
+  const answer = await everyPricePolicy();
+  return answer.kind === 'outcome' ? answer.body.filter((policy) => policy.direction === 'INTERNAL') : [];
+}
+
 interface Loaded {
   nodes: NetworkVersionRecord[];
   connections: NetworkVersionRecord[];
   lines: NetworkVersionRecord[];
   cards: PriceCardRecord[];
+  policies: PricePolicyRecord[];
   products: ServiceProductRecord[];
 }
 
-const nothingLoaded: Loaded = { nodes: [], connections: [], lines: [], cards: [], products: [] };
+const nothingLoaded: Loaded = { nodes: [], connections: [], lines: [], cards: [], policies: [], products: [] };
 
 function timeZoneChoices(): GuidedSelectOption[] {
   const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
@@ -75,9 +83,9 @@ export function useNetworkFormChoices(): NetworkFormChoices {
   const refdata = useRefdataNames();
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([familyVersions('node'), familyVersions('connection'), familyVersions('line'), priceCards(), serviceProducts()]).then(
-      ([nodes, connections, lines, cards, products]) => {
-        if (!cancelled) setLoaded({ nodes, connections, lines, cards, products });
+    void Promise.all([familyVersions('node'), familyVersions('connection'), familyVersions('line'), priceCards(), internalPolicies(), serviceProducts()]).then(
+      ([nodes, connections, lines, cards, policies, products]) => {
+        if (!cancelled) setLoaded({ nodes, connections, lines, cards, policies, products });
       },
     );
     return () => {
@@ -93,8 +101,8 @@ export function useNetworkFormChoices(): NetworkFormChoices {
         (record) => `${placeLabel(places, record.fromNode)} → ${placeLabel(places, record.toNode)}`,
       ),
       lines: codeChoicesOf(loaded.lines, (record) => (record.segments ?? []).join(' → ') || placeLabel(places, record.soleNode)),
-      buyPlans: planChoicesOf(loaded.cards, 'BUY'),
-      internalPlans: planChoicesOf(loaded.cards, 'INTERNAL'),
+      buyPlans: buyPlanChoicesOf(loaded.cards),
+      internalPolicies: loaded.policies.map((policy) => ({ value: `${policy.objectId}/${policy.version}`, label: `内部价格 · ${policy.planRef.replace('@', ' ')}` })),
       timeZones,
       countries: mapChoices(refdata.countries),
       currencies: mapChoices(refdata.currencies),

@@ -536,11 +536,13 @@ func TestAnEmptyFamilyAnswersAnEmptyArray(t *testing.T) {
 // 一格而不是给个空串，读的人分得出「选了哪一种」与「还没选」。比较币种同此办。
 func TestRouteStrategyVersionsShowTheirDeclaredRankingForm(t *testing.T) {
 	effective := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
+	threshold := 500
 	endpoint := networkhttp.NewQueryNetworkCatalogEndpoint(
 		grantedCatalogueIntake{tenant: "TENANT-1", limit: 25},
 		&stubCatalogReader{strategies: []ports.RouteStrategyDefinitionVersion{
 			{Code: "strategy-declared", Version: 1, ApplicableScopes: []string{"scope-1"},
 				RankingForm: domain.CostSingleDimensionRanking, HasComparisonCurrency: true, ComparisonCurrency: "CNY",
+				AutoRerouteForm: domain.CostImprovementAutoReroute, AutoRerouteImprovementThresholdMinor: &threshold,
 				EffectiveFrom: effective},
 			{Code: "strategy-undeclared", Version: 1, ApplicableScopes: []string{"scope-1"}, EffectiveFrom: effective},
 		}},
@@ -568,6 +570,12 @@ func TestRouteStrategyVersionsShowTheirDeclaredRankingForm(t *testing.T) {
 	}
 	if string(body.Versions[0]["comparisonCurrency"]) != `"CNY"` {
 		t.Fatalf("登了比较币种的版本没透出币种：%s", response.Body.String())
+	}
+	if string(body.Versions[0]["autoRerouteForm"]) != `"COST_IMPROVEMENT"` || string(body.Versions[0]["autoRerouteImprovementThresholdMinor"]) != "500" {
+		t.Fatalf("自动改路两格没有照登交出：%s", response.Body.String())
+	}
+	if _, present := body.Versions[1]["autoRerouteForm"]; present {
+		t.Fatalf("没声明自动改路的版本长出了 autoRerouteForm：%s", response.Body.String())
 	}
 	if _, present := body.Versions[1]["comparisonCurrency"]; present {
 		t.Fatalf("没登比较币种的版本长出了 comparisonCurrency：%s", response.Body.String())

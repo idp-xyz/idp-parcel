@@ -57,6 +57,9 @@ export interface NetworkVersionRecord {
   /** 路线策略的冻结方式；没登即缺席，那时复核都停在「没登冻结方式」。 */
   freezeForm?: string;
   freezeRemainingSegments?: number;
+  /** 路线策略的自动改路：方式与门槛（比较币种的最小单位）同在同缺，没声明即缺席。 */
+  autoRerouteForm?: string;
+  autoRerouteImprovementThresholdMinor?: number;
   /** 路线策略的比较币种：各段价卡币种不齐时换算到它再比；没登即缺席，那时取数侧停下不比。 */
   comparisonCurrency?: string;
   /** 服务区域的地理覆盖；没登覆盖即缺席。 */
@@ -223,18 +226,18 @@ export const registrationRefusalReasonLabels: Record<string, string> = {
   TENANT_MISSING: '没写本公司的编号；补上后重新提交',
   IDENTITY_MISSING: '没写编码，看不出登的是哪一个；补上编码',
   VERSION_MISSING: '没写版本号；第一次登填 1，以后每改一次加 1',
-  TIMEZONE_MISSING: '没写时区；网点、运输连接和线路都要写所在时区，如 Asia/Shanghai',
-  ENDPOINT_MISSING: '运输连接缺出发网点或到达网点；两端都要写',
+  TIMEZONE_MISSING: '没写时区；网点、运输和线路都要写所在时区，如 Asia/Shanghai',
+  ENDPOINT_MISSING: '运输缺出发网点或到达网点；两端都要写',
   ENDPOINTS_NOT_DISTINCT: '出发网点和到达网点是同一个；改成两个不同的网点',
   CONNECTION_CODE_CARRIES_BASIS_SEPARATOR: '连接编码里带了「+」；换一个不带「+」的编码',
-  SEGMENTS_MISSING: '线路没写由哪些运输连接组成；按先后顺序列出，只有一个派送网点、不经运输连接的线路改填 sole_node',
-  SEGMENT_BLANK: '线路的运输连接里有一项是空的；补上或删掉那一项',
-  SOLE_NODE_WITH_SEGMENTS: '线路既列了运输连接又填了 sole_node；二选一，经运输连接的线路删掉 sole_node',
+  SEGMENTS_MISSING: '线路没写由哪些运输组成；按先后顺序列出，只有一个派送网点、不经运输的线路改填 sole_node',
+  SEGMENT_BLANK: '线路的运输里有一项是空的；补上或删掉那一项',
+  SOLE_NODE_WITH_SEGMENTS: '线路既列了运输又填了 sole_node；二选一，经运输的线路删掉 sole_node',
   APPLICABLE_SCOPE_MISSING: '没写适用服务；补上这一版管哪类服务',
   APPLICABLE_SCOPE_DUPLICATED: '适用服务里同一项填了两次；删掉重复的那一项',
   EFFECTIVE_TIME_MISSING: '没写生效时间；补上从何时起生效',
   EFFECTIVE_RANGE_REVERSED: '截止时间不晚于生效时间；把截止时间改到生效时间之后，或不填截止时间',
-  TARGET_KIND_UNKNOWN: '适用对象类别写错了；只能填 NODE（网点）、CONNECTION（运输连接）或 LINE（线路）',
+  TARGET_KIND_UNKNOWN: '适用对象类别写错了；只能填 NODE（网点）、CONNECTION（运输）或 LINE（线路）',
   ADJUSTMENT_KIND_UNKNOWN:
     '调整种类写错了；只能填 SUSPENSION（临时停运）、CLOSURE（关闭）、RESUMPTION（恢复）或 SCOPE_ADJUSTMENT（范围调整）',
   SOURCE_MISSING: '停运或恢复没写消息来源；补上是谁通知的',
@@ -247,9 +250,9 @@ export const registrationRefusalReasonLabels: Record<string, string> = {
   NODE_ROLES_WITHOUT_COVERAGE: '没写覆盖国家就写了揽收或派送网点；先写覆盖国家',
   CALENDAR_CONTENT_OUT_OF_RANGE: '日历里有数不对：截单与派送出车时刻要在当天之内，处理、运输和派送时长不能是负数；改那个数',
   CALENDAR_FIELD_NOT_FOR_TARGET:
-    '日历里有一格放错了对象：网点只登截单、处理时长、派送时长与派送出车时刻，运输连接只登运输时长（JSON 里是 buffer_minutes）；删掉放错的那一格',
-  CALENDAR_REQUIRED_FIELD_MISSING: '日历缺了必填的那一格：网点要登处理时长，运输连接要登运输时长；补上再提交',
-  CALENDAR_TARGET_NOT_TIMED: '线路不登服务日历：线路的时刻由它经过的网点与运输连接决定，改到那些网点和连接上登',
+    '作业时间里有一格放错了对象：网点只登截单、处理时长、派送时长与派送出车时刻，运输只登运输时长（JSON 里是 buffer_minutes）；删掉放错的那一格',
+  CALENDAR_REQUIRED_FIELD_MISSING: '作业时间缺了必填的那一格：网点要登处理时长，运输要登运输时长；补上再提交',
+  CALENDAR_TARGET_NOT_TIMED: '线路不登作业时间：线路的时刻由它经过的网点与运输决定，改到那些网点和连接上登',
   COST_BASIS_MALFORMED: '逐段成本写法不对：段号要在线路之内、同一段只写一条、种类与引用都要填；改那一行',
   LEG_ZONE_MALFORMED: '段计价区域写法不对：段号不能为负、同一段只写一次、区域与依据都要填，区域前后不能带空格；改那一行',
   LEG_ZONE_ALREADY_REGISTERED: '这一段已经登过计价区域；登过的不能改，要换区域就登一个新的线路版本，在新版上登',

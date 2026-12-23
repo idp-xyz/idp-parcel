@@ -37,8 +37,8 @@ export function useDropDrag<Source, Place, Verdict>({
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => () => stop.current?.(), []);
   const source = view?.source;
-  /** 放到那里会怎样；没在拖、放回原处都是 null。 */
-  const verdictAt = useMemo(() => (place: Place | null): Verdict | null => (source && place ? judge(source, place) : null), [judge, source]);
+  /** 放到那里会怎样；没在拖、放回原处都是 null。拿序号当东西和落点的，第 0 个也算数。 */
+  const verdictAt = useMemo(() => (place: Place | null): Verdict | null => (source === undefined || place === null ? null : judge(source, place)), [judge, source]);
   const latest = useRef({ verdictAt, onDrop });
   latest.current = { verdictAt, onDrop };
   const placeGhost = () => {

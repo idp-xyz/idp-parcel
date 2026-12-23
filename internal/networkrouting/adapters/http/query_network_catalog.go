@@ -462,6 +462,9 @@ type routeStrategyVersionBody struct {
 	// 冻结方式与剩余段数同在同缺；缺席即没登，这份策略适用的包裹复核时都停在未判。
 	FreezeForm              string `json:"freezeForm,omitempty"`
 	FreezeRemainingSegments *int   `json:"freezeRemainingSegments,omitempty"`
+	// 自动改路的方式与门槛（比较币种的最小单位）同在同缺；缺席即没声明。照这一版改出新版的人要看得到它，否则新版会把它丢掉。
+	AutoRerouteForm                      string `json:"autoRerouteForm,omitempty"`
+	AutoRerouteImprovementThresholdMinor *int   `json:"autoRerouteImprovementThresholdMinor,omitempty"`
 	// ComparisonCurrency 是各段币种不齐时换算到哪一种再比；缺席时取数侧停下不比。
 	ComparisonCurrency string `json:"comparisonCurrency,omitempty"`
 	EffectiveFrom      string `json:"effectiveFrom"`
@@ -476,6 +479,10 @@ func routeStrategyVersionBodyOf(row ports.RouteStrategyDefinitionVersion) routeS
 		RankingForm:             row.RankingForm.String(),
 		FreezeForm:              row.FreezeForm.String(),
 		FreezeRemainingSegments: row.FreezeRemainingSegmentLimit,
+
+		AutoRerouteForm:                      row.AutoRerouteForm.String(),
+		AutoRerouteImprovementThresholdMinor: row.AutoRerouteImprovementThresholdMinor,
+
 		ComparisonCurrency: func() string {
 			if !row.HasComparisonCurrency {
 				return ""

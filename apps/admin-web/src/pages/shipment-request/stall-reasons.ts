@@ -83,7 +83,7 @@ const shipmentStallWords: Record<string, StallWords> = {
   REACHABILITY_JUDGMENT_NOT_FORMED: { text: '可达性判断没形成' },
   // 等运营登记那一族：网络路由答网络定义未配置。登一版网点、线路或路线策略就会叫醒它，不用人再点一次。
   REACHABILITY_NETWORK_NOT_CONFIGURED: {
-    text: '网络还没登齐：判断那一刻没有适用的路线策略，或网点目录是空的；在「网络与网点」登好后会自己续办',
+    text: '网络还没登齐：判断那一刻没有适用的选线规则，或网点目录是空的；在「网络与网点」登好后会自己续办',
   },
   // 缺的是我们自己的关务登记，不是客户资料。登晚了的口岸与路径叫不醒它：判断时点固定在提交那一刻。
   REACHABILITY_CUSTOMS_NOT_CONFIGURED: {

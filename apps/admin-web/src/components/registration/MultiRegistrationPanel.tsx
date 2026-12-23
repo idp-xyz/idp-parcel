@@ -50,6 +50,8 @@ export interface MultiRegistrationPanelProps {
   aboveForm?: (targetId: string) => ReactNode;
   /** 选中那一口的一笔登记落了时调（判法同 RegistrationPanel 的 onRegistered），第一个入参是那一口的选册键。 */
   onRegistered?: (targetId: string, body: RegistrationResponseBody) => void;
+  /** 选中那一口有没有没提交的输入（同 RegistrationPanel 的那一格）。 */
+  onUnsavedChange?: (unsaved: boolean) => void;
 }
 
 export function MultiRegistrationPanel({
@@ -61,6 +63,7 @@ export function MultiRegistrationPanel({
   seedTargetId,
   aboveForm,
   onRegistered,
+  onUnsavedChange,
 }: MultiRegistrationPanelProps) {
   const [selectedId, setSelectedId] = useState(seedTargetId ?? targets[0].id);
   useEffect(() => {
@@ -118,6 +121,7 @@ export function MultiRegistrationPanel({
         declarationLandingLabels={selected.declarationLandingLabels}
         problemNote={problemNote}
         onRegistered={registeredFor(selected.id, selected.onRegistered, onRegistered)}
+        onUnsavedChange={onUnsavedChange}
       />
     </div>
   );

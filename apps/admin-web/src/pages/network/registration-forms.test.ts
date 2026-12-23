@@ -12,7 +12,7 @@ import {
   networkRegistrationForm,
   networkSnapshotOf,
   nextVersionValues,
-  planChoicesOf,
+  buyPlanChoicesOf,
 } from './registration-forms';
 
 // 本文件钉的是「表单装出的就是命令行吃的那一份」：演示租户的网络目录种子（scripts/demo-seeds/data/network）与租户验收走查
@@ -156,7 +156,7 @@ test('改道门槛照元填，提交前按门槛币种换成最小单位；币�
     const half = buildGuidedPayload(form, { ...values, auto_reroute_improvement_threshold: '' });
     equal(half.ok ? null : half.formError, '自动改道方式与改善门槛要一起填，或都不填');
     const freeze = buildGuidedPayload(form, { ...values, freeze_form: 'REMAINING_SEGMENT_COUNT' });
-    equal(freeze.ok ? null : freeze.formError, '冻结方式与剩余段数要一起填，或都不填');
+    equal(freeze.ok ? null : freeze.formError, '「何时不再改道」和「剩余段数」要一起填，或都不填');
   });
   // JSON 原文框里写的就是最小单位，原样交。
   const pasted = { code: 'SYN-RS-1', auto_reroute_form: 'COST_IMPROVEMENT', auto_reroute_improvement_threshold_minor: 7 };
@@ -278,6 +278,5 @@ test('挑选候选：同一编码只留最新那版的叫法；价卡方案按�
     { planId: 'SYN-PLAN-INT', planVersion: 'v2', direction: 'INTERNAL' },
     { planId: 'SYN-PLAN-SELL', planVersion: 'v1', direction: 'SELL' },
   ];
-  deepEqual(planChoicesOf(cards, 'BUY'), [{ value: 'SYN-PLAN-BUY/v1', label: '采购价卡方案' }]);
-  deepEqual(planChoicesOf(cards, 'INTERNAL'), [{ value: 'SYN-PLAN-INT/v2', label: '内部价卡方案' }]);
+  deepEqual(buyPlanChoicesOf(cards), [{ value: 'SYN-PLAN-BUY/v1', label: '采购价卡' }]);
 });

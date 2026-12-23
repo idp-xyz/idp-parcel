@@ -507,7 +507,7 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   REMAINING_SEGMENT_COUNT: muted('剩余段数不超过所填时冻结'),
   COST_IMPROVEMENT: muted('成本改善超过门槛时自动改道'),
   // 服务日历与停运调整的适用对象类别（NODE 已在扫描设备一段）。
-  CONNECTION: muted('运输连接'),
+  CONNECTION: muted('运输'),
   LINE: muted('线路'),
   // 网络可用性调整四种：停运与关闭要人留意，恢复是好消息，范围调整是中性推进。
   SUSPENSION: warn('临时停运'),

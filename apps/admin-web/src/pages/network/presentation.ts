@@ -6,12 +6,12 @@ import type { RouteRegister } from './route-plan-conditions';
 
 export const familyLabels: Record<NetworkCatalogFamily, string> = {
   node: '网点',
-  connection: '运输连接',
+  connection: '运输',
   line: '线路',
   'service-area': '服务区域',
-  'service-calendar': '服务日历',
+  'service-calendar': '作业时间',
   'availability-adjustment': '停运与恢复',
-  'route-strategy': '路线策略',
+  'route-strategy': '选线规则',
 };
 
 // 检索框的提示:各族的 q 落在哪几格(ADR-0144 决定四:只在该册点名的文本列上做包含匹配),照 networkrouting postgres 读面
@@ -37,11 +37,12 @@ export const routeKeywordPlaceholders: Record<RouteRegister, string> = {
   'initial-route-not-formed': '搜包裹号、委托标识、客户编码、受理基线',
 };
 
-/** 网络与网点页的六个签:服务区域另有专页,这里不露。 */
+/** 网络与网点页「列表」里的七本册。 */
 export const networkCatalogFamilies: NetworkCatalogFamily[] = [
   'node',
   'connection',
   'line',
+  'service-area',
   'service-calendar',
   'availability-adjustment',
   'route-strategy',
@@ -51,32 +52,31 @@ export const networkCatalogFamilies: NetworkCatalogFamily[] = [
 
 export const registrationTitles: Record<NetworkCatalogFamily, string> = {
   node: '新增或更新网点',
-  connection: '新增或更新运输连接',
+  connection: '新增或更新运输',
   line: '新增或更新线路',
   'service-area': '新增或更新服务区域',
-  'service-calendar': '新增或更新服务日历',
+  'service-calendar': '新增或更新作业时间',
   'availability-adjustment': '登记停运或恢复',
-  'route-strategy': '新增或更新路线策略',
+  'route-strategy': '新增或更新选线规则',
 };
 
 // 逐格表单的那一句：说这一族登什么、要改已有的怎么办。改法各族同一句，由一处拼出。
 function formHint(fields: string): string {
   return (
     fields +
-    '要改一条已有的，在列表里点开那一版选「照这一版改出新版」，或用同一个编码再登一次、填新的生效时间；版本号由系统接着往下排，旧版到那时自动截止，已登的版本不会被覆盖。'
+    '要改一条已有的，返回去点开它就能改，也可以用同一个编码再登一次、填新的生效时间；版本号由系统接着往下排，旧版到那时自动截止，已登的版本不会被覆盖。'
   );
 }
 
 export const registrationFormHints: Record<NetworkCatalogFamily, string> = {
   node: formHint('登一个网点：编码、版本号、所在时区和从何时起生效。'),
-  connection: formHint('登一条两个网点之间的运输连接：出发与到达网点不能相同，编码里不要带「+」。'),
-  line: formHint('登一条线路：按先后排好经过的运输连接，或只填一个唯一网点；各段可挂成本依据。'),
+  connection: formHint('登一条两个网点之间的运输：出发与到达网点不能相同，编码里不要带「+」。'),
+  line: formHint('登一条线路：按先后排好经过的运输，或只填一个唯一网点；各段可挂成本依据。'),
   'service-area': formHint('登一个服务区域：覆盖的国家或地区、邮编前缀，以及由哪些网点揽收、派送。'),
-  'service-calendar': formHint('给网点登截单时刻、处理时长与派送，给运输连接登运输时长；时刻按它所在时区的当地时间填。线路不登日历，它的时刻由经过的网点与连接决定。'),
+  'service-calendar': formHint('给网点登截单时刻、处理时长与派送，给运输登运输时长；时刻按它所在时区的当地时间填。线路不登日历，它的时刻由经过的网点与连接决定。'),
   'availability-adjustment': formHint('登一次停运、关闭、恢复或范围调整：适用对象、消息来源与开始时间。'),
   'route-strategy':
-    formHint('登一条路线策略：适用服务、排序方式，以及可选的冻结与自动改道。') +
-    '照某一版改出新版时，冻结与自动改道两格册上不显示，要照原登记重填。',
+    formHint('登一条选线规则：适用服务、排序方式，以及可选的冻结与自动改道。'),
 };
 
 // 填写提示:只说填什么、怎么改。形状与受控登记命令 parcel-network-register -kind <族> 吃的同一份,
@@ -93,15 +93,15 @@ function snapshotHint(family: NetworkCatalogFamily, fields: string): string {
 export const registrationSnapshotHints: Record<NetworkCatalogFamily, string> = {
   node: snapshotHint('node', '写明网点编码、版本号、所在时区（如 Asia/Shanghai）和从何时起生效。'),
   connection: snapshotHint('connection', '写明连接编码、版本号、出发网点与到达网点（两端不能相同）、时区和从何时起生效；编码里不要带「+」。'),
-  line: snapshotHint('line', '写明线路编码、版本号、按顺序排列的运输连接、适用服务、时区和从何时起生效。'),
+  line: snapshotHint('line', '写明线路编码、版本号、按顺序排列的运输、适用服务、时区和从何时起生效。'),
   'service-area': snapshotHint('service-area', '写明区域编码、版本号和从何时起生效；可以带覆盖的国家（两位代码）、邮编前缀，以及揽收、派送网点。'),
   'service-calendar': snapshotHint(
     'service-calendar',
-    '写明适用对象（NODE 网点 / CONNECTION 运输连接）与它的编码、版本号和从何时起生效。网点登 processing_minutes 处理时长（必填），可登 cutoff_local_minute 截单时刻；派送网点再登 delivery_minutes 派送时长与 delivery_departure_local_minute 派送出车时刻（当日分钟，如 540 即 09:00）。运输连接只登 buffer_minutes 运输时长（必填）。',
+    '写明适用对象（NODE 网点 / CONNECTION 运输）与它的编码、版本号和从何时起生效。网点登 processing_minutes 处理时长（必填），可登 cutoff_local_minute 截单时刻；派送网点再登 delivery_minutes 派送时长与 delivery_departure_local_minute 派送出车时刻（当日分钟，如 540 即 09:00）。运输只登 buffer_minutes 运输时长（必填）。',
   ),
   'availability-adjustment': snapshotHint(
     'availability-adjustment',
-    '写明调整编码、版本号、适用对象（NODE 网点 / CONNECTION 运输连接 / LINE 线路）与编码、调整种类（SUSPENSION 临时停运 / CLOSURE 关闭 / RESUMPTION 恢复 / SCOPE_ADJUSTMENT 范围调整）、消息来源和开始时间；已知何时解除可一并填上。',
+    '写明调整编码、版本号、适用对象（NODE 网点 / CONNECTION 运输 / LINE 线路）与编码、调整种类（SUSPENSION 临时停运 / CLOSURE 关闭 / RESUMPTION 恢复 / SCOPE_ADJUSTMENT 范围调整）、消息来源和开始时间；已知何时解除可一并填上。',
   ),
   'route-strategy': snapshotHint('route-strategy', '写明策略编码、版本号、适用服务、排序方式（COST_SINGLE_DIMENSION 成本最低优先，可不填）和从何时起生效。'),
 };

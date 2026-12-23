@@ -65,5 +65,20 @@ func (resolver *InternalPlanResolver) PlanReferenceForInternalPolicy(
 	if policy.Direction() != pcdomain.InternalDirection {
 		return "", false, fmt.Errorf("%w: %q", ErrNotAnInternalCostPolicy, policyReference)
 	}
-	return policy.PricingPlan().String(), true, nil
+	reference, err := planInCatalogForm(policy.PricingPlan().String())
+	return reference, err == nil, err
+}
+
+// planInCatalogForm 把政策正文里的方案引用换成网络目录成本依据的写法。政策正文写「id@version」（管理台与发布口都这么写），
+// 本上下文的依据写「id/version」；照原样交出去，取数侧切不开就答错误，一条线路挂了内部政策会让整项服务的选路停下。
+// 没写版本的不替它猜哪一版。
+func planInCatalogForm(plan string) (string, error) {
+	if strings.Contains(plan, "/") {
+		return plan, nil
+	}
+	at := strings.LastIndex(plan, "@")
+	if at <= 0 || at == len(plan)-1 {
+		return "", fmt.Errorf("%w: pricing plan %q carries no version", ErrUntranslatablePlanReference, plan)
+	}
+	return plan[:at] + "/" + plan[at+1:], nil
 }

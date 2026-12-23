@@ -20,7 +20,6 @@ import {
   FileText,
   FlaskConical,
   FolderOpen,
-  Globe,
   Handshake,
   Hash,
   History,
@@ -150,7 +149,6 @@ export const parcelNavigationSections: NavigationSection[] = [
     title: '线路与运力',
     items: [
       { id: 'network-catalog', label: '网络与网点', icon: 'network-catalog' },
-      { id: 'service-areas', label: '服务区域', icon: 'service-areas' },
       { id: 'customs-ports-paths', label: '口岸与申报路径', icon: 'customs-ports-paths' },
     ],
   },
@@ -325,7 +323,6 @@ export const sidebarIconMap: Record<string, ElementType> = {
   'pricing-evaluation': Calculator,
   'pricing-estimate': Calculator,
   'network-catalog': Network,
-  'service-areas': Globe,
   'route-plans': Route,
   'node-operations-review': Warehouse,
   'transport-fulfillment-review': Truck,
@@ -561,15 +558,9 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   // —— 线路与运力（network-routing / customs-compliance）——
   'network-catalog': {
     title: '网络与网点',
-    summary: '网点、连接、线路与服务日历的登记。',
+    summary: '货从哪个网点到哪个网点、走哪条线路、派到哪一片，走不走得通、差在哪一格。',
     owner: '网络与路由（network-routing）',
-    source: 'docs/domain/network-routing/CONTEXT.md 节点网络身份、有向连接、线路与服务日历；登记走受控 CLI（cmd/parcel-network-register）',
-  },
-  'service-areas': {
-    title: '服务区域',
-    summary: '各网点覆盖哪些区域。',
-    owner: '网络与路由（network-routing）',
-    source: 'docs/domain/network-routing/CONTEXT.md 物流节点的版本化服务区域和节点覆盖关系',
+    source: 'docs/domain/network-routing/CONTEXT.md 节点网络身份、有向连接、线路、服务区域与服务日历',
   },
   'route-plans': {
     title: '路线规划',

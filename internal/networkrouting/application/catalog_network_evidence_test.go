@@ -467,6 +467,54 @@ func TestACatalogThatCannotBeResolvedIsALoudError(t *testing.T) {
 	}
 }
 
+// Covers: 折不出来的线路整条停运或关闭以后不再拖住别的线路；停的是它的一段运输或别的线路时照旧响亮报错。
+func TestAHaltedLineThatCannotBeResolvedDoesNotBlockTheOthers(t *testing.T) {
+	broken := func(t *testing.T, segments ...string) *catalogReadDouble {
+		catalog := syntheticCatalog(t)
+		line := catalog.snapshot.Lines[0]
+		line.Code, line.Segments = "SYN-LINE-BROKEN", segments
+		catalog.snapshot.Lines = append(catalog.snapshot.Lines, line)
+		return catalog
+	}
+	halt := func(kind ports.AvailabilityAdjustmentKind, target ports.CatalogTargetKind, code string) []ports.AvailabilityAdjustmentStatement {
+		return []ports.AvailabilityAdjustmentStatement{{
+			Code: "SYN-ADJ-1", Version: 1, TargetKind: target, TargetCode: code,
+			Kind: kind, Source: "SYN-NET-OPS/EVT-3", EffectiveAt: catalogEffectiveFrom,
+		}}
+	}
+	for name, segments := range map[string][]string{
+		"首段没有适用版本": {"SYN-CONN-LATER", "SYN-CONN-GATE-LAST-MILE"},
+		"段链断开":     {"SYN-CONN-ORIGIN-GATE", "SYN-CONN-ORIGIN-GATE", "SYN-CONN-GATE-LAST-MILE"},
+	} {
+		for _, kind := range []ports.AvailabilityAdjustmentKind{ports.AdjustmentSuspension, ports.AdjustmentClosure} {
+			t.Run(name+"/"+kind.String(), func(t *testing.T) {
+				catalog := broken(t, segments...)
+				catalog.snapshot.Adjustments = halt(kind, ports.TargetLine, "SYN-LINE-BROKEN")
+				result, _ := assessThroughCatalog(t, catalog, satisfiedCustoms(), carriedGeo("CN", "", "SG", "100200"))
+				finding := formedFinding(t, result)
+				if candidate := onlyCandidate(t, finding); finding.Value() != domain.Reachable || candidate.ID().String() != "SYN-LINE-XA-XB@3" {
+					t.Fatalf("判断 = %s，候选 = %s", finding.Value(), candidate.ID())
+				}
+			})
+		}
+		for what, adjustments := range map[string][]ports.AvailabilityAdjustmentStatement{
+			"没停":    nil,
+			"停的是运输": halt(ports.AdjustmentSuspension, ports.TargetConnection, "SYN-CONN-LATER"),
+			"已恢复":   halt(ports.AdjustmentResumption, ports.TargetLine, "SYN-LINE-BROKEN"),
+		} {
+			t.Run(name+"/"+what, func(t *testing.T) {
+				catalog := broken(t, segments...)
+				catalog.snapshot.Adjustments = adjustments
+				_, configured, err := newCatalogEvidence(t, catalog, satisfiedCustoms()).LoadNetworkEvidence(
+					t.Context(), catalogJudgmentKey(t), carriedGeo("CN", "", "SG", "100200"))
+				if !errors.Is(err, application.ErrCatalogUnresolvable) || configured {
+					t.Fatalf("configured=%v err=%v，想要 ErrCatalogUnresolvable", configured, err)
+				}
+			})
+		}
+	}
+}
+
 // Covers: 关务来源的答复要逐候选成立——漏答一条会让那条候选「没有事实就原样通过」，等于把没问到读成满足；漏答
 // 与调不通都响亮上抛。
 func TestAnIncompleteCustomsAnswerIsALoudError(t *testing.T) {

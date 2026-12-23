@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { formatRange } from '../catalogue-view';
 import { codeStatus } from '../visibility/exception-list';
 import { RowStatusPill } from '../visibility/ExceptionDetailPanel';
 import { listNetworkCatalog, networkCatalogConditions, type NetworkCatalogFamily, type NetworkVersionRecord } from './api';
+import { rangeText } from './network-fields';
 import { adjustmentWindowOf, calendarSummaryOf, validityOf, versionWord } from './network-rows';
 
 type History = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; versions: NetworkVersionRecord[]; partial: boolean };
@@ -34,7 +34,7 @@ async function loadHistory(family: NetworkCatalogFamily, filters: Record<string,
  * 详情里的「历次版本」：这个对象登过的每一版，新的在上，标出眼前这一版。列表默认只列没截止的版本，旧版的来龙去脉在这里看，
  * 不用把整本册的旧版都摊进列表。
  */
-export function VersionHistorySection({ family, row }: { family: NetworkCatalogFamily; row: NetworkVersionRecord }) {
+export function VersionHistorySection({ family, row, title = '历次版本' }: { family: NetworkCatalogFamily; row: NetworkVersionRecord; title?: string }) {
   const [history, setHistory] = useState<History>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   // 只认对象，不认行对象本身：列表每次渲染都新造行，认行会让详情开着时每敲一个检索字就重读一遍。
@@ -56,8 +56,8 @@ export function VersionHistorySection({ family, row }: { family: NetworkCatalogF
   }, [family, subject, attempt]);
 
   return (
-    <section aria-label="历次版本" className="space-y-2">
-      <h3 className="type-body font-bold text-idpxyz-textBright">历次版本</h3>
+    <section aria-label={title} className="space-y-2">
+      <h3 className="type-body font-semibold text-idpxyz-textBright">{title}</h3>
       {history.status === 'loading' ? <p className="text-idpxyz-textMuted">正在读…</p> : null}
       {history.status === 'failed' ? (
         <p className="text-idpxyz-danger">
@@ -86,9 +86,9 @@ export function VersionHistorySection({ family, row }: { family: NetworkCatalogF
                 <span className="font-semibold text-idpxyz-textBright">{versionWord(version.version)}</span>
                 {validity ? <RowStatusPill status={codeStatus(validity)} /> : null}
                 {superseded !== null ? <span className="type-caption text-idpxyz-textMuted">已被{versionWord(superseded)}接替</span> : null}
-                <span className="font-mono type-caption">{from ? formatRange(from, to) : '—'}</span>
-                {family === 'service-calendar' ? <span className="type-caption">{calendarSummaryOf(version)}</span> : null}
-                {current ? <span className="type-caption text-idpxyz-textMuted">（眼前这一版）</span> : null}
+                <span className="type-body">{rangeText(from, to)}</span>
+                {family === 'service-calendar' ? <span className="type-body">{calendarSummaryOf(version)}</span> : null}
+                {current && history.versions.length > 1 ? <span className="type-caption text-idpxyz-textMuted">（眼前这一版）</span> : null}
               </li>
             );
           })}

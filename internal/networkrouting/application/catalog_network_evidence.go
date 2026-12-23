@@ -243,7 +243,8 @@ type areaCoverage struct {
 // 适用范围」，另一个服务目的、或只登给别的产品的线路，不是这次判断的可能候选。
 //
 // 首段或末段连接在判断时点没有适用版本时，定不出线路两端，就判不了它是不是候选，候选空间闭合不了，交回
-// ErrCatalogUnresolvable；判定为候选的线路再逐段核连接、段链与节点。
+// ErrCatalogUnresolvable；判定为候选的线路再逐段核连接、段链与节点。整条停运或关闭着的线路例外：它此刻反正走不了，
+// 折不出来就不进候选空间——登错一条线路会让所有判断都停下，停掉它是唯一不等人改目录就能放行别的线路的办法。
 //
 // 单节点线路（只做尾程的租户）两端都是它指名的那个节点：同一节点要同时服务某区域的始发与交付角色——包裹在
 // 这里收进来、也从这里派出去。它没有连接可解析，只核节点有适用版本。
@@ -261,11 +262,13 @@ func generateCatalogCandidates(snapshot ports.NetworkCatalogSnapshot, scope judg
 		return nil, err
 	}
 
+	halted := haltedLines(snapshot.Adjustments)
 	candidates := make([]catalogCandidate, 0, len(snapshot.Lines))
 	for _, line := range snapshot.Lines {
 		if !scope.covers(line.ApplicableScopes) {
 			continue
 		}
+		_, lineHalted := halted[line.Code]
 		lineReference := versionReference(line.Code, line.Version)
 		var firstNode, lastNode string
 		switch {
@@ -273,6 +276,9 @@ func generateCatalogCandidates(snapshot ports.NetworkCatalogSnapshot, scope judg
 			first, firstFound := connections[line.Segments[0]]
 			last, lastFound := connections[line.Segments[len(line.Segments)-1]]
 			if !firstFound || !lastFound {
+				if lineHalted {
+					continue
+				}
 				return nil, fmt.Errorf("%w: line %s: its first or last connection has no applicable version, so its ends are unknown",
 					ErrCatalogUnresolvable, lineReference)
 			}
@@ -288,6 +294,9 @@ func generateCatalogCandidates(snapshot ports.NetworkCatalogSnapshot, scope judg
 		}
 		legs, err := resolveLineLegs(line, lineReference, connections, nodes)
 		if err != nil {
+			if lineHalted {
+				continue
+			}
 			return nil, err
 		}
 		id, err := domain.NewLineCandidateID(line.Code, line.Version)
@@ -299,6 +308,18 @@ func generateCatalogCandidates(snapshot ports.NetworkCatalogSnapshot, scope judg
 		})
 	}
 	return candidates, nil
+}
+
+// haltedLines 是此刻整条停运或关闭着的线路。
+func haltedLines(adjustments []ports.AvailabilityAdjustmentStatement) map[string]struct{} {
+	halted := map[string]struct{}{}
+	for _, adjustment := range adjustments {
+		if adjustment.TargetKind == ports.TargetLine &&
+			(adjustment.Kind == ports.AdjustmentSuspension || adjustment.Kind == ports.AdjustmentClosure) {
+			halted[adjustment.TargetCode] = struct{}{}
+		}
+	}
+	return halted
 }
 
 // areasByNodeRole 按节点索引区域的始发与交付角色。没登覆盖的区域不解析任何地址，也就不进索引；覆盖读回不成形

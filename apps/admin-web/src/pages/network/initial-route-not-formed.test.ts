@@ -42,8 +42,8 @@ test('成本待判断的缺口说出线路、段、卡与该去的页', () => {
   });
   match(rate, /EXCHANGE_RATE_UNRESOLVED/);
   match(rate, /「汇率与燃油费率」/);
-  match(pendingCostStep({ candidate: 'SYN-LINE-A@1', ordinal: 1, cause: 'LEG_BASIS_MISSING' }), /「网络与网点」的「线路」签/);
-  match(pendingCostStep({ candidate: 'SYN-LINE-A@1', ordinal: 2, cause: 'LEG_CURRENCIES_DIFFER' }), /「路线策略」签给路线策略登比较币种/);
+  match(pendingCostStep({ candidate: 'SYN-LINE-A@1', ordinal: 1, cause: 'LEG_BASIS_MISSING' }), /「网络与网点」点开这条线路/);
+  match(pendingCostStep({ candidate: 'SYN-LINE-A@1', ordinal: 2, cause: 'LEG_CURRENCIES_DIFFER' }), /「网络与网点」给这项服务的选线规则定比较币种/);
 });
 
 // Covers: 有缺口明细逐条说；没有明细（缺口开始记录之前停住的）只说大类，不编一条。
@@ -58,10 +58,10 @@ test('没有缺口明细时只说大类', () => {
   match(bare.steps[0], /还没记缺口明细/);
 });
 
-// Covers: 登记推得动的各格登好会自动再判，成本计算没接上那一格推不动、说去找系统管理员；网络没登指到路线策略签。
+// Covers: 登记推得动的各格登好会自动再判，成本计算没接上那一格推不动、说去找系统管理员；网络没登指到选线规则。
 test('登记推不动的那一格如实说', () => {
   ok(notFormedGuidanceOf(row({ reason: 'ROUTE_EVIDENCE_NOT_CONFIGURED' })).redrivenByRegistration);
-  match(notFormedGuidanceOf(row({ reason: 'ROUTE_EVIDENCE_NOT_CONFIGURED' })).steps[0], /「路线策略」签/);
+  match(notFormedGuidanceOf(row({ reason: 'ROUTE_EVIDENCE_NOT_CONFIGURED' })).steps[0], /选线规则/);
   const unwired = notFormedGuidanceOf(row({ reason: 'COST_SOURCE_NOT_CONFIGURED' }));
   equal(unwired.redrivenByRegistration, false);
   match(unwired.steps[0], /系统管理员/);
