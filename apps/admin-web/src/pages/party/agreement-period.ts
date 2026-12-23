@@ -62,6 +62,19 @@ export function draftPeriodText(start: string, end: string, zone = currentDispla
   return periodText(from, to ?? undefined, zone);
 }
 
+/**
+ * 按天填、存的是墙钟的格子。挑回原来那一天的，照旧用原来的时刻：册上记着几点几分，不能因为点了一下就挪走。
+ */
+export const wallStart = (day: string, opened = '') => (day && day === opened.slice(0, 10) ? opened : startOfDay(day));
+export const wallEnd = (day: string, opened = '') => (day && opened && day === lastDay(opened) ? opened : afterLastDay(day));
+
+/** 按天填的格子：读回来的时刻落在哪一天；`finalDay` 是含当天的最后一天。没有就是空串。 */
+export const firstDay = (instant: string, zone: string) => (instant ? localClock(instant, zone).slice(0, 10) : '');
+export const finalDay = (instant: string, zone: string) => (instant ? lastDay(localClock(instant, zone)) : '');
+/** 填的那一天变成时刻：从那天零点起，到那天过完为止。日期没填全是空串。 */
+export const dayStart = (day: string, zone: string) => (day && agreementInstant(startOfDay(day), zone)) || '';
+export const dayEnd = (day: string, zone: string) => (day && agreementInstant(afterLastDay(day), zone)) || '';
+
 // 读回的精确时刻可能含小数秒。只用整秒处理时区，原始小数部分原样保留。
 export function agreementInstant(wall: string, zone = currentDisplayTimeZone()) {
   const [seconds, fraction] = wall.trim().split('.');

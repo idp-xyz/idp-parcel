@@ -288,8 +288,24 @@ func TestCreditPolicyVocabularyMatchesTheRatioLimitGate(t *testing.T) {
 	}
 }
 
+// Covers: 服务产品册的 `form` 一集与 NewServiceProduct 同词、按声明顺序；管理台另拿这一集在不在场判断发布稿收不收名称与形态。
+func TestServiceProductVocabularyMatchesItsConstructorGate(t *testing.T) {
+	owner := effectiveVersionOfKind(t, domain.ServiceProductObject, "product-vocab")
+	assertSetsMatchGates(t, vocabularyOf(t, domain.ServiceProductObject),
+		[]string{"form"},
+		map[string][]string{
+			"form": codesAccepted(func(raw uint8) bool {
+				_, err := domain.NewServiceProduct(owner, domain.ServiceProductForm(raw))
+				return err == nil
+			}, func(raw uint8) string { return domain.ServiceProductForm(raw).String() }),
+		})
+	if got := strings.Join(vocabularyOf(t, domain.ServiceProductObject)[0].Codes, ","); got != "NETWORK_SERVICE,LABEL_CHANNEL_SERVICE" {
+		t.Fatalf("form = %q", got)
+	}
+}
+
 // Covers: 票 20 裁决三「某册没有封闭集就答空集合列表，不答 404」——每个合法 kind 都答得出来；正文里没有封闭集的册
-// 一律是空列表（非 nil：线上是 `[]` 不是 `null`），服务产品与客户合同点名在内。
+// 一律是空列表（非 nil：线上是 `[]` 不是 `null`），客户合同点名在内。
 func TestRegistersWithoutClosedSetsAnswerAnEmptyList(t *testing.T) {
 	withSets := map[domain.CommercialObjectKind]bool{
 		domain.AcceptanceRulePackageObject:               true,
@@ -301,6 +317,8 @@ func TestRegistersWithoutClosedSetsAnswerAnEmptyList(t *testing.T) {
 		domain.CreditPolicyObject: true,
 		// 责任条款的三集：从哪天数起、做到哪一步算提出、按什么价值赔。
 		domain.SupplierAgreementObject: true,
+		// 两种形态。
+		domain.ServiceProductObject: true,
 	}
 	answered := 0
 	for raw := 0; raw <= math.MaxUint8; raw++ {
@@ -326,8 +344,8 @@ func TestRegistersWithoutClosedSetsAnswerAnEmptyList(t *testing.T) {
 	if answered == 0 {
 		t.Fatal("no CommercialObjectKind has a name; the enumeration probe is broken")
 	}
-	if sets := vocabularyOf(t, domain.ServiceProductObject); len(sets) != 0 {
-		t.Fatalf("SERVICE_PRODUCT sets = %v, want none", names(sets))
+	if sets := vocabularyOf(t, domain.CustomerContractObject); len(sets) != 0 {
+		t.Fatalf("CUSTOMER_CONTRACT sets = %v, want none", names(sets))
 	}
 	if sets := vocabularyOf(t, domain.CustomerContractObject); len(sets) != 0 {
 		t.Fatalf("CUSTOMER_CONTRACT sets = %v, want none", names(sets))

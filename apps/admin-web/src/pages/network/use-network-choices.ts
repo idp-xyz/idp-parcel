@@ -4,7 +4,7 @@ import { labelFor } from '../../vocabulary/status';
 import { everyPage } from '../customs/every-page';
 import { listPriceCards, type PriceCardRecord } from '../pricing/api';
 import { listServiceProducts, type ServiceProductRecord } from '../party/api';
-import { serviceProductFormCodes } from '../party/service-product-form-registration';
+import { serviceFormLabels } from '../party/presentation';
 import { useRefdataNames } from '../use-refdata-names';
 import { listNetworkCatalog, networkCatalogConditions, type NetworkCatalogFamily, type NetworkVersionRecord } from './api';
 import { timeZoneLabel } from './network-rows';
@@ -98,7 +98,7 @@ export function useNetworkFormChoices(): NetworkFormChoices {
       timeZones,
       countries: mapChoices(refdata.countries),
       currencies: mapChoices(refdata.currencies),
-      servicePurposes: serviceProductFormCodes.map((value) => ({ value, label: labelFor(value) })),
+      servicePurposes: Object.keys(serviceFormLabels).map((value) => ({ value, label: labelFor(value) })),
       serviceProducts: productChoicesOf(loaded.products),
     }),
     [loaded, places, refdata, timeZones],

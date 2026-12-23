@@ -1,20 +1,17 @@
 import './supplier-workspace.css';
 import './party-workspace.css';
 import './rule-books.css';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { Ban, CalendarClock, ChevronsDownUp, ChevronsUpDown, CircleHelp, Copy, CopyPlus, Eye, FileText, History, ListFilter, ListTree, PencilLine, Plus, Rows3, Search, SquareArrowOutUpRight, Users, WalletCards, X } from 'lucide-react';
-import { Button, ConfirmDialog, Dialog, DialogContent } from '@idpxyz/ui-primitives';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Ban, CalendarClock, CircleHelp, Copy, CopyPlus, Eye, FileText, History, ListTree, PencilLine, Plus, Rows3, SquareArrowOutUpRight, Users, WalletCards } from 'lucide-react';
+import { Button, Dialog, DialogContent } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
-import { useSplitResize, useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
-import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
+import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
 import { primaryActionClass } from '../../components/primary-action';
 import { EmptyState, NoResults } from '../../components/states';
 import { statusToneText } from '../../components/status-tone';
 import { moduleInfoById } from '../../navigation';
-import type { WorkbenchHeadParts } from '../../templates';
 import { StateSlot } from '../../templates/state-slot';
-import { listRatioCap } from '../../templates/workbench';
-import { useTabScroll, useTabViewRef, useTabViewState } from '../../templates/workspace-view-state';
+import { useTabScroll, useTabViewState } from '../../templates/workspace-view-state';
 import { catalogueViewState } from '../catalogue-view';
 import { useApprovalEntry } from '../use-operator-grants';
 import { useRefdataNames } from '../use-refdata-names';
@@ -23,15 +20,15 @@ import { relationshipsOfPartyHash } from './business-parties-address';
 import { policyKnownVersions } from './known-versions';
 import { contractForAccountHash, resolutionKeyForAccountHash } from './party-contracts-address';
 import { dayText, treeStep } from './party-network';
-import { DragCard, keysTaken, KeyTable, linkClass, outline, useCopy } from './party-workspace-parts';
-import { PartyRefreshButton } from './PartyRefreshButton';
+import { DragCard, keysTaken, KeyTable, linkClass, useCopy } from './party-workspace-parts';
 import { policyClosureTarget, PolicyRegisters, PolicyVersionPanel } from './PolicyRegisters';
 import { rowsOf, type PolicyRow } from './policy-rows';
 import { policyKindSources } from './presentation';
-import { pendingPublicationsHash } from './publication-draft-flow';
+import { pendingPublicationsHash, readyToPublish } from './publication-draft-flow';
+import { doneWords } from './publication-run';
 import type { NameDirectory } from './ref-links';
 import type { SettleStart } from './settle-form';
-import type { Job } from './settle-run';
+import type { SettleJob } from './settle-run';
 import { SettleForm } from './SettleForm';
 import {
   copyVerdict,
@@ -39,7 +36,6 @@ import {
   coverTasks,
   foldKeys,
   lacksTerms,
-  readyToPublish,
   shownCustomers,
   sourceTerms,
   termKeyOf,
@@ -52,22 +48,23 @@ import {
   type Fee,
 } from './settlement-cover';
 import { BeforeContracts, ContractPanel } from './SettlementSide';
-import { SettlementTree, type NextStep } from './SettlementTree';
-import { Key, SupplyMenu, type SupplyMenuEntry, type SupplyMenuState } from './SupplyMenu';
+import { SettlementTree } from './SettlementTree';
+import { SupplyMenu, type SupplyMenuEntry, type SupplyMenuState } from './SupplyMenu';
 import { useSettlementCover } from './use-settlement-cover';
 import { useSettlementDrag } from './use-settlement-drag';
 import { closableKeys, closureKeyOf, type ClosureTarget } from './version-closure';
 import { VersionClosureDialog } from './VersionClosureDialog';
 import { versionObjectHash } from './version-object-address';
+import { ListBar, TaskBar, useLeaveGuard, useSidePane, WorkspaceBody, WorkspaceHead, type WorkspaceView } from './WorkspaceFrame';
+import type { NextStep } from './WorkspaceTree';
 
 type View = 'customers' | 'list';
-const views: { id: View; label: string; icon: typeof ListTree; title: string }[] = [
+const views: WorkspaceView<View>[] = [
   { id: 'customers', label: '按客户', icon: ListTree, title: '每家客户的每份合同，各项费用怎么结、还差哪几项（1）' },
   { id: 'list', label: '列表', icon: Rows3, title: '一版一行，能排列、筛状态、保存视图（2）' },
 ];
 const sideMin = 400;
 const formMin = 480;
-const sideBySideMin = 860;
 const maxTargets = 8;
 
 const go = (hash: string) => {
@@ -124,7 +121,6 @@ export function SettlementWorkspace({
   const [compose, setCompose] = useState<{ start: SettleStart | null; key: number } | null>(null);
   const [menu, setMenu] = useState<SupplyMenuState | null>(null);
   const [helping, setHelping] = useState(false);
-  const [asking, setAsking] = useState<{ then: () => void; running: boolean } | null>(null);
   const [closing, setClosing] = useState<ClosureTarget | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   /** 刚办好的几项：等重读完，把光标挪过去。 */
@@ -140,6 +136,8 @@ export function SettlementWorkspace({
     const count = (all: boolean) => shownCustomers(cover, { phrase, task: '', ended: all }, directory.scopes).reduce((sum, s) => sum + s.contracts.reduce((n, c) => n + Math.max(1, c.fees.length), 0), 0);
     return count(true) - count(false);
   }, [cover, phrase, directory.scopes]);
+  /** 在用的里面一个都对不上，已结束的里面有。按「要办的」筛着时说不准，不说。 */
+  const onlyEnded = !task && !ended && hiddenCount > 0;
   const scopeName = useCallback((scope: string) => directory.scopes.get(scope) ?? scope, [directory.scopes]);
   const available = useMemo(() => (cover ? [...cover.contracts.values()].filter(lively) : []), [cover]);
   useEffect(() => {
@@ -160,22 +158,7 @@ export function SettlementWorkspace({
     setCurrent('fee:' + fee.key);
   }, [arrived, cover]);
 
-  // ── 没保存先问 ──
-  const dirty = useRef(false);
-  const running = useRef(false);
-  const onDirty = useCallback((next: boolean, busy: boolean) => {
-    dirty.current = next;
-    running.current = busy;
-  }, []);
-  const leave = (then: () => void) => {
-    const run = () => {
-      setCompose(null);
-      dirty.current = false;
-      then();
-    };
-    if (dirty.current) setAsking({ then: run, running: running.current });
-    else run();
-  };
+  const { leave, settle, onDirty, asking, dialog: leaving } = useLeaveGuard(() => setCompose(null));
   const serial = useRef(0);
   const show = (next: string | null) => leave(() => setSelectedText(next));
   const openForm = (start: SettleStart | null) => leave(() => setCompose({ start, key: (serial.current += 1) }));
@@ -248,22 +231,17 @@ export function SettlementWorkspace({
     if (!lacksTerms(contract) && !unpublished(contract) && contract.basis?.length === 0 && contract.accountId) return { label: '登接单依据', title: '怎么结定好了，还要登接单依据，接单时才知道按哪份合同', run: () => leave(() => go(basisHash(contract))) };
     return null;
   };
-  const onDone = (jobs: readonly Job[], closed?: { left: number }) => {
-    const at = (stage: Job['stage']) => jobs.filter((j) => j.stage === stage);
-    const [submitted, approved, settled] = [at('submitted'), at('approved'), at('settled')];
-    const said = [settled.length && `发布了 ${settled.length} 项`, approved.length && `批准了 ${approved.length} 项`, submitted.length && `提交了 ${submitted.length} 项审批`].filter(Boolean).join('，');
-    const next = submitted.length ? '批准以后回到这里发布，才算数' : approved.length ? `批准的到 ${dayText(approved[0].startsAt)} 再回来发布` : '接单就按它结';
+  const onDone = (jobs: readonly SettleJob[], closed?: { left: number }) => {
+    const { said, next } = doneWords(jobs, { unit: '项', live: '接单就按它结' });
     if (closed?.left) {
-      const half = at('published').map((j) => `${j.objectId} ${j.version} 发布了，旧版还没让位`);
+      const half = jobs.filter((j) => j.stage === 'published').map((j) => `${j.objectId} ${j.version} 发布了，旧版还没让位`);
       addToast({ type: half.length ? 'warning' : 'info', title: '停下了', message: [said && '已经' + said, ...half].filter(Boolean).join('；') + (said || half.length ? '，其余的没有办' : '一项都没有办') });
       return;
     }
     addToast({ type: 'success', title: said, message: next });
     // 表单早就关了，右边说不定已经换成别的，不去动它。
     if (closed) return;
-    setAsking(null);
-    setCompose(null);
-    dirty.current = false;
+    settle();
     if (view === 'customers') setSelectedText(null);
     setTaskOnly('');
     setArrived({ ids: jobs.map((j) => j.objectId), before: cover });
@@ -325,35 +303,12 @@ export function SettlementWorkspace({
     else show(sideFor(row));
   };
 
-  // ── 分栏 ──
-  const split = useSplitResize('horizontal');
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const box = split.containerRef.current;
-    if (!box) return;
-    const measure = () => {
-      if (box.clientWidth > 0) setWidth(box.clientWidth);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, [split.containerRef]);
-  const layout = useTabViewRef('settlement.split.layout', () => ({ ratio: 58, scrollTop: 0, scrollLeft: 0 }), true);
-  const restored = useRef(false);
-  useLayoutEffect(() => split.setRatio(layout.current.ratio), [split.setRatio, layout]);
-  useLayoutEffect(() => {
-    if (!restored.current && split.ratio !== layout.current.ratio) return;
-    restored.current = true;
-    layout.current.ratio = split.ratio;
-  }, [split.ratio, layout]);
+  // ── 右栏 ──
   const selected = selectedOf(selectedText);
   const picked = view === 'customers' && selected?.kind === 'contract' ? cover?.contracts.get(selected.id) : undefined;
   const pickedFee = view === 'customers' && selected?.kind === 'term' ? [...(cover?.fees.values() ?? [])].find((f) => f.terms.some((t) => t.key === selected.id)) : undefined;
   const sideOpen = !!cover && (!!compose || !!picked || !!pickedFee);
-  const overlay = width > 0 && width < sideBySideMin;
-  const ratio = Math.min(split.ratio, listRatioCap(width, compose ? formMin : sideMin));
-  const listWidth = sideOpen && !overlay ? (width * ratio) / 100 : width;
+  const pane = useSidePane('settlement.split.layout', { open: sideOpen, min: compose ? formMin : sideMin });
 
   // ── 菜单 ──
   const targetsOf = (source: CopySource): SupplyMenuEntry[] =>
@@ -503,92 +458,53 @@ export function SettlementWorkspace({
   const nobody = !!cover && !cover.customers.length;
 
   const head = (
-    <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-idpxyz-border px-6 py-3">
-      <h1 className="type-title font-semibold text-idpxyz-textBright" title={policyKindSources.SETTLEMENT_POLICY}>
-        结算政策
-      </h1>
-      <div role="group" aria-label="视图" className="flex gap-0.5 rounded-md border border-idpxyz-border p-0.5 type-body">
-        {views.map(({ id, label, icon: Icon, title }) => (
-          <button key={id} type="button" className="sw-view" aria-pressed={view === id} title={title} onClick={() => changeView(id)}>
-            <Icon aria-hidden className="h-3.5 w-3.5" />
-            {label}
-          </button>
-        ))}
-      </div>
-      <label className="flex h-8 min-w-[10rem] max-w-sm flex-1 items-center gap-2 rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 type-body focus-within:border-idpxyz-accent">
-        <Search aria-hidden className="h-3.5 w-3.5 shrink-0 text-idpxyz-breadcrumb" />
-        <input
-          ref={searchRef}
-          value={phrase}
-          aria-label="检索结算政策"
-          title={view === 'customers' ? '客户、合同、账户、费用、币种、公司、政策编号都能搜；空格隔开几个词，要同时满足' : '编号、版本和引用的公司、单位、合同'}
-          placeholder={view === 'customers' ? '客户、合同、费用、政策编号…' : '编号、版本或引用'}
-          className="min-w-0 flex-1 text-ellipsis bg-transparent text-idpxyz-text outline-none"
-          onChange={(e) => setPhrase(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
-            if (e.key === 'Escape') {
-              e.preventDefault();
-              if (phrase) setPhrase('');
-              else if (view === 'customers') focusStage();
-              else e.currentTarget.blur();
-            } else if ((e.key === 'ArrowDown' || e.key === 'Enter') && view === 'customers' && !nothing) {
-              e.preventDefault();
-              setCurrent((rows.find((r) => r.kind === 'fee') ?? rows[0]).key);
-              focusStage();
-            }
-          }}
-        />
-        {phrase ? (
-          <button type="button" aria-label="清空检索" title="清空（Esc）" onClick={() => setPhrase('')}>
-            <X aria-hidden className="h-3.5 w-3.5 text-idpxyz-breadcrumb" />
-          </button>
-        ) : (
-          <Key>/</Key>
-        )}
-      </label>
-      <div className="ml-auto flex items-center gap-1.5">
-        <Button variant="ghost" size="icon" className="text-idpxyz-breadcrumb" aria-label="快捷键和拖动说明" title="快捷键和拖动说明（?）" onClick={() => setHelping(true)}>
-          <CircleHelp aria-hidden className="h-4 w-4" />
+    <WorkspaceHead
+      title="结算政策"
+      hint={policyKindSources.SETTLEMENT_POLICY}
+      {...{ views, view }}
+      onView={changeView}
+      search={{
+        ref: searchRef,
+        value: phrase,
+        label: '检索结算政策',
+        title: view === 'customers' ? '客户、合同、账户、费用、币种、公司、政策编号都能搜；空格隔开几个词，要同时满足' : '编号、版本和引用的公司、单位、合同',
+        placeholder: view === 'customers' ? '客户、合同、费用、政策编号…' : '编号、版本或引用',
+        onChange: setPhrase,
+        onQuit: view === 'customers' ? focusStage : undefined,
+        onDown:
+          view === 'customers' && !nothing
+            ? () => {
+                setCurrent((rows.find((r) => r.kind === 'fee') ?? rows[0]).key);
+                focusStage();
+              }
+            : undefined,
+      }}
+      onHelp={() => setHelping(true)}
+      refresh={{
+        run: () => {
+          data.refresh();
+          setReloadKey((n) => n + 1);
+        },
+        busy: data.refreshing,
+        failure: failure ? { message: failure.kind === 'error' ? failure.description : undefined } : null,
+      }}
+    >
+      {mayWrite && cover ? (
+        <Button variant="default" className={primaryActionClass} title="选一份合同，写明每项费用是预付还是账期（N）" onClick={() => settleNew(view === 'customers' && row && row.kind !== 'customer' && !settleIssue(row.contract) ? row.contract : undefined)}>
+          <Plus aria-hidden className="mr-1 h-3.5 w-3.5" />
+          定怎么结
         </Button>
-        <PartyRefreshButton
-          onRefresh={() => {
-            data.refresh();
-            setReloadKey((n) => n + 1);
-          }}
-          refreshing={data.refreshing}
-          refreshOutcome={failure ? { ok: false, message: failure.kind === 'error' ? failure.description : undefined } : { ok: true }}
-        />
-        {mayWrite && cover ? (
-          <Button variant="default" className={primaryActionClass} title="选一份合同，写明每项费用是预付还是账期（N）" onClick={() => settleNew(view === 'customers' && row && row.kind !== 'customer' && !settleIssue(row.contract) ? row.contract : undefined)}>
-            <Plus aria-hidden className="mr-1 h-3.5 w-3.5" />
-            定怎么结
-          </Button>
-        ) : null}
-      </div>
-    </div>
+      ) : null}
+    </WorkspaceHead>
   );
-  // 什么都没得说的时候整条不摆，不留一道空白。
   const bar =
-    view === 'customers' && cover && !nobody && (tasks.length || data.stale || data.unread || cover.loose.length || hiddenCount || ended || folds.customers.length) ? (
-      <div role="group" aria-label="要办的事" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-idpxyz-border px-6 py-2 type-body">
-        {tasks.length ? <ListFilter aria-hidden className="h-3.5 w-3.5 text-idpxyz-breadcrumb" /> : null}
-        {tasks.map((t) => (
-          <button
-            key={t.task}
-            type="button"
-            aria-pressed={task === t.task}
-            title={t.why}
-            className={
-              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 leading-5 text-idpxyz-text ' +
-              (task === t.task ? 'border-idpxyz-accent bg-idpxyz-activeItem font-medium' : 'border-[color:var(--ds-status-warning-border)] bg-[color:var(--ds-status-warning-bg-subtle)] hover:border-idpxyz-accent')
-            }
-            onClick={() => setTask(task === t.task ? '' : t.task)}
-          >
-            {t.text}
-            {task === t.task ? <X aria-hidden className="h-3 w-3" /> : null}
-          </button>
-        ))}
+    view === 'customers' && cover && !nobody ? (
+      <TaskBar
+        {...{ tasks, task }}
+        onTask={setTask}
+        ended={{ on: ended, count: hiddenCount, title: '把结束了的合同、不再用的结法也列出来', onChange: setEnded }}
+        fold={folds.customers.length ? { unfolded, titles: ['只留客户一层（Shift + ←）', '每一层都展开（Shift + →）'], onFold: foldAll } : undefined}
+      >
         {data.stale || data.unread ? (
           <span role="status" className="inline-flex items-center gap-1.5 text-idpxyz-text">
             <Ban aria-hidden className={'h-3.5 w-3.5 ' + statusToneText.warning} />
@@ -600,21 +516,7 @@ export function SettlementWorkspace({
             另有 {cover.loose.length} 份审批稿没读出内容，去看
           </a>
         ) : null}
-        <span className="ml-auto flex items-center gap-1">
-          {hiddenCount || ended ? (
-            <Button size="sm" variant="ghost" className={outline} aria-pressed={ended} title={ended ? '只看还用得上的' : '把结束了的合同、不再用的结法也列出来'} onClick={() => setEnded(!ended)}>
-              <History aria-hidden className="h-3.5 w-3.5" />
-              {ended ? '隐藏已结束的' : `显示已结束的 ${hiddenCount} 项`}
-            </Button>
-          ) : null}
-          {folds.customers.length ? (
-            <Button size="sm" variant="ghost" className={outline} title={unfolded ? '只留客户一层（Shift + ←）' : '每一层都展开（Shift + →）'} onClick={() => foldAll(unfolded)}>
-              {unfolded ? <ChevronsDownUp aria-hidden className="h-3.5 w-3.5" /> : <ChevronsUpDown aria-hidden className="h-3.5 w-3.5" />}
-              {unfolded ? '全部收起' : '全部展开'}
-            </Button>
-          ) : null}
-        </span>
-      </div>
+      </TaskBar>
     ) : null;
 
   const pool = pickedFee && data.policies ? rowsFrom(data.policies.filter((p) => pickedFee.terms.some((t) => t.record.objectId === p.objectId)), directory) : [];
@@ -622,119 +524,108 @@ export function SettlementWorkspace({
   const closure = pickedFee && mayWrite ? closureOf(pickedFee, selected?.id) : null;
   const pickedContract = pickedFee && cover?.contracts.get(pickedFee.contractKey);
   const renewing = pickedFee?.state === 'over' || pickedFee?.state === 'ending';
+  const side = !cover ? null : compose ? (
+    <div key={compose.key} className="flex min-h-0 flex-1 flex-col">
+      {compose.start ? (
+        <SettleForm {...{ cover, scopeName, onDirty, onDone }} start={compose.start} onClose={() => leave(focusStage)} onStart={openForm} />
+      ) : (
+        <BeforeContracts cover={cover} nextOf={nextOf} onClose={() => leave(focusStage)} />
+      )}
+    </div>
+  ) : picked ? (
+    <ContractPanel
+      {...{ cover, mayWrite, scopeName }}
+      contract={picked}
+      nextOf={(fee) => feeNext(picked, fee)}
+      onFee={(fee) => {
+        setCurrent('fee:' + fee.key);
+        setSelectedText('term:' + fee.term!.key);
+      }}
+      onSettle={mayWrite && !settleIssue(picked) && lacksTerms(picked) && !picked.fees.some((f) => f.state === 'over') ? () => settleNew(picked) : undefined}
+      onClose={() => show(null)}
+    />
+  ) : versionRow ? (
+    <PolicyVersionPanel
+      kind="SETTLEMENT_POLICY"
+      {...{ pool, directory }}
+      row={versionRow}
+      withStatus={cover.standing}
+      actions={
+        mayWrite && pickedContract ? (
+          <>
+            {settleIssue(pickedContract) ? null : (
+              <Button variant="outline" size="sm" className="type-body" onClick={() => amend(pickedContract, [pickedFee!], renewing)}>
+                {renewing ? '续期' : '改结法'}
+              </Button>
+            )}
+            {closure ? (
+              <Button variant="outline" size="sm" className="type-body" onClick={() => setClosing(closure)}>
+                收尾…
+              </Button>
+            ) : null}
+          </>
+        ) : undefined
+      }
+      onSelect={(next) => setSelectedText('term:' + next.key.slice('settlement:'.length))}
+      onClose={() => show(null)}
+    />
+  ) : null;
 
   return (
     <>
       <div className={'min-h-0 flex-1 flex-col overflow-hidden bg-idpxyz-bg ' + (active ? 'flex' : 'hidden')} data-busy={(data.refreshing && !!cover) || undefined}>
         {head}
         {bar}
-        <div ref={split.containerRef} className="relative flex min-h-0 flex-1">
-          {data.refreshing && cover ? <div aria-hidden className="bp-progress" /> : null}
+        <WorkspaceBody pane={pane} label={compose ? '表单' : '详情'} refreshing={data.refreshing && !!cover} side={side}>
           {data.blocked || !cover ? (
-            <div className="flex min-w-0 flex-1 flex-col">
-              <StateSlot state={blocked && blocked.kind !== 'ready' ? blocked : { kind: 'loading', shape: 'table' }} />
-            </div>
-          ) : (
-            <>
-              <div className="relative flex min-w-0 flex-col" style={{ width: sideOpen && !overlay ? ratio + '%' : '100%' }}>
-                {view === 'list' ? (
-                  active ? (
-                    <PolicyRegisters
-                      kind="SETTLEMENT_POLICY"
-                      {...{ reloadKey, directory }}
-                      search={phrase}
-                      onSearch={onPhrase}
-                      aside={!!compose}
-                      frame={(parts, filters) => <ListBar parts={parts} input={searchRef} filters={filters} />}
-                      newVersionLabel="改结法"
-                      onStartNewVersion={(source) => amendFeeOf(source.record.objectId, source.record.version)}
-                      onOpenPublish={() => settleNew()}
-                    />
-                  ) : null
-                ) : nobody ? (
-                  <EmptyState
-                    title="还没有客户"
-                    description="怎么结是照客户合同定的：先登记客户、开客户账户、签合同，再回来定每项费用预付还是账期。"
-                    action={
-                      <Button variant="outline" onClick={() => go('#/business-parties')}>
-                        去往来单位
-                      </Button>
-                    }
-                  />
-                ) : nothing ? (
-                  <NoResults
-                    message={hiddenCount && !ended ? '在用的里面没有匹配的，已结束的里面有' : '没有匹配的客户或合同'}
-                    search={phrase ? { value: phrase, onChange: onPhrase } : undefined}
-                    onClear={hiddenCount && !ended ? () => setEnded(true) : clear}
-                  />
-                ) : (
-                  <SettlementTree
-                    {...{ cover, rows, current, mayWrite, drag, scroll, stageRef, scopeName, nextOf }}
-                    count={shown.length}
-                    width={listWidth}
-                    selected={lit}
-                    onPick={pick}
-                    onToggle={toggle}
-                    onMenu={openMenu}
-                  />
+            <StateSlot state={blocked && blocked.kind !== 'ready' ? blocked : { kind: 'loading', shape: 'table' }} />
+          ) : view === 'list' ? (
+            active ? (
+              <PolicyRegisters
+                kind="SETTLEMENT_POLICY"
+                {...{ reloadKey, directory }}
+                search={phrase}
+                onSearch={onPhrase}
+                aside={!!compose}
+                frame={(parts, filters) => (
+                  <ListBar parts={parts} input={searchRef}>
+                    {filters}
+                  </ListBar>
                 )}
-              </div>
-              {sideOpen ? (
-                <>
-                  {overlay ? null : <div className="resize-handle-h" role="separator" aria-orientation="vertical" onMouseDown={split.handleMouseDown} />}
-                  <aside data-pane="detail" aria-label={compose ? '表单' : '详情'} className={'bp-side flex min-h-0 min-w-0 flex-col bg-idpxyz-bg ' + (overlay ? 'absolute inset-y-0 right-0 z-20 w-[min(34rem,100%)] border-l border-idpxyz-border shadow-xl' : 'flex-1')}>
-                    {compose ? (
-                      <div key={compose.key} className="flex min-h-0 flex-1 flex-col">
-                        {compose.start ? (
-                          <SettleForm {...{ cover, scopeName, onDirty, onDone }} start={compose.start} onClose={() => leave(focusStage)} onStart={openForm} />
-                        ) : (
-                          <BeforeContracts cover={cover} nextOf={nextOf} onClose={() => leave(focusStage)} />
-                        )}
-                      </div>
-                    ) : picked ? (
-                      <ContractPanel
-                        {...{ cover, mayWrite, scopeName }}
-                        contract={picked}
-                        nextOf={(fee) => feeNext(picked, fee)}
-                        onFee={(fee) => {
-                          setCurrent('fee:' + fee.key);
-                          setSelectedText('term:' + fee.term!.key);
-                        }}
-                        onSettle={mayWrite && !settleIssue(picked) && lacksTerms(picked) && !picked.fees.some((f) => f.state === 'over') ? () => settleNew(picked) : undefined}
-                        onClose={() => show(null)}
-                      />
-                    ) : versionRow ? (
-                      <PolicyVersionPanel
-                        kind="SETTLEMENT_POLICY"
-                        {...{ pool, directory }}
-                        row={versionRow}
-                        withStatus={cover.standing}
-                        actions={
-                          mayWrite && pickedContract ? (
-                            <>
-                              {settleIssue(pickedContract) ? null : (
-                                <Button variant="outline" size="sm" className="type-body" onClick={() => amend(pickedContract, [pickedFee!], renewing)}>
-                                  {renewing ? '续期' : '改结法'}
-                                </Button>
-                              )}
-                              {closure ? (
-                                <Button variant="outline" size="sm" className="type-body" onClick={() => setClosing(closure)}>
-                                  收尾…
-                                </Button>
-                              ) : null}
-                            </>
-                          ) : undefined
-                        }
-                        onSelect={(next) => setSelectedText('term:' + next.key.slice('settlement:'.length))}
-                        onClose={() => show(null)}
-                      />
-                    ) : null}
-                  </aside>
-                </>
-              ) : null}
-            </>
+                newVersionLabel="改结法"
+                onStartNewVersion={(source) => amendFeeOf(source.record.objectId, source.record.version)}
+                onOpenPublish={() => settleNew()}
+              />
+            ) : null
+          ) : nobody ? (
+            <EmptyState
+              title="还没有客户"
+              description="怎么结是照客户合同定的：先登记客户、开客户账户、签合同，再回来定每项费用预付还是账期。"
+              action={
+                <Button variant="outline" onClick={() => go('#/business-parties')}>
+                  去往来单位
+                </Button>
+              }
+            />
+          ) : nothing ? (
+            <NoResults
+              message={onlyEnded ? '在用的里面没有匹配的，已结束的里面有' : '没有匹配的客户或合同'}
+              search={phrase ? { value: phrase, onChange: onPhrase } : undefined}
+              elsewhere={onlyEnded ? { label: '看已结束的', onClick: () => setEnded(true) } : undefined}
+              onClear={clear}
+            />
+          ) : (
+            <SettlementTree
+              {...{ cover, rows, current, mayWrite, drag, scroll, stageRef, scopeName, nextOf }}
+              count={shown.length}
+              width={pane.listWidth}
+              selected={lit}
+              onPick={pick}
+              onToggle={toggle}
+              onMenu={openMenu}
+            />
           )}
-        </div>
+        </WorkspaceBody>
       </div>
 
       {menu ? <SupplyMenu menu={menu} onClose={() => setMenu(null)} /> : null}
@@ -752,37 +643,8 @@ export function SettlementWorkspace({
           <Help mayWrite={mayWrite} />
         </DialogContent>
       </Dialog>
-      <ConfirmDialog
-        renderFooter={confirmDialogFooter}
-        open={asking !== null}
-        tone="warning"
-        title={asking?.running ? '还在办，停下来？' : '放弃没提交的内容？'}
-        message={asking?.running ? '办成了的撤不回来；停下以后，后面的几步不再往下办。' : '填好的内容还没提交，离开后不保留。'}
-        confirmLabel={asking?.running ? '停下' : '放弃'}
-        cancelLabel={asking?.running ? '接着办' : '继续填写'}
-        onConfirm={() => {
-          setAsking(null);
-          asking?.then();
-        }}
-        onCancel={() => setAsking(null)}
-      />
+      {leaving}
     </>
-  );
-}
-
-/** 列表视图自己的一行：状态筛选在左，列设置和保存视图在右。检索框在页头，`/` 要聚到那里去。 */
-function ListBar({ parts, input, filters }: { parts: WorkbenchHeadParts; input: RefObject<HTMLInputElement | null>; filters: ReactNode }) {
-  useLayoutEffect(() => {
-    parts.searchRef.current = input.current;
-  });
-  return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-idpxyz-border px-6 py-2">
-      {filters}
-      <span className="ml-auto flex items-center gap-1">
-        {parts.settings}
-        {parts.saved}
-      </span>
-    </div>
   );
 }
 

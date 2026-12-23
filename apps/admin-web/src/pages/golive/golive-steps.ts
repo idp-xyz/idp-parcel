@@ -60,6 +60,7 @@ import {
   versionInUse,
   type CardDocument,
 } from './golive-verdicts';
+import { channelViewHash } from '../party/channel-workspace-address';
 
 // 上线向导的 16 步：每步的目标、做完的标志（判据）与去哪一页补。步与标志照新租户上线操作手册（第 0 步开通到第 15 步权限复核），
 // 判据只读各页现成的读口——不为向导另开读口，也不在本地记「做过了」：标志就是数据本身，换一台电脑、换一个人看到的是同一个判断。
@@ -241,14 +242,16 @@ const deliveryConditionCheck: GoLiveCheck = {
 
 const productChannelCheck: GoLiveCheck = {
   label: '每个要出面单的服务产品版本都有产品渠道设置',
-  page: 'channel-product-catalog',
+  page: 'service-products',
+  hash: channelViewHash('matrix'),
   judge: async () =>
     fromAll(await Promise.all([productsInUse(), channelMappings()]), ([products, mappings]) => productChannelVerdict(products, mappings, new Date())),
 };
 
 const accountUseCheck: GoLiveCheck = {
   label: '产品渠道设置中的每个渠道都有生效的账号使用授权',
-  page: 'channel-product-catalog',
+  page: 'service-products',
+  hash: channelViewHash('providers'),
   judge: async () => {
     const mappings = channelMappings();
     const api = await import('../party/api');
@@ -1217,7 +1220,7 @@ const steps: GoLiveStep[] = [
     title: '产品与商业规则',
     goal: '定义对外销售的服务产品，以及受理委托所依据的合同、商业规则和出面单的渠道。',
     owner: '业务配置员',
-    pages: ['service-products', 'commercial-policies', 'party-contracts', 'supplier-workspace', 'channel-product-catalog'],
+    pages: ['service-products', 'commercial-policies', 'party-contracts', 'supplier-workspace'],
     // 判据按依赖排：「去」指第一项没做到的那一页，排在前面的必须是后面那项登得出来的前提。接单规则包要选一份已发布的客户合同，
     // 所以合同排在规则包之前；倒过来，向导会先把人领到商业规则页去登一份登不出来的规则包。接单依据要列出接单必需的商业依据，结算
     // 政策、客户服务规则与接单规则包都在其中，所以它排在这几项之后；三项缺一，委托都接不下。渠道产品的服务方是供应商，账号使用

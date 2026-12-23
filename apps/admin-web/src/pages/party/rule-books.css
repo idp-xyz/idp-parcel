@@ -83,9 +83,6 @@
 }
 
 /* ── 按客户 ── */
-.st-tree .sw-row {
-  grid-template-columns: var(--bp-cols);
-}
 .st-tree .sw-row-body[data-kind='contract'] {
   background: color-mix(in srgb, var(--idpxyz-editor) 45%, var(--idpxyz-bg));
 }

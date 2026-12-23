@@ -8,7 +8,8 @@ import { dayText, type Book } from './party-network';
 import { linkClass, Logo, Sheet } from './party-workspace-parts';
 import { resolutionKeyForAccountHash } from './party-contracts-address';
 import { companyShort, customerNote, feePill, methodName, methodOf, partyShort, type Cover, type CoverContract, type CoverRow, type Fee } from './settlement-cover';
-import { untilOf, type NextStep } from './SettlementTree';
+import { untilOf } from './SettlementTree';
+import type { NextStep } from './WorkspaceTree';
 import { versionObjectHash } from './version-object-address';
 
 /** 接单依据写的是哪一项：接单时照它去找，这里定的对不上就接不了单。 */

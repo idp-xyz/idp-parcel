@@ -225,7 +225,7 @@ export function RegistrationNumberHintLine({ hint }: { hint: RegistrationNumberH
 // 各册的候选转写：显名称 · 标识 · 状态，不按状态过滤——表单不裁，届时是否已生效由服务端判；状态摆出来只是让人看。
 // 法人与客户账户的「名称」在参与方册上转写而来，转不到（悬空引用）时如实写出、不补占位（partyNameUnknownNote）。
 
-export function businessPartyPickerOptions(body: BusinessPartyListResponseBody): PickerOption[] {
+export function businessPartyPickerOptions(body: Pick<BusinessPartyListResponseBody, 'parties'>): PickerOption[] {
   return body.parties.map((party) => ({
     value: party.partyId,
     label: `${party.partyName} · ${party.partyId} · ${labelOf(identityStatusLabels, party.status)}`,
@@ -238,7 +238,7 @@ const supplierRoles: readonly string[] = ['SUPPLIER', 'CARRIER_AGENT'];
  * 供应商格的候选：登了供应商或承运商代理关系的排在前面，其余的跟在后面、标明它此刻是什么。不把其余的收走：登记册不拿角色判任何事，
  * 关系可以后登。
  */
-export function supplierPickerOptions(body: BusinessPartyListResponseBody): PickerOption[] {
+export function supplierPickerOptions(body: Pick<BusinessPartyListResponseBody, 'parties'>): PickerOption[] {
   const ranked = body.parties.map((party) => {
     const roles = partyRolesOf(party);
     const supplies = roles.some((role) => supplierRoles.includes(role));

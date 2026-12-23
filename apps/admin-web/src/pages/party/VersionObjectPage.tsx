@@ -17,6 +17,7 @@ import type { HistoryEntry } from './version-history';
  */
 export function VersionObjectPage<Row>({
   kindLabel,
+  name,
   objectId,
   version,
   row,
@@ -31,6 +32,8 @@ export function VersionObjectPage<Row>({
   onBack,
 }: {
   kindLabel: string;
+  /** 人叫它什么；有名称的抬头写名称，没有的写是哪一类。 */
+  name?: string;
   objectId: string;
   version: string;
   /** 读回的那一版，按目录行的形转写好；没读到时为 null，页面按 viewState 显状态。 */
@@ -53,7 +56,7 @@ export function VersionObjectPage<Row>({
     : [];
   return (
     <DetailPageTemplate
-      title={kindLabel}
+      title={name || kindLabel}
       identifier={`${objectId} ${version}`}
       status={row && status?.(row) ? <StatusPill code={status(row) as string} /> : undefined}
       headerActions={

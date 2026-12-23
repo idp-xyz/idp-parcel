@@ -10,12 +10,6 @@ import (
 // 服务产品册（serviceProduct.deliveryConditions，产品层）或客户合同册（customerContract.deliveryConditions，合同层）各自
 // 的正文格下；节内键名镜像受控批文 declarations.deliveryConditions 与规范化文档——同一节在三处说同一套词。
 
-// ServiceProductBodyPayload 是服务产品册的正文格：今天只有一节可缺的产品层交付条件（票 09 时本册没有正文格，票 25 长出
-// 这一格）。整格缺席与格在而节缺席都是「这一版没有交付条件」，折出的仍是两格文档。
-type ServiceProductBodyPayload struct {
-	DeliveryConditions *DeliveryConditionPayload `json:"deliveryConditions,omitempty"`
-}
-
 // DeliveryConditionPayload 镜像批文 deliveryConditionDocument：允许的交付方式集合、收件范围规则引用、交付证明规则引用，
 // 三格都是开放引用（PAR-NET-09 / PAR-COM-05 / PAR-COM-06 实例半边）——表单收串不校验存在性、不内置任何一种方式；
 // tightens 只在合同层：所收紧的服务产品版本（对象标识 + 版本号），操作者手填而不是从壳上的指名引用推（壳上只有对象没有
@@ -32,16 +26,6 @@ type DeliveryConditionPayload struct {
 type TightenedProductPayload struct {
 	ObjectID string `json:"objectId"`
 	Version  string `json:"version"`
-}
-
-// body 把服务产品正文格逐格过领域构造门；节缺席交回零值正文（领域对它折两格文档）。
-func (payload ServiceProductBodyPayload) body(problems *PublicationPayloadProblems) domain.ServiceProductBody {
-	var body domain.ServiceProductBody
-	if payload.DeliveryConditions != nil {
-		conditions := payload.DeliveryConditions.body(problems, "serviceProduct.deliveryConditions")
-		body.DeliveryConditions = &conditions
-	}
-	return body
 }
 
 // body 把一节交付条件逐格过领域构造门。方式逐项点名（methods[i]），两条规则各点名自己那一格，tightens 在场时两格各点名；

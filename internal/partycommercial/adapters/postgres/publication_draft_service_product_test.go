@@ -78,3 +78,42 @@ func TestAServiceProductDraftRoundTripsWithoutABody(t *testing.T) {
 		t.Fatalf("换引用改了摘要：%s ≠ %s", stored.Canonical().Digest(), submitted.Canonical().Digest())
 	}
 }
+
+// Covers: 录了名称与形态的稿往返——规范化版本写成 PCC-7，读回的正文两格都在、摘要相等；只改名称再录是修订。
+func TestAServiceProductDraftRoundTripsItsNameAndForm(t *testing.T) {
+	drafts, _, transactor, _ := newDraftRegistry(t)
+	ctx := t.Context()
+	shell := serviceProductShellIn(t, "tenant-1", "scope-1", "product-1", "v1", nil)
+	submit := func(name string) domain.PublicationDraft {
+		t.Helper()
+		draft, err := domain.SubmitPublicationDraft(shell, domain.PublicationContent{
+			Kind: domain.ServiceProductObject,
+			ServiceProduct: &domain.ServiceProductBody{
+				Name: pcValue(t, domain.NewServiceProductName, name),
+				Form: domain.LabelChannelServiceForm,
+			},
+		}, pcValue(t, domain.NewOperatorSubjectReference, "op-submitter"), draftSubmittedAt)
+		if err != nil {
+			t.Fatalf("录入服务产品载体：%v", err)
+		}
+		return draft
+	}
+
+	submitted := submit("合成美国专线")
+	if outcome := mustSubmitDraft(t, transactor, ctx, drafts, submitted); outcome != ports.PublicationDraftSaved {
+		t.Fatalf("submit outcome = %s, want SAVED", outcome)
+	}
+	stored, found := loadDraft(t, ctx, drafts, "tenant-1", shell)
+	if !found || stored.Canonical().Canonicalization() != "PCC-7" || stored.Canonical().Digest() != submitted.Canonical().Digest() {
+		t.Fatalf("读回 found=%v %s（%s）", found, stored.Canonical().Digest(), stored.Canonical().Canonicalization())
+	}
+	if body := stored.Content().ServiceProduct; body == nil || body.Name.String() != "合成美国专线" || body.Form != domain.LabelChannelServiceForm {
+		t.Fatalf("读回的正文 = %#v", stored.Content().ServiceProduct)
+	}
+	if outcome := mustSubmitDraft(t, transactor, ctx, drafts, submit("合成美国专线")); outcome != ports.PublicationDraftReplayed {
+		t.Fatalf("同样再录 = %s, want REPLAYED", outcome)
+	}
+	if outcome := mustSubmitDraft(t, transactor, ctx, drafts, submit("合成英国专线")); outcome != ports.PublicationDraftRevised {
+		t.Fatalf("只改名称 = %s, want REVISED", outcome)
+	}
+}

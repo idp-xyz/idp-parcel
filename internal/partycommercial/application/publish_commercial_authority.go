@@ -103,6 +103,8 @@ type CommercialDeclarations struct {
 	// 收件范围规则引用、交付证明规则引用。层由发布的版本类别定，不另给开关；合同层必须指名所收紧的产品版本、产品层
 	// 必须不带，两条与零方式、同方式两行一样由领域构造门拒。是指针不是切片：整节缺席就是这一版没有交付条件声明。
 	DeliveryConditions *DeliveryConditionDeclaration
+	// ServiceProduct 挂在服务产品版本上：这一版叫什么、是哪种形态。整节缺席就是这一版发布时没说，以后各有补登的口。
+	ServiceProduct *ServiceProductDeclaration
 	// AuthorityGrant 挂在授权规则版本上（ADR-0312）：这一版授予谁（法人 × 等级）在哪个范围、哪段区间内做哪个动作。
 	// 一个版本一条（授权册主键即版本）。等级是租户登记的串，本上下文不认任何具体值。
 	AuthorityGrant *AuthorityGrantDeclaration
@@ -148,6 +150,7 @@ func (declarations CommercialDeclarations) empty() bool {
 		len(declarations.ContractDelegations) == 0 &&
 		declarations.SourceDataAmendment == nil &&
 		declarations.DeliveryConditions == nil &&
+		declarations.ServiceProduct == nil &&
 		declarations.AuthorityGrant == nil &&
 		declarations.SellPriceArrangement == nil
 }
@@ -195,6 +198,12 @@ type SourceDataAmendmentDeclaration struct {
 type DeliveryConditionDeclaration struct {
 	Tightens *domain.TightenedProductVersion
 	Terms    domain.DeliveryConditionTerms
+}
+
+// ServiceProductDeclaration 是服务产品版本随发布一起登的名称与形态，两格各自可缺（零值就是没说）。
+type ServiceProductDeclaration struct {
+	Name domain.ServiceProductName
+	Form domain.ServiceProductForm
 }
 
 // RulePackageBodyDeclaration 是接单规则包版本的正文输入（open-decisions D-3）：五维
@@ -326,6 +335,8 @@ const (
 	DeliveryConditionChannel
 	AuthorityGrantChannel
 	ContractSellPriceArrangementChannel
+	ServiceProductFormChannel
+	ServiceProductNameChannel
 )
 
 func (channel DeclarationChannel) String() string {
@@ -372,6 +383,10 @@ func (channel DeclarationChannel) String() string {
 		return "AUTHORITY_GRANT"
 	case ContractSellPriceArrangementChannel:
 		return "CONTRACT_SELL_PRICE_ARRANGEMENT"
+	case ServiceProductFormChannel:
+		return "SERVICE_PRODUCT_FORM"
+	case ServiceProductNameChannel:
+		return "SERVICE_PRODUCT_NAME"
 	default:
 		return ""
 	}
@@ -789,12 +804,17 @@ func publicationContentOf(
 		}
 		return content, true
 	case domain.ServiceProductObject:
-		// 本册的正文只有产品层交付条件一节（票 admin-write-faces/25）：不带它的版本仍是「壳单独发布」——没有可比对象，
-		// 照今天登记声明的串（票 admin-write-faces/09「本册规范化判断」那一格不变）；带上才开门。
-		if declarations.DeliveryConditions == nil {
+		// 名称、形态与产品层交付条件一格都没有的版本是「壳单独发布」——没有可比对象，照登记声明的串；带上一格就开门。
+		if declarations.DeliveryConditions == nil && declarations.ServiceProduct == nil {
 			return content, false
 		}
-		content.ServiceProduct = &domain.ServiceProductBody{DeliveryConditions: deliveryConditionBodyOf(*declarations.DeliveryConditions)}
+		content.ServiceProduct = &domain.ServiceProductBody{}
+		if identity := declarations.ServiceProduct; identity != nil {
+			content.ServiceProduct.Name, content.ServiceProduct.Form = identity.Name, identity.Form
+		}
+		if declarations.DeliveryConditions != nil {
+			content.ServiceProduct.DeliveryConditions = deliveryConditionBodyOf(*declarations.DeliveryConditions)
+		}
 		return content, true
 	case domain.CustomerContractObject:
 		// 正文在不在场看 0012 那一层（contractContent）：只带合同级声明或只带交付条件、不带正文的项没有可比对象，照今天
@@ -1310,6 +1330,14 @@ func declarationWrites(
 		})
 	}
 
+	if declarations.ServiceProduct != nil {
+		product, err := serviceProductWrites(version, *declarations.ServiceProduct)
+		if err != nil {
+			return nil, err
+		}
+		writes = append(writes, product...)
+	}
+
 	if declarations.SellPriceArrangement != nil {
 		// 归属与两格恰一由领域构造门把守（ADR-0380 决定一）：挂在客户合同之外的版本上、两种都没声明或都声明、
 		// 同一计价范围两次，都在这里拒，不静默丢弃。
@@ -1326,6 +1354,40 @@ func declarationWrites(
 		})
 	}
 
+	return writes, nil
+}
+
+// serviceProductWrites 把名称与形态各折成一次写入。形态的门在 domain.NewServiceProduct（只认已生效的服务产品版本）；名称
+// 没有自己的构造门，挂错拥有者在这里拒，不静默丢弃。
+func serviceProductWrites(version domain.CommercialVersion, declaration ServiceProductDeclaration) ([]declarationWrite, error) {
+	if version.Kind() != domain.ServiceProductObject {
+		return nil, fmt.Errorf("service product name and form: %w", domain.ErrInvalidServiceProduct)
+	}
+	var writes []declarationWrite
+	if declaration.Form != domain.ServiceProductFormInvalid {
+		product, err := domain.NewServiceProduct(version, declaration.Form)
+		if err != nil {
+			return nil, fmt.Errorf("service product form: %w", err)
+		}
+		writes = append(writes, declarationWrite{
+			channel: ServiceProductFormChannel,
+			save: func(ctx context.Context, registry ports.PublicationRegistry) (ports.DeclarationSaveOutcome, error) {
+				outcome, err := registry.SaveServiceProduct(ctx, product)
+				if err != nil {
+					return ports.DeclarationSaveOutcomeInvalid, err
+				}
+				return declarationOutcomeOfServiceProduct(outcome)
+			},
+		})
+	}
+	if name := declaration.Name; name.String() != "" {
+		writes = append(writes, declarationWrite{
+			channel: ServiceProductNameChannel,
+			save: func(ctx context.Context, registry ports.PublicationRegistry) (ports.DeclarationSaveOutcome, error) {
+				return registry.SaveServiceProductName(ctx, version, name)
+			},
+		})
+	}
 	return writes, nil
 }
 
@@ -1356,6 +1418,20 @@ func deliveryConditionsOf(
 			domain.ErrDeliveryConditionOwner)
 	}
 	return domain.DeclareProductDeliveryConditions(version, declaration.Terms)
+}
+
+// declarationOutcomeOfServiceProduct 把形态册的落点折成声明通道的落点，判据同 declarationOutcomeOfSettlementPolicy。
+func declarationOutcomeOfServiceProduct(outcome ports.ServiceProductSaveOutcome) (ports.DeclarationSaveOutcome, error) {
+	switch outcome {
+	case ports.ServiceProductSaved:
+		return ports.DeclarationSaved, nil
+	case ports.ServiceProductAlreadyRegistered:
+		return ports.DeclarationAlreadyRegistered, nil
+	case ports.ServiceProductContentConflict:
+		return ports.DeclarationContentConflict, nil
+	default:
+		return ports.DeclarationSaveOutcomeInvalid, fmt.Errorf("service product form: 集合外的形态落点 %q", outcome)
+	}
 }
 
 // declarationOutcomeOfPreAcceptanceFinancialControlPolicy 把策略正文册的落点折成声明通道的落点，判据同

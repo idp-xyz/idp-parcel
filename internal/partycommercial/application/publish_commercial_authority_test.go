@@ -74,6 +74,21 @@ type publicationRegistryDouble struct {
 	savedDeliveryConditions []domain.DeliveryConditionContent
 
 	savedSellPriceArrangements []domain.ContractSellPriceArrangement
+
+	savedProducts     []domain.ServiceProduct
+	productOutcome    ports.ServiceProductSaveOutcome
+	savedProductNames []domain.ServiceProductName
+}
+
+func (double *publicationRegistryDouble) SaveServiceProductName(
+	_ context.Context,
+	_ domain.CommercialVersion,
+	name domain.ServiceProductName,
+) (ports.DeclarationSaveOutcome, error) {
+	if double.declarationErr == nil {
+		double.savedProductNames = append(double.savedProductNames, name)
+	}
+	return double.declarationAnswer("service-product-name")
 }
 
 func (double *publicationRegistryDouble) SaveDeliveryConditions(
@@ -300,9 +315,13 @@ func (double *publicationRegistryDouble) SaveVersion(
 
 func (double *publicationRegistryDouble) SaveServiceProduct(
 	_ context.Context,
-	_ domain.ServiceProduct,
+	product domain.ServiceProduct,
 ) (ports.ServiceProductSaveOutcome, error) {
-	return ports.ServiceProductSaveOutcomeInvalid, errors.New("发布用例不该触碰服务形态册")
+	double.savedProducts = append(double.savedProducts, product)
+	if double.productOutcome == ports.ServiceProductSaveOutcomeInvalid {
+		return ports.ServiceProductSaved, nil
+	}
+	return double.productOutcome, nil
 }
 
 func (double *publicationRegistryDouble) SaveValidityCorrection(

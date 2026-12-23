@@ -13,10 +13,12 @@ import (
 )
 
 // channelAccountUseRegistryStub 是登记册的内存替身：只记最新修订，够本用例的连续性与承继
-// 检查用。它不模仿撞键代数——那一格由真库适配器测试覆盖，在这里模仿等于测替身。
+// 检查用。它不模仿撞键代数——那一格由真库适配器测试覆盖，在这里模仿等于测替身；要看用例怎么转述那几种
+// 答复时给 answer。
 type channelAccountUseRegistryStub struct {
 	latest map[string]domain.ChannelAccountUseAuthorizationRegistration
 	saved  []domain.ChannelAccountUseAuthorizationRegistration
+	answer ports.ChannelAccountUseSaveOutcome
 	err    error
 }
 
@@ -34,6 +36,9 @@ func (stub *channelAccountUseRegistryStub) SaveChannelAccountUse(
 		return ports.ChannelAccountUseSaveOutcomeInvalid, stub.err
 	}
 	stub.saved = append(stub.saved, registration)
+	if stub.answer != ports.ChannelAccountUseSaveOutcomeInvalid {
+		return stub.answer, nil
+	}
 	stub.latest[registration.ID().String()] = registration
 	return ports.ChannelAccountUseSaved, nil
 }
@@ -264,5 +269,56 @@ func TestRevocationNeitherInventsNorRewritesTheMoment(t *testing.T) {
 	}
 	if len(registry.saved) != 2 {
 		t.Fatalf("登记册被写了 %d 次，want 2（登记一次、撤销一次）", len(registry.saved))
+	}
+}
+
+// Covers: 修订号落在已有修订上时交给登记册照原样比对——没等到答复又送一次的答已在册，两个人先后改同一笔的后一个
+// 答内容冲突；两种都不当成「修订不连续」拒掉。撤销同此：同一次撤销再送一遍答已在册。
+func TestARevisionAlreadyOnTheRegisterIsComparedNotRefused(t *testing.T) {
+	registry := newChannelAccountUseRegistryStub()
+	handler := application.NewRegisterChannelAccountUseHandler(registry, channelProductsWith(t, "CH-SG-POST"))
+	if _, err := handler.Register(t.Context(), registerChannelUseCommand(t, "operator-1", 1)); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	for _, step := range []struct {
+		answer ports.ChannelAccountUseSaveOutcome
+		want   application.ChannelAccountUseOutcome
+	}{
+		{ports.ChannelAccountUseAlreadyRegistered, application.ChannelAccountUseAlreadyRegistered},
+		{ports.ChannelAccountUseContentConflict, application.ChannelAccountUseContentConflict},
+	} {
+		registry.answer = step.answer
+		again, err := handler.Register(t.Context(), registerChannelUseCommand(t, "operator-1", 1))
+		if err != nil {
+			t.Fatalf("register again: %v", err)
+		}
+		if again.Outcome() != step.want {
+			t.Fatalf("outcome = %s, want %s", again.Outcome(), step.want)
+		}
+		if last := registry.saved[len(registry.saved)-1]; last.Revision() != 1 {
+			t.Fatalf("交给登记册比对的是第 %d 次修订，want 1", last.Revision())
+		}
+	}
+	registry.answer = ports.ChannelAccountUseSaveOutcomeInvalid
+	gap, err := handler.Register(t.Context(), registerChannelUseCommand(t, "operator-1", 3))
+	if err != nil || gap.Outcome() != application.ChannelAccountUseNotAccepted {
+		t.Fatalf("跳过一次修订 = (%s, %v), want NOT_ACCEPTED", gap.Outcome(), err)
+	}
+
+	revoke := application.RevokeChannelAccountUseCommand{
+		Tenant:    channelUseValue(t, domain.NewTenantID, "tenant-1"),
+		ID:        channelUseValue(t, domain.NewChannelAccountUseAuthorizationID, "cauth-1"),
+		Basis:     channelUseValue(t, domain.NewChannelAccountRevocationBasisReference, "holder-notice-1"),
+		RevokedAt: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC),
+	}
+	written := len(registry.saved)
+	for i, want := range []application.ChannelAccountUseOutcome{application.ChannelAccountUseRegistered, application.ChannelAccountUseAlreadyRegistered} {
+		result, err := handler.Revoke(t.Context(), revoke)
+		if err != nil || result.Outcome() != want {
+			t.Fatalf("第 %d 次撤销 = (%s, %v), want %s", i+1, result.Outcome(), err, want)
+		}
+	}
+	if len(registry.saved) != written+1 {
+		t.Fatalf("同一次撤销写了 %d 笔，want 1", len(registry.saved)-written)
 	}
 }

@@ -43,7 +43,6 @@ import {
   withControlRowAdded,
 } from './pre-acceptance-financial-control-policy-form';
 import { pricePolicyFieldPaths, pricePolicyRenderedPaths } from './price-policy-form';
-import { emptyServiceProductDraft, serviceProductFieldPaths, serviceProductRenderedPaths } from './service-product-form';
 import { supplierAgreementFieldPaths, supplierAgreementRenderedPaths } from './supplier-agreement-form';
 
 // 本文件钉的是票 admin-write-faces/22 判据 3：每张发布表单交给 PublicationDraftFlow 的认领表（*FieldPaths）里的每一条路径，
@@ -60,21 +59,6 @@ import { supplierAgreementFieldPaths, supplierAgreementRenderedPaths } from './s
 function assertEveryClaimedPathRendered(form: string, claimed: readonly string[], rendered: readonly string[]) {
   deepEqual(unrenderedClaimedPaths(claimed, rendered), [], `${form}：认领了却没处显 Problems 的路径`);
 }
-
-test('service product：壳五格、引用表每行（含空行）与交付条件一节（含方式每项）都有处显', () => {
-  const empty = emptyServiceProductDraft();
-  assertEveryClaimedPathRendered('SERVICE_PRODUCT 空草稿', serviceProductFieldPaths(empty), serviceProductRenderedPaths(empty));
-  const withRows = {
-    ...empty,
-    references: [
-      { kind: 'ACCEPTANCE_RULE_PACKAGE', objectId: 'SYN-RP-01' },
-      { kind: '', objectId: '' },
-      { kind: 'CUSTOMER_CONTRACT', objectId: '' },
-    ],
-    deliveryConditions: { ...empty.deliveryConditions, methodsText: 'SYN-METHOD-A\n\nSYN-METHOD-B', recipientScopeRule: 'SYN-RULE-01' },
-  };
-  assertEveryClaimedPathRendered('SERVICE_PRODUCT 带行带交付条件', serviceProductFieldPaths(withRows), serviceProductRenderedPaths(withRows));
-});
 
 test('customer contract：合同级声明、约定行两格无论显隐、第三层交付条件（含 tightens 两格与方式每项）都有处显', () => {
   const empty = emptyCustomerContractDraft();

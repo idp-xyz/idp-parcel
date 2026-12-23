@@ -105,7 +105,7 @@ export const parcelNavigationSections: NavigationSection[] = [
       { id: 'post-intake-disposition', label: '货物处置', icon: 'post-intake-disposition' },
       { id: 'label-transactions', label: '面单', icon: 'label-transactions' },
       // 择优决定是 parcel-shipment 形成的只追加判断记录（票 label-channel/14），挨着消费它的面单；对象引用里的映射本体在
-      // 合作伙伴区的渠道产品页，这里只透引用。
+      // 「产品与渠道」页，这里只透引用。
       { id: 'channel-selection-decisions', label: '渠道择优', icon: 'channel-selection-decisions' },
       { id: 'route-plans', label: '路线规划', icon: 'route-plans' },
       { id: 'node-operations-review', label: '网点作业', icon: 'node-operations-review' },
@@ -124,19 +124,18 @@ export const parcelNavigationSections: NavigationSection[] = [
     ],
   },
   {
-    // 业务参与方册底下还是同一本，入口按角色称呼（设计源第四节）：客户那一半从「客户与合同」进，承运商、代理、清关行、
-    // 渠道从这里进；没有角色的叫往来单位。
+    // 业务参与方册底下还是同一本，入口按角色称呼（设计源第四节）：客户那一半从「客户与合同」进，承运商、代理、清关行从这里进；
+    // 没有角色的叫往来单位。在他们那里买的渠道和我们对外卖的产品放在一页，归「产品与价格」。
     title: '合作伙伴',
     items: [
       { id: 'supplier-workspace', label: '供应商与采购', icon: 'supplier-workspace' },
       { id: 'business-parties', label: '往来单位', icon: 'business-parties' },
-      { id: 'channel-product-catalog', label: '渠道产品', icon: 'channel-product-catalog' },
     ],
   },
   {
     title: '产品与价格',
     items: [
-      { id: 'service-products', label: '服务产品', icon: 'service-products' },
+      { id: 'service-products', label: '产品与渠道', icon: 'service-products' },
       { id: 'price-card-catalog', label: '价格表', icon: 'price-card-catalog' },
       { id: 'quotation-sends', label: '报价发出', icon: 'quotation-sends' },
       { id: 'reference-series', label: '汇率与燃油费率', icon: 'reference-series' },
@@ -312,7 +311,6 @@ export const sidebarIconMap: Record<string, ElementType> = {
   'post-intake-disposition': PackageCheck,
   'party-contracts': Handshake,
   'service-products': Boxes,
-  'channel-product-catalog': PackageOpen,
   'supplier-workspace': Waypoints,
   'supplier-agreements': FileText,
   'commercial-policies': SlidersHorizontal,
@@ -390,6 +388,8 @@ export interface ModuleInfo {
   summary?: string;
   /** 自己没有导航入口、从哪一页打开它：某一份的详情与填表各开各的标签，列表却在那一页上。 */
   under?: string;
+  /** 并进这一页的几本册原来各自的页名；命令面板照这些名字也找得到它。 */
+  holds?: readonly string[];
   /** 主责上下文（领域语言名 + 目录名）。给工具与就绪度用，不渲染到页面。 */
   owner: string;
   /** 场景出处，指向权威文档名，不复述其内容。给工具与就绪度用，不渲染到页面。 */
@@ -508,19 +508,14 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
     owner: '参与方与商业（party-commercial）',
     source: 'docs/domain/CONTEXT-MAP.md party-commercial → transport-fulfillment：供应商商业协议、采购价格与结算条件的版本生命周期',
   },
-  'channel-product-catalog': {
-    title: '渠道产品',
-    summary: '我们在各渠道服务方那里买的寄递服务、服务产品能走哪些，以及用谁的账号走。',
-    owner: '参与方与商业（party-commercial）',
-    source: 'docs/domain/party-commercial/CONTEXT.md 外部渠道产品目录身份与商业适用性、产品—渠道映射、可复用渠道约束及各自的适用有效期',
-  },
 
   // —— 产品与价格（party-commercial / parcel-pricing）——
   'service-products': {
-    title: '服务产品',
-    summary: '我们对外销售的服务产品及其版本与形态。',
+    title: '产品与渠道',
+    holds: ['服务产品', '渠道产品', '产品渠道设置', '账号使用授权'],
+    summary: '我们对外卖的产品能走哪些渠道，每个渠道用谁的账号、出不出得了单；按产品、按渠道、对照、列表四种看法看，把渠道拖到产品上、在对照里点格子就能设。',
     owner: '参与方与商业（party-commercial）',
-    source: 'docs/domain/party-commercial/CONTEXT.md 服务产品版本、产品—渠道映射与渠道账号业务使用授权',
+    source: 'dox/contexts/party-commercial.md 服务产品、渠道产品、产品—渠道映射与渠道账号使用授权',
   },
   'price-card-catalog': {
     title: '价格表',
@@ -948,6 +943,9 @@ export const pageTitleById: Record<string, string> = {
     Object.entries(moduleInfoById).map(([id, info]) => [id, info.title]),
   ),
 };
+
+/** 一页里装着几本册的，各册的名字。 */
+export const registerNamesById: Record<string, readonly string[]> = Object.fromEntries(Object.entries(moduleInfoById).flatMap(([id, { holds }]) => (holds ? [[id, holds]] : [])));
 
 /** 没有导航入口的页 → 从哪一页打开它。左栏亮的是上级，命令面板也归到上级那一条。 */
 export const parentPageById: Record<string, string> = Object.fromEntries(

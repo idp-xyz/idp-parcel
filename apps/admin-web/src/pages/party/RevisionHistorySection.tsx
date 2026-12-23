@@ -8,6 +8,7 @@ import type { ApiResult } from '../catalogue-api';
 import { useAnswer, type AnswerKey } from '../../query/answers';
 import { problemNote } from './presentation';
 import type { RevisionTimelineItem } from './revision-timeline';
+import { transportNote } from '../catalogue-view';
 
 // 参与方身份各册（责任法人对象页、业务参与方抽屉……）「修订历史」区的共用件（票 admin-web-group-legal-entities/13 第 9 条）。
 // 此前 GroupLegalEntitiesPage 与 BusinessPartiesPage 各持一份同形的历史区组件（票 03 立、票 12 照抄），只在读口、回显
@@ -113,7 +114,7 @@ export function RevisionHistorySection<Body>({
     );
   }
   if (answer.kind === 'transport') {
-    return <SectionError title="无法连接主数据读取服务" description={answer.message} onRetry={retry} />;
+    return <SectionError title="没有读到数据" description={transportNote(answer.message)} onRetry={retry} />;
   }
   const echoed = register.echoedSubjectId(answer.body);
   if (echoed !== subjectId) {

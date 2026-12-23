@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -49,6 +50,19 @@ func (form ServiceProductForm) String() string {
 	default:
 		return ""
 	}
+}
+
+// ServiceProductFormNamed 按 String() 的原词反查形态；集合外与空串答 false，不折成某个默认形态。
+func ServiceProductFormNamed(name string) (ServiceProductForm, bool) {
+	return closedCodeNamed(ServiceProductForm.valid, ServiceProductForm.String, name)
+}
+
+// ServiceProductName 是服务产品某一版给人看的名称。它跟着版本走：要换叫法就发新版本，不就地改。
+type ServiceProductName struct{ requiredValue }
+
+func NewServiceProductName(value string) (ServiceProductName, error) {
+	required, err := newRequiredValue("service product name", strings.TrimSpace(value))
+	return ServiceProductName{required}, err
 }
 
 type ServiceProduct struct {

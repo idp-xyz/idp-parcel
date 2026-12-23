@@ -1,24 +1,24 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { CalendarClock, Check, CircleAlert, LoaderCircle, PencilLine, Plus, WalletCards, X } from 'lucide-react';
+import { useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { CalendarClock, PencilLine, Plus, WalletCards, X } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
 import { useMasterRules } from '../document-numbering/use-master-rules';
-import { readMasterRules } from '../document-numbering/master-api';
 import type { MasterRule } from '../document-numbering/master-codes';
 import { currentDisplayTimeZone } from '../moment';
 import { listCurrencyEnablements } from '../reference-data/api';
 import { enableCurrenciesHint, enabledCodesFromAnswer, enabledCurrencyOptions, notEnabledNote } from '../reference-data/enabled-codes';
 import { currencyLabel } from '../refdata-names';
-import { useApprovalEntry } from '../use-operator-grants';
 import { useRefdataNames } from '../use-refdata-names';
-import { approvalRuleMissingWords, readApprovalDutyRule } from './approval-duty-rule';
+import { dayEnd, dayStart, finalDay, firstDay } from './agreement-period';
 import { readCommercialVersionNumbering } from './commercial-version-api';
 import { fieldProblemText } from './field-problem-text';
 import { dayText, untilText } from './party-network';
 import { inputClass, linkClass, outline, Sheet } from './party-workspace-parts';
 import { labelOf } from './presentation';
 import { fetchPublicationVocabulary, previewCommercialPublication, previewOutcomeLabels } from './publication-draft-api';
-import { pendingPublicationsHash, problemsByField } from './publication-draft-flow';
+import { problemsByField } from './publication-draft-flow';
+import { codingOf, finished, ruleIn, runJobs, unanswered } from './publication-run';
+import { Footer, Reference, RunList, Slot, useSelfApproval, Wrong } from './PublicationRun';
 import { SearchableSelect, selectClass, useLoaded, type PickerOption } from './PublicationFormFields';
 import { useChargeScopes } from './ReferenceSuggestions';
 import {
@@ -29,10 +29,6 @@ import {
   changedItems,
   comingCodes,
   contractSpan,
-  dayEnd,
-  dayStart,
-  finalDay,
-  firstDay,
   itemWords,
   methodCodesOf,
   numberOf,
@@ -49,19 +45,18 @@ import {
   type SettleProblems,
   type SettleStart,
 } from './settle-form';
-import { finished, newJob, runJobs, unanswered, waitsForStart, type Job } from './settle-run';
-import { companiesFor, companyOfEntity, methodName, readyToPublish, type Cover, type Fee } from './settlement-cover';
-import { publicationGroup, useUnsavedGuard } from './unsaved-guard';
+import { readyToPublish } from './publication-draft-flow';
+import { newJob, type SettleJob } from './settle-run';
+import { companiesFor, companyOfEntity, methodName, type Cover, type Fee } from './settlement-cover';
+import { publicationGroup } from './unsaved-guard';
+import { useSheetForm } from './WorkspaceFrame';
 
 const loadVocabulary = () => fetchPublicationVocabulary('SETTLEMENT_POLICY');
-const ruleIn = (answer: Awaited<ReturnType<typeof readMasterRules>>): MasterRule | null => (answer.kind === 'outcome' && answer.body.rules.find((r) => r.kind === 'SETTLEMENT_POLICY')) || null;
 const methodHints: Record<string, string> = { PREPAID: '接单前先冻结客户的预付款', TERMS: '先发货后付款，接单时看信用额度' };
-
-/** 这一项办完没有；起点还没到的，批准了就算办到头。 */
 
 /**
  * 「定怎么结」：一张表单填一份合同的几项费用，核对以后一项一份地提交；有批准权的可以接着批准、发布，改结法的还让旧版让位。
- * 填什么、核什么的规则在 settle-form.ts，提交以后的每一步在 settle-run.ts。预填只算一次，填着的时候列表会重读，不能跟着变。
+ * 填什么、核什么的规则在 settle-form.ts，提交以后的每一步在 publication-run.ts。预填只算一次，填着的时候列表会重读，不能跟着变。
  */
 export function SettleForm({
   cover,
@@ -79,7 +74,7 @@ export function SettleForm({
   onDirty: (dirty: boolean, running: boolean) => void;
   onClose: () => void;
   /** 几项都办到头了。办到一半表单被关掉时另给 `closed`，`left` 是还有几项没办到头。 */
-  onDone: (jobs: readonly Job[], closed?: { left: number }) => void;
+  onDone: (jobs: readonly SettleJob[], closed?: { left: number }) => void;
   /** 这一项已经定过：改去改那一条。 */
   onStart: (start: SettleStart) => void;
 }) {
@@ -93,52 +88,28 @@ export function SettleForm({
   const publishing = start.kind === 'publish';
   const [phase, setPhase] = useState<'fill' | 'review' | 'run'>(publishing ? 'review' : 'fill');
   const [versions, setVersions] = useState<ReadonlyMap<string, string>>(new Map());
-  const [jobs, setJobs] = useState<readonly Job[]>([]);
+  const [jobs, setJobs] = useState<readonly SettleJob[]>([]);
   const [busy, setBusy] = useState(false);
   /** 点的是「发布」还是「只提交审批」：断了再试，照点的那一样接着办，不多走一步。 */
   const [toPublish, setToPublish] = useState(publishing);
-  const [nudge, setNudge] = useState(0);
   /** 几行费用动过没有：没动过的换合同时照新合同重填。 */
   const touched = useRef(false);
-  const form = useRef<HTMLFormElement>(null);
-  const live = useRef(true);
-  useEffect(() => {
-    live.current = true;
-    return () => {
-      live.current = false;
-    };
-  }, []);
 
   const rules = useMasterRules(true);
-  const rule = rules.answer === null ? undefined : ruleIn(rules.answer);
+  const rule = rules.answer === null ? undefined : ruleIn(rules.answer, 'SETTLEMENT_POLICY');
   const vocabulary = useLoaded(loadVocabulary);
   const methods = vocabulary?.kind === 'outcome' ? methodCodesOf(vocabulary.body.sets) : vocabulary === null ? undefined : null;
   const names = useRefdataNames();
   const enabled = enabledCodesFromAnswer(useLoaded(listCurrencyEnablements, { fresh: true }));
   const used = useChargeScopes();
-  const duty = useLoaded(readApprovalDutyRule, { fresh: true });
-  const mayApprove = useApprovalEntry('/commercial-publication-draft-approvals');
-  const approval = duty?.kind === 'outcome' ? duty.body : null;
-  // 自己交的自己批得了，才接着批准、发布、让旧版让位。规则没读到时照有没有批准权来，批不了服务端会说。
-  const closes = mayApprove && !(approval && (!approval.registered || approval.rule?.requiresDistinctSubjects));
-  const waiting = approval && !approval.registered ? approvalRuleMissingWords : `提交以后${approval?.rule?.requiresDistinctSubjects ? '要换一位同事' : '等有审批权的同事'}批准，批过了再回来发布，才算数。`;
+  const { settled: ruled, closes, waiting } = useSelfApproval();
 
   const contract = draft ? cover.contracts.get(draft.contractKey) : undefined;
   const own = useMemo(() => new Set(jobs.map((j) => j.objectId).filter(Boolean)), [jobs]);
   const local = draft ? settleProblems(cover, draft, { needsCode: rule === null, closes, own }) : {};
   const issue = (key: string) => (tried ? (local[key] ?? remote[key]) : remote[key]);
   const unsaved = !!draft && (phase === 'run' ? busy || jobs.some((j) => j.stage === 'ready') : JSON.stringify(draft) !== JSON.stringify(first));
-  useUnsavedGuard(publicationGroup('SETTLEMENT_POLICY'), unsaved);
-  const report = useRef(onDirty);
-  report.current = onDirty;
-  const running = busy && phase === 'run';
-  useEffect(() => report.current(unsaved, running), [unsaved, running]);
-  useEffect(() => () => report.current(false, false), []);
-  useEffect(() => {
-    if (!nudge) return;
-    const wrong = form.current?.querySelector<HTMLElement>('[data-wrong]');
-    (wrong?.matches('input,select,button') ? wrong : wrong?.querySelector<HTMLElement>('input,select,button'))?.focus();
-  }, [nudge]);
+  const { form, live, point, finish } = useSheetForm(publicationGroup('SETTLEMENT_POLICY'), { unsaved, running: busy && phase === 'run', onDirty });
 
   if (!draft)
     return (
@@ -175,7 +146,7 @@ export function SettleForm({
     setTried(true);
     setAlarm('');
     rules.retry();
-    if (Object.keys(local).length || !contract?.record) return setNudge((n) => n + 1);
+    if (Object.keys(local).length || !contract?.record) return point();
     setBusy(true);
     const answers = await Promise.all(
       send.map(async (item) => {
@@ -206,7 +177,7 @@ export function SettleForm({
     }
     setRemote(found);
     setAlarm(stopped);
-    if (Object.keys(found).length) return setNudge((n) => n + 1);
+    if (Object.keys(found).length) return point();
     if (stopped) return;
     setVersions(new Map(answers.map((a) => [a.item.id, a.version])));
     setJobs((before) => [
@@ -226,21 +197,20 @@ export function SettleForm({
     ]);
     setPhase('review');
   };
-  const run = async (publish: boolean, of: readonly Job[] = jobs) => {
+  const run = async (publish: boolean, of: readonly SettleJob[] = jobs) => {
     setPhase('run');
     setBusy(true);
     setToPublish(publish);
     setJobs(of);
-    const coding = { rule: rule ?? null, reread: async () => ruleIn(await readMasterRules()) };
-    const put = (job: Job) => {
+    const put = (job: SettleJob) => {
       if (live.current) setJobs((all) => all.map((j) => (j.item.id === job.item.id ? job : j)));
     };
-    const after = await runJobs(of, publish, coding, put, () => live.current);
+    const after = await runJobs(of, publish, codingOf(rule, 'SETTLEMENT_POLICY'), put, () => live.current);
     const left = after.filter((j) => !finished(j, publish, Date.now())).length;
     if (!live.current) return onDone(after, { left });
     setBusy(false);
     if (!left) {
-      report.current(false, false);
+      finish();
       onDone(after);
     }
   };
@@ -259,14 +229,27 @@ export function SettleForm({
     </Sheet>
   );
 
-  if (phase === 'run') return shell(<Running {...{ cover, draft, jobs, busy, versions, toPublish }} onRun={() => void run(toPublish)} onBack={back} onClose={onClose} />);
+  if (phase === 'run')
+    return shell(
+      <RunList
+        {...{ jobs, busy, toPublish }}
+        render={(job, state) => (
+          <ItemLines key={job.id} {...{ cover, draft, item: job.item }} code={job.objectId} version={job.version || versions.get(job.id)}>
+            {state}
+          </ItemLines>
+        )}
+        onRun={() => void run(toPublish)}
+        onBack={back}
+        onClose={onClose}
+      />,
+    );
   if (publishing) {
     const [item] = draft.items;
     const olds = yieldsOf(cover, draft, item);
     const publish = (e: FormEvent) => {
       e.preventDefault();
       setTried(true);
-      if (olds.length && !draft.reference.trim()) return setNudge((n) => n + 1);
+      if (olds.length && !draft.reference.trim()) return point();
       const payload = (objectId: string, version: string) => settlementPayloadOf(contract!, draft, item, objectId, version);
       void run(true, [{ ...newJob({ item, payload, yields: olds, reference: draft.reference, startsAt: item.draft!.startsAt }), stage: 'approved', digests: item.draft!.digests }]);
     };
@@ -275,7 +258,7 @@ export function SettleForm({
         <ul className="rounded-lg border border-idpxyz-border">
           <ItemLines {...{ cover, draft, item }} closes code={item.draft!.objectId} version={item.draft!.version} />
         </ul>
-        {olds.length ? <Reference value={draft.reference} issue={tried && !draft.reference.trim() ? '写明凭什么改' : undefined} onChange={(reference) => patch({ reference })} /> : null}
+        {olds.length ? <Basis value={draft.reference} issue={tried && !draft.reference.trim() ? '写明凭什么改' : undefined} onChange={(reference) => patch({ reference })} /> : null}
         <p className="type-body text-idpxyz-text">发布以后接单就按它结，不能撤回；要改就再出一版。</p>
         <Footer>
           <Button type="button" variant="outline" className={outline} onClick={onClose}>
@@ -396,7 +379,7 @@ export function SettleForm({
 
       {contract ? <Period {...{ cover, draft, zone, custom, issue }} onCustom={setCustom} onChange={patch} /> : null}
 
-      {needsReference ? <Reference value={draft.reference} issue={issue('reference')} onChange={(reference) => patch({ reference })} /> : null}
+      {needsReference ? <Basis value={draft.reference} issue={issue('reference')} onChange={(reference) => patch({ reference })} /> : null}
 
       <Footer>
         {alarm ? (
@@ -407,7 +390,7 @@ export function SettleForm({
         <Button type="button" variant="outline" className={outline} onClick={onClose}>
           取消
         </Button>
-        <Button type="submit" variant="default" className={primaryActionClass + ' type-body'} disabled={busy || rule === undefined || duty === null || !methods}>
+        <Button type="submit" variant="default" className={primaryActionClass + ' type-body'} disabled={busy || rule === undefined || !ruled || !methods}>
           {busy ? '正在核对…' : '核对'}
         </Button>
       </Footer>
@@ -415,27 +398,10 @@ export function SettleForm({
   );
 }
 
-const Footer = ({ children }: { children: ReactNode }) => <div className="sticky bottom-0 z-[1] flex items-center justify-end gap-2 border-t border-idpxyz-border bg-idpxyz-bg py-3">{children}</div>;
-const Wrong = ({ children }: { children: ReactNode }) => <span className="mt-1 block type-body text-idpxyz-danger">{children}</span>;
-function Slot({ label, must, issue, as: As = 'label', children }: { label: string; must?: boolean; issue?: string; as?: 'label' | 'div'; children: ReactNode }) {
-  return (
-    <As className="block min-w-0">
-      <span className="mb-1 block type-body text-idpxyz-text">
-        {label}
-        {must ? <span className="ml-0.5 text-idpxyz-danger">*</span> : null}
-      </span>
-      {children}
-      {issue ? <Wrong>{issue}</Wrong> : null}
-    </As>
-  );
-}
-
-/** 旧版让位要留的凭据。 */
-const Reference = ({ value, issue, onChange }: { value: string; issue?: string; onChange: (value: string) => void }) => (
-  <Slot label="凭什么改" must issue={issue}>
-    <input className={inputClass} placeholder="如补充协议编号" value={value} data-wrong={issue ? '' : undefined} onChange={(e) => onChange(e.target.value)} />
-    <span className="mt-1 block type-body text-idpxyz-breadcrumb">现在这一条从新的开始那天起让位，凭据留在记录里。</span>
-  </Slot>
+const Basis = (props: { value: string; issue?: string; onChange: (value: string) => void }) => (
+  <Reference {...props} placeholder="如补充协议编号">
+    现在这一条从新的开始那天起让位，凭据留在记录里。
+  </Reference>
 );
 
 /** 哪份合同、由我们哪家公司、和谁结。选了合同，后两样多半已经带出来了。 */
@@ -748,84 +714,5 @@ function ItemLines({ cover, draft, item, code, version, closes, children }: { co
       </span>
       <span className="shrink-0 pt-0.5 font-mono type-body text-idpxyz-breadcrumb">{[code, version].filter(Boolean).join(' ')}</span>
     </li>
-  );
-}
-
-const stageWords = (job: Job, now: number): string => {
-  if (job.stage === 'ready') return job.busy ? '正在提交…' : '等着提交';
-  if (job.stage === 'submitted') return job.busy ? '正在批准…' : '已提交，等批准';
-  if (job.stage === 'approved') return job.busy ? '正在发布…' : waitsForStart(job, now) ? `已批准，${dayText(job.startsAt)} 才能发布` : '已批准，还没发布';
-  if (job.stage === 'published') return job.busy && job.yields.length ? '已发布，正在让旧版让位…' : job.yields.length ? '已发布，旧版还没让位' : '已发布';
-  return '已发布';
-};
-/** 提交以后逐项说到哪了；哪一项卡住，写明原因，从那一步接着办。 */
-function Running({
-  cover,
-  draft,
-  jobs,
-  busy,
-  versions,
-  toPublish,
-  onRun,
-  onBack,
-  onClose,
-}: {
-  cover: Cover;
-  draft: SettleDraft;
-  jobs: readonly Job[];
-  busy: boolean;
-  versions: ReadonlyMap<string, string>;
-  toPublish: boolean;
-  onRun: () => void;
-  onBack: () => void;
-  onClose: () => void;
-}) {
-  const now = Date.now();
-  const unsent = jobs.filter((j) => j.stage === 'ready').length;
-  // 卡在别处才办得了的（等别人批、审批稿被改过），再点一次也没用。
-  const again = jobs.filter((j) => !j.elsewhere && !finished(j, toPublish, now)).length;
-  const away = jobs.find((j) => j.elsewhere);
-  return (
-    <div className="space-y-4">
-      <ul className="rounded-lg border border-idpxyz-border" aria-label="办到哪了">
-        {jobs.map((job) => (
-          <ItemLines key={job.item.id} {...{ cover, draft, item: job.item }} code={job.objectId} version={job.version || versions.get(job.item.id)}>
-            <span role="status" className={'mt-0.5 flex items-start gap-1.5 type-body ' + (job.issue ? 'text-idpxyz-danger' : 'text-idpxyz-text')}>
-              {job.busy ? (
-                <LoaderCircle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-idpxyz-breadcrumb" />
-              ) : job.issue ? (
-                <CircleAlert aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              ) : job.stage !== 'ready' ? (
-                <Check aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[color:var(--ds-status-success-fg)]" />
-              ) : null}
-              <span className="min-w-0">
-                {job.issue && job.stage !== 'ready' ? stageWords({ ...job, busy: false }, now) + '。' : ''}
-                {job.issue || stageWords(job, now)}
-              </span>
-            </span>
-          </ItemLines>
-        ))}
-      </ul>
-      {away && !busy ? (
-        <a className={linkClass} href={pendingPublicationsHash(jobs.filter((j) => j.elsewhere).length === 1 ? away.objectId : '')}>
-          去「待批准发布」接着办
-        </a>
-      ) : null}
-      <Footer>
-        {unsent && !busy ? (
-          <Button type="button" variant="outline" className={outline + ' mr-auto'} onClick={onBack}>
-            回去改
-          </Button>
-        ) : null}
-        <Button type="button" variant="outline" className={outline} onClick={onClose}>
-          {busy ? '停下' : again ? '先这样' : '好了'}
-        </Button>
-        {again || busy ? (
-          <Button type="button" variant="default" className={primaryActionClass + ' type-body'} disabled={busy} onClick={onRun}>
-            {busy ? '正在办…' : `再试${again > 1 ? `这 ${again} 项` : '一次'}`}
-          </Button>
-        ) : null}
-      </Footer>
-    </div>
   );
 }

@@ -14,7 +14,7 @@ import (
 )
 
 // 本文件把渠道产品目录读端口（ADR-0077）挂在 OperationsCatalogue 上：管理台
-// channel-product-catalog 页的供数面。上列对象是各映射的**最新登记修订**；修订史
+// 「产品与渠道」页的供数面。上列对象是各映射的**最新登记修订**；修订史
 // 是登记册的证据面，不是目录的行（判据同参与方身份目录）。目录翻页、排序与 q 照 ADR-0144，声明在
 // ports.ProductChannelMappingPages。
 var _ ports.ProductChannelMappingCatalogueRead = (*OperationsCatalogue)(nil)

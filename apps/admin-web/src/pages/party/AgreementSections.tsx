@@ -26,6 +26,7 @@ import { formatInstant } from '../moment';
 import { operatorLabel } from '../operator-access/operator-names';
 import { useOperatorNames } from '../operator-access/use-operator-names';
 import type { SupplierAgreementRecord } from './api';
+import { channelViewHash } from './channel-workspace-address';
 import { agreementStartHash } from './agreement-detail-view';
 import { AgreementDiff } from './AgreementDiff';
 import { useLoaded } from './PublicationFormFields';
@@ -351,7 +352,7 @@ export function AgreementRelated({ record: r }: RecordProps) {
             ))
         : null}
       {channels.map((c) => (
-        <a className="text-idpxyz-breadcrumb" key={c.channelProductId} href={link('channel-product-catalog', c.channelProductId)}>
+        <a className="text-idpxyz-breadcrumb" key={c.channelProductId} href={channelViewHash('providers', { keyword: c.channelProductId })}>
           供应商渠道 · {c.name} ↗
         </a>
       ))}

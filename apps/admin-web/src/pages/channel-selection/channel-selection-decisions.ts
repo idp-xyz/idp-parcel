@@ -53,8 +53,8 @@ export const exclusionLabels: Record<string, string> = {
 
 /** 出局因由逐格的续办:去哪一页、做什么。未收录的格不给建议,只照原名示出。 */
 export const exclusionAdvice: Record<string, string> = {
-  CHANNEL_NOT_OFFERED: '要接着用,到「渠道产品」改它的有效期;不用了,到「登记取数」把它从候选里去掉',
-  ACCOUNT_USE_NOT_IN_FORCE: '到「渠道产品 › 账号使用授权」改有效期;撤销过的另登一笔,再到「登记取数」改指新的那一笔',
+  CHANNEL_NOT_OFFERED: '要接着用,到「产品与渠道」改它的有效期;不用了,到「登记取数」把它从候选里去掉',
+  ACCOUNT_USE_NOT_IN_FORCE: '到「产品与渠道 › 按渠道」续期;撤销过的另登一笔,再到「登记取数」改指新的那一笔',
   AGREEMENT_NOT_IN_FORCE: '到「供应商与采购」续签这份协议;取数锁定了旧版的,到「登记取数」改成随协议换版',
   PENDING_EVIDENCE: '到「价格表」登这个渠道的采购价卡,或在本页「登记取数」给它指一张在用的卡,再重新出面单',
   RATECARD_EXCLUSION: '这张卡不收这件货,换渠道:在出面单那里改用「建立(手工指名渠道)」,或在「登记取数」加一个收得下它的候选',

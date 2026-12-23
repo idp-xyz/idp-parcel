@@ -6,7 +6,6 @@ import type { ChannelAccountUseRecord, ChannelProductRecord, ProductChannelMappi
 import {
   accountUseInForce,
   channelDeactivationImpact,
-  channelReadinessWords,
   channelStepsOf,
   revocationImpact,
   type ChannelRegisters,
@@ -93,7 +92,6 @@ const complete = (change: Partial<ChannelRegisters> = {}): ChannelRegisters => (
   ...change,
 });
 const statesOf = (registers: ChannelRegisters, of = channel()) => channelStepsOf(of, registers, names, now).map((step) => step.state);
-const words = (registers: ChannelRegisters) => channelReadinessWords(channelStepsOf(channel(), registers, names, now));
 
 test('四样齐了可以出单，产品与范围写叫法', () => {
   const steps = channelStepsOf(channel(), complete(), names, now);
@@ -106,14 +104,13 @@ test('四样齐了可以出单，产品与范围写叫法', () => {
       ['ready', '已登记：合成主业务'],
     ],
   );
-  deepEqual(channelReadinessWords(steps), { text: '可以出单', tone: 'good' });
 });
 
-test('一样都没有时逐样点名；有册没读到就说没核全，不当作缺', () => {
+test('一样都没有时逐样点名；有册没读到的不当作缺', () => {
   const empty = complete({ mappings: [], uses: [], agreements: [], sourcings: [] });
-  deepEqual(words(empty), { text: '还差产品渠道设置、账号授权、供应商协议、择优取数', tone: 'warn' });
-  deepEqual(words(complete({ agreements: null })), { text: '没核全', tone: 'muted' });
-  equal(words(complete({ agreements: null, uses: [] })).text, '还差账号授权、择优取数', '没读到的不混进缺的里面');
+  deepEqual(statesOf(empty), ['missing', 'missing', 'missing', 'missing']);
+  equal(statesOf(complete({ agreements: null }))[2], 'unread');
+  deepEqual(statesOf(complete({ agreements: null, uses: [] })).slice(1, 3), ['missing', 'unread']);
 });
 
 test('设置所钉的产品版本已经让位，就不算有产品能走它', () => {
@@ -145,7 +142,6 @@ test('取数指着的价格表停了、锁着停了的一版、或不在登的�
   equal(step({ cards: versions, sourcings: [sourcing({ buyPlanVersion: 'v1' })] }).state, 'missing');
   equal(step({ cards: [card({ scope: 'SYN-PRICING-02' })] }).state, 'missing');
   equal(step({ cards: null }).state, 'unread');
-  equal(words(complete({ cards: null })).text, '没核全');
 });
 
 test('还没开始的渠道看它开始那一刻：授权也从那时起就算齐', () => {

@@ -2,7 +2,7 @@
 //
 // 视图由 hash 的 `?tab=` 定：`contracts`（缺省，合同目录工作台）、`accounts`（客户账户册）、`keys`（接单依据）三本是列表；
 // `publish-contract`（签订合同）、`register`（新增客户账户）、`register-key`（登记接单依据）是整页登记视图。键值沿用此前页签的值。
-// 列表之间换签只替换地址，进登记视图压一条历史、出来后退或替换——做法与服务产品页同一套。
+// 列表之间换签只替换地址，进登记视图压一条历史、出来后退或替换。
 
 import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
 

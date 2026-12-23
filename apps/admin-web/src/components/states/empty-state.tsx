@@ -27,22 +27,30 @@ interface NoResultsProps {
   message: ReactNode;
   onClear?: () => void;
   search?: { value: string; onChange: (value: string) => void };
+  /** 眼下没列出来的那一批里有对得上的：给一枚去看的按钮。 */
+  elsewhere?: { label: string; onClick: () => void };
   compact?: boolean;
 }
 
 /** 本页筛空时保留调用方的范围提示和翻页入口，不能据此断定整本册为空。 */
-export function NoResults({ message, onClear, search, compact }: NoResultsProps) {
+export function NoResults({ message, onClear, search, elsewhere, compact }: NoResultsProps) {
   // 清空关键词要保留当前货主、仓库、状态等范围。无关键词时才用页面提供的筛选重置。
   const clear = search?.value ? () => search.onChange('') : onClear;
+  const button = (label: string, onClick: () => void) => (
+    <button type="button" className="rounded border border-idpxyz-border px-3 py-1.5 type-body text-idpxyz-text hover:bg-idpxyz-hover focus-visible:outline-idpxyz-accent" onClick={onClick}>
+      {label}
+    </button>
+  );
   return (
     <EmptyMessage
       filtered
       compact={compact}
       icon={<SearchX size={compact ? 19 : 25} strokeWidth={1.65} />}
-      action={clear && (
-        <button type="button" className="rounded border border-idpxyz-border px-3 py-1.5 type-body text-idpxyz-text hover:bg-idpxyz-hover focus-visible:outline-idpxyz-accent" onClick={clear}>
-          {search?.value ? '清空搜索' : '清除筛选'}
-        </button>
+      action={(elsewhere || clear) && (
+        <>
+          {elsewhere && button(elsewhere.label, elsewhere.onClick)}
+          {clear && button(search?.value ? '清空搜索' : '清除筛选', clear)}
+        </>
       )}
     >
       <div className="type-body leading-5 text-idpxyz-text">{message}</div>

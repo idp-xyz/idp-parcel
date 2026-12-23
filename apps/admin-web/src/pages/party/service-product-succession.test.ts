@@ -1,16 +1,8 @@
 import { test } from 'node:test';
 import { deepEqual, equal, match } from 'node:assert/strict';
 import type { ProductChannelMappingRecord } from './api';
-import {
-  predecessorFormOf,
-  predecessorNameOf,
-  productChannelMappingsHash,
-  serviceProductFormAbsentText,
-  serviceProductFormHashFor,
-  successionWarnings,
-} from './service-product-succession';
-import { serviceProductFormTargetOf } from './service-products-address';
-import { serviceProductFormAbsentNote } from './service-product-readiness';
+import { channelAskOf } from './channel-workspace-address';
+import { predecessorFormOf, predecessorNameOf, successionWarnings } from './service-product-succession';
 
 const v1 = { objectId: 'SYN-PROD-CN-SG', version: 'v1', scope: 'SYN-SCOPE-01', effectiveStartsAt: '2026-11-01T00:00:00Z', form: 'NETWORK_SERVICE' };
 const v2 = { objectId: 'SYN-PROD-CN-SG', version: 'v2', scope: 'SYN-SCOPE-01', effectiveStartsAt: '2026-12-11T03:50:00Z' };
@@ -35,8 +27,6 @@ test('没登形态的一版点名同一产品前面最近一版登过的形态�
   equal(predecessorFormOf(v1, [v0, v1, v2]), null, '自己登了形态不找');
   equal(predecessorFormOf(v2, [{ ...v1, form: undefined }, v2]), null, '前面一版也没登');
   equal(predecessorFormOf(v2, [{ ...v1, scope: 'SYN-SCOPE-02' }, v2]), null, '另一范围不是同一产品');
-  equal(serviceProductFormAbsentText({ version: 'v1', form: 'NETWORK_SERVICE' }), '上一版 v1 是网络服务产品；这一版还没登，还不能按网络服务或面单渠道被选中。');
-  equal(serviceProductFormAbsentText(null), serviceProductFormAbsentNote);
 });
 
 test('没名称的一版点名同一产品前面最近一版的名称；自己有名称、前面都没登过的不找', () => {
@@ -49,22 +39,12 @@ test('没名称的一版点名同一产品前面最近一版的名称；自己�
   equal(predecessorNameOf(v2, [v1, v2]), null);
 });
 
-test('去登记的地址带上照哪一版预填；没有上一版的形态不带', () => {
-  const target = serviceProductFormTargetOf(serviceProductFormHashFor('#/service-products', v2, { version: 'v1', form: 'NETWORK_SERVICE' }));
-  deepEqual(target, { productId: 'SYN-PROD-CN-SG', version: 'v2', scope: 'SYN-SCOPE-01', prefill: { form: 'NETWORK_SERVICE', from: 'v1' } });
-  deepEqual(serviceProductFormTargetOf(serviceProductFormHashFor('#/service-products', v2, null)), {
-    productId: 'SYN-PROD-CN-SG',
-    version: 'v2',
-    scope: 'SYN-SCOPE-01',
-  });
-});
-
-test('收尾时后继没登形态：说清截止点之后不能再按网络服务被选中，并给去登记的入口（照旧版预填）', () => {
+test('收尾时后继没登形态：说清截止点之后不能再按网络服务被选中，并给去登记的入口', () => {
   const warnings = successionWarnings({ old: v1, successor: v2, mode: 'cut', mappings: [], now });
   equal(warnings.length, 1);
   equal(warnings[0].key, 'form');
   match(warnings[0].text, /^v2 还没登服务形态（v1 是网络服务产品）：截止点 .+ 之后，这个产品不能再按网络服务产品被选中。$/);
-  deepEqual(serviceProductFormTargetOf(warnings[0].action?.hash ?? '')?.prefill, { form: 'NETWORK_SERVICE', from: 'v1' });
+  deepEqual(channelAskOf(warnings[0].action?.hash ?? ''), { open: 'fix', key: 'SYN-PROD-CN-SG@v2' });
 });
 
 test('后继登了别的形态也提醒，但不给登记入口：形态登了不能换', () => {
@@ -75,13 +55,13 @@ test('后继登了别的形态也提醒，但不给登记入口：形态登了�
   deepEqual(successionWarnings({ old: { ...v1, form: undefined }, successor: v2, mode: 'cut', mappings: [], now }), [], '旧版也没登形态，没有可丢的');
 });
 
-test('旧版此刻有生效的渠道设置、后继接手那一刻没有：提醒并指去产品渠道设置；后继接得上不提醒；读不到如实说没核', () => {
+test('旧版此刻有生效的渠道设置、后继接手那一刻没有：提醒并指去给后继设渠道；后继接得上不提醒；读不到如实说没核', () => {
   const labelOld = { ...v1, form: 'LABEL_CHANNEL_SERVICE' };
   const labelNew = { ...v2, form: 'LABEL_CHANNEL_SERVICE' };
   const [warning] = successionWarnings({ old: labelOld, successor: labelNew, mode: 'cut', mappings: [mapping('v1')], now });
   equal(warning.key, 'channels');
   match(warning.text, /v1 此刻有 1 份生效的产品渠道设置，v2 在 .+ 接手时一份都没有：截止点 .+ 之后，这个产品选不出渠道，面单出不来。/);
-  equal(warning.action?.hash, productChannelMappingsHash);
+  deepEqual(channelAskOf(warning.action?.hash ?? ''), { open: 'channels', key: 'SYN-PROD-CN-SG@v2' });
   deepEqual(
     successionWarnings({ old: labelOld, successor: labelNew, mode: 'cut', mappings: [mapping('v1'), mapping('v2', { effectiveStartsAt: v2.effectiveStartsAt })], now }),
     [],

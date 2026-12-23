@@ -48,8 +48,11 @@ export function emptyChannelAccountUseDraft(): ChannelAccountUseDraft {
   };
 }
 
+/** 换到服务方是 `provider` 的渠道以后，账号由谁提供：点名的单位正是这家服务方，就是它开给我们的；换到别家的渠道又成了借来的。 */
+export const holderOn = (draft: Pick<ChannelAccountUseDraft, 'holder' | 'otherHolder'>, provider: string): AccountHolder => (draft.otherHolder ? (draft.otherHolder === provider ? 'provider' : 'other') : draft.holder);
+
 /** 我们自己的公司主体作候选，值是它所钉的往来单位：授权记的是往来单位。 */
-export function ourCompanyOptions(body: GroupLegalEntityListResponseBody): PickerOption[] {
+export function ourCompanyOptions(body: Pick<GroupLegalEntityListResponseBody, 'entities'>): PickerOption[] {
   return body.entities.map((entity) => {
     const name = entity.partyNameKnown && entity.partyName ? entity.partyName : entity.legalEntityId;
     const status = entity.status === 'EFFECTIVE' ? '' : ` · ${labelOf(identityStatusLabels, entity.status)}`;
@@ -76,27 +79,27 @@ type PeriodDraft = Pick<ChannelAccountUseDraft, 'agreed' | 'effectiveStartsAt' |
 function periodGaps(draft: PeriodDraft, timeZone: string): ChannelAccountUseGap[] {
   const gaps: ChannelAccountUseGap[] = [];
   const startsAt = wallTimeToRfc3339(draft.effectiveStartsAt, timeZone);
-  if (startsAt === null) gaps.push({ path: 'effectiveStartsAt', text: '开始时间要填，格式是 yyyy-mm-dd hh:mm:ss。' });
+  if (startsAt === null) gaps.push({ path: 'effectiveStartsAt', text: '写从哪天起' });
   if (draft.effectiveEndsAt !== '') {
     const endsAt = wallTimeToRfc3339(draft.effectiveEndsAt, timeZone);
-    if (endsAt === null) gaps.push({ path: 'effectiveEndsAt', text: '结束时间的格式是 yyyy-mm-dd hh:mm:ss；没有约定截止就留空。' });
-    else if (startsAt !== null && Date.parse(endsAt) <= Date.parse(startsAt)) gaps.push({ path: 'effectiveEndsAt', text: '结束时间要晚于开始时间。' });
+    if (endsAt === null) gaps.push({ path: 'effectiveEndsAt', text: '日期没填全；没有约定截止就空着' });
+    else if (startsAt !== null && Date.parse(endsAt) <= Date.parse(startsAt)) gaps.push({ path: 'effectiveEndsAt', text: '最后一天要在开始那天以后' });
   }
-  if (wallTimeToRfc3339(draft.publishedAt, timeZone) === null) {
-    gaps.push({ path: 'publishedAt', text: '对方给出授权的时间要填，格式是 yyyy-mm-dd hh:mm:ss。' });
-  }
-  if (!draft.agreed) gaps.push({ path: 'agreed', text: '对方同意了才能登记；还没同意就先不登。' });
+  if (wallTimeToRfc3339(draft.publishedAt, timeZone) === null) gaps.push({ path: 'publishedAt', text: '写对方哪天同意的' });
+  if (!draft.agreed) gaps.push({ path: 'agreed', text: '对方同意了才能登；还没同意就先不登' });
   return gaps;
 }
 
 /** 点登记才报的问题，按页面从上到下。各引用在不在册、渠道产品在不在用由服务端判。 */
 export function channelAccountUseGaps(draft: ChannelAccountUseDraft, timeZone: string): ChannelAccountUseGap[] {
   const gaps: ChannelAccountUseGap[] = [];
-  if (draft.channel.trim() === '') gaps.push({ path: 'channel', text: '选一个渠道产品。' });
-  if (draft.account.trim() === '') gaps.push({ path: 'account', text: '账号不能留空。' });
-  if (draft.holder === 'other' && draft.otherHolder.trim() === '') gaps.push({ path: 'otherHolder', text: '选提供这个账号的单位。' });
-  if (draft.grantee.trim() === '') gaps.push({ path: 'grantee', text: '选我们哪家公司用这个账号。' });
-  if (draft.scope.trim() === '') gaps.push({ path: 'scope', text: '选业务范围。' });
+  if (draft.channel.trim() === '') gaps.push({ path: 'channel', text: '选一个渠道' });
+  if (draft.account.trim() === '') gaps.push({ path: 'account', text: '写下单用的账号' });
+  if (draft.holder === 'other' && draft.otherHolder.trim() === '') gaps.push({ path: 'otherHolder', text: '选提供这个账号的单位' });
+  if (draft.grantee.trim() === '') gaps.push({ path: 'grantee', text: '选我们哪家公司用它' });
+  // 服务端不收「自己授权给自己」：自家公司名下的账号本来就能用。
+  else if (draft.holder === 'other' && draft.otherHolder.trim() === draft.grantee.trim()) gaps.push({ path: 'grantee', text: '账号就是这家公司自己的，不用登授权' });
+  if (draft.scope.trim() === '') gaps.push({ path: 'scope', text: '选业务范围' });
   return [...gaps, ...periodGaps(draft, timeZone)];
 }
 
@@ -205,10 +208,10 @@ export interface RevocationSnapshot {
 
 /** 撤销那一格的问题；没有问题答 null。撤销不带正文，正文由服务端从册上最新一笔取回。 */
 export function revocationProblem(record: Pick<ChannelAccountUseRecord, 'publishedAt'>, draft: RevocationDraft, timeZone: string): string | null {
-  if (draft.basis.trim() === '') return '撤销依据不能留空，填对方收回授权的那份单据编号。';
+  if (draft.basis.trim() === '') return '写明凭什么撤销。';
   const revokedAt = wallTimeToRfc3339(draft.revokedAt, timeZone);
-  if (revokedAt === null) return '撤销时间要填，格式是 yyyy-mm-dd hh:mm:ss。';
-  if (Date.parse(revokedAt) < Date.parse(record.publishedAt)) return '撤销时间不能早于对方给出这笔授权的时间。';
+  if (revokedAt === null) return '选好从哪天起收回。';
+  if (Date.parse(revokedAt) < Date.parse(record.publishedAt)) return '不能早于对方给出这笔授权的那天。';
   return null;
 }
 

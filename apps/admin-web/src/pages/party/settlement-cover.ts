@@ -6,6 +6,7 @@ import type { CustomerAccountRecord, CustomerContractRecord, ResolutionKeyVersio
 import { buysFromUs, byName, dayText, liveOf, openAccountsOf, rolesOf, shorten, unitOf, untilText, type Book, type Unit } from './party-network';
 import { labelOf, settlementMethodLabels } from './presentation';
 import type { PublicationDraftRecord } from './publication-draft-api';
+import { draftPill, readyToPublish } from './publication-draft-flow';
 import { versionInUse } from './version-in-use';
 
 /** 一份审批稿。列表只给版本信息，怎么结要逐份读正文；正文读不出来时没有 `body`。 */
@@ -122,9 +123,6 @@ export function contractOfLabel<T>(known: ReadonlyMap<string, T>, label: string)
   }
   return undefined;
 }
-
-/** 批过的稿这会儿发布得了没有；还没批的不谈，是 null。起点还没到的，服务端要等到那天才收。 */
-export const readyToPublish = (d: SettlementDraft, now: number) => (d.status === 'APPROVED' ? Date.parse(d.startsAt) <= now : null);
 
 /** 同一项还有别的审批稿时提醒一句：都发布出去就撞上了。 */
 export const rivalWords = (rivals: readonly SettlementDraft[]) => (rivals.length ? `${rivals.map((d) => `${d.objectId} ${d.version}`).join('、')} 也在审批，只能发布一份` : '');
@@ -320,8 +318,6 @@ const feePills: Record<Exclude<FeeState, 'pending'>, { label: string; tone: 'goo
   using: { label: '在用', tone: 'good' },
   gone: { label: '不再用', tone: 'muted' },
 };
-export const draftPill = (d: SettlementDraft) =>
-  d.status === 'APPROVED' ? { label: '待发布', tone: 'info' as const } : d.returnReason ? { label: '已退回', tone: 'warn' as const } : { label: '待审批', tone: 'info' as const };
 export const feePill = (f: Fee) => (f.state === 'pending' ? draftPill(f.draft!) : feePills[f.state]);
 
 /** 已经有一条算数、另有审批稿时的那句话：同一个编号是在出新版，换了编号的发布出去会和现在这条撞上。 */

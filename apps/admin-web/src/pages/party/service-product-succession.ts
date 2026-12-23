@@ -10,8 +10,8 @@ import type { ProductChannelMappingRecord, ServiceProductRecord } from './api';
 import { formatInstant } from '../moment';
 import { serviceFormLabels } from './presentation';
 import { latestMappings, mappingCovers } from './product-channel-coverage';
-import { serviceProductFormAbsent, serviceProductFormAbsentNote } from './service-product-readiness';
-import { serviceProductFormHash } from './service-products-address';
+import { channelAskHash } from './channel-workspace-address';
+import { serviceProductFormAbsent } from './service-product-readiness';
 
 type ProductVersionRow = Pick<ServiceProductRecord, 'objectId' | 'version' | 'scope' | 'effectiveStartsAt' | 'form' | 'displayName'>;
 
@@ -65,35 +65,12 @@ export function predecessorNameOf(row: ProductVersionRow, pool: readonly Product
   return latest ? { version: latest.version, name: latest.displayName ?? '' } : null;
 }
 
-/** 形态未登记那一格的说明：上一版登过就点名它，没有就照旧说后果。 */
-export function serviceProductFormAbsentText(predecessor: PredecessorForm | null): string {
-  if (predecessor === null) return serviceProductFormAbsentNote;
-  return `上一版 ${predecessor.version} 是${formLabel(predecessor.form)}；这一版还没登，还不能按网络服务或面单渠道被选中。`;
-}
-
-/** 去登记这一版形态的地址，上一版登过就照它预填。 */
-export function serviceProductFormHashFor(
-  hash: string,
-  row: Pick<ServiceProductRecord, 'objectId' | 'version' | 'scope'>,
-  predecessor: PredecessorForm | null,
-): string {
-  return serviceProductFormHash(hash, {
-    productId: row.objectId,
-    version: row.version,
-    scope: row.scope,
-    ...(predecessor ? { prefill: { form: predecessor.form, from: predecessor.version } } : {}),
-  });
-}
-
 /** 收尾对话框里的一条提醒：后果一句，外加一个去补的入口。 */
 export interface SuccessionWarning {
   key: 'form' | 'channels' | 'channels-unread';
   text: string;
   action?: { label: string; hash: string };
 }
-
-/** 产品渠道设置那一签。 */
-export const productChannelMappingsHash = '#/channel-product-catalog?tab=mappings';
 
 export interface SuccessionInput {
   old: ProductVersionRow;
@@ -112,6 +89,7 @@ export interface SuccessionInput {
 export function successionWarnings({ old, successor, mode, mappings, now }: SuccessionInput): SuccessionWarning[] {
   const handover = Math.max(Date.parse(successor.effectiveStartsAt), now.getTime());
   const when = mode === 'cut' ? `截止点 ${formatInstant(successor.effectiveStartsAt)} 之后` : '退役之后';
+  const key = `${successor.objectId}@${successor.version}`;
   const warnings: SuccessionWarning[] = [];
   if (!serviceProductFormAbsent(old.form)) {
     const oldForm = old.form ?? '';
@@ -119,10 +97,7 @@ export function successionWarnings({ old, successor, mode, mappings, now }: Succ
       warnings.push({
         key: 'form',
         text: `${successor.version} 还没登服务形态（${old.version} 是${formLabel(oldForm)}）：${when}，这个产品不能再按${formLabel(oldForm)}被选中。`,
-        action: {
-          label: `给 ${successor.version} 登记服务形态`,
-          hash: serviceProductFormHashFor('#/service-products', successor, { version: old.version, form: oldForm }),
-        },
+        action: { label: `给 ${successor.version} 登服务形态`, hash: channelAskHash({ open: 'fix', key }) },
       });
     } else if (successor.form !== oldForm) {
       warnings.push({
@@ -148,7 +123,7 @@ export function successionWarnings({ old, successor, mode, mappings, now }: Succ
       text:
         `${old.version} 此刻有 ${oldLive.length} 份生效的产品渠道设置，${successor.version} 在 ${formatInstant(new Date(handover).toISOString())} ` +
         `接手时一份都没有：${when}，这个产品选不出渠道，面单出不来。`,
-      action: { label: '去渠道产品 › 产品渠道设置', hash: productChannelMappingsHash },
+      action: { label: `给 ${successor.version} 设渠道`, hash: channelAskHash({ open: 'channels', key }) },
     });
   }
   return warnings;

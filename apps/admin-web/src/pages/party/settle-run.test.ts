@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import type { MasterRule } from '../document-numbering/master-codes';
 import { newItem } from './settle-form';
-import { newJob, runJobs, settleJob, submitJob, waitsForStart, type Coding, type Job } from './settle-run';
+import { runJobs, settleJob, submitJob, waitsForStart, type Coding } from './publication-run';
+import { newJob, type SettleJob } from './settle-run';
 import type { Term } from './settlement-cover';
 
 const now = Date.parse('2026-03-01T00:00:00Z');
@@ -27,11 +28,15 @@ function serve(replies: Record<string, Reply | Reply[]>) {
 const assigned = { body: { outcome: 'ASSIGNED', code: 'ST-000001' } };
 const numbered = (more: object = {}) => ({ body: { outcome: 'COMMERCIAL_VERSION_NUMBERING_READ', nextVersion: 'v1', replacesPendingDraft: false, takenVersions: [], ...more } });
 const submitted = { body: { outcome: 'DRAFT_SUBMITTED', contentDigest: 'c', shellDigest: 's' } };
-const old = (version: string, startsAt: string) => ({ key: 'SYN-ST1@' + version, record: { objectId: 'SYN-ST1', version, scope: 'SYN-SCOPE' }, startsAt: Date.parse(startsAt) }) as unknown as Term;
-const job = (more: Partial<Job> = {}, item = newItem({ chargeScope: '运费', method: 'TERMS', currency: 'CNY' })) => ({
-  ...newJob({ item, payload: (objectId, version) => ({ kind: 'SETTLEMENT_POLICY', objectId, version, scope: 'SYN-SCOPE', effectiveStartsAt: '2026-03-01T00:00:00Z' }), yields: [], reference: 'SYN-DOC', startsAt: '2026-03-01T00:00:00Z' }),
-  ...more,
+const old = (version: string, startsAt: string) => ({ key: 'SYN-ST1@' + version, record: { objectId: 'SYN-ST1', version, scope: 'SYN-SCOPE', effectiveStartsAt: startsAt }, startsAt: Date.parse(startsAt) }) as unknown as Term;
+const ofItem = (item: SettleJob['item'], yields: readonly Term[] = []): Parameters<typeof newJob>[0] => ({
+  item,
+  payload: (objectId, version) => ({ kind: 'SETTLEMENT_POLICY', objectId, version, scope: 'SYN-SCOPE', effectiveStartsAt: '2026-03-01T00:00:00Z' }),
+  yields,
+  reference: 'SYN-DOC',
+  startsAt: '2026-03-01T00:00:00Z',
 });
+const job = ({ yields, ...more }: Partial<SettleJob> & { yields?: readonly Term[] } = {}, item = newItem({ chargeScope: '运费', method: 'TERMS', currency: 'CNY' })): SettleJob => ({ ...newJob(ofItem(item, yields)), ...more });
 
 test('取号、排版本号、提交：没等到答复再来一次，还是那个编号那一版', async () => {
   const sent = serve({ '/master-codes/assignments': assigned, 'ST-000001': numbered(), '/commercial-publication-drafts': ['lost', { body: { ...submitted.body, outcome: 'DRAFT_REPLAYED' } }] });
@@ -42,7 +47,7 @@ test('取号、排版本号、提交：没等到答复再来一次，还是那�
   deepEqual([again.stage, again.issue, again.digests], ['submitted', '', { content: 'c', shell: 's' }]);
   equal(sent.filter((s) => s.path.endsWith('/master-codes/assignments')).length, 1);
   // 回去改了内容再来：编号、版本号接着用。
-  const edited = newJob({ ...first, item: { ...first.item, method: 'PREPAID' } }, first);
+  const edited = newJob(ofItem({ ...first.item, method: 'PREPAID' }), first);
   deepEqual([edited.objectId, edited.version, edited.codeKey], ['ST-000001', 'v1', first.codeKey]);
 });
 

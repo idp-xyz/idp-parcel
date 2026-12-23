@@ -80,10 +80,10 @@ func TestVocabularyEndpointAnswersTheRegisterSets(t *testing.T) {
 	}
 }
 
-// Covers: 票 20 裁决三「某册没有封闭集就答空集合列表，不答 404」——kind=SERVICE_PRODUCT 答 200，sets 是空数组
+// Covers: 票 20 裁决三「某册没有封闭集就答空集合列表，不答 404」——kind=CUSTOMER_CONTRACT 答 200，sets 是空数组
 // （不是缺键、不是 null）：调用方按 sets 迭代，什么也不用特判。
 func TestVocabularyEndpointAnswersAnEmptyListForRegistersWithoutClosedSets(t *testing.T) {
-	response := serveVocabulary(vocabularyIntakeDouble{}, http.MethodGet, "/commercial-publication-vocabularies?kind=SERVICE_PRODUCT")
+	response := serveVocabulary(vocabularyIntakeDouble{}, http.MethodGet, "/commercial-publication-vocabularies?kind=CUSTOMER_CONTRACT")
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d %s", response.Code, response.Body.Bytes())
 	}
@@ -91,7 +91,7 @@ func TestVocabularyEndpointAnswersAnEmptyListForRegistersWithoutClosedSets(t *te
 	if err := json.Unmarshal(response.Body.Bytes(), &fields); err != nil {
 		t.Fatalf("decode %s: %v", response.Body.Bytes(), err)
 	}
-	if string(fields["kind"]) != `"SERVICE_PRODUCT"` || string(fields["sets"]) != `[]` || string(fields["outcome"]) != `"PUBLICATION_VOCABULARY_LISTED"` {
+	if string(fields["kind"]) != `"CUSTOMER_CONTRACT"` || string(fields["sets"]) != `[]` || string(fields["outcome"]) != `"PUBLICATION_VOCABULARY_LISTED"` {
 		t.Fatalf("answer = %s; want kind echoed, sets = [] and the listed outcome", response.Body.Bytes())
 	}
 }

@@ -34,7 +34,9 @@ export function VersionDetailPanel<Row>({
   history,
   currentVersion,
   onSelectVersion,
-  actions, extra,
+  actions,
+  lead,
+  extra,
   readOnly = false,
   emptyHistoryNote,
   technical,
@@ -51,7 +53,9 @@ export function VersionDetailPanel<Row>({
   onSelectVersion: (version: string) => void;
   /** 头部的动作按钮，由页面摆；没有写授予（readOnly）时不摆（ADR-0315）。 */
   actions?: (row: Row) => ReactNode;
-  extra?:ReactNode;
+  /** 摆在各格前面的一段：这一页打开它最先要看的。 */
+  lead?: ReactNode;
+  extra?: ReactNode;
   readOnly?: boolean;
   emptyHistoryNote?: string;
   technical?: (row: Row) => TechnicalRow[];
@@ -94,6 +98,7 @@ export function VersionDetailPanel<Row>({
         </TabsList>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
           <TabsContent value="detail" className="mt-0">
+            {lead}
             <dl>
               {columns
                 .filter((column) => (column.id ?? column.key) !== 'new-version' && typeof column.header === 'string' && !column.tableOnly)

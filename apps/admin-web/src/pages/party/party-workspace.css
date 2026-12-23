@@ -1,8 +1,10 @@
 /* ── 层级 ── */
-.bp-tree .sw-row {
+.bp-tree .sw-row,
+.ws-tree .sw-row {
   grid-template-columns: var(--bp-cols);
 }
-.bp-tree .sw-row-head > div {
+.bp-tree .sw-row-head > div,
+.ws-tree .sw-row-head > div {
   overflow: hidden;
 }
 .bp-row[data-kind='group'] {
@@ -22,6 +24,14 @@
 }
 .bp-row[aria-selected='true'] > .bp-stick {
   box-shadow: inset 3px 0 var(--idpxyz-accent);
+}
+/* 这一格盖在行的选中框上面，框的左半截由它自己画。 */
+.sw-tree:focus-visible .bp-row[data-current] > .bp-stick {
+  align-self: stretch;
+  box-shadow:
+    inset 2px 0 var(--idpxyz-accent),
+    inset 0 2px var(--idpxyz-accent),
+    inset 0 -2px var(--idpxyz-accent);
 }
 .bp-sort {
   display: inline-flex;
@@ -55,6 +65,10 @@
   font-size: 12px;
   white-space: nowrap;
   color: var(--idpxyz-accent);
+}
+/* 深色下主题蓝落在选中行的底色上太暗，换亮一档的蓝。 */
+.dark .bp-row:is([aria-selected='true'], [data-current]) .bp-next {
+  color: var(--ds-status-info-fg);
 }
 .bp-next:hover {
   background: color-mix(in srgb, var(--idpxyz-accent) 12%, transparent);

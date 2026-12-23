@@ -9,7 +9,7 @@ import { everyLegalEntity, everyRelationship } from './use-agreement-data';
 import { everyChannelAccountUse, everySupplierAgreement, readWholeRegister } from './whole-register';
 import { bookOf } from './party-network';
 
-const everyParty = (dates: string) => readWholeRegister((after) => listBusinessParties({ pageSize: 200, filters: { validityWindow: [dates] } }, after), (b) => b.parties);
+export const everyParty = (dates: string) => readWholeRegister((after) => listBusinessParties({ pageSize: 200, filters: { validityWindow: [dates] } }, after), (b) => b.parties);
 const everyAccount = () => readWholeRegister((after) => listCustomerAccounts({ pageSize: 200 }, after), (b) => b.accounts);
 const everyContract = () => readWholeRegister((after) => listCustomerContracts({ pageSize: 200 }, after), (b) => b.contracts);
 const everyKey = async () => {

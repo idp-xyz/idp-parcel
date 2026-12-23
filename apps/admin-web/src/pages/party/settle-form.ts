@@ -4,7 +4,7 @@
 // 结算政策一份只管一项费用、一种币种。人想的是「这份合同怎么结」，所以一张表单填一份合同的几项，提交时一项一份。版本与政策正文
 // 各有一对有效期，接单时两对都要罩得住，分开填只会填出对不上的，这里一处填、两处用；业务范围照合同的，换了范围就找不到它。
 import type { MasterRule } from '../document-numbering/master-codes';
-import { afterLastDay, agreementInstant, lastDay, localClock, startOfDay } from './agreement-period';
+import { agreementInstant, localClock, startOfDay } from './agreement-period';
 import { dayText, untilText } from './party-network';
 import type { CommercialPublicationPayload, VocabularySetRecord } from './publication-draft-api';
 import { companiesFor, companyShort, feeWords, methodName, partyShort, type Cover, type CoverContract, type Fee, type SettlementDraft, type Term } from './settlement-cover';
@@ -147,11 +147,6 @@ export const sameAsContract = (draft: SettleDraft, contract: CoverContract, now:
   const started = !!contract.record && Date.parse(contract.record.effectiveStartsAt) <= now;
   return draft.endsAt !== null && same(draft.endsAt, span.endsAt) && (started ? same(draft.startsAt, span.startsAt) : Date.parse(draft.startsAt) <= now);
 };
-export const firstDay = (instant: string, zone: string) => (instant ? localClock(instant, zone).slice(0, 10) : '');
-export const finalDay = (instant: string, zone: string) => (instant ? lastDay(localClock(instant, zone)) : '');
-/** 按天填：从那天零点起，到那天过完为止。日期没填全是空串。 */
-export const dayStart = (day: string, zone: string) => (day && agreementInstant(startOfDay(day), zone)) || '';
-export const dayEnd = (day: string, zone: string) => (day && agreementInstant(afterLastDay(day), zone)) || '';
 
 /** 新版发布以后要让位的旧版：同一编号、同一份合同里还没到期的。 */
 export function yieldsOf(cover: Cover, draft: SettleDraft, item: SettleItem): Term[] {

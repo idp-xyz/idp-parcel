@@ -129,7 +129,7 @@
 - 批准与发布都绑定调用方看到的那份载体：内容摘要或版本壳摘要变了就答已变更，不批不发。供应商协议可按同一审批职责和两份摘要退回，须写原因。原编号和版本保留，修改重提后才可再批。操作记录按次追加，含提交、退回、批准、发布与提前终止。
 - 新版发布不自动收尾旧版，两版重叠也不阻发布；重叠处解析答适用冲突，直到显式收尾。供应商协议可由业务配置管理员按版本和依据即时终止。终止时刻起不再支持新采购或新的版本收尾，整册解析按锚点排除。已登记的收尾可重放，历史委托和账单依据保留。
 - 签署证据只挂在客户合同与供应商协议的版本旁，不进正文。没登记要求时发布不设这道门，读口答未配置。登记了这一类要有证据而这一版还没有，发布不入册，载体留在已批准。更正只追加，不改原条。协议资料可引用协议原件、补充协议和报价单，保存文件名、校验值与档案索引。原件留在受限档案库。资料引用不满足独立签署证据要求。
-- 收尾两种：后继晚于旧版起点，旧版截止在后继起点；同起点重发，旧版退役。都要指名后继，且后继接得住旧版此后的那一段。收尾不改写既有快照，不改指既有委托。服务形态与产品渠道设置登在版本上，发新版本不带过去；收尾服务产品时后继没登同一种形态、或接手那一刻没有生效的渠道设置，管理台说清截止之后这个产品选不中，提醒不拦，服务端不判这件事。
+- 收尾两种：后继晚于旧版起点，旧版截止在后继起点；同起点重发，旧版退役。都要指名后继，且后继接得住旧版此后的那一段。收尾不改写既有快照，不改指既有委托。服务产品的名称与形态录在发布稿里，随发布登在那一版上，没录的事后补登，登了不改；产品渠道设置登在版本上，发新版本不带过去；收尾服务产品时后继没登同一种形态、或接手那一刻没有生效的渠道设置，管理台说清截止之后这个产品选不中，提醒不拦，服务端不判这件事。
 
 **解析**
 
@@ -165,7 +165,7 @@
 - **参与方关系**：候选 → 已生效 → 已到期、已撤销或已替代。
 - **商业版本**：草稿 → 已发布 → 到生效边界即已生效 → 已到期或已退役。被截止只收窄可选区间，不是状态迁移。版本目录上的状态按读取时刻导出：选用区间的终点已过答已到期（被截止的页面上说「已截止」），库里的状态不改。`SUPERSEDED` 一格在集合里，换版目前走截止或同起点退役。
 - **待批准发布**：待批准 → 已批准 → 已发布。待批准的可以按同一版本重新录入替换；已批准的内容已固定，要改就换版本号。版本号由系统排、不由人起：沿用这个对象已有的写法往下数（新对象从 v1 起），已发布的各版与已批准的载体占住号，待批准的不占——下一版排到它头上就是替换它；登记册里版本号仍是文本，带着号进来的照收。
-- **渠道产品、产品—渠道映射、启用范围、注册号类型**：只增修订，旧修订保留。**渠道账号使用授权**：建立 → 撤销或自然到期；同一笔的下一次登记只能改有效期，换账号、双方、渠道或范围是另一笔授权；撤销后不再续，撤销时间不早于授权发出。**报价发出**：只增不改，没有状态列；再导出不另插一行；系统不替人把文件发给客户，也不记送达。**报价答复**：只增不改，一条发出至多一条。**报价作废**：只增不改，一条发出至多一条，要写原因，不能恢复；只有还没答复的能作废（过期的也能），作废后不能再记答复，两边同时来只留先提交的那一个；作废的发出原样留着，再下载时封面写明已作废，它不再算报过价，发布价卡时不为它等接受。报价的状态（待答复、已接受、已拒绝、已作废、已过期、所引价格已撤下、未到有效期）在读的时候派生，不另存，列表与详情同一套判法，列表按它筛选与计数。生效进度三格是所引价格已在册、这一版此刻仍可选中、这位客户此刻适用的合同指名了这个范围；租户规则和这一条接受与这三格分开答。合同还没指名时不在这里发布新合同。
+- **渠道产品、产品—渠道映射、启用范围、注册号类型**：只增修订，旧修订保留。**渠道账号使用授权**：建立 → 撤销或自然到期；同一笔的下一次登记只能改有效期，换账号、双方、渠道或范围是另一笔授权；撤销后不再续，撤销时间不早于授权发出；同一笔重送答已在册，同一修订号上内容不同答内容冲突。**报价发出**：只增不改，没有状态列；再导出不另插一行；系统不替人把文件发给客户，也不记送达。**报价答复**：只增不改，一条发出至多一条。**报价作废**：只增不改，一条发出至多一条，要写原因，不能恢复；只有还没答复的能作废（过期的也能），作废后不能再记答复，两边同时来只留先提交的那一个；作废的发出原样留着，再下载时封面写明已作废，它不再算报过价，发布价卡时不为它等接受。报价的状态（待答复、已接受、已拒绝、已作废、已过期、所引价格已撤下、未到有效期）在读的时候派生，不另存，列表与详情同一套判法，列表按它筛选与计数。生效进度三格是所引价格已在册、这一版此刻仍可选中、这位客户此刻适用的合同指名了这个范围；租户规则和这一条接受与这三格分开答。合同还没指名时不在这里发布新合同。
 
 ## 入口
 
@@ -180,7 +180,7 @@
 | 注册号类型目录 | `/commercial-registration-number-types` `/commercial-registration-number-type-registrations` `/commercial-registration-number-type-deactivations`；随产品发布的参考配置（可采用的候选）`/commercial-registration-number-type-references` |
 | 启用范围 | `/reference-data/enablement` `/reference-data/enablement-registrations` `/reference-data/country-usage` `/reference-data/currency-usage`（按租户汇总国家或币种关联，资料与商品取最新登记，价卡、政策及金额序列统计版本，仓按仓范围、商品与代收分户账按客户范围收窄。汇率提示以实际换算关系和当前可选价卡绑定为准，不改变准入） |
 | 产品与渠道 | `/commercial-service-products` `/commercial-service-product-form-registrations` `/commercial-channel-products`（及 `/{channelProductId}/revisions`） `/commercial-channel-product-registrations` `/commercial-product-channel-mappings`（及 `/{mappingId}/revisions`） `/commercial-product-channel-mapping-registrations` `/commercial-channel-account-uses` `/commercial-channel-account-use-registrations` `/commercial-channel-account-use-revocations` |
-| 给人看的名册（范围叫法、服务产品名称；不进发布摘要，同内容再登答已登记、换叫法不覆盖） | `/commercial-scope-names` `/commercial-scope-name-registrations` `/commercial-service-product-display-name-registrations`（两个登记口挂登记册配置写） |
+| 给人看的名册（范围叫法；发布稿里没录的服务产品名称在这里补登；同内容再登答已登记、换叫法不覆盖） | `/commercial-scope-names` `/commercial-scope-name-registrations` `/commercial-service-product-display-name-registrations`（两个登记口挂登记册配置写） |
 | 待批准发布 | 引用格的候选（随产品发布的参考配置，产品模板不列）`/commercial-reference-configurations`；产品模板（给某一类服务产品起草接单规则包的起点：只带引哪一版提交条件、适用的校验组与时点语义，提交条件与「必要资料」组成对出现；带出后发布的仍是租户自己的那一版，登记依据不留模板）`/commercial-product-templates` `/commercial-publication-vocabularies` `/commercial-publication-previews` `/commercial-publication-drafts` `/commercial-open-publication-drafts` `/commercial-publication-draft-readbacks/{kind}/{objectId}/{version}` `/commercial-publication-draft-approvals` `/commercial-publication-draft-publications` |
 | 受控发布与收尾 | `/commercial-publications` `/commercial-version-successor-cuts` `/commercial-version-retirements` `/commercial-supplier-agreement-terminations` |
 | 签署证据 | `/commercial-signing-evidence-registrations` `/commercial-signing-evidence-requirement-registrations` `/commercial-signing-evidences/{kind}/{objectId}/{version}` |

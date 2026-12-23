@@ -870,6 +870,13 @@ type PublicationRegistry interface {
 		ctx context.Context,
 		product domain.ServiceProduct,
 	) (ServiceProductSaveOutcome, error)
+	// SaveServiceProductName 登记一份服务产品版本给人看的名称。它不代替 SaveVersion，只能跟在它后面。同名是重放，换名是
+	// 内容冲突、不覆盖——名称跟着版本走，换叫法发新版本。发布稿没录名称的，事后经 LabelNameRegistrar 补登到同一册。
+	SaveServiceProductName(
+		ctx context.Context,
+		version domain.CommercialVersion,
+		name domain.ServiceProductName,
+	) (DeclarationSaveOutcome, error)
 	// SaveValidityCorrection 登记一条区间更正。它不代替 SaveVersion，也不改写原版本
 	// 键下的正文、批准与原区间（ADR-0038）。同一版本已有更正时，不同内容追加为新行。
 	SaveValidityCorrection(
@@ -1376,7 +1383,7 @@ type ProductChannelMappingRow struct {
 }
 
 // ProductChannelMappingCatalogueRead 是渠道产品目录的伴生列表读端口（ADR-0077）：
-// 管理台 channel-product-catalog 页的供数面。
+// 管理台「产品与渠道」页的供数面。
 //
 // 它不并进 ServiceProductCatalogueRead：那边上列的是**版本壳**（服务产品版本的
 // 身份、区间与生命周期状态），这边上列的是**登记册信封**（产品×渠道×区间的修订）。
@@ -1566,7 +1573,7 @@ type DeliveryConditionCatalogueRow struct {
 }
 
 // ServiceProductCatalogueRead 是服务产品目录的伴生列表读端口(ADR-0077):管理台
-// service-products 页的供数面。它不拓宽 PublicationRegistry——扩写侧接口会拆全部
+// 「产品与渠道」页的供数面。它不拓宽 PublicationRegistry——扩写侧接口会拆全部
 // 写侧测试替身,伴生读端口另立(与 OperationsProjectionRead 不并进 ProjectionStore
 // 同一条理由)。
 //

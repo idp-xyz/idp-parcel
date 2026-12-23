@@ -711,7 +711,7 @@ const viewTitles: Record<PartyContractsRegisterView, { title: string; subtitle: 
  *
  * 容器照 commercial-registers-edit-containers 的决定：合同行详情在工作台右栏（VersionDetailPanel），两张表单是由地址决定的整页
  * 登记视图（RegisterView，`?tab=publish-contract` / `?tab=register`），不再是列表旁边的签；收尾在对话框。两本列表之间换签只替换
- * 地址；进登记视图压一条历史，出来后退或替换（与往来单位、服务产品页同一套）；有没提交的发布草稿时「返回列表」先问一句。
+ * 地址；进登记视图压一条历史，出来后退或替换；有没提交的发布草稿时「返回列表」先问一句。
  *
  * 合同版本的运营主路径是「签订合同」（票 admin-write-faces/10：逐字段表单 → 预览摘要 → 存为待批准 → 批准 → 发布，ADR-0126）；
  * 受控 JSON 镜像口留作高级口（票 03）。停用不摆这里——它是一个命令带三种身份，读得最全的往来单位页收下它；本页身份状态格把

@@ -133,7 +133,7 @@ export interface WorkbenchPageTemplateProps<Row> {
   bulkActions?: ReactNode;
   /** 由业务页提供已选的完整记录，包含当前过滤范围外的选择。 */
   csvSelection?: { rows: Row[]; fileName: string };
-  /** 旁边开着页面自己的表单：列表和开着右栏时一样窄，次要列照样收起。 */
+  /** 旁边开着页面自己的右栏或表单：列表和开着右栏时一样窄，次要列照样收起；选中的那一行照样标出来，模板自己的右栏不开。 */
   aside?: boolean;
   /** 需要人处理的行（橙底）；判据是业务决定，模板只摆。 */
   rowAttention?: (row: Row) => boolean;
@@ -274,7 +274,7 @@ export function WorkbenchPageTemplate<Row>({
   // 拖动条只把列表限在两成到八成。宽屏上八成仍会把右边压得很窄，这里再按详情栏的最小宽度封一次。
   const listRatio = Math.min(split.ratio, listRatioCap(splitWidth, workbenchDetailMinWidth));
   const ready = viewState.kind === 'ready';
-  const detailOpen = ready && selectedKey !== null && rows.some((row) => rowKey(row) === selectedKey);
+  const detailOpen = ready && !aside && selectedKey !== null && rows.some((row) => rowKey(row) === selectedKey);
   // 详情栏开合与分栏比例一变，列表宽就变，在绘制前重量一次。只靠 ResizeObserver 时，它回调里的 setState 排到下一帧，
   // 这一帧先按旧宽画出全部列、下一帧再收起窄列——带着详情切回本标签时，列表先按全宽的列挤出来再收窄，看着是一闪
   // （用户 2026-11-03 指出：打开详情再切标签回来列表会闪，不开详情没有）。布局副作用里的 setState 在绘制前同步重渲。

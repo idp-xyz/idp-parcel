@@ -56,6 +56,7 @@ import { CurrentLegalEntityProfile, useCurrentLegalEntityProfile } from './Curre
 import { LegalEntityProfileHistory } from './LegalEntityProfileHistory';
 import { ChangePreview, LiveChanges, scrollToField, useTypeNameOf, WaitingVersionNote } from './legal-entity-profile-form-parts';
 import { useLegalEntityRead } from './legal-entity-reads';
+import { transportNote } from '../catalogue-view';
 
 // 公司资料的版本历史与更新表单沿同一条不可覆盖的资料链维护。当前时点摘要由 LegalEntityProfileSummary 负责；判读、折算与载荷
 // 在 legal-entity-profile.ts（纯函数，node:test 钉着），这里只摆。
@@ -832,7 +833,7 @@ function ResolutionAnswer({
     );
   }
   if (answer.kind === 'transport') {
-    return <SectionError title="无法连接主数据读取服务" description={answer.message} onRetry={retry} />;
+    return <SectionError title="没有读到数据" description={transportNote(answer.message)} onRetry={retry} />;
   }
   const body = answer.body;
   if (body.legalEntityId !== legalEntityId) {

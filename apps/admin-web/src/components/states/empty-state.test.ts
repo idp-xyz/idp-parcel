@@ -45,3 +45,9 @@ test('搜索无结果时可单独清空关键词，保留当前业务范围', ()
   match(html, /清空搜索/);
   equal(html.includes('清除筛选'), false);
 });
+
+test('没列出来的那一批里有对得上的：去看的那一枚摆在清空前面', () => {
+  const search = { value: 'SYN-OLD', onChange: () => {} };
+  const html = renderToStaticMarkup(createElement(NoResults, { message: '已结束的里面有', search, elsewhere: { label: '看已结束的', onClick: () => {} } }));
+  match(html, /看已结束的<\/button><button[^>]*>清空搜索/);
+});

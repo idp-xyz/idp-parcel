@@ -7,6 +7,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/ports"
 )
 
@@ -76,5 +77,53 @@ func TestLabelNamesSaveOnceAndKeepTheFirstWording(t *testing.T) {
 	}
 	if got := display("product-1", "特快"); got != ports.LabelContentConflict {
 		t.Fatalf("换名称 = %s", got)
+	}
+}
+
+// Covers: 随发布登的名称与事后补登的写同一册——同名是重放、换名是冲突，两条路互相看得见；别的册的版本、空名称不写。
+func TestPublicationAndLaterRegistrationWriteTheSameProductName(t *testing.T) {
+	catalogue, repository, transactor := newCatalogue(t)
+	ctx := t.Context()
+	tenant := pcTenant(t, "tenant-1")
+	version := productVersionInTenant(t, "tenant-1", "product-1", "v1", "digest-p1")
+	mustSaveVersion(t, transactor, ctx, repository, version)
+
+	publish := func(name string) ports.DeclarationSaveOutcome {
+		t.Helper()
+		var outcome ports.DeclarationSaveOutcome
+		if err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+			var err error
+			outcome, err = repository.SaveServiceProductName(txCtx, version, pcValue(t, domain.NewServiceProductName, name))
+			return err
+		}); err != nil {
+			t.Fatalf("随发布登名称：%v", err)
+		}
+		return outcome
+	}
+	if got := publish("标快"); got != ports.DeclarationSaved {
+		t.Fatalf("首登 = %s", got)
+	}
+	if got := publish("标快"); got != ports.DeclarationAlreadyRegistered {
+		t.Fatalf("同名再登 = %s", got)
+	}
+	if got := publish("特快"); got != ports.DeclarationContentConflict {
+		t.Fatalf("换名 = %s", got)
+	}
+	for name, want := range map[string]ports.LabelSaveOutcome{"标快": ports.LabelAlreadyRegistered, "特快": ports.LabelContentConflict} {
+		var outcome ports.LabelSaveOutcome
+		if err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+			var err error
+			outcome, err = catalogue.SaveDisplayName(txCtx, tenant, "product-1", "v1", name)
+			return err
+		}); err != nil || outcome != want {
+			t.Fatalf("补登 %s = %s (%v), want %s", name, outcome, err, want)
+		}
+	}
+
+	if err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		_, err := repository.SaveServiceProductName(txCtx, version, domain.ServiceProductName{})
+		return err
+	}); !errors.Is(err, domain.ErrInvalidServiceProduct) {
+		t.Fatalf("空名称：%v, want ErrInvalidServiceProduct", err)
 	}
 }

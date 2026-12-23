@@ -7,8 +7,9 @@
 //
 // 登记册按修订推进，起作用的只有最新那一笔：改的时候把开始时间往后挪，等于从现在到那天之间没有可用的一笔（futureStartCaution）。
 
-import { formatInstant, wallTimeOf, wallTimeToRfc3339 } from '../moment';
+import { wallTimeOf, wallTimeToRfc3339 } from '../moment';
 import type { ChannelProductRecord } from './api';
+import { dayText } from './party-network';
 import type { PickerOption } from './PublicationFormFields';
 
 export interface ChannelProductDraft {
@@ -53,15 +54,15 @@ export function channelProductGaps(draft: ChannelProductDraft, timeZone: string)
   const gaps: ChannelProductGap[] = [];
   if (draft.channelProductId.trim() === '') gaps.push({ path: 'channelProductId', text: '渠道产品编号不能留空。' });
   if (!/^[1-9]\d*$/.test(draft.revision.trim())) gaps.push({ path: 'revision', text: '更新序号要填 1 起的整数。' });
-  if (draft.name.trim() === '') gaps.push({ path: 'name', text: '名称不能留空。' });
-  if (draft.provider.trim() === '') gaps.push({ path: 'provider', text: '选一家渠道服务方。' });
-  if (draft.basis.trim() === '') gaps.push({ path: 'basis', text: '来源单据不能留空。' });
+  if (draft.name.trim() === '') gaps.push({ path: 'name', text: '写一个看得出是哪项服务的名称' });
+  if (draft.provider.trim() === '') gaps.push({ path: 'provider', text: '选一家渠道服务方' });
+  if (draft.basis.trim() === '') gaps.push({ path: 'basis', text: '写明来源单据' });
   const startsAt = wallTimeToRfc3339(draft.effectiveStartsAt, timeZone);
-  if (startsAt === null) gaps.push({ path: 'effectiveStartsAt', text: '开始时间要填，格式是 yyyy-mm-dd hh:mm:ss。' });
+  if (startsAt === null) gaps.push({ path: 'effectiveStartsAt', text: '写从哪天起' });
   if (draft.effectiveEndsAt !== '') {
     const endsAt = wallTimeToRfc3339(draft.effectiveEndsAt, timeZone);
-    if (endsAt === null) gaps.push({ path: 'effectiveEndsAt', text: '结束时间的格式是 yyyy-mm-dd hh:mm:ss；长期有效就留空。' });
-    else if (startsAt !== null && Date.parse(endsAt) <= Date.parse(startsAt)) gaps.push({ path: 'effectiveEndsAt', text: '结束时间要晚于开始时间。' });
+    if (endsAt === null) gaps.push({ path: 'effectiveEndsAt', text: '日期没填全；长期有效就空着' });
+    else if (startsAt !== null && Date.parse(endsAt) <= Date.parse(startsAt)) gaps.push({ path: 'effectiveEndsAt', text: '最后一天要在开始那天以后' });
   }
   return gaps;
 }
@@ -116,8 +117,8 @@ export function channelProductDeactivation(
   draft: DeactivationDraft,
   timeZone: string,
 ): { payload: ChannelProductSnapshot | null; problem: string | null } {
-  if (draft.endsAt === '') return { payload: null, problem: '停用时间要填。' };
-  if (draft.basis.trim() === '') return { payload: null, problem: '来源单据不能留空，填停用这个渠道所凭的单据编号。' };
+  if (draft.endsAt === '') return { payload: null, problem: '选好用到哪一天。' };
+  if (draft.basis.trim() === '') return { payload: null, problem: '写明凭什么停用。' };
   const next = { ...channelProductDraftFromRecord(record, timeZone), basis: draft.basis, effectiveEndsAt: draft.endsAt };
   const gap = channelProductGaps(next, timeZone)[0];
   return gap ? { payload: null, problem: gap.text } : { payload: channelProductPayload(next, timeZone), problem: null };
@@ -131,7 +132,7 @@ export function futureStartCaution(startsAt: string, timeZone: string, now: Date
   if (!current.inForce) return null;
   const instant = wallTimeToRfc3339(startsAt, timeZone);
   if (instant === null || Date.parse(instant) <= now.getTime()) return null;
-  return `保存后就按这一笔办，到 ${formatInstant(instant)} 之前${meanwhile}。要接着用，开始时间留原来的不动。`;
+  return `保存以后就按这一笔办，到 ${dayText(instant)} 之前${meanwhile}。要接着用，开始那天别动。`;
 }
 
 /**
@@ -141,8 +142,8 @@ export function channelStartProblem(channel: ChannelProductRecord, startsAt: str
   const instant = wallTimeToRfc3339(startsAt, timeZone);
   if (instant === null || channelProductOfferedAt(channel, new Date(instant))) return null;
   return Date.parse(channel.effectiveStartsAt) > Date.parse(instant)
-    ? `「${channel.name}」从 ${formatInstant(channel.effectiveStartsAt)} 才开始用，开始时间不能早于它。`
-    : `「${channel.name}」那时已经停用，选不了它。`;
+    ? `「${channel.name}」${dayText(channel.effectiveStartsAt)} 才开始用，不能比它早`
+    : `「${channel.name}」那时已经停用，选不了它`;
 }
 
 /** 选进一个开始得更晚的渠道时，开始时间跟着它往后挪；本来就不早于它的不动。 */

@@ -52,6 +52,8 @@ export interface BuildCommandActionsInput {
    * 照旧名找的人找得到现在该去的那一页。
    */
   parentPageById?: Readonly<Record<string, string>>;
+  /** 一页里装着几本册的，各册的名字：照册名找，找到的是那一页。 */
+  registerNamesById?: Readonly<Record<string, readonly string[]>>;
   standing?: NavigationStanding;
   /** 已读好的最近对象，最近的在前；只取前 RECENT_ACTIONS_LIMIT 条。 */
   recentObjects: RecentEntry[];
@@ -133,6 +135,7 @@ function assignLocationHash(hash: string): void {
 export function buildCommandActions({
   pageTitleById,
   parentPageById = {},
+  registerNamesById = {},
   recentObjects,
   recentObjectHash,
   shellToggles,
@@ -148,7 +151,7 @@ export function buildCommandActions({
     id: `${NAVIGATION_ACTION_ID_PREFIX}${id}`,
     label: openLabel(title),
     group: 'navigation',
-    keywords: keywordsOf(id, title, ...namesUnder(id)),
+    keywords: keywordsOf(id, title, ...(registerNamesById[id] ?? []), ...namesUnder(id)),
     run: () => navigate(moduleHash(id)),
   }));
 

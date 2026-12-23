@@ -4,7 +4,8 @@ import { deepEqual, equal, ok } from 'node:assert/strict';
 import type { BusinessPartyRecord, CustomerAccountRecord, CustomerContractRecord, GroupLegalEntityRecord, PartyRelationshipRecord, ResolutionKeyRecord, SettlementPolicyRecord } from './api';
 import { configureDisplayTimeZone } from '../moment';
 import { bookOf, type Records } from './party-network';
-import { addFees, addItem, alsoAmendable, alsoMissing, changedItems, comingCodes, contractSpan, dayEnd, dayStart, finalDay, firstDay, itemWords, newItem, numberOf, occupied, periodOf, problemKeyOf, sameAsContract, settlementPayloadOf, settleProblems, startDraft, yieldsOf, type SettleDraft } from './settle-form';
+import { dayEnd, dayStart, finalDay, firstDay } from './agreement-period';
+import { addFees, addItem, alsoAmendable, alsoMissing, changedItems, comingCodes, contractSpan, itemWords, newItem, numberOf, occupied, periodOf, problemKeyOf, sameAsContract, settlementPayloadOf, settleProblems, startDraft, yieldsOf, type SettleDraft } from './settle-form';
 import { coverOf, type Cover, type SettlementDraft } from './settlement-cover';
 
 const zone = 'Asia/Shanghai';

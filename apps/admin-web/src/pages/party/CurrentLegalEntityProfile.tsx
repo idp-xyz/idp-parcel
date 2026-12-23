@@ -6,6 +6,7 @@ import type { ApiResult } from '../catalogue-api';
 import type { LegalEntityProfileResolutionResponseBody } from './api';
 import { useLegalEntityRead } from './legal-entity-reads';
 import { problemNote } from './presentation';
+import { transportNote } from '../catalogue-view';
 
 export interface CurrentLegalEntityProfileQuery {
   legalEntityId?: string;
@@ -86,8 +87,8 @@ export function CurrentLegalEntityProfile({ query, children }: {
   if (answer.kind === 'transport') {
     return (
       <SectionError
-        title="无法连接主数据读取服务"
-        description={answer.message}
+        title="没有读到数据"
+        description={transportNote(answer.message)}
         onRetry={retry}
       />
     );

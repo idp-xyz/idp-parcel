@@ -108,7 +108,8 @@ func NewRegisterChannelAccountUseHandler(
 // Register 登记一笔使用授权修订。
 //
 // 首笔修订必须是 1；后续修订经领域信封的 Succeed 承继，能改什么、撤销之后还能不能续由它把门。这里不自己
-// 比对那几个值——判据只该有一处，抄第二份迟早与领域那份分岔。
+// 比对那几个值——判据只该有一处，抄第二份迟早与领域那份分岔。修订号落在已有修订上的是重放或冲突，照册面原样
+// 比对：送的人没等到答复会再送一次，两个人也会先后改同一笔，这两种要分得开。
 func (handler *RegisterChannelAccountUseHandler) Register(
 	ctx context.Context,
 	command RegisterChannelAccountUseCommand,
@@ -158,10 +159,14 @@ func (handler *RegisterChannelAccountUseHandler) Register(
 		registration, err = domain.NewChannelAccountUseAuthorizationRegistration(
 			command.Tenant, command.ID, 1, authorization,
 		)
-	case command.Revision != latest.Revision()+1:
+	case command.Revision > latest.Revision()+1:
 		return channelAccountUseNotAccepted(fmt.Errorf(
 			"修订必须连续：册上最新为 %d，收到 %d", latest.Revision(), command.Revision,
 		)), nil
+	case command.Revision <= latest.Revision():
+		registration, err = domain.NewChannelAccountUseAuthorizationRegistration(
+			command.Tenant, command.ID, command.Revision, authorization,
+		)
 	default:
 		registration, err = latest.Succeed(authorization)
 	}
@@ -192,7 +197,11 @@ func (handler *RegisterChannelAccountUseHandler) Revoke(
 		)), nil
 	}
 
-	if latest.Authorization().Status() == domain.ChannelAccountUseAuthorizationRevoked {
+	if at, revoked := latest.Authorization().RevokedAt(); revoked {
+		// 依据与时刻都一样的是同一次撤销又送了一遍。
+		if latest.Authorization().RevokedOn() == command.Basis && at.Equal(command.RevokedAt) {
+			return ChannelAccountUseResult{outcome: ChannelAccountUseAlreadyRegistered}, nil
+		}
 		return channelAccountUseNotAccepted(errors.New("这笔授权已经撤销过了，不用再撤")), nil
 	}
 	if command.RevokedAt.Before(latest.Authorization().PublishedAt()) {

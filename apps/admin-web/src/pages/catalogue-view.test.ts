@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import type { ModuleInfo } from '../navigation';
-import { catalogueViewState } from './catalogue-view';
+import { catalogueViewState, transportNote } from './catalogue-view';
 
 // 本文件钉的是目录页共用判读 catalogueViewState 里与形态有关的那一格（票 admin-web-ux-alignment/06 第 1 条）：
 // 答案未到即 loading，且骨架形状默认是表——目录页等的都是一张表，页面零改动就换成表格骨架。
@@ -141,4 +141,9 @@ test('目录页的未配置与两种错误：排查用的字放进 facts 与 tec
   ok(caller.kind === 'error');
   equal(caller.title, '调用方式问题');
   equal(caller.technical?.[0].value, '400');
+});
+
+test('断网时说人话；服务端的话原样交回', () => {
+  for (const raw of ['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch resource.']) equal(transportNote(raw), '没有连上服务，检查网络后再试一次。');
+  equal(transportNote('响应不是 JSON（HTTP 502），请求可能未到达 parcel-api'), '响应不是 JSON（HTTP 502），请求可能未到达 parcel-api');
 });

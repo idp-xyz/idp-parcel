@@ -78,11 +78,14 @@ export function catalogueViewState<Body>(
   }
   return {
     kind: 'error',
-    title: '无法连接主数据读取服务',
-    description: answer.message,
+    title: '没有读到数据',
+    description: transportNote(answer.message),
     onRetry: retry,
   };
 }
+
+/** 断网时各浏览器给的都是一句英文，换成人看得懂的；别的原样交回。 */
+export const transportNote = (message: string) => (/^(Failed to fetch|Load failed|NetworkError)/.test(message) ? '没有连上服务，检查网络后再试一次。' : message);
 
 function problemNote(code: string): string {
   switch (code) {

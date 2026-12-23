@@ -21,6 +21,7 @@ import type { LegalEntityProfileRevisionRecord } from './api';
 import { problemNote, profileRevisionLabel } from './presentation';
 import { useLegalEntityRead } from './legal-entity-reads';
 import type { RegistrationNumberTypeNameOf } from './legal-entity-identity';
+import { transportNote } from '../catalogue-view';
 
 const note = 'type-body text-idpxyz-breadcrumb';
 const kindLabels: Record<ProfileChangeKind, string> = {
@@ -98,7 +99,7 @@ export function LegalEntityProfileHistory({
   if (history.kind === 'unconfigured') return <p className={note}>资料版本读取渠道尚未配置，暂时无法查看。</p>;
   if (history.kind === 'callerProblem') return <div className={note}><p>读取方式问题：{problemNote(history.code)}</p><TechnicalDetails rows={httpRows(history.status, history.code)} /></div>;
   if (history.kind === 'noAnswer') return <SectionError title="资料版本读取失败" description={problemNote(history.code)} technical={httpRows(history.status, history.code)} onRetry={retry} />;
-  if (history.kind === 'transport') return <SectionError title="无法连接主数据读取服务" description={history.message} onRetry={retry} />;
+  if (history.kind === 'transport') return <SectionError title="没有读到数据" description={transportNote(history.message)} onRetry={retry} />;
   if (history.kind === 'outcome' && history.body.legalEntityId !== legalEntityId) return <SectionError title="返回的公司资料与当前对象不符" description="为避免展示其他公司的资料，已丢弃这次答案。" onRetry={retry} />;
   if (revisions.length === 0) return <p className={note}>暂无资料版本</p>;
 

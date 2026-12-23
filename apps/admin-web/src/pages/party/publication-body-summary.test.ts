@@ -43,6 +43,9 @@ test('服务产品：没有交付条件说「没有写」，有则列方式与�
   );
   equal(valueOf(facts, '交付条件：交付方式'), 'A、B');
   equal(valueOf(facts, '交付条件：交付证明'), 'R2');
+  equal(valueOf(facts, '服务形态'), '没有写，发布以后再登');
+  const whole = publicationBodySummary(payload('SERVICE_PRODUCT', { serviceProduct: { name: '合成快递', form: 'LABEL_CHANNEL_SERVICE' } }), tz);
+  deepEqual([valueOf(whole, '名称'), valueOf(whole, '服务形态')], ['合成快递', '面单渠道服务'], '批的人看得到定的是哪一种');
   const named = publicationBodySummary(
     payload('SERVICE_PRODUCT', {
       serviceProduct: { deliveryConditions: { methods: ['A', 'B'], recipientScopeRule: 'R1', proofOfDeliveryRule: 'R2' } },

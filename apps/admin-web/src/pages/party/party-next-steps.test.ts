@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import type { BusinessPartyRecord, CustomerAccountRecord, GroupLegalEntityRecord, PartyRelationshipRecord } from './api';
-import { channelAccountUseStartOf } from './channel-product-catalog-address';
+import { channelAskOf } from './channel-workspace-address';
 import { bookOf, type Records } from './party-network';
 import { awayHash, isAway, leadsNextStep } from './party-next-steps';
 import { partyContractsStartOf, partyContractsViewOf } from './party-contracts-address';
@@ -40,7 +40,7 @@ test('要到别的页办的几样带着谁过去', () => {
   equal(partyContractsStartOf(awayHash(book, 'CU', 'basis'))?.company, 'LE1');
   const agreement = awayHash(book, 'SU', 'agreement', 'P1');
   deepEqual([supplierAgreementsSupplierOf(agreement), supplierAgreementsEntityOf(agreement)], ['SU', 'LE2']);
-  deepEqual(channelAccountUseStartOf(awayHash(book, 'SU', 'authorised', 'P2')), { holder: 'SU', company: 'P1' });
+  deepEqual(channelAskOf(awayHash(book, 'SU', 'authorised', 'P2')), { open: 'account', holder: 'SU', company: 'P1', from: 'business-parties' });
   deepEqual([isAway('contract'), isAway('account'), isAway('cooperation')], [true, false, false]);
 });
 

@@ -113,15 +113,18 @@ export interface CommercialPublicationPayload {
   acceptanceRulePackage?: AcceptanceRulePackageBodyPayload;
   preAcceptanceFinancialControlPolicy?: PreAcceptanceFinancialControlPolicyBodyPayload;
   customerServiceRule?: CustomerServiceRuleBodyPayload;
-  /** 服务产品册的正文格，可缺——壳单独发布仍合法（票 09）；今天格里只有产品层交付条件一节（票 25）。 */
+  /** 服务产品册的正文格，可缺：名称、服务形态与产品层交付条件，哪一样没给就是这一版没有。 */
   serviceProduct?: ServiceProductBodyPayload;
 }
 
 /**
- * 服务产品册正文格（Go `ServiceProductBodyPayload`，票 admin-write-faces/25）：今天只有一节可缺的产品层交付条件。整格缺席与
- * 格在而节缺席都是「这一版没有交付条件」，服务端折出的仍是票 09 那份两格文档。
+ * 服务产品册正文格（Go `ServiceProductBodyPayload`）：名称、服务形态与产品层交付条件，三样都可缺。`form` 只收词表读口
+ * （`fetchPublicationVocabulary('SERVICE_PRODUCT')` 的 `form` 一集）供的码；词表里没有这一集的服务端不认名称与形态两键，送了整份都
+ * 不收，所以送之前先看词表。
  */
 export interface ServiceProductBodyPayload {
+  name?: string;
+  form?: string;
   deliveryConditions?: DeliveryConditionPayload;
 }
 

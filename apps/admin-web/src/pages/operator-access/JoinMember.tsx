@@ -70,7 +70,8 @@ function SignedIn({ children }: { children: ReactNode }) {
 export function MemberEntry({ children }: { children: ReactNode }) {
   useEffect(() => {
     const revisit = (event: HashChangeEvent) => {
-      const join = (href: string) => new URL(href).hash.startsWith('#/join/');
+      // 存视图时页面自己派的这个事件不带新旧地址，两格是空串，不能当网址去解。
+      const join = (href: string) => /^[^#]*#\/join\//.test(href);
       if (join(event.oldURL) || join(event.newURL)) window.location.reload();
     };
     window.addEventListener('hashchange', revisit, true);

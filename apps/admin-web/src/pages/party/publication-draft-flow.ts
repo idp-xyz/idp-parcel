@@ -339,3 +339,9 @@ export function unclaimedProblems(
   }
   return unclaimed;
 }
+
+/** 还没发布的一份稿办到哪了。 */
+export const draftPill = (d: { status: string; returnReason?: string }) =>
+  d.status === 'APPROVED' ? { label: '待发布', tone: 'info' as const } : d.returnReason ? { label: '已退回', tone: 'warn' as const } : { label: '待审批', tone: 'info' as const };
+/** 批过的稿这会儿发布得了没有；还没批的不谈，是 null。起点还没到的，服务端要等到那天才收。 */
+export const readyToPublish = (d: { status: string; startsAt: string }, now: number) => (d.status === 'APPROVED' ? Date.parse(d.startsAt) <= now : null);

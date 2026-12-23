@@ -97,6 +97,20 @@ test('没有导航入口的页不单列，它的名字归到上级那一条', ()
   deepEqual(written, ['#/exception-cases']);
 });
 
+// Covers: 几本册并成一页，页名换了；照册原来的名字搜，搜到的还是装着它的那一页，不单列。
+test('照一页里装着的册名也找得到那一页', () => {
+  const actions = buildCommandActions({
+    pageTitleById,
+    registerNamesById: { 'exception-cases': ['异常登记', '异常复核'] },
+    recentObjects: [],
+    recentObjectHash: stubHash,
+    shellToggles: { theme: 'light', toggleTheme() {}, density: 'comfortable', toggleDensity() {}, inspectorVisible: true, toggleInspector() {} },
+  });
+  const found = (word: string) => actions.filter((a) => a.group === 'navigation' && a.keywords.some((k) => k.includes(word))).map((a) => a.label);
+  deepEqual(found('异常复核'), [openLabel('异常案件')]);
+  equal(actions.filter((a) => a.group === 'navigation').length, Object.keys(pageTitleById).length);
+});
+
 // Covers: 最近对象 12 条 → recent 10 条（上限沿 myshop-web 前 10），取的是最前面的十条；run 写注入的 recentObjectHash 给的地址。
 test('最近对象超过上限只取前十，run 写对象地址', () => {
   const { actions, written } = build(recentEntries(12));

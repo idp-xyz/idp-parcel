@@ -1002,6 +1002,12 @@ func (stub stubPublicationRegistry) SaveServiceProduct(
 	return ports.ServiceProductSaveOutcomeInvalid, errors.New("发布用例不该触碰服务形态册")
 }
 
+func (stub stubPublicationRegistry) SaveServiceProductName(
+	context.Context, domain.CommercialVersion, domain.ServiceProductName,
+) (ports.DeclarationSaveOutcome, error) {
+	return stub.declaration()
+}
+
 func (stub stubPublicationRegistry) SaveValidityCorrection(
 	context.Context, domain.ValidityCorrection,
 ) (ports.ValidityCorrectionSaveOutcome, error) {

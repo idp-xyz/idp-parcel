@@ -54,7 +54,7 @@ export function accountUseInForce(
   return Date.parse(use.effectiveStartsAt) <= now && (!use.effectiveEndsAt || Date.parse(use.effectiveEndsAt) > now);
 }
 
-function agreementInForce(agreement: SupplierAgreementRecord, at: Date): boolean {
+export function agreementInForce(agreement: SupplierAgreementRecord, at: Date): boolean {
   return versionInUse(agreement, at) && Date.parse(agreement.effectiveStartsAt) <= at.getTime();
 }
 
@@ -156,14 +156,6 @@ export function channelStepsOf(channel: ChannelProductRecord, registers: Channel
     ),
     step('sourcing', sourcingStep(channel, registers, names, at)),
   ];
-}
-
-/** 列表上的一句：齐了、还差哪几样，或有册没读到。 */
-export function channelReadinessWords(steps: readonly ChannelStep[]): { text: string; tone: 'good' | 'warn' | 'muted' } {
-  const missing = steps.filter((step) => step.state === 'missing');
-  if (missing.length > 0) return { text: `还差${missing.map((step) => step.label).join('、')}`, tone: 'warn' };
-  if (steps.some((step) => step.state === 'unread')) return { text: '没核全', tone: 'muted' };
-  return { text: '可以出单', tone: 'good' };
 }
 
 /** 停用一个渠道会碰到谁：此刻能走它的产品各还剩几个渠道。 */

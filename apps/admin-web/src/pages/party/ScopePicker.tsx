@@ -1,10 +1,11 @@
 import { useMasterRules } from '../document-numbering/use-master-rules';
 import { assignMasterCode } from '../document-numbering/master-api';
 import { masterIssue } from '../document-numbering/master-codes';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { listScopeNames, registerScopeName } from './api';
 import { Field, SearchableSelect, useLoaded } from './PublicationFormFields';
+import { Slot } from './PublicationRun';
 import {
   emptyScopeRegistrationDraft,
   scopeOptionsOf,
@@ -32,6 +33,7 @@ export function ScopePicker({
   onChange,
   note,
   automatic = false,
+  must,
   suggest,
 }: {
   label: string;
@@ -45,6 +47,8 @@ export function ScopePicker({
   /** 挂在格下的一句，说这一格的范围管什么；不给就不占位。 */
   note?: string;
   automatic?: boolean;
+  /** 摆在右栏那一套表单里：标题、必填记号与问题照那边的画法。 */
+  must?: boolean;
   suggest?: (scopes: import('./api').ScopeNameRecord[]) => { choices: import('./api').ScopeNameRecord[]; preferred: Set<string> };
 }) {
   const answer = useLoaded(listScopeNames);
@@ -108,9 +112,19 @@ export function ScopePicker({
     });
   };
 
+  const frame = (as: 'label' | 'div', children: ReactNode) =>
+    must === undefined ? (
+      <Field {...{ label, path, alsoPaths, problems, as }}>{children}</Field>
+    ) : (
+      <Slot {...{ label, must, as }} issue={problems[path]?.[0]}>
+        {children}
+      </Slot>
+    );
+
   if (answer?.kind !== 'outcome') {
-    return (
-      <Field label={label} path={path} alsoPaths={alsoPaths} problems={problems}>
+    return frame(
+      'label',
+      <>
         <Input
           value={value}
           disabled={locked}
@@ -121,7 +135,7 @@ export function ScopePicker({
         <span className="mt-1 block type-body text-idpxyz-breadcrumb">
           {answer === null ? '正在读取业务范围…' : '暂时无法读取业务范围，可手动填写编号后预览校验。'}
         </span>
-      </Field>
+      </>,
     );
   }
 
@@ -132,9 +146,10 @@ export function ScopePicker({
     options.sort((a, b) => Number(candidates.preferred.has(b.value)) - Number(candidates.preferred.has(a.value)));
   }
   const showRegistration = !locked && (registering || options.length === 0);
-  return (
-    // 格里有登记按钮与两只输入框，用 div 不用 label：label 会把点标题读成点第一个控件。
-    <Field label={label} path={path} alsoPaths={alsoPaths} problems={problems} as="div">
+  // 格里有登记按钮与两只输入框，用 div 不用 label：label 会把点标题读成点第一个控件。
+  return frame(
+    'div',
+    <>
       {options.length === 0 ? (
         <p className="type-body text-idpxyz-textMuted">
           {automatic ? '暂无业务范围，请填写名称并登记。范围编号由系统生成。' : '请先登记业务范围。'}
@@ -201,6 +216,6 @@ export function ScopePicker({
         </span>
       ) : null}
       {note ? <span className="mt-1 block type-body text-idpxyz-breadcrumb">{note}</span> : null}
-    </Field>
+    </>,
   );
 }

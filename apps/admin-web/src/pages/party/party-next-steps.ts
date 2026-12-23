@@ -1,6 +1,6 @@
 // 往来单位上「还差哪一步」：那一枚钮叫什么；要到别的页去办的几样，去哪张表、带着哪家单位和我们哪家公司过去。登记时已经知道的
 // 格都带上，到了那边不用再找一遍。
-import { channelAccountUseHash } from './channel-product-catalog-address';
+import { channelAskHash } from './channel-workspace-address';
 import { objectHash } from './group-legal-entities-address';
 import { contractForAccountHash, resolutionKeyForAccountHash } from './party-contracts-address';
 import { buysFromUs, companyOf, liveOf, missingOf, openAccountsOf, sellsToUs, stepsOf, unitOf, type Book, type Task } from './party-network';
@@ -31,7 +31,7 @@ export function awayHash(book: Book, unitId: string, task: AwayTask, companyId =
   if (task === 'contract') return contractForAccountHash(account);
   if (task === 'basis') return resolutionKeyForAccountHash(account, entityId);
   if (task === 'agreement') return supplierAgreementDraftHash({ supplierId: unitId, companyId: entityId });
-  return channelAccountUseHash(unitId, company?.id ?? '');
+  return channelAskHash({ open: 'account', holder: unitId, company: company?.id ?? '', from: 'business-parties' });
 }
 
 export function goElsewhere(book: Book, unitId: string, task: AwayTask, companyId = ''): void {

@@ -31,6 +31,7 @@ import { Workbench } from './pages/Workbench';
 import { UnwiredModule } from './pages/UnwiredModule';
 import { TopBar } from './shell/TopBar';
 import { subscribeObjectTabNames } from './shell/object-tab-names';
+import { closeTabsQuestion, unsavedTabsClosedBy } from './shell/close-tabs';
 import { CommandPaletteHost } from './shell/CommandPaletteHost';
 import { useWarehouseOffered } from './shell/use-warehouse-switch';
 import { WorkspaceStatusBar } from './shell/WorkspaceStatusBar';
@@ -38,6 +39,7 @@ import { isOpenCommandPaletteShortcut } from './shell/command-actions';
 import { useSessionPrincipal } from './shell/session';
 import { useBoundTenant } from './pages/use-operator-binding';
 import { migrateApprovalHash } from './pages/operator-access/approval-address';
+import { migrateChannelHash } from './pages/party/channel-workspace-address';
 import { migrateSupplierAgreementsHash } from './pages/party/supplier-agreements-address';
 import { useNavigationStanding } from './pages/use-navigation-standing';
 import { sectionsOpenTo } from './navigation-access';
@@ -142,8 +144,8 @@ function applyHash(state: WorkspaceState, hash: string): WorkspaceState {
   return tab ? openTab(state, tab) : activateTab(state, null);
 }
 
-// 恢复收藏或在已打开的工作区跟随旧链接，都在分配标签之前迁移，避免多出「操作者与授予」「供应商协议」标签和历史记录。
-const migrateHash = (hash: string) => migrateSupplierAgreementsHash(migrateApprovalHash(hash));
+// 恢复收藏或在已打开的工作区跟随旧链接，都在分配标签之前迁移，避免多出「操作者与授予」「供应商协议」「渠道产品」标签和历史记录。
+const migrateHash = (hash: string) => migrateChannelHash(migrateSupplierAgreementsHash(migrateApprovalHash(hash)));
 const hashMoves = (hash: string) => migrateHash(hash) !== hash;
 function currentWorkspaceHash(): string {
   const hash = migrateHash(window.location.hash);
@@ -273,6 +275,13 @@ function Workspace({ scope }: { scope: string | null }) {
     }
   };
 
+  /** 人点的关标签：会把没提交的输入一起丢掉的，先问一句。 */
+  const closeTabs = (operation: (state: WorkspaceState) => WorkspaceState) => {
+    const unsaved = unsavedTabsClosedBy(workspaceRef.current, operation, tabHasUnsavedInput);
+    if (unsaved.length > 0 && !window.confirm(closeTabsQuestion(unsaved.map((id) => pageTitleById[moduleIdOfTab(id)] ?? id)))) return;
+    applyWorkspace(operation);
+  };
+
   const navigate = (hash: string) => {
     window.location.hash = hash;
   };
@@ -296,7 +305,7 @@ function Workspace({ scope }: { scope: string | null }) {
         // 工作台上没有可关的标签：不拦，让浏览器自己的 Ctrl+W 照常——吞了却什么都不做比不接更糟。
         if (current.activeTabId === null) return;
         e.preventDefault();
-        applyWorkspace((state) => closeTab(state, current.activeTabId!));
+        closeTabs((state) => closeTab(state, current.activeTabId!));
       } else {
         if (current.closedTabs.length === 0) return;
         e.preventDefault();
@@ -544,11 +553,11 @@ function Workspace({ scope }: { scope: string | null }) {
             onTabClick={(id) => {
               if (id !== workspaceRef.current.activeTabId) navigate(addressForTab(tabAddresses.current, id));
             }}
-            onTabClose={(id) => applyWorkspace((state) => closeTab(state, id))}
+            onTabClose={(id) => closeTabs((state) => closeTab(state, id))}
             onTabPin={(id) => applyWorkspace((state) => togglePinned(state, id))}
-            onCloseOthers={(id) => applyWorkspace((state) => closeOthers(state, id))}
-            onCloseToRight={(id) => applyWorkspace((state) => closeToRight(state, id))}
-            onCloseAll={() => applyWorkspace(closeAll)}
+            onCloseOthers={(id) => closeTabs((state) => closeOthers(state, id))}
+            onCloseToRight={(id) => closeTabs((state) => closeToRight(state, id))}
+            onCloseAll={() => closeTabs(closeAll)}
             onReopenClosed={() => applyWorkspace(reopenClosed)}
             onTabReorder={(from, to) => applyWorkspace((state) => reorderTabs(state, from, to))}
             // 分栏按钮关着（判断项 2），这两个回调到不了；EditorGroup 把它们声明成必填，给空函数不给假实现。

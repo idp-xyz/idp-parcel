@@ -1561,34 +1561,6 @@ export const businessPartyProfileOutcomeLabels: Record<string, string> = {
   NOT_ACCEPTED: '未受理：登记册没有接受这一版，原因见下。没有写入任何内容。',
 };
 
-/** 服务形态与产品—渠道映射的登记答案代数（`application.ProductChannelOutcome` 原名）。 */
-export const productChannelOutcomeLabels: Record<string, string> = {
-  REGISTERED: '已登记。',
-  ALREADY_REGISTERED: '已登记过同样的内容，原修订不变。',
-  CONTENT_CONFLICT: '内容冲突：这个修订号已登记过不同的内容。要更正，请用下一个修订号登记。',
-  NOT_ACCEPTED: '未受理：产品版本不存在或已结束，或修订号对不上。没有写入任何内容。',
-};
-
-/** 渠道产品登记的答案代数，原名同上；未受理多出的原因是服务方或承运商不在往来单位册上、已停用。 */
-export const channelProductOutcomeLabels: Record<string, string> = {
-  REGISTERED: '已登记。',
-  ALREADY_REGISTERED: '已登记过同样的内容，原修订不变。',
-  CONTENT_CONFLICT: '内容冲突：这个修订号已登记过不同的内容。要更正，请用下一个修订号登记。',
-  NOT_ACCEPTED: '未受理：原因见下。没有写入任何内容。',
-};
-
-/**
- * 渠道账号使用授权登记与撤销的答案代数（`application.ChannelAccountUseOutcome` 原名）。`业务未授权`不并进`未受理`：
- * 那一格要去向账号持有人取得业务授权，改表单不会成功。
- */
-export const channelAccountUseOutcomeLabels: Record<string, string> = {
-  REGISTERED: '已登记。',
-  ALREADY_REGISTERED: '已登记过同样的内容，原修订不变。',
-  CONTENT_CONFLICT: '内容冲突：这一笔已登记过不同的内容，原修订不变。',
-  NOT_ACCEPTED: '未受理：原因见下。没有写入任何内容。',
-  BUSINESS_UNAUTHORIZED: '账号持有人还没有给业务授权：先向持有人取得授权再登记。没有写入任何内容。',
-};
-
 // ——参与方关系的结束口（票 ps-external-mark-relations/17）。关系详情抽屉上的「撤销」「到期」两个动作打到这里；替代先只开
 // 写口与受控批量口（end-party-relationships），界面另议，所以这里不列它的路径。
 //

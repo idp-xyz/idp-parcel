@@ -33,6 +33,9 @@ func TestDeclarationContentWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	if _, err := publications.SaveServiceProduct(ctx, domain.ServiceProduct{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务登记服务产品形态应返回 ErrTransactionRequired，实得：%v", err)
 	}
+	if _, err := publications.SaveServiceProductName(ctx, domain.CommercialVersion{}, domain.ServiceProductName{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务登记服务产品名称应返回 ErrTransactionRequired，实得：%v", err)
+	}
 	if _, err := publications.SaveSettlementPolicy(ctx, domain.SettlementPolicy{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务登记结算政策应返回 ErrTransactionRequired，实得：%v", err)
 	}

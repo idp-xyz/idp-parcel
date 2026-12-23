@@ -36,7 +36,7 @@ var (
 // 理由是一册从「没接」到「接了」不改任何已算出的字节。见 ADR-0014。
 //
 // PCC-1：信用政策正文（责任法人 × 权限等级 × 费用类型 × 额度恰一格 × 区间）。
-// PCC-1 同号另接：供应商协议正文（供应商 × 责任法人 × 范围 × 采购方案引用 × 区间，无方向键）；服务产品正文可缺——不带时文档只有两格，带产品层交付条件时多一节（票 admin-write-faces/25），见 publication_canonicalization_service_product.go。
+// PCC-1 同号另接：供应商协议正文（供应商 × 责任法人 × 范围 × 采购方案引用 × 区间，无方向键）；服务产品正文可缺——不带时文档只有两格，带产品层交付条件时多一节（票 admin-write-faces/25），带名称或形态的另写 PCC-7，见 publication_canonicalization_service_product.go。
 // PCC-1 同号另接：客户合同正文（规则包 × 按费用范围的约定表 × 合同级接受前控制声明可缺 × 合同层交付条件可缺），见 publication_canonicalization_customer_contract.go。
 // PCC-1 同号另接：授权规则正文（取消授权目录：请求方 × 规则引用，按请求方序），见 publication_canonicalization_authorization_rule.go。
 // PCC-1 同号另接：结算政策正文（方式 × 六维适用范围，合同维写两段式指称串），见 publication_canonicalization_settlement_policy.go。
@@ -57,7 +57,8 @@ func supportedPublicationCanonicalization(version string) bool {
 		version == supplierChargeConditionCanonicalizationVersion ||
 		version == contractSellPriceArrangementCanonicalizationVersion ||
 		version == supplierAdditionalPurchasePlanCanonicalizationVersion ||
-		version == supplierLiabilityCanonicalizationVersion || version == supplierProfileCanonicalizationVersion
+		version == supplierLiabilityCanonicalizationVersion || version == supplierProfileCanonicalizationVersion ||
+		version == serviceProductIdentityCanonicalizationVersion
 }
 
 // canonicalizationOfContent 答一份正文面按哪一版形状写。一份正文只有一种字节：折回的文档若声称的版本不是它的
@@ -68,6 +69,9 @@ func canonicalizationOfContent(content PublicationContent) string {
 	}
 	if content.CustomerContract != nil {
 		return canonicalizationOfCustomerContract(*content.CustomerContract)
+	}
+	if content.ServiceProduct != nil {
+		return canonicalizationOfServiceProduct(*content.ServiceProduct)
 	}
 	return publicationCanonicalizationVersion
 }
@@ -130,8 +134,8 @@ type PublicationContent struct {
 	CreditPolicy *CreditPolicyBody
 	// SupplierAgreement 是供应商协议册的正文（票 admin-write-faces/11）。
 	SupplierAgreement *SupplierAgreementBody
-	// ServiceProduct 是服务产品册的正文（票 admin-write-faces/25）：只有一节可缺的产品层交付条件，nil 与零值都折出
-	// 两格文档，见 publication_canonicalization_service_product.go。
+	// ServiceProduct 是服务产品册的正文：名称、形态与产品层交付条件各自可缺，nil 与零值都折出两格文档，见
+	// publication_canonicalization_service_product.go。
 	ServiceProduct   *ServiceProductBody
 	CustomerContract *CustomerContractBody
 	// AuthorizationRule 是授权规则册的正文（票 admin-write-faces/17）：取消授权目录可缺，见 publication_canonicalization_authorization_rule.go。
@@ -225,18 +229,21 @@ func RehydratePublicationContent(canonicalization string, document []byte) (Publ
 		}
 		return content, nil
 	}
-	if canonicalization != publicationCanonicalizationVersion {
-		// PCC-2、PCC-4 只多供应商协议那一节，PCC-3 只多客户合同那一节；别的册标着它们，就不是本构建写下的文档。
-		return none, fmt.Errorf("rehydrate publication content: %w: no register other than the supplier agreement and the customer contract is written as %s",
-			ErrCanonicalizationUnsupported, canonicalization)
-	}
 	if decoded.ServiceProduct != nil {
 		body, err := decoded.ServiceProduct.body()
 		if err != nil {
 			return none, fmt.Errorf("rehydrate publication content: service product: %w", err)
 		}
 		content.ServiceProduct = &body
+		if err := labelledAsWritten(content, canonicalization); err != nil {
+			return none, err
+		}
 		return content, nil
+	}
+	if canonicalization != publicationCanonicalizationVersion {
+		// PCC-1 之外的各版只多供应商协议、客户合同与服务产品各自那一节；别的册标着它们，就不是本构建写下的文档。
+		return none, fmt.Errorf("rehydrate publication content: %w: no register other than the supplier agreement, the customer contract and the service product is written as %s",
+			ErrCanonicalizationUnsupported, canonicalization)
 	}
 	if decoded.AuthorizationRule != nil {
 		body, err := decoded.AuthorizationRule.body()
@@ -433,7 +440,7 @@ func IsRegisterCanonicalized(kind CommercialObjectKind) bool {
 }
 
 // canonicalPublicationDocument 是 PCC-1 的文档形状，PCC-2 只在供应商协议一节里多一键（见 canonicalSupplierAgreementBody），
-// PCC-3 只在客户合同一节里多一键（见 canonicalCustomerContractBody）。字段顺序由结构体钉死——json.Marshal 按声明顺序
+// PCC-3 只在客户合同一节里多一键（见 canonicalCustomerContractBody），PCC-7 只在服务产品一节里多名称与形态两键。字段顺序由结构体钉死——json.Marshal 按声明顺序
 // 输出，这就是「规范化」的全部：同一份正文只有一种字节。各册一格、缺席省略，让文档的字节只由
 // 在场的那一册决定。
 type canonicalPublicationDocument struct {
@@ -442,7 +449,7 @@ type canonicalPublicationDocument struct {
 	CreditPolicy     *canonicalCreditPolicyBody `json:"creditPolicy,omitempty"`
 	// 供应商协议一节；键名镜像批文 supplierAgreementBody（节内形状见 canonicalSupplierAgreementBody）。
 	SupplierAgreement *canonicalSupplierAgreementBody `json:"supplierAgreement,omitempty"`
-	// 服务产品一节；只在产品层交付条件在场时出现，不带时本册文档仍是两格（节内形状见 canonicalServiceProductBody）。
+	// 服务产品一节；名称、形态、产品层交付条件有一格在场时出现，都不带时本册文档仍是两格（节内形状见 canonicalServiceProductBody）。
 	ServiceProduct   *canonicalServiceProductBody   `json:"serviceProduct,omitempty"`
 	CustomerContract *canonicalCustomerContractBody `json:"customerContract,omitempty"`
 	// 授权规则一节；键名镜像批文 declarations.cancellationAuthority 所在的册（节内形状见 canonicalAuthorizationRuleBody）。

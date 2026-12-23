@@ -69,13 +69,18 @@ export function CopyText({ what, value, className = '', children }: { what: stri
 /** 右栏里的一张：表头与下面自己滚的内容。`aside` 是表头右边另摆的去处。 */
 export function Sheet({ icon: Icon, title, intro, aside, onClose, children }: { icon: LucideIcon; title: string; intro: ReactNode; aside?: ReactNode; onClose: () => void; children: ReactNode }) {
   const body = useRef<HTMLDivElement>(null);
-  // 打开就能接着打字：光标落在头一个还空着的格里。
+  // 打开就能接着打字：光标落在头一个还空着的格里。那一格在下面、要滚过去才看得见的就不去，先让人看见已经填好的。没有要填的
+  // 是只看的右栏，光标留在左边，方向键接着走。
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       const fields = [...(body.current?.querySelectorAll<HTMLInputElement>('input,textarea,select,button[aria-expanded]') ?? [])];
       // 选单是一枚按钮，没选时字是「未选」。
       const empty = (f: HTMLElement & { value?: string }) => (f.tagName === 'BUTTON' ? f.textContent === '未选' : !f.value);
-      if (!fields.includes(document.activeElement as HTMLInputElement)) fields.find((f) => !f.disabled && !f.readOnly && empty(f) && !['checkbox', 'radio'].includes(f.type))?.focus();
+      if (!body.current || fields.includes(document.activeElement as HTMLInputElement)) return;
+      const first = fields.find((f) => !f.disabled && !f.readOnly && empty(f) && !['checkbox', 'radio'].includes(f.type));
+      if (!first) return;
+      if (first.getBoundingClientRect().bottom <= body.current.getBoundingClientRect().bottom) first.focus();
+      else body.current.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
   }, []);
@@ -92,7 +97,7 @@ export function Sheet({ icon: Icon, title, intro, aside, onClose, children }: { 
           <X aria-hidden className="h-4 w-4" />
         </Button>
       </div>
-      <div ref={body} className="relative min-h-0 flex-1 overflow-y-auto px-5 pt-4">
+      <div ref={body} tabIndex={-1} className="relative min-h-0 flex-1 overflow-y-auto px-5 pt-4 outline-none">
         {children}
       </div>
     </>

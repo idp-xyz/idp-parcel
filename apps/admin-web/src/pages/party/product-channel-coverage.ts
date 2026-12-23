@@ -1,5 +1,5 @@
 // 服务产品版本有没有渠道可走。产品渠道设置钉在一个版本上，发新版本不会把上一版的带过去：旧版一收尾，没有设置的新版就一个渠道
-// 都选不出来。渠道产品页的提醒、服务产品收尾时的提醒与上线向导的判据都照这里判。零依赖，node:test 直接跑。
+// 都选不出来。产品与渠道的工作台、服务产品收尾时的提醒与上线向导的判据都照这里判。零依赖，node:test 直接跑。
 
 import type { ProductChannelMappingRecord, ServiceProductRecord } from './api';
 
@@ -26,6 +26,43 @@ export function mappingCovers(mapping: Pick<MappingWindow, 'effectiveStartsAt' |
   const start = Date.parse(mapping.effectiveStartsAt);
   const end = mapping.effectiveEndsAt ? Date.parse(mapping.effectiveEndsAt) : Number.POSITIVE_INFINITY;
   return !Number.isNaN(start) && start <= at && at < end;
+}
+
+/** 登一笔设置要送的那一项；空的 `channels` 是明说「没有可走的渠道」。 */
+export interface ProductChannelMappingSnapshot {
+  scope: string;
+  mappings: [
+    {
+      mappingId: string;
+      revision: number;
+      productId: string;
+      productVersion: string;
+      channels: string[];
+      basis: string;
+      effectiveStartsAt: string;
+      effectiveEndsAt?: string;
+    },
+  ];
+}
+
+interface MappedVersion {
+  productId: string;
+  version: string;
+}
+/** 这个产品版本在册上已有的设置，各取最新一笔；此刻有效的排在前面，其余后登的在前。 */
+export function mappingsOfProduct(mappings: readonly ProductChannelMappingRecord[], product: MappedVersion, now: Date): ProductChannelMappingRecord[] {
+  const live = (row: ProductChannelMappingRecord) => (mappingCovers(row, now.getTime()) ? 1 : 0);
+  return latestMappings(mappings)
+    .filter((row) => row.productObjectId === product.productId && row.productVersionLabel === product.version)
+    .sort((a, b) => live(b) - live(a) || Date.parse(b.registeredAt) - Date.parse(a.registeredAt));
+}
+/** 新起一条设置的编号：产品编号带版本，同一版本再起一条时往后数。 */
+export function newMappingId(product: MappedVersion, mappings: readonly ProductChannelMappingRecord[]): string {
+  const taken = new Set(mappings.map((row) => row.mappingId));
+  const base = `MAP-${product.productId}-${product.version}`;
+  let id = base;
+  for (let n = 2; taken.has(id); n += 1) id = `${base}-${n}`;
+  return id;
 }
 
 /**

@@ -79,9 +79,18 @@ type declarationsDocument struct {
 	// party-commercial-context-gaps/11）：允许的交付方式集合 + 收件范围规则引用 + 交付证明规则引用；合同层多一键 tightens
 	// 指名所收紧的产品版本。缺键 = 整节没声明（这一版没有交付条件，不默认「本人签收」）。
 	DeliveryConditions *deliveryConditionDocument `json:"deliveryConditions,omitempty"`
+	// serviceProduct 挂在服务产品版本上：这一版叫什么（name）、是哪种形态（form），各自可缺。缺键 = 发布时没说，既有批文
+	// 一字不改；形态仍可以事后经 register-products 登。
+	ServiceProduct *serviceProductDocument `json:"serviceProduct,omitempty"`
 	// sellPriceArrangement 挂在客户合同版本上（ADR-0380 决定一）：包裹的 SELL 客户费用按哪几个计价范围、依什么顺序
 	// 取价，或显式不计销售价并带依据。缺键 = 这一版合同没有销售价格约定，既有批文一字不改。
 	SellPriceArrangement *sellPriceArrangementDocument `json:"sellPriceArrangement,omitempty"`
+}
+
+// serviceProductDocument 是服务产品版本随发布登的名称与形态。两格都没给的一节是写漏了，不折成「没给」。
+type serviceProductDocument struct {
+	Name string `json:"name,omitempty"`
+	Form string `json:"form,omitempty"`
 }
 
 // sellPriceArrangementDocument 是销售价格约定（ADR-0380 决定一）。两个键恰一在场：sources（有序，至少一项）或
@@ -767,6 +776,14 @@ func declarationsFrom(document *declarationsDocument) (pcapplication.CommercialD
 		declarations.DeliveryConditions = declared
 	}
 
+	if document.ServiceProduct != nil {
+		declared, err := serviceProductFrom(*document.ServiceProduct)
+		if err != nil {
+			return declarations, err
+		}
+		declarations.ServiceProduct = declared
+	}
+
 	if document.SellPriceArrangement != nil {
 		declared, err := sellPriceArrangementFrom(*document.SellPriceArrangement)
 		if err != nil {
@@ -776,6 +793,28 @@ func declarationsFrom(document *declarationsDocument) (pcapplication.CommercialD
 	}
 
 	return declarations, nil
+}
+
+func serviceProductFrom(document serviceProductDocument) (*pcapplication.ServiceProductDeclaration, error) {
+	if document.Name == "" && document.Form == "" {
+		return nil, fmt.Errorf("服务产品一节至少给出 name 或 form 之一")
+	}
+	declared := &pcapplication.ServiceProductDeclaration{}
+	if document.Name != "" {
+		name, err := pcdomain.NewServiceProductName(document.Name)
+		if err != nil {
+			return nil, fmt.Errorf("服务产品名称：%w", err)
+		}
+		declared.Name = name
+	}
+	if document.Form != "" {
+		form, err := serviceProductFormFromName(document.Form)
+		if err != nil {
+			return nil, err
+		}
+		declared.Form = form
+	}
+	return declared, nil
 }
 
 // sellPriceArrangementFrom 只认恰一格在场（判据同 creditLimitFrom）：两格都给时不挑一格读；都没给时不折成

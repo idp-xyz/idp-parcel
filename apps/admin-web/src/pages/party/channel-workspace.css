@@ -1,0 +1,99 @@
+/* 产品与渠道。层级照各页共用的树，这里只管过去了的淡下去；「对照」像一张表：格子挨着，才按得住拖过去。 */
+.ch-tree .sw-row-body[data-past] :is(.text-idpxyz-textBright, b) {
+  color: var(--idpxyz-breadcrumb);
+}
+
+/* ── 对照 ── */
+.ch-matrix {
+  --sw-label: 248px;
+  --sw-min: 108px;
+  width: max-content;
+  min-width: 0;
+  user-select: none;
+}
+.ch-matrix .sw-matrix-row {
+  grid-template-columns: var(--sw-label) repeat(var(--sw-n), minmax(var(--sw-min), 168px));
+  width: calc(var(--sw-label) + var(--sw-n) * 168px);
+  column-gap: 0;
+}
+.ch-matrix .sw-matrix-head {
+  align-items: end;
+  border-bottom: 1px solid var(--idpxyz-border);
+}
+.ch-product {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+}
+.ch-provider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0 4px 14px;
+}
+.ch-channel {
+  height: 42px;
+  padding-right: 10px;
+  cursor: pointer;
+}
+.ch-channel:hover {
+  background: var(--idpxyz-hover);
+}
+.ch-channel[data-selected] {
+  background: var(--idpxyz-activeItem);
+  box-shadow: inset 3px 0 var(--idpxyz-accent);
+}
+.ch-cell {
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0 -1px -1px 0;
+  border-radius: 0;
+  scroll-margin: 72px 12px 48px 262px;
+  font-size: 12px;
+  cursor: default;
+}
+.ch-cell[data-on] {
+  background: var(--idpxyz-editor);
+}
+.ch-cell[data-able] {
+  cursor: pointer;
+}
+body:not(.sw-dragging) .ch-cell:not([data-able]):hover {
+  border-color: var(--idpxyz-border);
+}
+body:not(.sw-dragging) .ch-cell[data-able]:hover {
+  z-index: 1;
+}
+.ch-cell[data-change] {
+  z-index: 1;
+  border-color: var(--idpxyz-accent);
+  background: var(--idpxyz-activeItem);
+  color: var(--ds-status-info-fg);
+}
+.ch-cell[data-change='drop'] {
+  border-color: var(--ds-status-danger-border);
+  background: var(--ds-status-danger-bg-subtle);
+  color: var(--ds-status-danger-fg);
+}
+/* 空着、改得了的格，指到才露一个加号；格子多，用样式画，不给每格摆一个图标。 */
+.ch-cell[data-able]:not([data-on], [data-change]):hover::before,
+.ch-matrix:focus-visible .ch-cell[data-able][data-current]:not([data-on], [data-change])::before {
+  font-size: 18px;
+  line-height: 1;
+  color: var(--idpxyz-breadcrumb);
+  content: '+' / '';
+}
+@container sw-cover (max-width: 760px) {
+  .ch-matrix {
+    --sw-label: 188px;
+  }
+  .ch-matrix .sw-matrix-row {
+    grid-template-columns: var(--sw-label) repeat(var(--sw-n), 112px);
+    width: calc(var(--sw-label) + var(--sw-n) * 112px);
+  }
+  .ch-cell {
+    scroll-margin-left: 200px;
+  }
+}

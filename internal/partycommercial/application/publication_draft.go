@@ -655,9 +655,15 @@ func declarationsOfContent(content domain.PublicationContent) CommercialDeclarat
 			Liability:               body.Liability,
 		}
 	}
-	if content.ServiceProduct != nil && content.ServiceProduct.DeliveryConditions != nil {
-		// 本册唯一的正文是产品层交付条件（票 admin-write-faces/25）：载体上有这一节才交这一通道，没有就是这一版没有交付条件。
-		declarations.DeliveryConditions = deliveryConditionDeclarationOf(*content.ServiceProduct.DeliveryConditions)
+	if content.ServiceProduct != nil {
+		// 三格各自可缺：载体上录了哪一格就交哪一格，没录的发布用例不替它补。
+		body := content.ServiceProduct
+		if body.Name.String() != "" || body.Form != domain.ServiceProductFormInvalid {
+			declarations.ServiceProduct = &ServiceProductDeclaration{Name: body.Name, Form: body.Form}
+		}
+		if body.DeliveryConditions != nil {
+			declarations.DeliveryConditions = deliveryConditionDeclarationOf(*body.DeliveryConditions)
+		}
 	}
 	if content.CustomerContract != nil {
 		body := content.CustomerContract

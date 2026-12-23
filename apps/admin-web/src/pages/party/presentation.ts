@@ -220,7 +220,7 @@ export const partyRoleHints: Record<PartyRoleCode, string> = {
   SUPPLIER: '我们向它买服务、向它付款：运输、清关、仓储等。成本与对账按供应商协议算。',
   CARRIER_AGENT: '它不是承运商本身，而是替某家承运商卖运力或开账号的代理；我们经它用那家承运商的服务，同样签供应商协议。',
   RESELLER: '它买我们的服务，再卖给它自己的客户（同行、下级代理）。它也要下单，所以照客户办：开客户账户、签合同。',
-  ACCOUNT_HOLDER: '承运商的账号登在它名下，我们用这个账号出面单。能不能用、用到什么范围，另在「渠道产品」页的账号使用授权里登。',
+  ACCOUNT_HOLDER: '承运商的账号登在它名下，我们用这个账号出面单。能不能用、用到什么范围，另在「产品与渠道」页给渠道登账号。',
   AUTHORIZED_DELIVERING_PARTY: '它可以替某个客户账户把货送到我们的网点。范围要指定客户账户，可以再限定到一个网点。',
 };
 
@@ -453,10 +453,10 @@ function snapshotHint(fields: string, options?: { tenantGridFilledByChannel: tru
   );
 }
 
-/** 渠道产品页的四类登记只有逐格填这一条路，不收粘贴的 JSON，也就没有形状要提示。 */
+/** 产品与渠道的几类登记只有逐格填这一条路，不收粘贴的 JSON，也就没有形状要提示。 */
 type SnapshotRegistrationKind = Exclude<
   CommercialRegistrationKind,
-  'product-channel-mapping' | 'channel-product' | 'channel-account-use' | 'channel-account-use-revocation'
+  'service-product-form' | 'product-channel-mapping' | 'channel-product' | 'channel-account-use' | 'channel-account-use-revocation'
 >;
 
 /**
@@ -532,11 +532,6 @@ export const registrationSnapshotHints: Record<SnapshotRegistrationKind, string>
       '对不上说明有人刚登过一笔，或你看到的列表已过时。' +
       '公司主体与客户账户也在这里停用，结果分别显示在「公司主体」页、「客户与合同」页的「客户账户」签。',
     { tenantGridFilledByChannel: true },
-  ),
-  'service-product-form': snapshotHint(
-    '不要带 tenantId：租户由登录身份决定。forms 数组里一项的键：productId、version、form，外加整批的 scope。' +
-      'form 只能取 NETWORK_SERVICE（网络服务产品）或 LABEL_CHANNEL_SERVICE（面单渠道服务）。' +
-      '所指的产品版本必须已发布且已生效：挂在未生效或已结束的版本上永远不会被选中。',
   ),
 };
 

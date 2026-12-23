@@ -21,7 +21,7 @@ type VocabularySet struct {
 
 // PublicationVocabulary 按册答正文里的全部封闭集。
 //
-// kind 合法而该册正文没有枚举格（服务产品、客户合同……）答空列表：kind 合法只是没词，不是缺陷，也不是 404。
+// kind 合法而该册正文没有枚举格（客户合同……）答空列表：kind 合法只是没词，不是缺陷，也不是 404。
 // kind 不在 CommercialObjectKind 内答 ErrInvalidCommercialVersion，与 CanonicalizePublicationContent 对坏 kind
 // 的答复同一格——「没这一册」与「这一册没词」要人做的事不同，不折成一份空列表。
 //
@@ -50,6 +50,11 @@ func PublicationVocabulary(kind CommercialObjectKind) ([]VocabularySet, error) {
 			{Name: "stage", Codes: closedCodes(DeclaredAmendmentStage.valid, DeclaredAmendmentStage.String)},
 			{Name: "intent", Codes: closedCodes(DeclaredAmendmentIntent.valid, DeclaredAmendmentIntent.String)},
 			{Name: "allowance", Codes: closedCodes(AmendmentAllowance.declarable, AmendmentAllowance.String)},
+		}, nil
+	case ServiceProductObject:
+		// serviceProduct.form：两种形态。管理台另拿这一集在不在场当判据：在，发布稿就收得下名称与形态。
+		return []VocabularySet{
+			{Name: "form", Codes: closedCodes(ServiceProductForm.valid, ServiceProductForm.String)},
 		}, nil
 	case PreAcceptanceFinancialControlPolicyObject:
 		// 票 13：preAcceptanceFinancialControlPolicyBody 的 jointPassCondition 与 controls[] 的 control / onFailure，

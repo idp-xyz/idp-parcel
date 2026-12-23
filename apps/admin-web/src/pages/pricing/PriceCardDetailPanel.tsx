@@ -32,6 +32,7 @@ import { usePriceCardContent } from './use-price-card-content';
 import { useChargeCodeCatalogue } from './use-charge-code-catalogue';
 import { QuotationSendForm } from './QuotationSendForm';
 import { servedProductsLabel, servedProductsText } from './service-products';
+import { transportNote } from '../catalogue-view';
 
 // 价格表工作台的详情栏：点开一张价卡，直接看到它有哪些费用项、每项怎么收、什么时候收，不用靠试算一个个试。
 // 内容来自价卡内容读口（GET /pricing-price-cards/content）原样交出的规范化文档，翻成人话在 price-card-content.ts；
@@ -237,7 +238,7 @@ function Body({
     );
   }
   if (answer.kind === 'transport') {
-    return <SectionError title="无法连接主数据读取服务" description={answer.message} onRetry={retry} />;
+    return <SectionError title="没有读到数据" description={transportNote(answer.message)} onRetry={retry} />;
   }
   switch (answer.body.outcome) {
     case 'NOT_FOUND':

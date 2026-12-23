@@ -337,6 +337,46 @@ func TestSourceDataAmendmentTranslatesExactlyTheDeclaredShape(t *testing.T) {
 	}
 }
 
+// Covers: 批文 `serviceProduct{name?, form?}` 挂在服务产品版本上：两格各自可缺、照字面翻过去（名称去掉首尾空白）；一格都没给、
+// 名称只有空白、集外的形态、未知键都拒；缺键就是发布时没说，既有批文不变。
+func TestServiceProductNameAndFormTranslateFromTheBatch(t *testing.T) {
+	item := func(section string) string {
+		return `{"items": [{"tenantId": "t", "kind": "SERVICE_PRODUCT", "objectId": "o", "version": "v1",
+			"scope": "s", "contentDigest": "d", "effectiveStartsAt": "2026-01-01T00:00:00Z",
+			"approval": {"reference": "a", "source": "s", "approvedAt": "2026-01-02T00:00:00Z"},
+			"approvalRoleStanding": "CONFIRMED", "declarations": {` + section + `}}]}`
+	}
+	commands, err := publishCommandsFromJSON([]byte(item(`"serviceProduct": {"name": " 合成美国专线 ", "form": "LABEL_CHANNEL_SERVICE"}`)))
+	if err != nil {
+		t.Fatalf("翻译：%v", err)
+	}
+	if declared := commands[0].Declarations.ServiceProduct; declared == nil || declared.Name.String() != "合成美国专线" ||
+		declared.Form != pcdomain.LabelChannelServiceForm {
+		t.Fatalf("声明 = %+v", declared)
+	}
+	commands, err = publishCommandsFromJSON([]byte(item(`"serviceProduct": {"form": "NETWORK_SERVICE"}`)))
+	if err != nil {
+		t.Fatalf("只给形态：%v", err)
+	}
+	if declared := commands[0].Declarations.ServiceProduct; declared == nil || declared.Name.String() != "" || declared.Form != pcdomain.NetworkServiceForm {
+		t.Fatalf("只给形态的声明 = %+v", declared)
+	}
+	commands, err = publishCommandsFromJSON([]byte(item("")))
+	if err != nil || commands[0].Declarations.ServiceProduct != nil {
+		t.Fatalf("缺键 = %+v (%v)", commands[0].Declarations.ServiceProduct, err)
+	}
+	for name, section := range map[string]string{
+		"一格都没给":  `"serviceProduct": {}`,
+		"名称只有空白": `"serviceProduct": {"name": "  "}`,
+		"集外的形态":  `"serviceProduct": {"form": "PARTNER_SERVICE"}`,
+		"未知键":    `"serviceProduct": {"form": "NETWORK_SERVICE", "displayName": "x"}`,
+	} {
+		if _, err := publishCommandsFromJSON([]byte(item(section))); err == nil {
+			t.Errorf("%s：没有拒", name)
+		}
+	}
+}
+
 // Covers: ADR-0133 决定四——批文 `deliveryConditions{tightens?, methods[], recipientScopeRule, proofOfDeliveryRule}`：方式与
 // 规则引用是开放引用只查非空、照字面搬运；tightens 在场即两格都要非空；未知键拒；缺键就是没这一节。零方式、同方式两行、
 // 层与 tightens 对不上留给领域（用例测试钉），翻译层不代判。

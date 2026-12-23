@@ -121,6 +121,15 @@ test('响应不是 JSON 时判为传输层问题并带上状态，提示请求�
   match(result.message, /parcel-api/);
 });
 
+test('没有问题体的 404 是服务端没有这一条路：说它的版本旧，不说连不上', async () => {
+  stubFetch(() => new Response('404 page not found', { status: 404 }));
+
+  const result = await exchangeMasterData('/commercial-business-party-contacts');
+
+  ok(result.kind === 'transport');
+  match(result.message, /版本比页面旧/);
+});
+
 test('fetch 抛错（网络不通）判为传输层问题并带原始信息', async () => {
   stubFetch(() => {
     throw new TypeError('Failed to fetch');

@@ -12,7 +12,7 @@ export function tabsWithUnsavedInput(tabIds: readonly string[], hasUnsavedInput:
 const previewLimit = 3;
 
 /** 同一个模块可以开几张标签，标题重复的只说一次；写得太长的取前几个，其余写个数。 */
-function titlesPreview(titles: readonly string[]): string {
+export function titlesPreview(titles: readonly string[]): string {
   const unique = [...new Set(titles)];
   if (unique.length <= previewLimit) return unique.join('、');
   return `${unique.slice(0, previewLimit).join('、')} 等 ${unique.length} 个`;

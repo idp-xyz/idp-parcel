@@ -64,6 +64,8 @@ async function send<Body>(url: string, init: RequestOptions, file = false): Prom
   try {
     return classifyMasterDataResponse<Body>(response, await response.json());
   } catch {
+    // parcel-api 自己答的 404 带问题体；光秃秃的 404 是它没有这一条路，页面比它新时就会这样。
+    if (response.status === 404) return { kind: 'transport', message: '服务端还没有这一项（HTTP 404），多半是它的版本比页面旧，请联系管理员更新服务端' };
     return { kind: 'transport', message: `响应不是 JSON（HTTP ${response.status}），请求可能未到达 parcel-api` };
   }
 }

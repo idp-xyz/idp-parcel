@@ -25,6 +25,7 @@ import {
   jointPassConditionLabels,
   labelOf,
   planBindingConversionLabels,
+  serviceFormLabels,
   settlementMethodLabels,
   taxDispositionLabels,
 } from './presentation';
@@ -317,7 +318,11 @@ export function publicationBodySummary(
 ): PublicationFact[] {
   switch (payload.kind) {
     case 'SERVICE_PRODUCT':
-      return deliveryConditionFacts(payload.serviceProduct?.deliveryConditions, '交付条件', names);
+      return [
+        { label: '名称', value: payload.serviceProduct?.name || '没有写，发布以后再登' },
+        { label: '服务形态', value: payload.serviceProduct?.form ? labelOf(serviceFormLabels, payload.serviceProduct.form) : '没有写，发布以后再登' },
+        ...deliveryConditionFacts(payload.serviceProduct?.deliveryConditions, '交付条件', names),
+      ];
     case 'CUSTOMER_CONTRACT':
       return contractFacts(payload.customerContract, names);
     case 'SUPPLIER_AGREEMENT':

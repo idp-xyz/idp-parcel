@@ -33,6 +33,7 @@ import { chargeEvents, chargeUnit, planBrief, pricingMode } from './agreement-te
 import { agreementDetailHash } from './agreement-detail-view';
 import { businessPartyObjectHash } from './business-parties-address';
 import { accountUseInForce } from './channel-readiness';
+import { channelAskHash } from './channel-workspace-address';
 import { Fact, RefText } from './detail-primitives';
 import { objectHash as legalEntityHash } from './group-legal-entities-address';
 import { PartyServiceIcon, PartyServiceTag } from './party-role-visuals';
@@ -328,8 +329,8 @@ function AgreementSide({ data, network, a, mayWrite, onSelect, onClose, onAction
                 state={channel.state}
                 title={channel.text}
                 action={
-                  channel.state === 'missing' ? (
-                    <a className={linkClass} href="#/channel-product-catalog">
+                  channel.state === 'missing' && mayWrite ? (
+                    <a className={linkClass} href={channelAskHash({ open: 'channel', provider: a.supplierId })}>
                       去登记
                     </a>
                   ) : null
@@ -419,7 +420,7 @@ function AgreementItems({ network, agreements, withSupplier = false, onSelect }:
 // ── 供应商 ──────────────────────────────────────────────────
 
 /** 只登了「账号归谁」还不能用它的账号出面单，要另登使用授权。只有登过持有方的供应商才问这一册。 */
-function AccountUseNote({ supplierId, now }: { supplierId: string; now: number }) {
+function AccountUseNote({ supplierId, now, mayWrite }: { supplierId: string; now: number; mayWrite: boolean }) {
   const uses = useLoaded(everyChannelAccountUse);
   if (uses?.kind !== 'outcome') return null;
   if (uses.body.some((u) => u.grantor === supplierId && accountUseInForce(u, new Date(now)))) return null;
@@ -428,9 +429,13 @@ function AccountUseNote({ supplierId, now }: { supplierId: string; now: number }
       <KeyRound aria-hidden className={'mt-0.5 h-3.5 w-3.5 shrink-0 ' + statusToneText.warning} />
       <span>
         已登记渠道账号归这家所有，还没有在用的使用授权。用它的账号出面单前，先
-        <a className="text-idpxyz-accent hover:underline" href="#/channel-product-catalog?tab=account-uses">
-          登记授权
-        </a>
+        {mayWrite ? (
+          <a className="text-idpxyz-accent hover:underline" href={channelAskHash({ open: 'account', holder: supplierId, company: '', from: 'supplier-workspace' })}>
+            登记授权
+          </a>
+        ) : (
+          '登记授权'
+        )}
         。
       </span>
     </p>
@@ -525,7 +530,7 @@ function SupplierSide({ data, network, supplierId, mayWrite, onSelect, onClose, 
               另登记为{[...new Set(others.map((r) => labelOf(partyRoleLabels, r.role)))].join('、')}
             </p>
           ) : null}
-          {others.some((r) => r.role === 'ACCOUNT_HOLDER') ? <AccountUseNote supplierId={supplierId} now={data.now} /> : null}
+          {others.some((r) => r.role === 'ACCOUNT_HOLDER') ? <AccountUseNote supplierId={supplierId} now={data.now} mayWrite={mayWrite} /> : null}
         </Card>
         <Card icon={FileText} title="采购协议" extra={agreements.length ? agreements.length + ' 份' : undefined}>
           {agreements.length ? <AgreementItems network={network} agreements={agreements} onSelect={onSelect} /> : <p className="type-body text-idpxyz-breadcrumb">还没有协议</p>}

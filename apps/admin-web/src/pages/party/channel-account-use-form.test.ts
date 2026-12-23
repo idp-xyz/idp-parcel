@@ -9,6 +9,7 @@ import {
   channelAccountUseGaps,
   channelAccountUsePayload,
   emptyChannelAccountUseDraft,
+  holderOn,
   liveUsesLike,
   newAuthorizationId,
   ourCompanyOptions,
@@ -69,7 +70,19 @@ test('账号缺省认渠道服务方；说是别的单位的就要选出那一�
     ['otherHolder'],
   );
   equal(channelAccountUsePayload(filled({ holder: 'other', otherHolder: 'SYN-PARTY-CUSTOMER-01' }), known, zone)?.grantor, 'SYN-PARTY-CUSTOMER-01');
+  deepEqual(
+    channelAccountUseGaps(filled({ holder: 'other', otherHolder: 'SYN-PARTY-OPERATOR-01' }), zone).map((gap) => gap.path),
+    ['grantee'],
+    '自己的账号授权给自己，服务端不收',
+  );
   equal(channelAccountUsePayload(filled(), { ...known, provider: '' }, zone), null, '渠道的服务方读不出就不组载荷');
+});
+
+test('带着账号的主人过来：选中他自己的渠道就是他开给我们的，换到别家的渠道又成了借来的', () => {
+  const carried = { holder: 'other' as const, otherHolder: 'SYN-PARTY-PROVIDER-01' };
+  equal(holderOn(carried, 'SYN-PARTY-PROVIDER-01'), 'provider');
+  equal(holderOn({ ...carried, holder: 'provider' }, 'SYN-PARTY-PROVIDER-02'), 'other');
+  equal(holderOn({ holder: 'provider', otherHolder: '' }, 'SYN-PARTY-PROVIDER-02'), 'provider', '没点名哪一家的，照原来选的');
 });
 
 test('载荷是在线口的形状，时刻换成 UTC；没有约定截止就不带结束时间', () => {
@@ -139,9 +152,9 @@ test('改有效期：没改不送，改了只动时刻，别的格照册上原�
 });
 
 test('撤销要依据与时间，不早于对方给出授权；载荷不带授权正文', () => {
-  ok(revocationProblem(record(), { basis: '', revokedAt: '2026-02-01T00:00:00' }, zone)?.startsWith('撤销依据'));
-  ok(revocationProblem(record(), { basis: 'SYN-REVOKE-01', revokedAt: '' }, zone)?.startsWith('撤销时间要填'));
-  ok(revocationProblem(record(), { basis: 'SYN-REVOKE-01', revokedAt: '2026-01-03T08:59:59' }, zone)?.startsWith('撤销时间不能早于'));
+  ok(revocationProblem(record(), { basis: '', revokedAt: '2026-02-01T00:00:00' }, zone)?.startsWith('写明'));
+  ok(revocationProblem(record(), { basis: 'SYN-REVOKE-01', revokedAt: '' }, zone)?.startsWith('选好'));
+  ok(revocationProblem(record(), { basis: 'SYN-REVOKE-01', revokedAt: '2026-01-03T08:59:59' }, zone)?.startsWith('不能早于'));
   equal(revocationPayload(record(), { basis: 'SYN-REVOKE-01', revokedAt: '2026-01-03T08:59:59' }, zone), null);
   deepEqual(revocationPayload(record(), { basis: ' SYN-REVOKE-01 ', revokedAt: '2026-02-01T00:00:00' }, zone), {
     authorizationId: 'CAU-SYN-CH-A-01',
