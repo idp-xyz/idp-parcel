@@ -16,8 +16,8 @@ import (
 // EvaluationPages 是评价登记册（GET /pricing-evaluations）的声明。
 //
 // 答复体没有 registeredAt 一格，recordedAt 是评价落册的时刻、与登记时间同义；缺省序取它倒序，与迁移前同一口径。可排维只放
-// 这一维：评价标识是不透明串，按它换序没有操作意义。status 放出作筛选维（决定四），词表是迁移钉住的闭集。q 覆盖
-// evaluationId、semanticDigest 与 planContentDigest。
+// 这一维：评价标识是不透明串，按它换序没有操作意义。status、direction、open 与 subject 放出作筛选维（决定四），只有 subject 不是闭集。q 覆盖
+// 评价标识、评价对象（包裹号）、价卡编号与两条摘要。
 //
 // 评价按请求计量，是本上下文行数最多的一册：total 给精确值以「按租户读、租户级规模」为前提（ADR-0144 越权风险点 3），哪天
 // 超出，回那份 ADR 把它改成 null。
@@ -34,6 +34,11 @@ var EvaluationPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 			string(domain.EvaluationFailed),
 			string(domain.EvaluationUnratable),
 		}},
+		{Name: "direction", Vocabulary: []string{domain.PricingDirectionSell.String(), domain.PricingDirectionBuy.String(), domain.PricingDirectionInternal.String()}},
+		// subject 点名评价对象的标识，可以给几个：一张运单几件货就给几个包裹号。它是原词相等，不是 q 的包含。
+		{Name: "subject"},
+		// open 为真是没算成、后来也没算成的那些，口径见 EvaluationCatalogueRow.LaterCompletion。
+		{Name: "open", Vocabulary: []string{"true", "false"}},
 	},
 })
 

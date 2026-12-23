@@ -26,7 +26,7 @@ export function parcelIdBatches(ids: Iterable<string>, size: number = parcelNumb
 }
 
 /**
- * 各批答复合成一份索引,只收按包裹号认到的那一条:同一批里别的号(运单号、客户包裹号)不会出现,因为问的只是包裹标识。任一批
+ * 各批答复合成一份索引,只收按包裹标识或运单标识认到的:同一批里别的号(运单号、客户包裹号)不会出现,因为问的只是标识。任一批
  * 没形成答案就整份当读不到:缺一批的索引会把那一批的包裹说成认不到,而它们只是没问到。
  */
 export function parcelNumberIndexOf(answers: readonly ApiResult<{ matches: ParcelNumberMatch[] }>[]): ParcelNumberIndex {
@@ -35,6 +35,8 @@ export function parcelNumberIndexOf(answers: readonly ApiResult<{ matches: Parce
     if (answer.kind !== 'outcome') return null;
     for (const match of answer.body.matches) {
       if (match.kind === 'PARCEL_ID' && match.number === match.parcel) index.set(match.parcel, match);
+      // 问的是运单标识：几件各答一条，取头一条说运单号；一件取消了不等于整票取消。
+      else if (match.kind === 'SHIPMENT_REQUEST_ID' && match.number === match.shipmentRequestId && !index.has(match.number)) index.set(match.number, { ...match, cancelled: undefined });
     }
   }
   return index;
@@ -62,6 +64,10 @@ export function parcelNumberReader(index: ParcelNumberIndex | undefined): (parce
 export interface ParcelSearch {
   term: string;
   parcels: string[] | null;
+  /** 认到的那几件所在的运单：整票收的那一笔记在运单上，不在包裹上。 */
+  shipments?: string[];
+  /** 照号认包裹那一口没答：不是没有这个号，是没认成。 */
+  unread?: boolean;
 }
 
 /** 一次检索最多按几件包裹筛：认到的包裹逐件进请求地址，再多地址会长过开发与代理服务器收的请求头上限。 */
@@ -76,3 +82,6 @@ export function parcelsMatchedBy(answer: ApiResult<{ matches: ParcelNumberMatch[
   const parcels = [...new Set(answer.body.matches.map((match) => match.parcel))];
   return parcels.length > 0 ? parcels : null;
 }
+
+/** 同一份答复里认到的运单，按首次出现去重。 */
+export const shipmentsMatchedBy = (answer: ApiResult<{ matches: ParcelNumberMatch[] }>): string[] => (answer.kind === 'outcome' ? [...new Set(answer.body.matches.map((match) => match.shipmentRequestId))] : []);

@@ -29,7 +29,8 @@ import (
 // EvaluationCatalogueRow 是计价评价登记册上列的一行：一次已落册评价的检索列面。
 // 状态封闭五格（COMPLETED/PENDING/CONFLICT/FAILED/UNRATABLE，迁移 CHECK 钉住）；
 // 语义摘要供冒名比对、方案内容摘要与规范化版本供重放可比性判断（ADR-0014），
-// 三样都是登记册汇总好的检索列，照登转写。
+// 三样都是登记册汇总好的检索列，照登转写。对象、方向、价卡与金额不在这一行上：要给人看的由端点经 EvaluationContents
+// 装载评价取得；库里另有由快照生成的检索列，只供 q 与筛选。
 type EvaluationCatalogueRow struct {
 	EvaluationID      string
 	Status            string
@@ -37,6 +38,11 @@ type EvaluationCatalogueRow struct {
 	PlanContentDigest string
 	Canonicalization  string
 	RecordedAt        time.Time
+	// LaterCompletion 是没算成的那一笔后来算成的评价：同一对象、同一方向，晚于它且已完成的头一份。空串即没有，或这一行本来
+	// 就算成了。一件货给客户只收一笔运费，换了价卡算成也是它的下文；供应商的价一段一张卡，派送失败再派又另收一次，
+	// 所以只认同一张价卡、同一个计价时间（收费发生的那一刻，重算不变）的，免得把别段、别次的那一笔说成这一笔的下文。复核时
+	// 重算出来的不算。
+	LaterCompletion string
 }
 
 // EvaluationCatalogueRead 是计价评价登记册的伴生列表读端口。
@@ -47,4 +53,9 @@ type EvaluationCatalogueRead interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[EvaluationCatalogueRow], error)
+}
+
+// EvaluationContents 按标识成批装载本租户的评价（经快照整图重验）。名单里没有的、别的租户的，都不出现在答复里。
+type EvaluationContents interface {
+	FindByIDs(ctx context.Context, tenant domain.TenantID, ids []domain.EvaluationID) ([]domain.PricingEvaluation, error)
 }

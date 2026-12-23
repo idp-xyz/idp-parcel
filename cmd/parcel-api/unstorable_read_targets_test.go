@@ -263,6 +263,7 @@ func TestUnstorableReadValuesAreBadRequestsAgainstARealDatabase(t *testing.T) {
 		{"/customs-case-records", "/customs-case-records?case={v}", query},
 		{"/network-catalog", "/network-catalog?family=node&q={v}", query},
 		{"/node-operations-delivery-pre-advices/{preAdviceId}", "/node-operations-delivery-pre-advices/{v}", path},
+		{"/pricing-evaluations/{evaluationId}", "/pricing-evaluations/{v}", path},
 		{"/pricing-price-cards/content", "/pricing-price-cards/content?id={v}&version=v1", query},
 		{"/settlement-statement-lines", "/settlement-statement-lines?statement={v}", query},
 		{"/transport-fulfillment-external-tracking-facts", "/transport-fulfillment-external-tracking-facts?source={v}&view=pending", query},

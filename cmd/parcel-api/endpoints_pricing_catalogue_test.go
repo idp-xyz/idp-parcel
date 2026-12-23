@@ -21,6 +21,7 @@ func init() {
 		referenceCatalogues:      unwiredReferenceCatalogues{},
 		pendingSeriesEvaluations: unwiredPendingSeriesEvaluations{},
 		pricingEvaluations:       unwiredPricingEvaluations{},
+		evaluationContents:       unwiredPricingEvaluations{},
 		warehousePlans:           unwiredWarehousePlans{},
 	})
 }

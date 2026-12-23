@@ -51,12 +51,12 @@ func pagedCatalogues(t *testing.T) []pagedCatalogue {
 			catalogue: ports.EvaluationPages,
 			serve: func(configured bool, answer pageProbe) (http.Handler, *pageProbe) {
 				reader := &evaluationReaderDouble{pageProbe: answer, tenant: tenant}
-				return pricinghttp.NewQueryEvaluationsEndpoint(catalogueIntake(t, configured), reader), &reader.pageProbe
+				return pricinghttp.NewQueryEvaluationsEndpoint(catalogueIntake(t, configured), reader, reader), &reader.pageProbe
 			},
-			accepted: "status=FAILED&status=CONFLICT&q=SYN-EVAL&sort=recordedAt",
+			accepted: "status=FAILED&status=CONFLICT&direction=SELL&q=SYN-EVAL&sort=recordedAt",
 			sort:     cataloguepage.Sort{Field: "recordedAt"},
 			keyword:  "SYN-EVAL",
-			filters:  map[string][]string{"status": {"CONFLICT", "FAILED"}},
+			filters:  map[string][]string{"status": {"CONFLICT", "FAILED"}, "direction": {"SELL"}},
 			position: cataloguepage.Position{Value: registeredAt, Identity: []string{"SYN-EVAL-001"}},
 			outside: map[string]string{
 				"集外排序维":  "sort=evaluationId",

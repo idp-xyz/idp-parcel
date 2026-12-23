@@ -24,6 +24,7 @@ type pricingCatalogueWiring struct {
 	referenceCatalogues      pricinghttp.ReferenceCatalogueListingReader
 	pendingSeriesEvaluations pricinghttp.PendingSeriesEvaluationReader
 	pricingEvaluations       pricinghttp.EvaluationCatalogueReader
+	evaluationContents       pricinghttp.EvaluationContentReader
 	warehousePlans           pricinghttp.WarehousePlanCatalogueReader
 }
 
@@ -56,7 +57,12 @@ func init() {
 			"/pricing-reference-catalogues":       {method: http.MethodGet, face: operationsReadFace()},
 			"/pricing-pending-series-evaluations": {method: http.MethodGet, face: operationsReadFace()},
 			"/pricing-evaluations":                {method: http.MethodGet, face: operationsReadFace()},
-			"/pricing-warehouse-plan-list":        {method: http.MethodGet, face: operationsReadFace()},
+			// 一份评价的全部内容：照什么算、每笔费用、怎么算的、为什么没算成。
+			"/pricing-evaluations/{evaluationId}": {
+				method: http.MethodGet, face: operationsReadFace(),
+				probe: "/pricing-evaluations/SYN-EVAL-01",
+			},
+			"/pricing-warehouse-plan-list": {method: http.MethodGet, face: operationsReadFace()},
 		},
 		build: func(sources endpointSources) (pricingCatalogueWiring, error) {
 			none := pricingCatalogueWiring{}
@@ -100,6 +106,10 @@ func init() {
 			if err != nil {
 				return none, err
 			}
+			evaluationContents, err := pppostgres.NewEvaluations(sources.db)
+			if err != nil {
+				return none, err
+			}
 			warehousePlans, err := pppostgres.NewWarehousePlans(sources.db)
 			if err != nil {
 				return none, err
@@ -121,6 +131,7 @@ func init() {
 				referenceCatalogues:      referenceCatalogues,
 				pendingSeriesEvaluations: pendingSeriesEvaluations,
 				pricingEvaluations:       pricingEvaluations,
+				evaluationContents:       evaluationContents,
 				warehousePlans:           warehousePlans,
 			}, nil
 		},
@@ -145,7 +156,8 @@ func init() {
 				// 评价册与路由判断两册（票 admin-skeleton-closure-batch/03）：业务事实册的
 				// 查阅与目录查阅同属租户内运营读面，各随本上下文既有的 Intake 变量换值，
 				// 不为事实册另立第二种准入形（裁决在各端点构造函数注释）。
-				{Pattern: "/pricing-evaluations", Handler: pricinghttp.NewQueryEvaluationsEndpoint(pricingCatalogueIntake, wiring.pricingEvaluations)},
+				{Pattern: "/pricing-evaluations", Handler: pricinghttp.NewQueryEvaluationsEndpoint(pricingCatalogueIntake, wiring.pricingEvaluations, wiring.evaluationContents)},
+				{Pattern: "/pricing-evaluations/{evaluationId}", Handler: pricinghttp.NewQueryEvaluationContentEndpoint(pricingCatalogueIntake, wiring.evaluationContents)},
 				{Pattern: "/pricing-warehouse-plan-list", Handler: pricinghttp.NewQueryWarehousePlansEndpoint(pricingCatalogueIntake, wiring.warehousePlans)},
 			}
 		},

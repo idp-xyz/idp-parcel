@@ -142,7 +142,7 @@
 
 - **价卡**：草稿 → 提交 → 批准 → 发布 → 在用 →（后继截断，或退役）。已批准、还没发布的可以撤下，终态不能恢复，也不能再发布，版本号不再使用。也可以经受控登记口直接登记一版。已发布的要改，另起草稿。版本号由系统排、不由人起：沿用这个方案已有的写法往下数（新方案从 v1 起，排法与商业对象共用 `versionlabel.Next`），登记过的各版与已批准、已撤下的草稿占住号，没批准的草稿不占——下一版排到它头上就是替换它。上传的 Excel 与 JSON 登记带着自己的号进来，照收。
 - **序列版本**：已登记 → 复核通过即在用，或退回；更新的版本复核通过后，旧版被替代。登记与复核记录只增不改。
-- **评价**：形成即定为上面五种结果之一，此后不变。
+- **评价**：形成即定为上面五种结果之一，此后不变。补齐后算成的是另一份；读评价时一并答没算成的那份后来有没有算成：同一对象、同一方向，采购与内部方向还要同一张价卡、同一个计价时间；回放不算。
 - **职责规则** 价卡批准与参考取值人工复核各取审批时本租户生效的版本，未配置则不放行。在线旧版沿用业务配置管理，新版分别要价卡发布审批、计价基础数据复核。双人分离、附加数据查看要求独立配置。记录当次采用的版本，已办结论不追溯调整。人工复核按实际核权时间选版，另记客户给出的业务时间。独立审批人查阅价卡草稿还须数据查看，配置员保留原查阅权。无查阅权的独立审批人只收到批准结果，不返回草稿和重叠版本。审批权限不能用于导入或发布，来源免复核的系统代写照旧。
 
 ## 入口
@@ -151,7 +151,7 @@
 
 | 做什么 | 路径 |
 |---|---|
-| 评价、试算、回放 | `/pricing-evaluations` `/pricing-estimates` `/pricing-evaluation-replays` `/pricing-pending-series-evaluations` |
+| 评价、试算、回放 | `/pricing-evaluations` `/pricing-evaluations/{evaluationId}` `/pricing-estimates` `/pricing-evaluation-replays` `/pricing-pending-series-evaluations` |
 | 价卡草稿到发布 | `/pricing-price-card-previews` `/pricing-price-card-drafts` `/pricing-price-card-draft-views` `/pricing-price-card-draft-approvals` `/pricing-price-card-draft-publications` `/pricing-price-card-draft-withdrawals` |
 | 价卡登记、读、收尾 | `/pricing-price-card-registrations` `/pricing-price-cards` `/pricing-price-cards/content` `/pricing-price-cards/workbook` `/pricing-price-cards/version-numbering` `/pricing-price-card-successor-cuts` `/pricing-price-card-retirements` `/pricing-price-card-template/spec` |
 | 参考序列 | `/pricing-reference-series` `/pricing-reference-series-previews` `/pricing-reference-series-registrations` `/pricing-reference-series-reviews` `/pricing-reference-series-coverage` `/pricing-reference-series-schedule-registrations` |

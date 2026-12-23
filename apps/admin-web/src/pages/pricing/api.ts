@@ -844,8 +844,21 @@ export function countPendingSeriesEvaluations() {
   );
 }
 
-// 评价登记册检索列面(GET /pricing-evaluations,票 admin-skeleton-closure-batch/03)。
-// 评价的语义细节(对象、方向、金额)住在快照内属详情读法,端点不透出,这里也不虚构。
+/** 一次计价算的是哪件货、哪边的价、按哪张价卡、收多少。合计只在算成时有。 */
+export interface EvaluationFacts {
+  subject?: { kind: string; id: string };
+  direction: string;
+  plan: EstimatePlanReference;
+  scope: string;
+  basisAt: string;
+  weight: { value: string; unit: string };
+  /** 重量按哪一种事实给的：申报的还是实测的；没声明来源的缺席。 */
+  weightSource?: string;
+  total?: EstimateMoney;
+  issues: { code: string; message: string }[];
+}
+
+/** 计费记录册上的一行(GET /pricing-evaluations)。 */
 export interface PricingEvaluationRecord {
   evaluationId: string;
   /** 封闭五格原词:COMPLETED/PENDING/CONFLICT/FAILED/UNRATABLE。 */
@@ -854,6 +867,35 @@ export interface PricingEvaluationRecord {
   planContentDigest: string;
   canonicalization: string;
   recordedAt: string;
+  /** 缺席即册上有这一行、内容却装载不出来(旧服务端也不交)。 */
+  facts?: EvaluationFacts;
+  /** 没算成的这一笔,后来算成的是哪一笔。 */
+  laterCompletion?: string;
+}
+
+/** 一笔计费的全部内容：在头几样之外,每笔费用、怎么算的,和当时冻结下来的计价输入。 */
+export interface PricingEvaluationContent extends EvaluationFacts, EstimateEvaluationRecord {
+  serviceProduct?: string;
+  /** 进位以后、据以查表的重量。 */
+  pricedWeight?: { value: string; unit: string };
+  replayOf?: string;
+  input: {
+    /** 由长到短。 */
+    sides?: string[];
+    lengthUnit?: string;
+    /** 合在一起算的几件。 */
+    pieces?: string[];
+    postalRoute?: { origin: string; destination: string };
+    /** 一袋几件邮编不同时各自的路线；与 postalRoute 至多有一样。 */
+    memberRoutes?: { origin: string; destination: string }[];
+    zone?: string;
+    remoteTier?: string;
+    /** 照邮编查出分区、偏远档位的那一版对照表；直接给了分区的没有。 */
+    zoneTable?: EstimatePlanReference;
+    remoteTable?: EstimatePlanReference;
+    addressNature?: string;
+    settlementCurrency?: string;
+  };
 }
 
 export interface PricingEvaluationListResponseBody {
@@ -865,6 +907,11 @@ export interface PricingEvaluationListResponseBody {
 /** 评价登记册,收哪些键见 ports.EvaluationPages。 */
 export function listPricingEvaluations(conditions: CatalogueConditions = {}, after: string | null = null) {
   return exchangeMasterData<PricingEvaluationListResponseBody>(catalogueRequestPath('/pricing-evaluations', conditions, after));
+}
+
+/** 一笔计费的全部内容；本租户册上没有这个编号答 NOT_FOUND。 */
+export function readPricingEvaluation(evaluationId: string) {
+  return exchangeMasterData<{ outcome: 'EVALUATION_FOUND' | 'NOT_FOUND'; evaluation?: PricingEvaluationContent }>(`/pricing-evaluations/${encodeURIComponent(evaluationId)}`);
 }
 
 // ---- 运营试算（UC-PP-001，ADR-0152；票 operator-workspace-gaps/06）----
@@ -905,7 +952,8 @@ export interface EstimateEvaluationRecord {
   purpose: string;
   semanticDigest: string;
   total?: EstimateMoney;
-  chargeLines: { code: string; description: string; amount: EstimateMoney }[];
+  /** 金额总是正数；effect 是 DEDUCT 的从合计里扣。旧服务端不交 effect。 */
+  chargeLines: { code: string; description: string; amount: EstimateMoney; effect?: string }[];
   issues: { code: string; message: string }[];
   explanation: string[];
   manifest: { kind: string; id: string; version: string }[];

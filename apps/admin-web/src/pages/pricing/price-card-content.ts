@@ -51,6 +51,8 @@ export interface FeeItem {
   when: string[];
   /** 备注：互斥组、减项、按件累计、条件最低计价重量等。 */
   notes: string[];
+  /** 从合计里扣的减项。 */
+  deduct?: true;
   /** 只有看不懂的项带：原文，供折叠展开。 */
   raw?: unknown;
 }
@@ -597,7 +599,7 @@ function surchargeItem(rule: Record<string, unknown>, index: number, rules: Reco
       const minimum = record(rule.conditionalMinimumWeight, '条件最低计价重量');
       notes.push(`另有最低计价重量：${triggerText(minimum.condition)}时，计价重量不低于 ${weightText(minimum.minimum, '最低计价重量')}`);
     }
-    return { key, kind: 'surcharge', name: ruleName(rule), how, when: [triggerText(rule.condition)], notes };
+    return { key, kind: 'surcharge', name: ruleName(rule), how, when: [triggerText(rule.condition)], notes, ...(effect === 'DEDUCT' ? { deduct: true as const } : {}) };
   } catch (error) {
     if (!(error instanceof Unsupported)) throw error;
     return unsupportedItem(key, ruleName(rule) || '未识别的费用项', rule);

@@ -547,7 +547,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   'pricing-evaluation': {
     title: '计费记录',
-    summary: '每一次计价的结果与依据，用于对账与争议复核。',
+    summary: '每算一次价留一笔：哪件货、照什么算、收多少。',
     owner: '小包计价（parcel-pricing）',
     source: 'docs/domain/parcel-pricing/CONTEXT.md「价格评价」生命周期（争议复核与回放）',
   },

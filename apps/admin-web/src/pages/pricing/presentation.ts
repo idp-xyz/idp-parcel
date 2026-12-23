@@ -60,16 +60,16 @@ export const evaluationIssueLabels: Record<string, string> = {
   PACKAGE_FEATURES_UNAVAILABLE: '这一件的重量或尺寸读不出，补齐后再算',
   REFERENCE_SERIES_VERSION_MISMATCH: '价卡绑的汇率或费率序列版本与读到的对不上；请价卡负责人核对',
   REFERENCE_SERIES_CURRENCY_MISMATCH: '价卡绑的汇率序列币种对不上；请价卡负责人检查绑定',
-  EXCHANGE_RATE_UNRESOLVED: '缺这一天的汇率：价卡币种与结算币种不同，要在参考序列里登记并复核这一期汇率',
-  REFERENCE_SERIES_UNRESOLVED: '缺这一期的燃油费率或公布金额：要在参考序列里登记并复核这一期',
+  EXCHANGE_RATE_UNRESOLVED: '缺这一天的汇率：价卡币种与结算币种不同，要在「汇率与燃油费率」里登记并复核这一期',
+  REFERENCE_SERIES_UNRESOLVED: '缺这一期的燃油费率或公布金额：要在「汇率与燃油费率」里登记并复核这一期',
   AMOUNT_PRECISION_UNDECLARED: '价卡没写金额取整规则，合计按原值给出、没有取整',
   REPLAY_RESULT_MISMATCH: '重算结果与原来那份对不上',
   DIMENSIONS_REQUIRED: '缺尺寸：这张价卡按体积重判价，要给长宽高',
   PIECE_MEASUREMENTS_REQUIRED: '缺逐件的重量与尺寸：这张价卡按每件分别计重',
   ADDRESS_NATURE_REQUIRED: '缺收件地址性质：这张价卡对商业 / 住宅地址收费不同，要选一个，系统不替你假定',
   RATE_NOT_FOUND: '价格表里没有这一格：重量或分区超出了价卡列的档位；请价卡负责人检查价格表',
-  ZONE_UNRESOLVED: '这个邮编查不到分区（不在价卡绑的分区目录里）：核对邮编，或请价卡负责人补分区目录',
-  REMOTE_TIER_UNRESOLVED: '这个邮编查不到偏远档位（不在价卡绑的偏远地区目录里）：核对邮编，或请价卡负责人补目录',
+  ZONE_UNRESOLVED: '查不到分区：核对收件邮编，或请价卡负责人把它补进分区表',
+  REMOTE_TIER_UNRESOLVED: '查不到偏远档位：核对收件邮编，或请价卡负责人把它补进偏远地区表',
   REFERENCE_CATALOGUE_MISMATCH: '价卡绑的分区或偏远地区目录版本与读到的对不上；请价卡负责人核对',
   WEIGHT_UNIT_MISMATCH: '重量单位对不上：这一件的重量单位与价卡某处写的单位不同，这一步系统不换算；请价卡负责人核对价卡的单位',
   LENGTH_UNIT_MISMATCH: '尺寸单位对不上：这一件的尺寸单位与价卡某处写的单位不同，这一步系统不换算；请价卡负责人核对价卡的单位',
@@ -117,4 +117,9 @@ export function labelOf(table: Record<string, string>, code: string): string {
 // 固定写的英文 "Base rate"）就按费用代码查词典。不拿英文说明上屏，也不替租户改写他写的中文。
 export function chargeLineName(line: { code: string; description: string }): string {
   return /[\u3400-\u9fff]/.test(line.description) ? line.description : chargeCodeLabel(line.code);
+}
+
+/** 一行费用往合计里加多少：减项是负的。 */
+export function chargeLineAmount(line: { amount: { amount: string; currency: string }; effect?: string }): { amount: string; currency: string } {
+  return line.effect === 'DEDUCT' && !/^-|^0*(\.0*)?$/.test(line.amount.amount) ? { ...line.amount, amount: '-' + line.amount.amount } : line.amount;
 }

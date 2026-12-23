@@ -26,7 +26,7 @@ import { useRefdataNames } from '../use-refdata-names';
 import { EnabledCurrencyPicker } from '../reference-data/EnabledCurrencyPicker';
 import { decimalMoney } from '../shipment-request/major-unit-money';
 import { formEstimate, type EstimateMoney, type EstimateResponseBody } from './api';
-import { estimateCardsOf, estimatePlainHash } from './estimate-address';
+import { estimateCardsOf, estimateParcelOf, estimatePlainHash } from './estimate-address';
 import { asksOf, comparisonOf, gapToSell, productsAskedFor, sidesOf, type EstimateAsk, type EstimateColumn, type EstimateMiss, type EstimateSide } from './estimate-compare';
 import { ADDRESS_NATURE_CODES, emptyEstimateDraft, estimateCardOptions, estimateLocalProblems, estimateMissingFields, estimatePayloadOf, estimateServiceProductNote, type EstimateDraft } from './estimate-form';
 import { estimateLengthUnits, estimateWeightUnits } from './estimate-units';
@@ -41,12 +41,12 @@ import {
   labelOf,
   problemNote,
 } from './presentation';
-import { plainSteps, ruleNamesOf } from './estimate-steps';
+import { plainSteps } from './estimate-steps';
 import { priceCardHash } from './price-card-address';
-import { parsePriceCardContent, priceCardStatus, priceCardStatusLabel } from './price-card-content';
+import { priceCardStatus, priceCardStatusLabel } from './price-card-content';
 import { useChargeCodeCatalogue } from './use-charge-code-catalogue';
 import { usePriceBook } from './use-price-book';
-import { usePriceCardContent } from './use-price-card-content';
+import { useRuleNames } from './use-rule-names';
 
 const sideWords: Record<EstimateSide, string> = { SELL: '给客户的价', BUY: '供应商的价', BOTH: '两边对着看' };
 const directionWords: Record<string, string> = { SELL: '给客户的价', BUY: '供应商的价' };
@@ -166,7 +166,16 @@ export function PricingEstimatePage() {
     const now = ownHash();
     const asked = now ? estimateCardsOf(now) : [];
     if (!asked.length) return;
-    setCards((before) => [...new Set([...before, ...asked])]);
+    const parcel = estimateParcelOf(now!);
+    if (parcel) {
+      // 从一笔计费记录过来：照那一笔的包裹、价卡和计价时间先算出来，再改着看。
+      const { basisAt = '', ...rest } = parcel;
+      setTyped({ ...emptyEstimateDraft(), weightUnit: 'KG', lengthUnit: 'CM', ...rest, basisAt: basisAt && localClock(basisAt, timeZone) });
+      setPinned(!!basisAt);
+      setRare(!!(rest.zone || rest.addressNature || rest.settlementCurrency));
+      setAsked(true);
+    }
+    setCards((before) => (parcel ? asked : [...new Set([...before, ...asked])]));
     window.history.replaceState(window.history.state, '', estimatePlainHash(now!));
     window.setTimeout(() => form.current?.querySelector<HTMLElement>('[name="weightValue"]')?.focus());
   };
@@ -558,14 +567,7 @@ function Unsettled({ column, onField }: { column: EstimateColumn; onField: (name
 }
 
 function How({ column }: { column: EstimateColumn }) {
-  const { answer } = usePriceCardContent({ planId: column.id, planVersion: column.version, contentDigest: column.digest });
-  const rules = useMemo(() => {
-    try {
-      return answer?.kind === 'outcome' && answer.body.outcome === 'PRICE_CARD_CONTENT_FOUND' ? ruleNamesOf(parsePriceCardContent(answer.body.document).feeItems) : new Map<string, string>();
-    } catch {
-      return new Map<string, string>();
-    }
-  }, [answer]);
+  const rules = useRuleNames({ planId: column.id, planVersion: column.version, contentDigest: column.digest });
   const e = column.evaluation;
   if (!e) return null;
   const steps = plainSteps(e.explanation, rules);

@@ -36,8 +36,8 @@ var _ ports.EvaluationCatalogueRead = (*EvaluationCatalogue)(nil)
 var evaluationPages = ports.EvaluationPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"recordedAt": "recorded_at"},
 	Identity: []string{"evaluation_id"},
-	Filters:  map[string]string{"status": "status"},
-	Keyword:  []string{"evaluation_id", "semantic_digest", "plan_content_digest"},
+	Filters:  map[string]string{"status": "status", "direction": "direction", "subject": "subject_id", "open": "(status <> 'COMPLETED' AND " + laterCompletion + " IS NULL)::text"},
+	Keyword:  []string{"evaluation_id", "subject_id", "plan_id", "semantic_digest", "plan_content_digest"},
 })
 
 // ListEvaluations 上列评价登记册的检索列面，按查询的筛选、q 与排序取游标之后的一页；缺省是登记时间倒序、同刻按评价
@@ -69,7 +69,7 @@ func (catalogue *EvaluationCatalogue) ListEvaluations(
 		return fail(err)
 	}
 	rows, err := querier.Query(ctx, plan.PageSQL(
-		`evaluation_id, status, semantic_digest, plan_content_digest, canonicalization, recorded_at`, source,
+		`evaluation_id, status, semantic_digest, plan_content_digest, canonicalization, recorded_at, `+laterCompletion+` AS later_completion`, source,
 	), plan.PageArgs...)
 	if err != nil {
 		return fail(err)
@@ -79,11 +79,15 @@ func (catalogue *EvaluationCatalogue) ListEvaluations(
 	fetched := make([]ports.EvaluationCatalogueRow, 0, limit+1)
 	for rows.Next() {
 		var row ports.EvaluationCatalogueRow
+		var later *string
 		if err := rows.Scan(
 			&row.EvaluationID, &row.Status, &row.SemanticDigest,
-			&row.PlanContentDigest, &row.Canonicalization, &row.RecordedAt,
+			&row.PlanContentDigest, &row.Canonicalization, &row.RecordedAt, &later,
 		); err != nil {
 			return fail(err)
+		}
+		if later != nil {
+			row.LaterCompletion = *later
 		}
 		fetched = append(fetched, row)
 	}
@@ -97,6 +101,16 @@ func (catalogue *EvaluationCatalogue) ListEvaluations(
 	}
 	return page, nil
 }
+
+// laterCompletion 找没算成的那一笔的下文，口径见 ports.EvaluationCatalogueRow.LaterCompletion。它挂在页查询的投影上，只对这一页的行算。
+const laterCompletion = `(SELECT later.evaluation_id FROM parcel_pricing.evaluation AS later
+	  WHERE evaluation.status <> 'COMPLETED' AND later.status = 'COMPLETED'
+	    AND later.tenant_id = evaluation.tenant_id AND later.subject_id = evaluation.subject_id
+	    AND later.direction = evaluation.direction AND (later.direction = 'SELL' OR later.plan_id = evaluation.plan_id)
+	    AND later.recorded_at > evaluation.recorded_at
+	    AND (later.direction = 'SELL' OR later.snapshot #>> '{input,businessAt}' = evaluation.snapshot #>> '{input,businessAt}')
+	    AND later.snapshot ->> 'replayOf' IS NULL
+	  ORDER BY later.recorded_at, later.evaluation_id LIMIT 1)`
 
 // evaluationPosition 的登记时间取自扫描出的 recorded_at 列，与 ORDER BY 比的是同一个值（cataloguepage.Finish 头注）。
 func evaluationPosition(row ports.EvaluationCatalogueRow, _ string) cataloguepage.Position {

@@ -3,7 +3,7 @@ import type { PriceCardStatusCode } from '../../vocabulary/price-card';
 import type { ApiResult } from '../catalogue-api';
 import type { EstimateEvaluationRecord, EstimateMoney, EstimateResponseBody, PriceCardRecord } from './api';
 import type { EstimateDraft } from './estimate-form';
-import { chargeLineName } from './presentation';
+import { chargeLineAmount, chargeLineName } from './presentation';
 import { priceCardStatus } from './price-card-content';
 import { serviceProductsCollide } from './service-products';
 
@@ -94,7 +94,7 @@ export function comparisonOf(answers: readonly { ask: EstimateAsk; answer: ApiRe
       seen.set(label, nth);
       const key = `${label}#${nth}`;
       const row = rows.get(key) ?? { label, cells: new Map<string, EstimateMoney>() };
-      row.cells.set(column.key, line.amount);
+      row.cells.set(column.key, chargeLineAmount(line));
       rows.set(key, row);
     }
   }

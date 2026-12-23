@@ -10,8 +10,7 @@ import (
 )
 
 // EvaluationCatalogueReader 是评价登记册端点消费的读口（票 admin-skeleton-closure-batch/03）。
-// 上列的是登记册检索列面：评价的语义细节（对象、方向、金额）住在快照内，属详情读法，
-// 本端点不透出——见 ports.EvaluationCatalogueRead 的口面纪律。
+// 它只上列登记册的检索列面；算的是哪件货、哪边的价、收多少住在快照里，由 EvaluationContentReader 逐份装载后随行交出。
 type EvaluationCatalogueReader interface {
 	ListEvaluations(
 		ctx context.Context,
@@ -33,10 +32,11 @@ const outcomeEvaluationsListed = "EVALUATIONS_LISTED"
 // 复用本包目录查阅的 Intake：评价查阅同属运营查阅，授权边界同是租户
 // （ADR-0077 Decision 五），不为业务事实册另立第二种准入形。
 //
-// 查询参数（after、sort、status 与 q）按 ports.EvaluationPages 解码（ADR-0144 决定六），在 Intake 之后（渠道未配置时答复不随查询串变，ADR-0055 决定三）。
+// 查询参数（after、sort、status、direction 与 q）按 ports.EvaluationPages 解码（ADR-0144 决定六），在 Intake 之后（渠道未配置时答复不随查询串变，ADR-0055 决定三）。
 func NewQueryEvaluationsEndpoint(
 	intake PricingCatalogueIntake,
 	reader EvaluationCatalogueReader,
+	contents EvaluationContentReader,
 ) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodGet {
@@ -69,8 +69,14 @@ func NewQueryEvaluationsEndpoint(
 
 		// 空册交回空数组而不是 null：调用方判「没有行」不该先判「有没有字段」。
 		bodies := make([]evaluationBody, 0, len(page.Rows))
+		evaluations := evaluationsOf(request.Context(), contents, query.Scope.Tenant(), page.Rows)
 		for _, row := range page.Rows {
-			bodies = append(bodies, evaluationBodyOf(row))
+			body := evaluationBodyOf(row)
+			if evaluation, read := evaluations[row.EvaluationID]; read {
+				facts := evaluationFactsBodyOf(evaluation)
+				body.Facts = &facts
+			}
+			bodies = append(bodies, body)
 		}
 		writeJSON(response, http.StatusOK, evaluationListResponse{
 			Outcome:     outcomeEvaluationsListed,
@@ -96,6 +102,9 @@ type evaluationBody struct {
 	PlanContentDigest string `json:"planContentDigest"`
 	Canonicalization  string `json:"canonicalization"`
 	RecordedAt        string `json:"recordedAt"`
+	// Facts 缺席即册上有这一行、内容却装载不出来；行照样上列。
+	Facts           *evaluationFactsBody `json:"facts,omitempty"`
+	LaterCompletion string               `json:"laterCompletion,omitempty"`
 }
 
 func evaluationBodyOf(row ports.EvaluationCatalogueRow) evaluationBody {
@@ -106,5 +115,6 @@ func evaluationBodyOf(row ports.EvaluationCatalogueRow) evaluationBody {
 		PlanContentDigest: row.PlanContentDigest,
 		Canonicalization:  row.Canonicalization,
 		RecordedAt:        rfc3339(row.RecordedAt),
+		LaterCompletion:   row.LaterCompletion,
 	}
 }

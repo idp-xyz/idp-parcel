@@ -1,109 +1,203 @@
-import { useTabViewState } from '../../templates/workspace-view-state';
-import { ListPageTemplate, useAddressKeyword, type ListColumn } from '../../templates';
-import { moduleInfoById } from '../../navigation';
+import '../party/party-workspace.css';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { StatusPill } from '../../components/StatusPill';
-import { TechnicalDetails } from '../../components/TechnicalDetails';
-import { labelFor } from '../../vocabulary/status';
+import { moduleInfoById } from '../../navigation';
+import { useAnswer } from '../../query/answers';
+import { useAddressKeyword, WorkbenchPageTemplate, type WorkbenchColumn } from '../../templates';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { catalogueViewState, formatInstant } from '../catalogue-view';
+import { useCommercialNameDirectory } from '../party/RefLink';
+import { useParcelNumbers } from '../shipment-request/use-parcel-numbers';
+import { useParcelSearch } from '../shipment-request/use-parcel-search';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
-import { technicalRows } from '../settlement/ops-ui';
-import { CountChips } from './CountChips';
+import { useRefdataNames } from '../use-refdata-names';
 import { listPricingEvaluations, type PricingEvaluationRecord } from './api';
+import { evaluationConditions, evaluationSideWords, hasWaybill, isShipment, subjectWord, weightText, type EvaluationSide } from './evaluation-records';
+import { evaluationMoney, EvaluationSheet, evaluationSideWord, type EvaluationNames } from './EvaluationSheet';
+import { evaluationIssueText } from './presentation';
+import { useCardSuppliers } from './use-card-suppliers';
+import { useChargeCodeCatalogue } from './use-charge-code-catalogue';
 
-// 主责上下文与场景出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
 const info = moduleInfoById['pricing-evaluation'];
+const loadOpen = () => listPricingEvaluations({ filters: { open: ['true'] }, pageSize: 20 });
+const noNumber = { cancelled: false, note: '' };
 
-// 计费记录（领域里叫「价格评价」）：每算一次价就留一条，争议复核时按它回放。读口只交编号、结果、两条摘要、规范化版本与
-// 登记时间——金额与算法细节住在评价快照里，列面不透出，所以本页不显示金额，也不用 0 顶替（CONTEXT 硬句「不得以金额为零的
-// 已完成评价表达不可计价」）。两条摘要与规范化版本是争议复核对账用的比对串，运营不每天看，进「技术详情」，展开后全文
-// 可复制（截半就不能比对）。
-//
-// 结果五格照词典的 pricing-evaluation 分册译：「未形成」是该重试的故障，「不可计价」是终局业务判断，两词分开、色也分开。
-//
-// 读口已迁到 ADR-0144，按游标翻页（页底翻页条）。检索词（地址上的 `?q=`，停稳后）与结果胶囊下推成 q 与 status 筛选维，不在
-// 答回来的那一页上再筛；q 覆盖计费编号与两条摘要（比对场景手里拿的就是这三样）。胶囊不带计数：一页里数出来的不是各结果的总数，
-// 当前条件下共几条由翻页条说。
-
-const STATUS_SCOPE = 'pricing-evaluation';
-
-// 结果胶囊的固定顺序：先要人看的，再已完成。五格就是读口 status 一维的词表；集外取值不进胶囊，但行照常显示、胶囊格如实露码。
-const statusOrder = ['PENDING', 'CONFLICT', 'FAILED', 'UNRATABLE', 'COMPLETED'] as const;
-
-function evaluationTechnicalRows(row: PricingEvaluationRecord) {
-  return technicalRows([
-    { label: '计费编号', value: row.evaluationId },
-    { label: '结果码', value: row.status },
-    { label: '计算内容摘要', value: row.semanticDigest },
-    { label: '价格表内容摘要', value: row.planContentDigest },
-    { label: '规范化版本', value: row.canonicalization },
-  ]);
+function columnsOf(names: EvaluationNames): WorkbenchColumn<PricingEvaluationRecord>[] {
+  return [
+    {
+      key: 'recorded-at',
+      header: '计费时间',
+      render: (row) => (
+        <time dateTime={row.recordedAt} title={formatInstant(row.recordedAt)} className="whitespace-nowrap">
+          {formatInstant(row.recordedAt, { precision: 'minute' })}
+        </time>
+      ),
+    },
+    {
+      key: 'subject',
+      header: '货',
+      render: ({ facts, evaluationId }) => {
+        if (!facts) return <span className="break-all font-mono">{evaluationId}</span>;
+        const cell = names.parcel(facts);
+        return (
+          <div className="min-w-44" title={cell.note || undefined}>
+            <div className="break-all font-medium text-idpxyz-textBright">{cell.documentNumber ?? facts.subject?.id ?? '—'}</div>
+            <div className="break-all text-idpxyz-breadcrumb">
+              {isShipment(facts) ? '整票一起算' : cell.documentNumber ? facts.subject?.id : facts.subject && !hasWaybill(facts) ? subjectWord(facts.subject.kind) : ''}
+              {cell.cancelled ? '　已取消' : ''}
+            </div>
+          </div>
+        );
+      },
+    },
+    { key: 'weight', header: '重量', hideWhenDetailOpen: true, render: ({ facts }) => <span className="whitespace-nowrap">{facts ? weightText(facts) : ''}</span> },
+    {
+      key: 'plan',
+      header: '按哪张价卡',
+      render: ({ facts }) =>
+        facts ? (
+          <div className="min-w-40">
+            <div>
+              {evaluationSideWord(facts.direction)}
+              {facts.direction === 'BUY' && names.suppliers(facts.plan.id) ? <span className="text-idpxyz-breadcrumb">　{names.suppliers(facts.plan.id)}</span> : null}
+            </div>
+            <div className="break-all text-idpxyz-breadcrumb">
+              {facts.plan.id} {facts.plan.version}
+            </div>
+          </div>
+        ) : (
+          <span className="text-idpxyz-breadcrumb">内容读不出</span>
+        ),
+    },
+    {
+      key: 'total',
+      header: '收多少',
+      right: true,
+      render: ({ facts, status, laterCompletion }) =>
+        facts?.total ? (
+          <span className="whitespace-nowrap font-medium tabular-nums text-idpxyz-textBright">{evaluationMoney(facts.total)}</span>
+        ) : (
+          <div className="ml-auto flex max-w-80 flex-col items-end gap-0.5">
+            <StatusPill code={status} scope="pricing-evaluation" />
+            {laterCompletion ? <span className="text-idpxyz-breadcrumb">后来算成了</span> : facts?.issues[0] ? <span className="text-right">{evaluationIssueText(facts.issues[0])}</span> : null}
+          </div>
+        ),
+    },
+  ];
 }
 
-const columns: ListColumn<PricingEvaluationRecord>[] = [
-  {
-    id: 'evaluation',
-    header: '计费编号',
-    className: 'font-mono type-body leading-4 text-idpxyz-textBright',
-    render: (row) => row.evaluationId,
-  },
-  {
-    id: 'status',
-    header: '结果',
-    render: (row) => <StatusPill code={row.status} scope={STATUS_SCOPE} />,
-  },
-  {
-    id: 'recorded-at',
-    header: '计费时间',
-    className: 'whitespace-nowrap font-mono type-body leading-4',
-    render: (row) => formatInstant(row.recordedAt),
-  },
-  {
-    id: 'technical',
-    header: '',
-    className: 'align-top',
-    render: (row) => <TechnicalDetails rows={evaluationTechnicalRows(row)} className="max-w-md open:min-w-[22rem]" />,
-  },
-];
-
 /**
- * 计费记录：系统每次按价格表算价留下的记录，查争议、对账单时按编号找到那一次。
- * 页面没有「重算 / 修改」：算过的记录不改，要重算是发起一次新的计费。
+ * 计费记录：系统每次按价卡算价留下的一笔。客户问这票为什么收这么多、对账单对不上时，拿运单号来这里，看照什么算的、怎么算的。
+ * 算过的不改；要重算是发起一次新的计费。
  */
 export function PricingEvaluationsPage() {
+  useChargeCodeCatalogue();
+  useRefdataNames();
   const [search, setSearch] = useAddressKeyword();
-  const [status, setStatus] = useTabViewState<string | null>('PricingEvaluationsPage.status', null);
-  const conditions = { q: useSettledKeyword(search), filters: { status: status === null ? [] : [status] } };
-  const { answer, pagination, retry } = useCatalogueCursor('pricing', conditions, listPricingEvaluations, 'listPricingEvaluations');
-  const evaluations = answer?.kind === 'outcome' ? answer.body.evaluations : [];
+  const [side, setSide] = useTabViewState<EvaluationSide>('PricingEvaluationsPage.side', 'BOTH');
+  const [open, setOpen] = useTabViewState('PricingEvaluationsPage.open', false);
+  const [selected, setSelected] = useTabViewState<string | null>('PricingEvaluationsPage.selected', null);
+  /** 右栏里又点开的另一笔；它多半不在左边这一页上。 */
+  const [beside, setBeside] = useState<string | null>(null);
+  const directory = useCommercialNameDirectory();
+  const suppliersOf = useCardSuppliers();
+
+  const term = useSettledKeyword(search).trim();
+  const [attempt, setAttempt] = useState(0);
+  const found = useParcelSearch(term, attempt);
+  // 号还在认：先按字面查着，免得把整本册子闪一遍。
+  const looking = found.term !== term;
+  const conditions = evaluationConditions(looking ? { term, parcels: null } : found, { side, open });
+  const { answer, previous, pagination, retry } = useCatalogueCursor('pricing', conditions, listPricingEvaluations, 'listPricingEvaluations');
+  const waiting = useAnswer(['pricing', 'evaluations-open'], loadOpen);
+  const undone = waiting.answer?.kind === 'outcome' ? (waiting.answer.body.page.total ?? 0) : 0;
+  const body = answer?.kind === 'outcome' ? answer.body : answer === null ? previous?.body : undefined;
+  const rows = body?.evaluations ?? [];
+
+  // 带着计费编号过来的，就是要看那一笔。
+  const arrived = useRef('');
+  useEffect(() => {
+    // 中间搜过别的，再带同一个编号来还是要打开。
+    if (arrived.current !== term) arrived.current = '';
+    const one = answer?.kind === 'outcome' ? answer.body.evaluations.find((row) => row.evaluationId === term) : undefined;
+    if (!one || arrived.current === term) return;
+    arrived.current = term;
+    setSelected(one.evaluationId);
+    setBeside(null);
+  }, [answer, term]);
+
+  const numberOf = useParcelNumbers(rows.flatMap((row) => (row.facts && hasWaybill(row.facts) ? [row.facts.subject!.id] : [])));
+  const names = useMemo<EvaluationNames>(
+    () => ({
+      scope: (scope) => directory.scopes.get(scope) ?? scope,
+      product: (product) => directory.serviceProducts.get(product) ?? product,
+      suppliers: (planId) => suppliersOf(planId).map((id) => directory.parties.get(id) ?? id).join('、'),
+      parcel: (facts) => (facts && hasWaybill(facts) ? numberOf(facts.subject!.id) : noNumber),
+    }),
+    [directory, suppliersOf, numberOf],
+  );
+  const columns = useMemo(() => columnsOf(names), [names]);
+  const pick = (id: string | null) => {
+    setSelected(id);
+    setBeside(null);
+  };
+  const show = (id: string) => (rows.some((row) => row.evaluationId === id) ? pick(id) : setBeside(id));
+  const seg = (label: string, choices: readonly { key: string; text: string; on: boolean; run: () => void }[]) => (
+    <span role="group" aria-label={label} className="bp-seg w-fit type-body">
+      {choices.map((c) => (
+        <button key={c.key} type="button" aria-pressed={c.on} onClick={c.run}>
+          {c.text}
+        </button>
+      ))}
+    </span>
+  );
+  const unread = !looking && term !== '' && !!found.unread;
+  const said = looking || term === '' ? '' : found.parcels ? `「${term}」是 ${found.parcels.length} 件货；装袋一起算的运费按袋号找` : unread ? '没认出是不是运单号，刷新再试' : '';
 
   return (
-    <ListPageTemplate<PricingEvaluationRecord>
+    <WorkbenchPageTemplate<PricingEvaluationRecord>
       title={info.title}
-      description="系统每次按价格表算价都留一条记录；客户对费用有疑问、对账单对不上时，按计费编号来这里找到那一次"
-      search={{ value: search, onChange: setSearch, placeholder: '搜计费编号或摘要' }}
-      filters={
-        <CountChips
-          label="结果"
-          chips={statusOrder.map((code) => ({ id: code, label: labelFor(code, STATUS_SCOPE) }))}
-          value={status}
-          onChange={setStatus}
-        />
+      viewStateKey="pricing-evaluation"
+      subtitle="每算一次价留一笔：哪件货、照什么算、收多少"
+      onRefresh={() => {
+        retry();
+        waiting.retry();
+        setAttempt((n) => n + 1);
+      }}
+      refreshing={answer === null}
+      search={{ value: search, onChange: setSearch, placeholder: '运单号、包裹号、价卡或计费编号' }}
+      extraFilters={
+        <span className="flex flex-wrap items-center gap-3">
+          {seg('哪边的价', (['BOTH', 'SELL', 'BUY'] as const).map((key) => ({ key, text: evaluationSideWords[key], on: side === key, run: () => setSide(key) })))}
+          {seg('算成没有', [
+            { key: 'all', text: '全部', on: !open, run: () => setOpen(false) },
+            { key: 'open', text: undone ? `还没算成 ${undone}` : '还没算成', on: open, run: () => setOpen(true) },
+          ])}
+          {said ? <span className="type-body text-idpxyz-breadcrumb">{said}</span> : null}
+        </span>
       }
-      filterSummary={
-        // 计数只在拿到业务答案后显示：未配置态与错误态下报「0 条」会与状态区「这不是册为空」直接矛盾。
-        answer?.kind === 'outcome' ? `本页 ${evaluations.length} 条` : undefined
-      }
-      columns={columns}
-      rows={evaluations}
-      rowKey={(row) => row.evaluationId}
-      emptyRowsNote="当前条件下没有计费记录"
       pagination={pagination}
-      viewState={catalogueViewState(answer, evaluations.length, retry, {
+      columns={columns}
+      rows={rows}
+      rowKey={(row) => row.evaluationId}
+      selectedKey={selected}
+      onSelect={pick}
+      renderDetail={(key) => {
+        const id = beside ?? key;
+        return <EvaluationSheet id={id} record={rows.find((row) => row.evaluationId === id)} names={names} onOpen={show} onClose={() => pick(null)} />;
+      }}
+      noMatchText={unread ? '运单号这会儿查不了，只按包裹号、价卡和计费编号找过，没有对得上的。' : open ? '没有还没算成的。' : '没有对得上的计费记录。'}
+      onClearFilters={() => {
+        setSearch('');
+        setSide('BOTH');
+        setOpen(false);
+      }}
+      viewState={catalogueViewState(looking && rows.length === 0 ? null : (answer ?? (body ? { kind: 'outcome', status: 200, body } : null)), rows.length, retry, {
         module: info,
         endpoint: 'GET /pricing-evaluations',
         emptyTitle: '还没有计费记录',
-        emptyDescription: '运单受理、收寄后系统按价格表算价，每算一次这里就多一条；页面不会预置记录。',
+        emptyDescription: '运单受理、收寄以后系统按价卡算价，每算一次这里多一笔。',
         narrowed: catalogueConditionsNarrow(conditions),
       })}
     />

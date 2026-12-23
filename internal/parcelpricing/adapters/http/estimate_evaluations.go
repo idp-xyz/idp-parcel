@@ -107,6 +107,8 @@ type estimateChargeBody struct {
 	Code        string    `json:"code"`
 	Description string    `json:"description"`
 	Amount      moneyBody `json:"amount"`
+	// Effect 是加收还是扣减：金额总是正数，扣减的那一行不说清，逐行加起来就对不上合计。
+	Effect string `json:"effect"`
 }
 
 type estimateIssueBody struct {
@@ -172,6 +174,7 @@ func estimateEvaluationBodyOf(evaluation domain.PricingEvaluation) estimateEvalu
 			Code:        line.Code().String(),
 			Description: line.Description(),
 			Amount:      moneyBody{Amount: line.Amount().Amount().String(), Currency: line.Amount().Currency().String()},
+			Effect:      string(line.Effect()),
 		})
 	}
 	for _, issue := range evaluation.Issues() {

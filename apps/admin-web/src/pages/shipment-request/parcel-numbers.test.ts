@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
-import { parcelIdBatches, parcelNumberIndexOf, parcelNumberReader, parcelsMatchedBy } from './parcel-numbers';
+import { parcelIdBatches, parcelNumberIndexOf, parcelNumberReader, parcelsMatchedBy, shipmentsMatchedBy } from './parcel-numbers';
 import type { ApiResult, ParcelNumberMatch } from './api';
 
 const answer = (matches: ParcelNumberMatch[]): ApiResult<{ matches: ParcelNumberMatch[] }> =>
@@ -44,4 +44,13 @@ test('检索词认到的包裹按首次出现去重：运单号对上整票货�
   );
   equal(parcelsMatchedBy(answer([])), null);
   equal(parcelsMatchedBy({ kind: 'network', message: 'down' } as unknown as ApiResult<{ matches: ParcelNumberMatch[] }>), null);
+});
+
+test('运单标识也认得出运单号：几件里取消了一件不等于整票取消', () => {
+  const matches = [
+    { number: 'SYN-SR-1', kind: 'SHIPMENT_REQUEST_ID', parcel: 'SYN-P-1', shipmentRequestId: 'SYN-SR-1', documentNumber: 'SYN-YD-0001', cancelled: true },
+    { number: 'SYN-SR-1', kind: 'SHIPMENT_REQUEST_ID', parcel: 'SYN-P-2', shipmentRequestId: 'SYN-SR-1', documentNumber: 'SYN-YD-0001' },
+  ];
+  deepEqual(parcelNumberReader(parcelNumberIndexOf([answer(matches)]))('SYN-SR-1'), { documentNumber: 'SYN-YD-0001', shipmentRequestId: 'SYN-SR-1', cancelled: false, note: '' });
+  deepEqual(shipmentsMatchedBy(answer(matches)), ['SYN-SR-1']);
 });

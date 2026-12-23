@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import type { ApiResult } from '../catalogue-api';
 import type { EstimateEvaluationRecord, EstimateResponseBody, PriceCardRecord } from './api';
-import { estimateCardsOf, estimateHash, estimatePlainHash } from './estimate-address';
+import { estimateCardsOf, estimateHash, estimateParcelOf, estimatePlainHash } from './estimate-address';
 import { asksOf, comparisonOf, gapToSell, minus, productsAskedFor, sidesOf } from './estimate-compare';
 import { emptyEstimateDraft } from './estimate-form';
 
@@ -67,6 +67,14 @@ test('一列一张价卡，一行一项费用', () => {
   equal(gapToSell(got.columns, got.columns[2]), null);
 });
 
+// Covers: 减项摆成负数，逐行加起来对得上合计；旧服务端不说加减时照原样。
+test('减项是负的', () => {
+  const evaluation = { ...evaluated('SELL', [['运费', '100.00'], ['优惠', '35.00']], '65.00') };
+  evaluation.chargeLines[1] = { ...evaluation.chargeLines[1], effect: 'DEDUCT' };
+  const got = comparisonOf([{ ask: { key: 'SELL', draft }, answer: formed(candidate('SYN-A', 'v1', evaluation)) }], [], at);
+  deepEqual(got.rows.map((r) => r.cells.get('SYN-A@v1')?.amount), ['100.00', '-35.00']);
+});
+
 // Covers: 售价不止一张、或币种不同，说不准差多少，不给数。
 test('说不准时不给差额', () => {
   const column = (key: string, direction: string, total: string, currency = 'CNY') => ({ key, id: key, version: 'v1', direction, scope: '', digest: '', standing: 'IN_FORCE' as const, named: false, missing: [], evaluation: { total: { amount: total, currency } } as EstimateEvaluationRecord });
@@ -97,6 +105,11 @@ test('地址里带几版价卡', () => {
   deepEqual(estimateCardsOf(estimateHash(['SYN-P@v1', 'SYN-P@v2'])), ['SYN-P@v1', 'SYN-P@v2']);
   deepEqual(estimateCardsOf('#/pricing-estimate?card=SYN-P'), []);
   equal(estimatePlainHash(estimateHash(['SYN-P@v1'])), '#/pricing-estimate');
+  const parcel = { weightValue: '1.2', weightUnit: 'KG', destination: '90001', basisAt: '2026-12-01T00:00:00Z' };
+  deepEqual(estimateParcelOf(estimateHash(['SYN-P@v1'], parcel)), parcel);
+  equal(estimatePlainHash(estimateHash(['SYN-P@v1'], parcel)), '#/pricing-estimate');
+  equal(estimateParcelOf(estimateHash(['SYN-P@v1'])), null);
+  equal(estimateParcelOf('#/pricing-estimate?card=SYN-P@v1&parcel=%7B'), null);
 });
 
 // Covers: 同一范围里两张售价卡都在用、管的产品重着：各算各的，但点名真下单会撞上；各管各的产品、供应商的价不算撞。

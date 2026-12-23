@@ -1056,6 +1056,14 @@ func (unwiredPricingEvaluations) ListEvaluations(
 	return cataloguepage.Result[pricingports.EvaluationCatalogueRow]{}, errOrchestrationNotWired
 }
 
+func (unwiredPricingEvaluations) FindByIDs(
+	context.Context,
+	pricingdomain.TenantID,
+	[]pricingdomain.EvaluationID,
+) ([]pricingdomain.PricingEvaluation, error) {
+	return nil, errOrchestrationNotWired
+}
+
 // 价卡与序列登记两格的命令占位（ADR-0085，票 admin-write-faces/01）：与其余命令占位
 // 同形——不交回零值业务答案，稳定错误让「越过了 Intake」在传输层可观察为
 // NO_ANSWER_FORMED。两个类型不合并，判据同生产侧的两个事务包装。
