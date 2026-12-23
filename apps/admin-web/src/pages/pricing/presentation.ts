@@ -36,20 +36,6 @@ export const evidenceLevelLabels: Record<string, string> = {
   S: '受控模拟',
 };
 
-// 运营试算（ADR-0152 决定七）：`outcome` 只说编排，逐卡评价自己的状态用上面的 evaluationStatusLabels，不折进这里。
-export const estimateOutcomeLabels: Record<string, string> = {
-  FORMED: '已算出：每张适用的价卡各算一份，并排列出，不分先后',
-  PRICE_CARD_NOT_CONFIGURED: '价卡未配置：这个范围、方向和时间下还没有适用的价卡',
-  PRICE_CARD_APPLICABILITY_CONFLICT: '价卡冲突：同一张价卡有两个版本同时有效，请价卡负责人处理后再试；本页不替你挑',
-  NOT_ACCEPTED: '包裹信息不完整或格式不对，改好后再试',
-  UNDECIDED: '这次没算完（有数据没读回来），稍后再试',
-};
-
-export const estimateAnswerLabels: Record<string, string> = {
-  EVALUATED: '已算出',
-  INPUT_INCOMPLETE: '信息不够',
-};
-
 // 缺项按卡的目录绑定定：绑了分区目录的卡要邮编路线、没绑的卡要分区（ADR-0152 决定五）；计价在估价口把「卡要而申报没给」
 // 一律点名为缺项，封闭集另有寄件邮编与尺寸两码（ADR-0381 决定二）。
 export const estimateMissingLabels: Record<string, string> = {

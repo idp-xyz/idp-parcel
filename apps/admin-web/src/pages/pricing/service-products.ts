@@ -21,10 +21,10 @@ export const restProductsHint = '不选即接其余产品：同一计价范围�
 export const serviceProductsNotTakenNote = '当前模板版本不收适用服务产品；这张售价卡不指名产品，接其余产品。';
 
 /** 试算不选产品时的说明：选卡只看不声明产品的那一层（ADR-0382 决定二）。 */
-export const estimateWithoutProductNote = '只按不指名产品的卡试算';
+export const estimateWithoutProductNote = '不指定时，只用没写明产品的价卡';
 
 /** 试算选了产品时的说明：先找指名它的卡，一张都没有才看不声明的卡。 */
-export const estimateWithProductNote = '先用指名这个产品的卡，没有再用不指名的卡';
+export const estimateWithProductNote = '先用写明这个产品的价卡，没有再用没写明的';
 
 export function declaresServiceProducts(direction: string): boolean {
   return direction.trim() === serviceProductDirection;

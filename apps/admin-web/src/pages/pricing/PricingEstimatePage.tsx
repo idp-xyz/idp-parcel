@@ -1,471 +1,695 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { Button, Card, CardContent, CardHeader, CardTitle, Input } from '@idpxyz/ui-primitives';
+import '../party/party-workspace.css';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Calculator, ChevronRight, X } from 'lucide-react';
+import { Button } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
-import { OperatorRefusalNote } from '../../components/states';
+import { EmptyState, OperatorRefusalNote } from '../../components/states';
 import { StatusPill } from '../../components/StatusPill';
-import { TechnicalDetails, httpRows } from '../../components/TechnicalDetails';
-import { lengthUnitLabels, weightUnitLabels } from '../../vocabulary/price-card';
+import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { moduleInfoById } from '../../navigation';
+import { StateSlot } from '../../templates/state-slot';
+import { useOwnAddressChange, useOwnHash } from '../../templates/use-own-address-change';
+import { useTabViewState } from '../../templates/workspace-view-state';
+import { lengthUnitLabels, weightUnitLabels } from '../../vocabulary/price-card';
 import type { ApiResult } from '../catalogue-api';
+import { catalogueViewState } from '../catalogue-view';
 import { currentDisplayTimeZone } from '../moment';
-import {
-  formEstimate,
-  type EstimateCandidateRecord,
-  type EstimateEvaluationRecord,
-  type EstimateResponseBody,
-} from './api';
+import { agreementInstant, localClock } from '../party/agreement-period';
+import { inputClass, linkClass } from '../party/party-workspace-parts';
+import { Hint, Slot } from '../party/PublicationRun';
+import { SearchableSelect } from '../party/PublicationFormFields';
 import { listServiceProducts } from '../party/api';
-import { everyPriceCard } from '../party/whole-register';
-import { declaresServiceProducts } from './service-products';
-import { serviceProductObjectOptions } from '../party/picker-options';
-import { SearchableSelect, useLoaded } from '../party/PublicationFormFields';
-import {
-  ADDRESS_NATURE_CODES,
-  emptyEstimateDraft,
-  estimateCardOptions,
-  estimateLocalProblems,
-  estimateMissingFields,
-  estimatePayloadOf,
-  estimateServiceProductNote,
-  type EstimateCardOption,
-  type EstimateDraft,
-} from './estimate-form';
+import { useRegisterList } from '../party/register-list';
+import { useCommercialNameDirectory } from '../party/RefLink';
+import { currencyMinorScale } from '../refdata-names';
+import { useRefdataNames } from '../use-refdata-names';
+import { EnabledCurrencyPicker } from '../reference-data/EnabledCurrencyPicker';
+import { decimalMoney } from '../shipment-request/major-unit-money';
+import { formEstimate, type EstimateMoney, type EstimateResponseBody } from './api';
+import { estimateCardsOf, estimatePlainHash } from './estimate-address';
+import { asksOf, comparisonOf, gapToSell, productsAskedFor, sidesOf, type EstimateAsk, type EstimateColumn, type EstimateMiss, type EstimateSide } from './estimate-compare';
+import { ADDRESS_NATURE_CODES, emptyEstimateDraft, estimateCardOptions, estimateLocalProblems, estimateMissingFields, estimatePayloadOf, estimateServiceProductNote, type EstimateDraft } from './estimate-form';
+import { estimateLengthUnits, estimateWeightUnits } from './estimate-units';
 import {
   addressNatureLabels,
-  chargeLineName,
   directionLabels,
-  estimateAnswerLabels,
   estimateMissingLabels,
-  estimateOutcomeLabels,
   estimateReasonLabels,
   evaluationIssueCodesShownAsWritten,
   evaluationIssueText,
   evidenceLevelLabels,
   labelOf,
   problemNote,
-  purposeLabels,
 } from './presentation';
-import { estimateLengthUnits, estimateWeightUnits } from './estimate-units';
+import { plainSteps, ruleNamesOf } from './estimate-steps';
+import { priceCardHash } from './price-card-address';
+import { parsePriceCardContent, priceCardStatus, priceCardStatusLabel } from './price-card-content';
 import { useChargeCodeCatalogue } from './use-charge-code-catalogue';
+import { usePriceBook } from './use-price-book';
+import { usePriceCardContent } from './use-price-card-content';
 
-// 运营试算页（票 operator-workspace-gaps/06；UC-PP-001；ADR-0152）。判读在 estimate-form.ts 与传输层，这里只摆。
-//
-// 结果区**逐卡并列、不排序、不标首选**：多张适用卡各自的评价之间没有优劣，择优归网络与路由（CONTEXT-MAP）。按金额排一下看似
-// 顺手，就是替路由作了它的决定。试算不形成承诺、不进结算、不入册——页面上没有「保存」或「生成报价」。
+const sideWords: Record<EstimateSide, string> = { SELL: '给客户的价', BUY: '供应商的价', BOTH: '两边对着看' };
+const directionWords: Record<string, string> = { SELL: '给客户的价', BUY: '供应商的价' };
+/** 价卡还缺的那几格：叫什么，光标放到表单哪一格上。 */
+const lackOf: Record<string, readonly [string, string]> = { ZONE: ['分区', 'zone'], POSTAL_ROUTE: ['邮编', 'destination'], ORIGIN_POSTAL: ['始发邮编', 'origin'], ADDRESS_NATURE: ['收件地址性质', 'addressNature'], DIMENSIONS: ['长宽高', 'length'], MEASUREMENT: ['重量', 'weightValue'] };
+/** 价卡算不出来、改这一格就能解的几种。 */
+const fixOf: Record<string, string> = { ZONE_UNRESOLVED: 'destination', REMOTE_TIER_UNRESOLVED: 'destination', DIMENSIONS_REQUIRED: 'length', PIECE_MEASUREMENTS_REQUIRED: 'length', PACKAGE_FEATURES_UNAVAILABLE: 'weightValue', ADDRESS_NATURE_REQUIRED: 'addressNature', VERSION_NOT_APPLICABLE: 'basisAt' };
+const rareFields: ReadonlySet<string> = new Set(['zone', 'addressNature']);
 
-const info = moduleInfoById['pricing-estimate'];
-
-const selectClass =
-  'rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 py-1.5 type-value text-idpxyz-text focus:outline-none focus:border-idpxyz-accent';
-
-function Field({ label, hint, problem, children }: { label: string; hint?: string; problem?: string; children: ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1 type-body text-idpxyz-textMuted">
-      <span>{label}</span>
-      {children}
-      {problem ? <span className="text-idpxyz-danger">{problem}</span> : hint ? <span>{hint}</span> : null}
-    </label>
-  );
+interface Result {
+  /** 照哪一件算的。改了表单还没重算完时，摆着的仍是这一件的数。 */
+  draft: EstimateDraft;
+  answers: { ask: EstimateAsk; answer: ApiResult<EstimateResponseBody> }[];
+  signature: string;
 }
 
-function CardOptionGroup({ label, options }: { label: string; options: readonly EstimateCardOption[] }) {
-  if (options.length === 0) return null;
-  return (
-    <optgroup label={label}>
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </optgroup>
-  );
-}
-
+/**
+ * 计价试算：填一件包裹，看几张价卡各收多少。选业务范围，就用此刻真正会用上的那几张；也可以指名几张来比，例如新旧两版。
+ * 算过一次以后，改哪一格都马上重算。只是看看：不报价、不记账、不留记录。
+ */
 export function PricingEstimatePage() {
   // 费用行按「费用代码」目录上的名称显示：目录读回时重绘。
   useChargeCodeCatalogue();
-  const [draft, setDraft] = useState<EstimateDraft>(emptyEstimateDraft);
-  const [answer, setAnswer] = useState<ApiResult<EstimateResponseBody> | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [scopes, setScopes] = useState<string[]>([]);
-  const [cardOptions, setCardOptions] = useState<{ inForce: EstimateCardOption[]; others: EstimateCardOption[] }>({ inForce: [], others: [] });
-  // 服务产品从产品册选，只在售价方向出现（采购与内部价卡不分产品）；册读不到时退回手填，标识对不对由服务端在试算时答。
-  const products = useLoaded(listServiceProducts);
-  const productOptions = products?.kind === 'outcome' ? serviceProductObjectOptions(products.body) : null;
+  // 金额的小数位按币种目录补齐，同上。
+  useRefdataNames();
   const timeZone = currentDisplayTimeZone();
+  const names = useCommercialNameDirectory();
+  const prices = usePriceBook();
+  // 去价格表看一眼再回来，填的都还在。这几格是查询条件，不提交也不登记；只记在内存里，不落浏览器的存储。
+  const [typed, setTyped] = useTabViewState<EstimateDraft>('estimate.draft', () => ({ ...emptyEstimateDraft(), weightUnit: 'KG', lengthUnit: 'CM' }), false);
+  const [side, setSide] = useTabViewState<EstimateSide>('estimate.side', 'SELL', false);
+  const [cards, setCards] = useTabViewState<readonly string[]>('estimate.cards', [], false);
+  /** 选了「别的时间」没有。单独记着：时间改到一半浏览器交回来的也是空，不能当成「此刻」。 */
+  const [pinned, setPinned] = useTabViewState('estimate.pinned', false, false);
+  /** 算过没有：算过的，回来接着算出来。 */
+  const [asked, setAsked] = useTabViewState('estimate.asked', false, false);
+  const [result, setResult] = useState<Result | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false);
+  // 填过的收起来就看不见，却仍算在里面。
+  const [rare, setRare] = useState(!!(typed.zone || typed.addressNature || typed.settlementCurrency));
+  const form = useRef<HTMLFormElement>(null);
+  const turn = useRef(0);
+  const patch = (next: Partial<EstimateDraft>) => setTyped((now) => ({ ...now, ...next }));
+  // 此刻是算的那一下才定的。
+  const nowText = () => localClock(new Date().toISOString(), timeZone).slice(0, 16);
+  const draft = pinned ? typed : { ...typed, basisAt: nowText() };
+  const pin = (on: boolean) => {
+    setPinned(on);
+    if (on && !typed.basisAt) patch({ basisAt: nowText() });
+  };
+  /** 计价的那个时间；没填完时先照此刻说。 */
+  const instantOf = (wall: string) => new Date(agreementInstant(wall, timeZone) || prices.now);
+
+  const scopeName = useCallback((scope: string) => names.scopes.get(scope) ?? scope, [names.scopes]);
+  const options = useMemo(() => estimateCardOptions(prices.cards, new Date(prices.now), scopeName), [prices.cards, prices.now, scopeName]);
+  const scopes = useMemo(() => {
+    const wanted = side === 'BOTH' ? ['SELL', 'BUY'] : [side];
+    const own = new Set(prices.cards.filter((c) => wanted.includes(c.direction) && !c.retiredAt).map((c) => c.scope));
+    if (draft.scope) own.add(draft.scope);
+    return [...own].map((id) => ({ value: id, label: scopeName(id) })).sort((a, b) => a.label.localeCompare(b.label, 'zh-CN'));
+  }, [prices.cards, side, scopeName, draft.scope]);
+  // 产品册没读到时，价卡上写明的那几个照样选得了。
+  const productBook = useRegisterList(listServiceProducts).answer;
+  const unreadProducts = productBook !== null && productBook.kind !== 'outcome';
+  const products = useMemo(() => {
+    const own = new Map(prices.cards.filter((c) => c.direction === 'SELL').flatMap((c) => c.serviceProducts ?? []).map((id) => [id, id]));
+    return [...new Map([...own, ...names.serviceProducts])].map(([value, label]) => ({ value, label }));
+  }, [names.serviceProducts, prices.cards]);
+  const suppliersOf = (planId: string) => [...new Set(prices.book?.lines.get('plan:' + planId)?.users.map((u) => u.agreement.supplier ?? '') ?? [])].filter(Boolean).map((id) => names.parties.get(id) ?? id);
+
+  // ── 算 ──
+  const asks = asksOf(draft, side, cards);
   const problems = estimateLocalProblems(draft, timeZone);
-  const missing = estimateMissingFields(draft);
-  // 按不下去的时候把原因说在按钮旁：格子底下那句红字可能在屏幕外。
-  const blockedBy = missing.length > 0 ? `还差：${missing.join('、')}` : (Object.values(problems)[0] ?? null);
-  const patch = (next: Partial<EstimateDraft>) => {
-    setDraft((current) => ({ ...current, ...next }));
-    // 改了任何一格，上一次的结果就不再是眼前这份声明的答案。
-    setAnswer(null);
+  // 范围和价卡都没选时，别的格照样点名，不让人填一格才看见下一格。
+  const missing = asks.length ? [...new Set(asks.flatMap((a) => estimateMissingFields(a.draft)))] : ['业务范围', ...estimateMissingFields({ ...draft, scope: '-', direction: 'SELL' })];
+  const ready = !missing.length && !Object.keys(problems).length;
+  const signature = JSON.stringify(asks.map((a) => ({ ...estimatePayloadOf(a.draft, timeZone), ...(pinned ? {} : { basisAt: '此刻' }) })));
+  const run = async () => {
+    const mine = (turn.current += 1);
+    setBusy(true);
+    setAsked(true);
+    const answers = await Promise.all(asks.map(async (ask) => ({ ask, answer: await formEstimate(estimatePayloadOf(ask.draft, timeZone)) })));
+    // 又改了一格、已经有后一次在算的，这一次的不要。
+    if (mine !== turn.current) return;
+    setBusy(false);
+    setResult({ draft, answers, signature });
   };
-
-  // 主要范围的候选只作输入提示（datalist），不预选、不当默认；价卡目录读不到时照样能手填。
+  const runNow = useRef(run);
+  runNow.current = run;
   useEffect(() => {
-    let cancelled = false;
-    void everyPriceCard().then((result) => {
-      if (cancelled || result.kind !== 'outcome') return;
-      setScopes([...new Set(result.body.map((card) => card.scope))].sort());
-      setCardOptions(estimateCardOptions(result.body, new Date()));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const submit = () => {
-    setSubmitting(true);
-    void formEstimate(estimatePayloadOf(draft, timeZone)).then((result) => {
-      setAnswer(result);
-      setSubmitting(false);
-    });
+    if (!asked) return;
+    if (!ready || result?.signature === signature) {
+      // 填到一半，或者改了又改回来：在路上的那一次作废，摆着的数照旧；不是眼前这一件的，上面另写明。
+      turn.current += 1;
+      setBusy(false);
+      return;
+    }
+    const id = window.setTimeout(() => void runNow.current(), result ? 350 : 0);
+    return () => window.clearTimeout(id);
+  }, [signature, ready]);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setTried(true);
+    if (ready) return void run();
+    window.setTimeout(() => form.current?.querySelector<HTMLElement>('[data-wrong]:is(input,select), [data-wrong] :is(input,select,button)')?.focus());
+  };
+  const focusField = (name: string) => {
+    if (rareFields.has(name)) setRare(true);
+    if (name === 'basisAt') pin(true);
+    window.setTimeout(() => form.current?.querySelector<HTMLElement>(`[name="${name}"], [data-part="${name}"] :is(select,input,button)`)?.focus());
   };
 
-  return (
-    <div className="flex-1 overflow-auto bg-idpxyz-editor p-4">
-      <div className="mb-3">
-        <h2 className="type-title font-medium text-idpxyz-text">{info.title}</h2>
-        <p className="mt-0.5 type-body text-idpxyz-textMuted">
-          客户问价、核对价卡时用：填一件假设的包裹，看适用的每张价卡各收多少钱。试算只是看看，不报价、不记账、不留记录；几张价卡并排列出，不分先后。
-        </p>
-      </div>
+  // ── 从价格表带着几版价卡过来 ──
+  const ownHash = useOwnHash();
+  const readAddress = () => {
+    const now = ownHash();
+    const asked = now ? estimateCardsOf(now) : [];
+    if (!asked.length) return;
+    setCards((before) => [...new Set([...before, ...asked])]);
+    window.history.replaceState(window.history.state, '', estimatePlainHash(now!));
+    window.setTimeout(() => form.current?.querySelector<HTMLElement>('[name="weightValue"]')?.focus());
+  };
+  useEffect(readAddress, []);
+  useOwnAddressChange(readAddress);
 
-      <Card>
-        <CardHeader>
-          <CardTitle>包裹信息</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            <Field
-              label="找哪张价卡"
-              hint={
-                draft.card === ''
-                  ? '按适用范围找：当时有效的卡都算一遍'
-                  : '只算这一张：适用范围与价格方向取卡上的。同一范围下有好几张成本卡时用它逐张核'
-              }
-            >
-              <select className={selectClass} value={draft.card} onChange={(event) => patch({ card: event.target.value })}>
-                <option value="">按适用范围找</option>
-                <CardOptionGroup label="现在在用" options={cardOptions.inForce} />
-                <CardOptionGroup label="现在用不上（核对以前或以后的价格时选）" options={cardOptions.others} />
-              </select>
-            </Field>
-            {draft.card === '' ? (
-              <>
-                <Field label="适用范围 *" hint="按范围、方向、服务产品与时间找出当时有效的价卡">
-                  <Input
-                    list="pricing-estimate-scopes"
-                    className="font-mono"
-                    value={draft.scope}
-                    placeholder="如 SYN-SCOPE-01"
-                    onChange={(event) => patch({ scope: event.target.value })}
-                  />
-                  <datalist id="pricing-estimate-scopes">
-                    {scopes.map((scope) => (
-                      <option key={scope} value={scope} />
+  // ── 摆 ──
+  const comparison = useMemo(() => (result ? comparisonOf(result.answers, prices.cards, instantOf(result.draft.basisAt)) : null), [result, prices.cards]);
+  const current = !busy && result?.signature === signature;
+  const wrong = (key: string) => (tried && missing.includes(key) ? '要填' : undefined);
+  const seg = <T extends string>(label: string, values: readonly T[], value: T, words: Record<string, string>, onChange: (next: T) => void) => (
+    <span role="group" aria-label={label} className="bp-seg w-fit shrink-0 type-body">
+      {values.map((v) => (
+        <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>
+          {words[v] ?? v}
+        </button>
+      ))}
+    </span>
+  );
+  const box = (name: keyof EstimateDraft, label: string, more: { placeholder?: string; wrong?: boolean; mode?: 'decimal' } = {}) => (
+    <input
+      name={name}
+      aria-label={label}
+      className={inputClass}
+      value={draft[name]}
+      placeholder={more.placeholder}
+      inputMode={more.mode}
+      data-wrong={more.wrong ? '' : undefined}
+      onChange={(e) => patch({ [name]: e.target.value })}
+      onPaste={(e) => {
+        if (!['length', 'width', 'height'].includes(name)) return;
+        const sides = sidesOf(e.clipboardData.getData('text'));
+        if (!sides) return;
+        e.preventDefault();
+        patch(sides);
+      }}
+    />
+  );
+  /** 指名的这一版照计价时间不在用时怎么说；在用的、册上没有的是空串。 */
+  const standingOf = (card: string) => {
+    const row = prices.cards.find((c) => `${c.planId}@${c.planVersion}` === card);
+    const standing = row ? priceCardStatus(row, instantOf(draft.basisAt)) : 'IN_FORCE';
+    return standing === 'IN_FORCE' ? '' : priceCardStatusLabel(standing).label;
+  };
+  const extra = { inForce: options.inForce.filter((o) => !cards.includes(o.value)), others: options.others.filter((o) => !cards.includes(o.value)) };
+  const blocked = prices.blocked ? catalogueViewState<unknown>(prices.blocked, 0, prices.refresh, { module: moduleInfoById['pricing-estimate'], endpoint: 'GET /pricing-price-cards', emptyTitle: '', emptyDescription: '' }) : null;
+  if (blocked && blocked.kind !== 'ready') return <Page><StateSlot state={blocked} /></Page>;
+  if (prices.book && !prices.cards.length)
+    return (
+      <Page>
+        <EmptyState title="还没有能算的价卡" description="价卡发布以后才能试算。" action={<Button onClick={() => void (window.location.hash = '#/price-card-catalog')}>去价格表</Button>} />
+      </Page>
+    );
+  return (
+    <Page>
+      <div className="flex min-h-0 flex-1 flex-wrap overflow-auto lg:flex-nowrap lg:overflow-hidden">
+        <form ref={form} aria-label="要算的包裹" noValidate onSubmit={submit} className="flex w-full shrink-0 flex-col border-idpxyz-border lg:w-[400px] lg:border-r">
+          <div className="min-h-0 flex-1 space-y-5 overflow-auto px-6 py-5">
+            <Slot label="算哪边的价" as="div">
+              {seg<EstimateSide>('算哪边的价', ['SELL', 'BUY', 'BOTH'], side, sideWords, setSide)}
+            </Slot>
+            <Slot label="业务范围" must={!cards.length} issue={wrong('业务范围')} as="div">
+              <div data-wrong={wrong('业务范围') ? '' : undefined}>
+                <SearchableSelect ariaLabel="业务范围" options={scopes} value={draft.scope} emptyLabel={cards.length ? '不按范围，只算下面几张' : '未选'} onChange={(scope) => patch({ scope })} />
+              </div>
+              <Hint>{draft.scope ? '用计价时间那一刻有效的价卡' : '和合同、协议上写的是同一个范围'}</Hint>
+            </Slot>
+            {draft.scope && side !== 'BUY' && (products.length || unreadProducts) ? (
+              <Slot label="服务产品" as="div">
+                <div data-part="serviceProduct">
+                  <SearchableSelect ariaLabel="服务产品" options={products} value={draft.serviceProduct} emptyLabel="不指定" onChange={(serviceProduct) => patch({ serviceProduct })} />
+                </div>
+                <Hint>
+                  {estimateServiceProductNote(draft)}
+                  {unreadProducts ? '。产品册这次没读到，先列价卡上写明的，只显编号' : ''}
+                </Hint>
+              </Slot>
+            ) : null}
+            <Slot label={draft.scope ? '再指名几张来比' : '或者指名几张价卡'} as="div">
+              {cards.length ? (
+                <span className="mb-2 flex flex-wrap gap-2">
+                  {cards.map((card) => (
+                    <span key={card} className="inline-flex items-center gap-1 rounded-md border border-idpxyz-border px-2 leading-6 type-body text-idpxyz-text">
+                      {card.replace('@', ' ')}
+                      {standingOf(card) ? <span className="text-[color:var(--ds-status-warning-fg)]">{standingOf(card)}</span> : null}
+                      <button type="button" aria-label={`不比 ${card.replace('@', ' ')}`} className="text-idpxyz-breadcrumb hover:text-idpxyz-text" onClick={() => setCards(cards.filter((c) => c !== card))}>
+                        <X aria-hidden className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </span>
+              ) : null}
+              <select aria-label="加一张价卡" className={inputClass} value="" onChange={(e) => e.target.value && setCards([...cards, e.target.value])}>
+                <option value="">加一张价卡…</option>
+                {extra.inForce.length ? (
+                  <optgroup label="现在在用">
+                    {extra.inForce.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
                     ))}
-                  </datalist>
-                </Field>
-                <Field label="价格方向 *" hint="售价是向客户收的，成本是供应商向我们收的">
-                  <select className={selectClass} value={draft.direction} onChange={(event) => patch({ direction: event.target.value })}>
-                    <option value="">请选择</option>
-                    {Object.entries(directionLabels).map(([code, word]) => (
+                  </optgroup>
+                ) : null}
+                {extra.others.length ? (
+                  <optgroup label="现在用不上，核对以前或以后的价格时选">
+                    {extra.others.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
+              </select>
+            </Slot>
+            <Slot label="实重" must as="div" issue={problems.weight ?? wrong('实重')}>
+              <span className="flex items-center gap-2">
+                {box('weightValue', '实重', { placeholder: '如 1.2', wrong: tried && (missing.includes('实重') || !!problems.weight), mode: 'decimal' })}
+                {seg('重量单位', estimateWeightUnits, draft.weightUnit, weightUnitLabels, (weightUnit) => patch({ weightUnit }))}
+              </span>
+            </Slot>
+            <Slot label="长 × 宽 × 高" as="div" issue={problems.dimensions}>
+              <span className="flex items-center gap-2">
+                {box('length', '长', { placeholder: '长', wrong: !!problems.dimensions, mode: 'decimal' })}
+                {box('width', '宽', { placeholder: '宽', mode: 'decimal' })}
+                {box('height', '高', { placeholder: '高', mode: 'decimal' })}
+                {seg('尺寸单位', estimateLengthUnits, draft.lengthUnit, lengthUnitLabels, (lengthUnit) => patch({ lengthUnit }))}
+              </span>
+              {!problems.dimensions ? <Hint>可以整串粘进来，如 40x30x20</Hint> : null}
+            </Slot>
+            <div className="grid grid-cols-2 gap-3">
+              <Slot label="始发邮编">{box('origin', '始发邮编')}</Slot>
+              <Slot label="收件邮编" issue={problems.postalRoute}>
+                {box('destination', '收件邮编', { wrong: !!problems.postalRoute })}
+              </Slot>
+            </div>
+            <Slot label="按什么时间计价" as="div" issue={problems.basisAt ?? (pinned && !typed.basisAt ? '没填完，或者没有这一天' : undefined)}>
+              <span className="flex items-center gap-2">
+                {seg('按什么时间计价', ['now', 'set'] as const, pinned ? 'set' : 'now', { now: '此刻', set: '别的时间' }, (next) => pin(next === 'set'))}
+                {pinned ? <input name="basisAt" aria-label="计价时间" type="datetime-local" className={inputClass} value={typed.basisAt} data-wrong={typed.basisAt ? undefined : ''} onChange={(e) => patch({ basisAt: e.target.value })} /> : null}
+              </span>
+            </Slot>
+            <details className="type-body" open={rare} onToggle={(e) => setRare(e.currentTarget.open)}>
+              <summary className="cursor-pointer text-idpxyz-breadcrumb hover:text-idpxyz-text">有的价卡才用得到：分区、地址性质、结算币种</summary>
+              <div className="mt-4 space-y-5">
+                <Slot label="分区">
+                  {box('zone', '分区', { placeholder: '如 Z1' })}
+                  <Hint>价卡不按邮编查分区时填</Hint>
+                </Slot>
+                <Slot label="收件地址性质">
+                  <select name="addressNature" className={inputClass} value={draft.addressNature} onChange={(e) => patch({ addressNature: e.target.value })}>
+                    <option value="">不说</option>
+                    {ADDRESS_NATURE_CODES.map((code) => (
                       <option key={code} value={code}>
-                        {word}
+                        {labelOf(addressNatureLabels, code)}
                       </option>
                     ))}
                   </select>
-                </Field>
-                {declaresServiceProducts(draft.direction) ? (
-                  <Field
-                    label="服务产品（可不选）"
-                    hint={
-                      productOptions === null && products !== null
-                        ? `${estimateServiceProductNote(draft)}；服务产品册暂时读不到，可直接填标识`
-                        : estimateServiceProductNote(draft)
-                    }
-                  >
-                    {productOptions !== null ? (
-                      <SearchableSelect
-                        options={productOptions}
-                        value={draft.serviceProduct}
-                        unknownNote="手填，不在服务产品册上"
-                        onChange={(serviceProduct) => patch({ serviceProduct })}
-                      />
-                    ) : (
-                      <Input
-                        className="font-mono"
-                        value={draft.serviceProduct}
-                        placeholder="服务产品标识"
-                        onChange={(event) => patch({ serviceProduct: event.target.value })}
-                      />
-                    )}
-                  </Field>
-                ) : null}
-              </>
-            ) : null}
-            <Field label="按哪个时间计价 *" hint={`按当地时间（${timeZone}）填`} problem={problems.basisAt}>
-              <Input type="datetime-local" value={draft.basisAt} onChange={(event) => patch({ basisAt: event.target.value })} />
-            </Field>
-
-            <Field label="实重 *">
-              <div className="flex gap-2">
-                <Input value={draft.weightValue} placeholder="如 1.2" onChange={(event) => patch({ weightValue: event.target.value })} />
-                <select className={selectClass} value={draft.weightUnit} onChange={(event) => patch({ weightUnit: event.target.value })}>
-                  <option value="">单位</option>
-                  {estimateWeightUnits.map((unit) => (
-                    <option key={unit} value={unit}>
-                      {labelOf(weightUnitLabels, unit)}
-                    </option>
-                  ))}
-                </select>
+                </Slot>
+                <Slot label="结算币种" as="div">
+                  <EnabledCurrencyPicker value={draft.settlementCurrency} ariaLabel="结算币种" bare onChange={(settlementCurrency) => patch({ settlementCurrency })} />
+                  <Hint>要换币种结算时填，按计价时间的汇率换</Hint>
+                </Slot>
               </div>
-            </Field>
-            <Field label="尺寸（可不填）" hint="长、宽、高与单位一起填" problem={problems.dimensions}>
-              <div className="flex gap-2">
-                <Input value={draft.length} placeholder="长" onChange={(event) => patch({ length: event.target.value })} />
-                <Input value={draft.width} placeholder="宽" onChange={(event) => patch({ width: event.target.value })} />
-                <Input value={draft.height} placeholder="高" onChange={(event) => patch({ height: event.target.value })} />
-                <select className={selectClass} value={draft.lengthUnit} onChange={(event) => patch({ lengthUnit: event.target.value })}>
-                  <option value="">单位</option>
-                  {estimateLengthUnits.map((unit) => (
-                    <option key={unit} value={unit}>
-                      {labelOf(lengthUnitLabels, unit)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </Field>
-            <Field label="结算币种（可不填）" hint="价卡要换算币种而这里没填时，结果会标出缺这一项">
-              <Input
-                className="font-mono"
-                value={draft.settlementCurrency}
-                placeholder="如 CNY"
-                onChange={(event) => patch({ settlementCurrency: event.target.value })}
-              />
-            </Field>
-
-            <Field label="分区（可不填）" hint="价卡不按邮编查分区时用它">
-              <Input className="font-mono" value={draft.zone} placeholder="如 Z1" onChange={(event) => patch({ zone: event.target.value })} />
-            </Field>
-            <Field label="收件地址性质（可不选）" hint="有的价卡对商业 / 住宅地址收费不同；不选时，这类价卡会标出缺这一项">
-              <select className={selectClass} value={draft.addressNature} onChange={(event) => patch({ addressNature: event.target.value })}>
-                <option value="">不选</option>
-                {ADDRESS_NATURE_CODES.map((code) => (
-                  <option key={code} value={code}>
-                    {labelOf(addressNatureLabels, code)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="邮编（可不填）" hint="价卡按邮编查分区或偏远地区时用它" problem={problems.postalRoute}>
-              <div className="flex gap-2">
-                <Input className="font-mono" value={draft.origin} placeholder="始发邮编" onChange={(event) => patch({ origin: event.target.value })} />
-                <Input
-                  className="font-mono"
-                  value={draft.destination}
-                  placeholder="目的邮编"
-                  onChange={(event) => patch({ destination: event.target.value })}
-                />
-              </div>
-            </Field>
+            </details>
           </div>
-          <div className="mt-4 flex items-center gap-3">
-            <Button
-              variant="default"
-              className={primaryActionClass}
-              onClick={submit}
-              disabled={submitting || blockedBy !== null}
-            >
-              {submitting ? '试算中…' : '试算'}
+          <div className="flex shrink-0 items-center gap-3 border-t border-idpxyz-border px-6 py-3">
+            <Button type="submit" variant="default" size="sm" className={primaryActionClass} disabled={busy}>
+              <Calculator aria-hidden className="mr-1 h-3.5 w-3.5" />
+              {busy ? '正在算…' : '试算'}
             </Button>
-            <span className="type-body text-idpxyz-textMuted">{blockedBy ?? '选填的几格空着也能算：哪张价卡用得到而没填，结果里会说。'}</span>
+            <span className="type-body text-idpxyz-breadcrumb">{result ? '改哪一格都会马上重算' : '不报价、不记账，算着看'}</span>
           </div>
-        </CardContent>
-      </Card>
-
-      {answer ? (
-        <section className="mt-4">
-          <EstimateAnswer answer={answer} />
+        </form>
+        <section aria-label="算出来的价" aria-busy={busy} className="min-w-0 flex-1 overflow-auto px-6 py-5">
+          {comparison && result ? (
+            <div className="space-y-5">
+              <p role="status" className="type-body text-idpxyz-text">
+                {parcelText(result.draft)}
+                {!current ? <span className="ml-3 text-[color:var(--ds-status-warning-fg)]">{busy || ready ? '正在照新填的重算…' : '左边还没填好，下面仍是上一次的数'}</span> : null}
+              </p>
+              {comparison.misses.map((miss) => (
+                <Miss key={miss.key} miss={miss} scope={scopeName(result.draft.scope)} products={result.draft.scope ? productsAskedFor(prices.cards, result.draft.scope, instantOf(result.draft.basisAt)).map((id) => names.serviceProducts.get(id) ?? id) : []} asked={!!result.draft.serviceProduct} onProduct={() => focusField('serviceProduct')} onRetry={ready ? () => void run() : null} onEach={(found) => (found.every((c) => cards.includes(c)) ? null : () => setCards([...new Set([...cards, ...found])]))} />
+              ))}
+              {comparison.clash.length ? (
+                <p role="alert" className="rounded-lg border border-[color:var(--ds-status-warning-border)] px-4 py-3 type-body text-idpxyz-text">
+                  <span className="font-semibold text-idpxyz-textBright">给客户的价</span>　{comparison.clash.map((key) => key.replace('@', ' ')).join('、')} 在同一个业务范围里都在用，管的产品也重着。下面能各算各的，真下单时选不出一张，新运单算不出价：只留一张，或者让它们各管各的产品。
+                  <a className={linkClass + ' ml-1.5'} href={priceCardHash(comparison.clash[0].split('@')[0])}>
+                    去价格表
+                  </a>
+                </p>
+              ) : null}
+              {comparison.columns.length ? (
+                <div className={current ? '' : 'opacity-60'}>
+                  <Comparison columns={comparison.columns} rows={comparison.rows} suppliersOf={suppliersOf} scopeName={scopeName} sellUnsure={comparison.sellUnsure} onDrop={(key) => setCards(cards.filter((c) => c !== key))} onField={focusField} />
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <div className="flex h-full min-h-40 items-center justify-center">
+              <p className="max-w-sm text-center type-body text-idpxyz-breadcrumb">{busy ? '正在算…' : '填好左边，按「试算」或回车。每张价卡一列，费用逐项对着看。'}</p>
+            </div>
+          )}
         </section>
-      ) : null}
-    </div>
-  );
-}
-
-function EstimateAnswer({ answer }: { answer: ApiResult<EstimateResponseBody> }) {
-  switch (answer.kind) {
-    case 'outcome':
-      return <EstimateBody body={answer.body} />;
-    case 'unconfigured':
-      return (
-        // 渠道未配置是诚实答案（ADR-0055）：不是「没有价格」，改声明或重试都不会变。
-        <p className="type-body text-idpxyz-textMuted">
-          访问通道尚未配置（403），这次没有试算；这不代表没有价格。改包裹信息或重试都不会变，请管理员先配置访问通道。
-        </p>
-      );
-    case 'loginRequired':
-    case 'notGranted':
-      return <OperatorRefusalNote kind={answer.kind} what="试算" className="type-body text-idpxyz-textMuted" />;
-    case 'callerProblem':
-      return (
-        <div className="type-body text-idpxyz-danger">
-          <p>
-            没能试算：{problemNote(answer.code)}
-            {answer.detail ? ` ${answer.detail}` : ''}
-          </p>
-          <TechnicalDetails rows={httpRows(answer.status, answer.code)} className="mt-1 text-idpxyz-text" />
-        </div>
-      );
-    case 'noAnswer':
-      return (
-        <div className="type-body text-idpxyz-danger">
-          <p>这次试算没算完：{problemNote(answer.code)}</p>
-          <TechnicalDetails rows={httpRows(answer.status, answer.code)} className="mt-1 text-idpxyz-text" />
-        </div>
-      );
-    case 'transport':
-      return <p className="type-body text-idpxyz-danger">连不上系统，没能试算（{answer.message}）；检查网络后重试。</p>;
-  }
-}
-
-function EstimateBody({ body }: { body: EstimateResponseBody }) {
-  return (
-    <div className="flex flex-col gap-3">
-      <p className="type-value text-idpxyz-text">
-        {labelOf(estimateOutcomeLabels, body.outcome)}
-        {body.reason ? <span className="ml-2 text-idpxyz-textMuted">（{labelOf(estimateReasonLabels, body.reason)}）</span> : null}
-      </p>
-      {body.conflict.length > 0 ? (
-        <ul className="type-body text-idpxyz-textMuted">
-          {body.conflict.map((reference) => (
-            <li key={`${reference.id}@${reference.version}`}>
-              同时有效的版本：<span className="font-mono">{reference.id}</span> 版本{' '}
-              <span className="font-mono">{reference.version}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        {body.candidates.map((candidate) => (
-          <CandidateCard key={`${candidate.plan.id}@${candidate.plan.version}`} candidate={candidate} />
-        ))}
       </div>
+    </Page>
+  );
+}
+
+function Page({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-idpxyz-bg">
+      <header className="flex shrink-0 items-center gap-3 border-b border-idpxyz-border px-6 py-3">
+        <h1 className="type-title font-semibold leading-8 text-idpxyz-textBright">计价试算</h1>
+      </header>
+      {children}
     </div>
   );
 }
 
-function CandidateCard({ candidate }: { candidate: EstimateCandidateRecord }) {
+function parcelText(d: EstimateDraft): string {
+  const unit = (table: Record<string, string>, code: string) => table[code] ?? code;
+  return [
+    `${d.weightValue} ${unit(weightUnitLabels, d.weightUnit)}`,
+    d.length ? `${d.length} × ${d.width} × ${d.height} ${unit(lengthUnitLabels, d.lengthUnit)}` : '',
+    d.destination ? `${d.origin ? d.origin + ' 寄 ' : '寄 '}${d.destination}` : '',
+    d.zone ? `分区 ${d.zone}` : '',
+    d.addressNature ? labelOf(addressNatureLabels, d.addressNature) : '',
+    d.settlementCurrency ? `按 ${d.settlementCurrency} 结算` : '',
+    `按 ${d.basisAt.replace('T', ' ')} 计价`,
+  ]
+    .filter(Boolean)
+    .join('，');
+}
+
+const money = (m: EstimateMoney) => decimalMoney(m.amount, m.currency, currencyMinorScale(m.currency));
+
+function Comparison({
+  columns,
+  rows,
+  suppliersOf,
+  scopeName,
+  sellUnsure,
+  onDrop,
+  onField,
+}: {
+  columns: readonly EstimateColumn[];
+  rows: ReturnType<typeof comparisonOf>['rows'];
+  suppliersOf: (planId: string) => string[];
+  scopeName: (scope: string) => string;
+  sellUnsure: boolean;
+  onDrop: (key: string) => void;
+  onField: (name: string) => void;
+}) {
+  const gaps = columns.map((c) => (sellUnsure ? null : gapToSell(columns, c)));
+  const [how, setHow] = useState(false);
+  const explained = columns.some((c) => c.evaluation?.explanation.length);
+  const cell = 'border-b border-idpxyz-border px-3 py-2 align-top';
+  const amount = cell + ' text-right tabular-nums text-idpxyz-text';
+  // 价卡多了横着滚，费用名留在左边。
+  const first = cell + ' sticky left-0 bg-idpxyz-bg text-left';
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <span className="font-mono">{candidate.plan.id}</span>
-          <span className="ml-1 type-body font-normal text-idpxyz-textMuted">版本 {candidate.plan.version}</span>
-          <span className="ml-2 type-body font-normal text-idpxyz-textMuted">{labelOf(estimateAnswerLabels, candidate.answer)}</span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        {candidate.evaluation ? (
-          <EvaluationDetail evaluation={candidate.evaluation} />
-        ) : (
-          <ul className="type-body text-idpxyz-textMuted">
-            {(candidate.missing ?? []).map((code) => (
-              <li key={code}>缺 {labelOf(estimateMissingLabels, code)}</li>
+    <div className="overflow-x-auto rounded-lg border border-idpxyz-border">
+      <table aria-label="各价卡收多少" className="min-w-full border-collapse type-body">
+        <thead>
+          <tr>
+            <th scope="col" className={first + ' w-44 min-w-36 font-normal text-idpxyz-breadcrumb'}>
+              费用
+            </th>
+            {columns.map((c) => {
+              const who = c.direction === 'BUY' ? suppliersOf(c.id).join('、') : '';
+              return (
+                <th key={c.key} scope="col" className={cell + ' min-w-56 text-right font-normal'}>
+                  <span className="flex items-center justify-end gap-1.5">
+                    <a className="font-semibold text-idpxyz-textBright hover:underline" href={priceCardHash(c.id)} title="去价格表看这张">
+                      {c.id} {c.version}
+                    </a>
+                    {c.named ? (
+                      <button type="button" aria-label={`不比 ${c.id} ${c.version}`} className="text-idpxyz-breadcrumb hover:text-idpxyz-text" onClick={() => onDrop(c.key)}>
+                        <X aria-hidden className="h-3.5 w-3.5" />
+                      </button>
+                    ) : null}
+                  </span>
+                  <span className="block text-idpxyz-breadcrumb">{directionWords[c.direction] ?? labelOf(directionLabels, c.direction)}</span>
+                  {c.standing && c.standing !== 'IN_FORCE' ? <span className="block text-[color:var(--ds-status-warning-fg)]">{priceCardStatusLabel(c.standing).label}，这个时间不会用它</span> : null}
+                  <span className="block text-idpxyz-breadcrumb">{who || (c.scope ? scopeName(c.scope) : '')}</span>
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.key}>
+              <th scope="row" className={first + ' font-normal text-idpxyz-text'}>
+                {row.label}
+              </th>
+              {columns.map((c) => {
+                const m = row.cells.get(c.key);
+                return (
+                  <td key={c.key} className={amount}>
+                    {m ? money(m) : c.evaluation?.total ? <span className="text-idpxyz-breadcrumb">不收</span> : ''}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+          <tr>
+            <th scope="row" className={first + ' font-semibold text-idpxyz-textBright'}>
+              合计
+            </th>
+            {columns.map((c) => (
+              <td key={c.key} className={amount}>
+                {c.evaluation?.total ? (
+                  <>
+                    <span className="type-section font-semibold text-idpxyz-textBright">{money(c.evaluation.total)}</span>
+                    {c.evaluation.issues.map((issue) => (
+                      <span key={issue.code} className="block text-left text-[color:var(--ds-status-warning-fg)]">
+                        {evaluationIssueText(issue)}
+                      </span>
+                    ))}
+                  </>
+                ) : (
+                  <Unsettled column={c} onField={onField} />
+                )}
+              </td>
             ))}
-          </ul>
-        )}
-      </CardContent>
-    </Card>
+          </tr>
+          {gaps.some(Boolean) ? (
+            <tr>
+              <th scope="row" className={first + ' font-normal text-idpxyz-text'} title="税费、赔付与分摊都没算在里面">
+                差价
+                <span className="block type-caption text-idpxyz-breadcrumb">给客户的减供应商的</span>
+              </th>
+              {gaps.map((gap, i) => (
+                <td key={columns[i].key} className={amount}>
+                  {gap ? <span className={gap.amount.startsWith('-') ? 'text-idpxyz-danger' : ''}>{money(gap)}</span> : ''}
+                </td>
+              ))}
+            </tr>
+          ) : null}
+          {explained ? (
+            <tr>
+              <th scope="row" className={first + ' border-b-0 font-normal'}>
+                <button type="button" aria-expanded={how} className="flex items-center gap-1 text-idpxyz-text hover:text-idpxyz-textBright" onClick={() => setHow(!how)}>
+                  <ChevronRight aria-hidden className={'h-3.5 w-3.5 text-idpxyz-breadcrumb transition-transform ' + (how ? 'rotate-90' : '')} />
+                  怎么算的
+                </button>
+              </th>
+              {columns.map((c) => (
+                <td key={c.key} className={cell + ' border-b-0'}>
+                  {how ? <How column={c} /> : null}
+                </td>
+              ))}
+            </tr>
+          ) : null}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-function EvaluationDetail({ evaluation }: { evaluation: EstimateEvaluationRecord }) {
+/** 没有合计的那一格：缺哪几样、为什么没算完。不写 0，也不写一半的数。 */
+function Unsettled({ column, onField }: { column: EstimateColumn; onField: (name: string) => void }) {
   return (
-    <div className="flex flex-col gap-2 type-body text-idpxyz-text">
-      <p className="flex items-center gap-2">
-        <StatusPill code={evaluation.status} scope="pricing-evaluation" />
-        <span className="text-idpxyz-textMuted">
-          {labelOf(directionLabels, evaluation.direction)} · {labelOf(purposeLabels, evaluation.purpose)}
-        </span>
-      </p>
-      <p className="type-section font-medium">
-        {evaluation.total ? (
-          <span className="font-mono">
-            {evaluation.total.amount} {evaluation.total.currency}
-          </span>
-        ) : (
-          <span className="type-body font-normal text-idpxyz-textMuted">没有合计：这一份没算完，不显示金额，也不会用 0 代替</span>
-        )}
-      </p>
-      {evaluation.chargeLines.length > 0 ? (
-        <table className="w-full text-left">
-          <thead className="text-idpxyz-textMuted">
-            <tr>
-              <th className="py-1 font-normal">费用</th>
-              <th className="py-1 text-right font-normal">金额</th>
-            </tr>
-          </thead>
-          <tbody>
-            {evaluation.chargeLines.map((line, index) => (
-              <tr key={`${line.code}-${index}`} className="border-t border-idpxyz-border align-top">
-                {/* 费用代码不上屏，悬停可见；全部代码另在下方技术详情里。 */}
-                <td className="py-1" title={line.code}>
-                  {chargeLineName(line)}
-                </td>
-                <td className="py-1 text-right font-mono">
-                  {line.amount.amount} {line.amount.currency}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-          {evaluation.total ? (
-            <tfoot>
-              <tr className="border-t border-idpxyz-border font-semibold">
-                <td className="py-1">合计</td>
-                <td className="py-1 text-right font-mono">
-                  {evaluation.total.amount} {evaluation.total.currency}
-                </td>
-              </tr>
-            </tfoot>
+    <div className="space-y-1.5 text-left">
+      {column.evaluation && !column.evaluation.issues.length ? <StatusPill code={column.evaluation.status} scope="pricing-evaluation" /> : null}
+      {column.missing.map((code) => (
+        <p key={code} className="text-idpxyz-text" title={estimateMissingLabels[code]}>
+          还缺{lackOf[code]?.[0] ?? labelOf(estimateMissingLabels, code)}
+          {lackOf[code] ? (
+            <button type="button" className={linkClass + ' ml-1.5'} aria-label={`去填${lackOf[code][0]}`} onClick={() => onField(lackOf[code][1])}>
+              去填
+            </button>
           ) : null}
-        </table>
-      ) : null}
-      {evaluation.issues.length > 0 ? (
-        <ul className="text-idpxyz-textMuted">
-          {evaluation.issues.map((issue) => (
-            <li key={issue.code} title={issue.code}>
-              {evaluationIssueText(issue)}
-            </li>
+        </p>
+      ))}
+      {column.evaluation?.issues.map((issue) => (
+        <p key={issue.code} className="text-idpxyz-text">
+          {evaluationIssueText(issue)}
+          {fixOf[issue.code] ? (
+            <button type="button" className={linkClass + ' ml-1.5'} onClick={() => onField(fixOf[issue.code])}>
+              去改
+            </button>
+          ) : null}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function How({ column }: { column: EstimateColumn }) {
+  const { answer } = usePriceCardContent({ planId: column.id, planVersion: column.version, contentDigest: column.digest });
+  const rules = useMemo(() => {
+    try {
+      return answer?.kind === 'outcome' && answer.body.outcome === 'PRICE_CARD_CONTENT_FOUND' ? ruleNamesOf(parsePriceCardContent(answer.body.document).feeItems) : new Map<string, string>();
+    } catch {
+      return new Map<string, string>();
+    }
+  }, [answer]);
+  const e = column.evaluation;
+  if (!e) return null;
+  const steps = plainSteps(e.explanation, rules);
+  return (
+    <div className="space-y-2 text-idpxyz-text">
+      {steps.length ? (
+        <ol className="list-decimal space-y-1 pl-4">
+          {steps.map((line, i) => (
+            <li key={i}>{line}</li>
           ))}
-        </ul>
+        </ol>
       ) : null}
-      {evaluation.explanation.length > 0 ? (
-        <details>
-          <summary className="cursor-pointer text-idpxyz-textMuted">怎么算的</summary>
-          <ul className="mt-1 list-disc pl-4 text-idpxyz-textMuted">
-            {evaluation.explanation.map((line, index) => (
-              <li key={index}>{line}</li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
-      {/* 用到的各版本清单、计费编号、状态码、费用代码与证据层级只在对账与排障时用，收进技术详情。 */}
       <TechnicalDetails
         rows={[
-          { label: '计费编号', value: evaluation.evaluationId },
-          { label: '结果码', value: evaluation.status },
-          { label: '证据层级', value: `${evaluation.evidence}（${labelOf(evidenceLevelLabels, evaluation.evidence)}）` },
-          ...evaluation.chargeLines.map((line) => ({ label: chargeLineName(line), value: line.code })),
-          ...evaluation.issues
-            .filter((issue) => !evaluationIssueCodesShownAsWritten.has(issue.code))
-            .map((issue) => ({ label: issue.code, value: issue.message })),
-          ...evaluation.manifest.map((entry) => ({ label: entry.kind, value: `${entry.id}@${entry.version}` })),
+          { label: '计费编号', value: e.evaluationId },
+          { label: '结果码', value: e.status },
+          { label: '证据层级', value: `${e.evidence}（${labelOf(evidenceLevelLabels, e.evidence)}）` },
+          ...e.chargeLines.map((line) => ({ label: line.description || line.code, value: line.code })),
+          ...e.issues.filter((issue) => !evaluationIssueCodesShownAsWritten.has(issue.code)).map((issue) => ({ label: issue.code, value: issue.message })),
+          ...e.manifest.map((entry) => ({ label: entry.kind, value: `${entry.id}@${entry.version}` })),
+          ...e.explanation.map((line, i) => ({ label: `原句 ${i + 1}`, value: line })),
         ]}
       />
     </div>
   );
+}
+
+/** 没算成的一问：说清是没有价卡、旧版没让位，还是没答到。 */
+function Miss({
+  miss,
+  scope,
+  products,
+  asked,
+  onProduct,
+  onRetry,
+  onEach,
+}: {
+  miss: EstimateMiss;
+  scope: string;
+  /** 这个范围在用的售价卡写明的是哪几个产品。 */
+  products: readonly string[];
+  /** 指定过产品没有。 */
+  asked: boolean;
+  onProduct: () => void;
+  /** 左边还没填好时是 null。 */
+  onRetry: (() => void) | null;
+  /** 把撞上的几张都指名出来分别算；已经在算的是 null。 */
+  onEach: (cards: string[]) => (() => void) | null;
+}) {
+  const { answer, key } = miss;
+  const what = directionWords[key] ?? key.replace('@', ' ');
+  const again = onRetry ? (
+    <button type="button" className={linkClass + ' ml-2'} onClick={onRetry}>
+      再算一次
+    </button>
+  ) : null;
+  const say = (children: ReactNode) => (
+    <div role="alert" className="rounded-lg border border-[color:var(--ds-status-warning-border)] px-4 py-3 type-body text-idpxyz-text">
+      <span className="font-semibold text-idpxyz-textBright">{what}</span>　{children}
+    </div>
+  );
+  switch (answer.kind) {
+    case 'outcome': {
+      const { outcome, reason, conflict } = answer.body;
+      if (outcome === 'PRICE_CARD_NOT_CONFIGURED')
+        return say(
+          key === 'SELL' && products.length ? (
+            <>
+              「{scope}」在用的价卡都写明了产品：{products.join('、')}。{asked ? '没有一张用得到选的这个产品。' : '先选服务产品。'}
+              <button type="button" className={linkClass + ' ml-1.5'} onClick={onProduct}>
+                {asked ? '换一个产品' : '去选'}
+              </button>
+            </>
+          ) : directionWords[key] ? (
+            <>
+              「{scope}」在这个时间没有能用的价卡。
+              <a className={linkClass} href="#/price-card-catalog">
+                去价格表看看
+              </a>
+            </>
+          ) : (
+            '册上没有这一版，可能已经撤下。'
+          ),
+        );
+      if (outcome === 'PRICE_CARD_APPLICABILITY_CONFLICT') {
+        // 服务端把这个范围里适用的都列了来；撞上的只是同一张价卡的几版。
+        const twice = conflict.filter((c) => conflict.filter((o) => o.id === c.id).length > 1);
+        const each = onEach(conflict.map((c) => `${c.id}@${c.version}`));
+        return say(
+          <>
+            {twice.map((c) => `${c.id} ${c.version}`).join('、')} 同时在用，算价时选不出一版，要先让旧版让位。{each ? '也可以逐张算出来看。' : '下面是逐张算的。'}
+            {each ? (
+              <button type="button" className={linkClass + ' ml-1.5'} onClick={each}>
+                逐张算
+              </button>
+            ) : null}
+            {twice[0] ? (
+              <a className={linkClass + ' ml-3'} href={priceCardHash(twice[0].id)}>
+                去让位
+              </a>
+            ) : null}
+          </>,
+        );
+      }
+      if (outcome === 'NOT_ACCEPTED') return say('包裹资料不全或格式不对，改好后再算。');
+      return say(
+        <>
+          这次没算完{reason ? `：${labelOf(estimateReasonLabels, reason)}` : ''}。{again}
+        </>,
+      );
+    }
+    case 'unconfigured':
+      return say('系统还没有配置访问通道，请联系管理员。');
+    case 'loginRequired':
+    case 'notGranted':
+      return <OperatorRefusalNote kind={answer.kind} what="试算" className="type-body text-idpxyz-text" />;
+    case 'transport':
+      return say(<>没有连上服务，检查网络后再试一次。{again}</>);
+    default:
+      return say(
+        <>
+          {problemNote(answer.code)}
+          {again}
+        </>,
+      );
+  }
 }

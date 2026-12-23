@@ -37,7 +37,7 @@ export interface EstimateDraft {
 /** 收件地址性质的封闭词（传输层 domain.NewAddressNature 同一张表）；页面不自造取值。 */
 export const ADDRESS_NATURE_CODES = ['COMMERCIAL', 'RESIDENTIAL'] as const;
 
-/** 空草稿：一格不预填业务值（UC-PP-001「本用例一格不给默认」）。 */
+/** 空草稿：一格不预填。时间与单位由页面照此刻、照上一次的填上给人看着，不在这里定。 */
 export function emptyEstimateDraft(): EstimateDraft {
   return {
     card: '',
@@ -77,14 +77,14 @@ export interface EstimateCardOption {
  * 可指名的价卡，按标识与版本排，已退役的不列（不再参与任何选卡）。现在用不上的几版——已被新版接替、已过期、还没到日子——另放一组并写明
  * 状态：核对以前或以后的价格时要选它们，但混在一起会让人拿停用的那一版报价。
  */
-export function estimateCardOptions(cards: readonly PriceCardRecord[], now: Date): { inForce: EstimateCardOption[]; others: EstimateCardOption[] } {
+export function estimateCardOptions(cards: readonly PriceCardRecord[], now: Date, scopeName: (scope: string) => string = (scope) => scope): { inForce: EstimateCardOption[]; others: EstimateCardOption[] } {
   const inForce: EstimateCardOption[] = [];
   const others: EstimateCardOption[] = [];
   for (const card of cards) {
     const status = priceCardStatus(card, now);
     if (status === 'RETIRED') continue;
     const value = `${card.planId}@${card.planVersion}`;
-    const label = `${card.planId} · 版本 ${card.planVersion} · ${priceDirectionLabels[card.direction] ?? card.direction} · ${card.scope}`;
+    const label = `${card.planId} ${card.planVersion} · ${priceDirectionLabels[card.direction] ?? card.direction} · ${scopeName(card.scope)}`;
     if (status === 'IN_FORCE') inForce.push({ value, label });
     else others.push({ value, label: `${label} · ${priceCardStatusLabel(status).label}` });
   }
@@ -99,8 +99,8 @@ export function estimateCardOptions(cards: readonly PriceCardRecord[], now: Date
 export function estimateMissingFields(draft: EstimateDraft): string[] {
   const missing: string[] = [];
   if (namedCardOf(draft.card) === null) {
-    if (!filled(draft.scope)) missing.push('适用范围');
-    if (!filled(draft.direction)) missing.push('价格方向');
+    if (!filled(draft.scope)) missing.push('业务范围');
+    if (!filled(draft.direction)) missing.push('算哪边的价');
   }
   if (!filled(draft.basisAt)) missing.push('按哪个时间计价');
   if (!filled(draft.weightValue)) missing.push('实重');
@@ -111,16 +111,16 @@ export function estimateMissingFields(draft: EstimateDraft): string[] {
 /** 草稿 → 载荷。时刻换不出来时该键缺席，由 estimateLocalProblems 在送之前拦；可缺的格留空即缺席。 */
 export function estimatePayloadOf(draft: EstimateDraft, timeZone: string): EstimatePayload {
   const named = namedCardOf(draft.card);
-  const weight = { value: draft.weightValue, unit: draft.weightUnit };
+  const weight = { value: draft.weightValue.trim(), unit: draft.weightUnit };
   const payload: EstimatePayload = named ? { plan: named, weight } : { scope: draft.scope, direction: draft.direction, weight };
   const basisAt = filled(draft.basisAt) ? wallTimeToRfc3339(draft.basisAt, timeZone) : null;
   if (basisAt !== null) payload.basisAt = basisAt;
-  if ([draft.length, draft.width, draft.height, draft.lengthUnit].some(filled)) {
-    payload.dimensions = { length: draft.length, width: draft.width, height: draft.height, unit: draft.lengthUnit };
+  if ([draft.length, draft.width, draft.height].some(filled)) {
+    payload.dimensions = { length: draft.length.trim(), width: draft.width.trim(), height: draft.height.trim(), unit: draft.lengthUnit };
   }
-  if (filled(draft.zone)) payload.zone = draft.zone;
+  if (filled(draft.zone)) payload.zone = draft.zone.trim();
   if (filled(draft.origin) || filled(draft.destination)) {
-    payload.postalRoute = { origin: draft.origin, destination: draft.destination };
+    payload.postalRoute = { origin: draft.origin.trim(), destination: draft.destination.trim() };
   }
   if (filled(draft.settlementCurrency)) payload.settlementCurrency = draft.settlementCurrency;
   if (filled(draft.addressNature)) payload.addressNature = draft.addressNature;
@@ -134,7 +134,9 @@ export function estimateServiceProductNote(draft: EstimateDraft): string {
   return filled(draft.serviceProduct) ? estimateWithProductNote : estimateWithoutProductNote;
 }
 
-export type EstimateProblemKey = 'basisAt' | 'dimensions' | 'postalRoute';
+export type EstimateProblemKey = 'basisAt' | 'weight' | 'dimensions' | 'postalRoute';
+/** 大于 0 的十进制数。量是 0 的包裹服务端不收。 */
+const positive = (value: string) => /^\d+(\.\d+)?$/.test(value.trim()) && Number(value) > 0;
 
 /** 编码层问题，按格归组；空对象即可送。空的必需格不在这里拦——那是服务端要点名的格。 */
 export function estimateLocalProblems(draft: EstimateDraft, timeZone: string): Partial<Record<EstimateProblemKey, string>> {
@@ -142,12 +144,14 @@ export function estimateLocalProblems(draft: EstimateDraft, timeZone: string): P
   if (filled(draft.basisAt) && wallTimeToRfc3339(draft.basisAt, timeZone) === null) {
     problems.basisAt = '时刻格式应为本地日期与时间';
   }
-  const sides = [draft.length, draft.width, draft.height, draft.lengthUnit];
-  if (sides.some(filled) && !sides.every(filled)) {
-    problems.dimensions = '长、宽、高和单位要一起填，或都不填';
+  if (filled(draft.weightValue) && !positive(draft.weightValue)) problems.weight = '填大于 0 的数字';
+  const sides = [draft.length, draft.width, draft.height];
+  if (sides.some(filled)) {
+    if (!sides.every(filled)) problems.dimensions = '长、宽、高要一起填，或都不填';
+    else if (!sides.every(positive)) problems.dimensions = '长、宽、高填大于 0 的数字';
+    else if (!filled(draft.lengthUnit)) problems.dimensions = '选尺寸的单位';
   }
-  if (filled(draft.origin) !== filled(draft.destination)) {
-    problems.postalRoute = '始发和目的邮编要一起填，或都不填';
-  }
+  // 只有收件邮编也查得了分区；只有始发的查不了。
+  if (filled(draft.origin) && !filled(draft.destination)) problems.postalRoute = '填了始发邮编，还要填收件邮编';
   return problems;
 }

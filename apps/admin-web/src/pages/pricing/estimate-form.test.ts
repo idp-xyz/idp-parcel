@@ -67,12 +67,15 @@ test('可缺的格留空即缺席', () => {
   });
 });
 
-// Covers: 本地只拦编码层——时刻换不出来、尺寸只填了一部分、邮编路线只填了一端；空着的必填格由 estimateMissingFields 点名。
+// Covers: 本地只拦编码层——时刻换不出来、尺寸只填了一部分、量不是大于 0 的数、只填了始发邮编（只有收件邮编查得了分区，照发）；空着的必填格由 estimateMissingFields 点名。
 test('本地只判编码层问题', () => {
   deepEqual(estimateLocalProblems(emptyEstimateDraft(), SHANGHAI), {});
   deepEqual(estimateLocalProblems(draft({ basisAt: 'yesterday' }), SHANGHAI), { basisAt: '时刻格式应为本地日期与时间' });
-  equal(estimateLocalProblems(draft({ length: '30' }), SHANGHAI).dimensions, '长、宽、高和单位要一起填，或都不填');
-  equal(estimateLocalProblems(draft({ origin: '200000' }), SHANGHAI).postalRoute, '始发和目的邮编要一起填，或都不填');
+  equal(estimateLocalProblems(draft({ length: '30' }), SHANGHAI).dimensions, '长、宽、高要一起填，或都不填');
+  equal(estimateLocalProblems(draft({ length: '30', width: '20', height: '0', lengthUnit: 'CM' }), SHANGHAI).dimensions, '长、宽、高填大于 0 的数字');
+  equal(estimateLocalProblems(draft({ weightValue: '1kg' }), SHANGHAI).weight, '填大于 0 的数字');
+  equal(estimateLocalProblems(draft({ origin: '200000' }), SHANGHAI).postalRoute, '填了始发邮编，还要填收件邮编');
+  deepEqual(estimateLocalProblems(draft({ destination: '90210' }), SHANGHAI), {});
 });
 
 // Covers: 售价方向选了服务产品载荷带 serviceProduct（手填的去掉首尾空白）；不选即缺席，不发空串——缺席是「只看不声明产品的卡」
@@ -90,8 +93,8 @@ test('服务产品：售价方向选了才带 serviceProduct，不选或不是�
 
 // Covers: 不选时说清只按不指名产品的卡试算；选了说先用指名它的卡、没有再用不指名的卡。
 test('服务产品一格下的说明随选没选而变', () => {
-  equal(estimateServiceProductNote(emptyEstimateDraft()), '只按不指名产品的卡试算');
-  equal(estimateServiceProductNote(draft({ serviceProduct: 'SYN-SP-FBA' })), '先用指名这个产品的卡，没有再用不指名的卡');
+  equal(estimateServiceProductNote(emptyEstimateDraft()), '不指定时，只用没写明产品的价卡');
+  equal(estimateServiceProductNote(draft({ serviceProduct: 'SYN-SP-FBA' })), '先用写明这个产品的价卡，没有再用没写明的');
 });
 
 // Covers: 指名价卡时载荷带 plan、不带范围方向与服务产品（取卡上的，传输层按另带拒）；草稿里留着的范围方向也不发。
@@ -136,12 +139,12 @@ test('可指名的价卡清单分在用与用不上两组', () => {
     ),
     {
       inForce: [
-        { value: 'SYN-A@v1', label: 'SYN-A · 版本 v1 · 售价 · SYN-SCOPE-01' },
-        { value: 'SYN-B@v2', label: 'SYN-B · 版本 v2 · 成本 · SYN-SCOPE-PARCEL' },
+        { value: 'SYN-A@v1', label: 'SYN-A v1 · 售价 · SYN-SCOPE-01' },
+        { value: 'SYN-B@v2', label: 'SYN-B v2 · 成本 · SYN-SCOPE-PARCEL' },
       ],
       others: [
-        { value: 'SYN-B@v1', label: 'SYN-B · 版本 v1 · 成本 · SYN-SCOPE-PARCEL · 已截止' },
-        { value: 'SYN-D@v1', label: 'SYN-D · 版本 v1 · 成本 · SYN-SCOPE-PARCEL · 未生效' },
+        { value: 'SYN-B@v1', label: 'SYN-B v1 · 成本 · SYN-SCOPE-PARCEL · 已截止' },
+        { value: 'SYN-D@v1', label: 'SYN-D v1 · 成本 · SYN-SCOPE-PARCEL · 未生效' },
       ],
     },
   );
@@ -149,7 +152,7 @@ test('可指名的价卡清单分在用与用不上两组', () => {
 
 // Covers: 空着的必填格照表单次序点名；指名了价卡就不再要范围与方向，重量有数没单位时只说差单位。
 test('空着的必填格', () => {
-  deepEqual(estimateMissingFields(emptyEstimateDraft()), ['适用范围', '价格方向', '按哪个时间计价', '实重']);
+  deepEqual(estimateMissingFields(emptyEstimateDraft()), ['业务范围', '算哪边的价', '按哪个时间计价', '实重']);
   deepEqual(estimateMissingFields(draft({ card: 'SYN-A@v1', basisAt: '2026-06-01T16:00', weightValue: '1' })), ['实重的单位']);
   deepEqual(estimateMissingFields(draft({ card: 'SYN-A@v1', basisAt: '2026-06-01T16:00', weightValue: '1', weightUnit: 'KG' })), []);
 });

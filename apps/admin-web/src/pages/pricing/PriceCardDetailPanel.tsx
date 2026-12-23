@@ -32,6 +32,7 @@ import {
 import { note, PriceCardViewSections } from './price-card-parts';
 import { usePriceCardContent } from './use-price-card-content';
 import { useChargeCodeCatalogue } from './use-charge-code-catalogue';
+import { estimateHash } from './estimate-address';
 import { sendQuotationHash } from './quotation-address';
 import { cardRef } from './quote-book';
 import { serviceProductsCollide, servedProductsLabel, servedProductsText } from './service-products';
@@ -458,10 +459,13 @@ export function PriceCardDetailPanel({
         ) : null}
         <Body answer={answer} view={view} retry={retry} />
         {row.direction === 'SELL' && mayWrite && ['IN_FORCE', 'NOT_YET'].includes(priceCardStatus(row, new Date())) ? (
-          <a className={linkClass + ' mt-5'} href={sendQuotationHash({ card: cardRef(row) })}>
+          <a className={linkClass + ' mr-5 mt-5'} href={sendQuotationHash({ card: cardRef(row) })}>
             按这一版给客户报价
           </a>
         ) : null}
+        <a className={linkClass + ' mt-5'} href={estimateHash([cardRef(row)])}>
+          拿这一版试算
+        </a>
         {handled ? (
           <dl className="mt-5 rounded-lg border border-idpxyz-border px-3" aria-label="经手">
             <DetailRow label="录入">

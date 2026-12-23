@@ -553,7 +553,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   'pricing-estimate': {
     title: '计价试算',
-    summary: '按价格表试算一件包裹的费用，不写入任何记录。',
+    summary: '填一件包裹，看几张价卡各收多少，费用逐项对着看；只算，不记账。',
     owner: '小包计价（parcel-pricing）',
     source: 'docs/application/parcel-pricing/UC-PP-001-FORM-ESTIMATE-EVALUATIONS.md 与 docs/adr/0152-operator-estimate-is-a-pricing-use-case-computed-not-recorded-and-never-handed-to-settlement.md',
   },

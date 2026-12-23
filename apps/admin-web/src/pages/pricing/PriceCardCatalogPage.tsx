@@ -1,7 +1,7 @@
 import '../party/supplier-workspace.css';
 import '../party/party-workspace.css';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent } from 'react';
-import { Ban, Braces, CircleHelp, Copy, Download, Eye, FilePlus2, FileUp, FolderTree, List, MapPinned, MoreHorizontal, PencilLine, Plus, Send, SquareArrowOutUpRight } from 'lucide-react';
+import { Ban, Braces, Calculator, CircleHelp, Copy, Download, Eye, FilePlus2, FileUp, FolderTree, List, MapPinned, MoreHorizontal, PencilLine, Plus, Send, SquareArrowOutUpRight } from 'lucide-react';
 import { Button, Dialog, DialogContent } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
 import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
@@ -38,6 +38,8 @@ import { PriceCardEditorPanel, type PriceCardRevision } from './card-editor/Pric
 import { emptyState, type CardFormState } from './card-form/model';
 import { NotRepresentable, workbookAsNewVersion } from './card-form/workbook-to-form';
 import { problemNote } from './presentation';
+import { estimateHash } from './estimate-address';
+import { cardRef } from './quote-book';
 import { taskOrder, type PlanGroup, type PlanLine, type PlanTask } from './price-book';
 import { hashOfLook, priceLookOf, type PriceLook } from './price-card-address';
 import { PriceCardDetailPanel } from './PriceCardDetailPanel';
@@ -361,6 +363,7 @@ function PriceWorkspace() {
       ...(next && !['核对', '去改', '看协议'].includes(next.label) ? [{ icon: next.label === '发布' ? Send : next.label === '录入' ? FilePlus2 : PencilLine, label: next.label, run: next.run }] : []),
       { icon: Eye, label: line.state === 'missing' ? '看谁在等它' : '看收哪些费', run: () => pick(r) },
       ...(mayWrite && card && next?.label !== '改出新版' ? [{ icon: PencilLine, label: `照 ${card.planVersion} 改出新版`, run: () => void copyFrom(card) }] : []),
+      ...(card ? [{ icon: Calculator, label: line.clash ? '拿新旧两版试算' : `拿 ${card.planVersion} 试算`, run: () => leave(() => go(estimateHash(line.clash ? [line.clash.row, line.clash.successor].map(cardRef) : [cardRef(card)]))) }] : []),
       ...(mayWrite && r.kind === 'plan' ? [{ icon: FileUp, label: line.state === 'missing' ? '导入 Excel' : '导入新版 Excel', run: () => importing() }] : []),
       ...(agreement ? [{ icon: SquareArrowOutUpRight, label: '打开用它的协议', run: () => leave(() => go(hashWithQueryValue('#/supplier-workspace', 'q', agreement.objectId))) }] : []),
       ...(line.planId ? [{ icon: Copy, label: '复制编号', run: () => copy('编号', line.planId) }] : []),
