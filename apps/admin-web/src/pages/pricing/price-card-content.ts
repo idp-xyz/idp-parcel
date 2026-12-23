@@ -431,6 +431,48 @@ function baseRateLines(table: Record<string, unknown>): string[] {
   }
 }
 
+/** 基础运费摆成一张表：给客户的报价单上要横竖对着查，一行一串话查不了。 */
+export interface BaseRateGrid {
+  head: string[];
+  rows: string[][];
+  /** 表里的价是每件的还是每票的、续重怎么进档：不写明，客户会按另一种理解去算。 */
+  note: string;
+}
+export function baseRateGrid(document: unknown): BaseRateGrid | null {
+  try {
+    const plan = record(document, '价卡');
+    const table = record(plan.rateTable, '基础价表');
+    const subject = aggregationSubjectLabels[str(plan.aggregation)] ?? '每票';
+    const unit = weightUnitWord(text(table.unit, '价表重量单位'));
+    if (table.family === 'WEIGHT_ZONE') {
+      const groups = bracketGroups(table);
+      const spans = new Map<string, string>();
+      const at = (b: Bracket) => `${b.minimum}|${b.maximum ?? ''}`;
+      const span = (b: Bracket) => (b.maximum === null ? (b.minimum === '0' ? '不分重量' : `${b.minimum} ${unit}及以上`) : b.minimum === '0' ? `不足 ${b.maximum} ${unit}` : `${b.minimum} 至不足 ${b.maximum} ${unit}`);
+      for (const { brackets } of groups) for (const b of brackets) spans.set(at(b), span(b));
+      // 各分区的重量段切得不一样，合成一张表会空出格子，空格会被读成不收：退回逐行念的那一份。
+      if (groups.some((g) => g.brackets.length !== spans.size)) return null;
+      const order = [...spans].sort(([a], [b]) => Number(a.split('|')[0]) - Number(b.split('|')[0]));
+      return { head: ['计价重量', ...groups.map((g) => keyLabel('zone', g.key))], rows: order.map(([key, label]) => [label, ...groups.map((g) => g.brackets.find((b) => at(b) === key)?.amount ?? '—')]), note: `${subject}按计价重量落在哪一段收，不是每${unit}的价。` };
+    }
+    if (table.family === 'FIRST_CONTINUE') {
+      const rows = list(table.firstContinue, '首重续重条目').map((row) => record(row, '首重续重条目'));
+      return {
+        head: ['分区', '首重', '首重价', '续重每', '续重价'],
+        rows: rows.map((r) => [text(r.zone, '分区'), weightText(r.firstWeight, '首重'), moneyText(r.firstAmount, '首重价'), weightText(r.step, '续重步长'), moneyText(r.stepAmount, '续重价')]),
+        note: `${subject}各算一次首重；续重不足一档按一档计。`,
+      };
+    }
+    if (table.family === 'UNIT_PRICE') {
+      const rows = list(table.unitPrice, '单价条目').map((row) => record(row, '单价条目'));
+      return { head: ['分区', `每${unit}`], rows: rows.map((r) => [text(r.zone, '分区'), moneyText(r.amountPerUnit, '单价')]), note: `${subject}按计价重量乘单价。` };
+    }
+  } catch {
+    // 表里有看不懂的一格：退回逐行念的那一份。
+  }
+  return null;
+}
+
 // ---- 计算方法 ----
 
 interface Context {

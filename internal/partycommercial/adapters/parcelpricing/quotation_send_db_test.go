@@ -131,7 +131,7 @@ func TestQuotationSendOnTheRealDatabase(t *testing.T) {
 	}
 	assertCustomerFile(t, sent.Workbook, draftPlan, hiddenSourceDraft, hiddenAuthDraft)
 
-	exported, err := exporter.Handle(ctx, tenant, sent.Send.ID())
+	exported, err := exporter.Handle(ctx, tenant, sent.Send.ID(), time.UTC)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestQuotationSendOnTheRealDatabase(t *testing.T) {
 		t.Fatalf("价卡发出 = %s，行 %d，结论 %s", cardSent.Outcome, quotationRows(t, store, tenant), cardSent.Conclusion)
 	}
 	assertCustomerFile(t, cardSent.Workbook, cardPlan, hiddenSourceCard, hiddenAuthCard)
-	cardExported, err := exporter.Handle(ctx, tenant, cardSent.Send.ID())
+	cardExported, err := exporter.Handle(ctx, tenant, cardSent.Send.ID(), time.UTC)
 	if err != nil {
 		t.Fatal(err)
 	}

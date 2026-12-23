@@ -5,6 +5,7 @@ import { currentDisplayTimeZone, wallTimeOf } from '../moment';
 import { localClock, startOfDay } from './agreement-period';
 import type { CustomerContractRecord } from './api';
 import { contractBook, contractDraftOfPayload, contractDraftOfRecord, newContract } from './contract-book';
+import { productsApart } from './contract-products';
 import { ContractFields, ContractParty } from './ContractFields';
 import type { CustomerContractDraft } from './customer-contract-form';
 import type { CustomerCover } from './customer-cover';
@@ -18,10 +19,15 @@ import { RulePublishSheet, RuleSheet, type RuleJob } from './RuleSheet';
 import { readSigningEvidences } from './signing-evidence';
 import { SigningEvidenceSection } from './SigningEvidenceSection';
 
+/** 报价谈成的那套价：计价范围，和那张价卡写明只用于的产品。 */
+export interface Priced {
+  price: string;
+  products: readonly string[];
+}
 /** 签合同表单怎么打开。`stored` 是上一版当时交的那份稿，全文照它带；读不到再照册上那一行。 */
 export type ContractStart =
-  | { on: 'new'; accountId: string; like?: string }
-  | { on: 'amend'; record: CustomerContractRecord; stored?: PublicationDraftRecord; renew: boolean }
+  | { on: 'new'; accountId: string; like?: string; priced?: Priced }
+  | { on: 'amend'; record: CustomerContractRecord; stored?: PublicationDraftRecord; renew: boolean; priced?: Priced }
   | { on: 'revise'; record: PublicationDraftRecord }
   | { on: 'publish'; record: PublicationDraftRecord };
 
@@ -34,7 +40,29 @@ interface Props {
   onDone: (job: RuleJob, closed?: { left: number }) => void;
 }
 
-function openingOf(cover: CustomerCover, start: Exclude<ContractStart, { on: 'publish' }>): { opened: CustomerContractDraft; from?: string; caution?: string } {
+/**
+ * 把谈成的那套价写进合同。几个计价范围从前往后问，前面的有价就停在那里，所以新谈成的放最前；排在后面，签了也用不上。合同限了
+ * 产品、又没有价卡管的那几个，也加上。
+ */
+function withPrice(draft: CustomerContractDraft, priced: Priced | undefined): CustomerContractDraft {
+  if (!priced) return draft;
+  const sources = draft.sellPriceMode === 'sources' ? draft.sellPriceSources.filter((s) => s.trim() !== '') : [];
+  const lacks = draft.productsLimited && productsApart(draft.serviceProducts, priced.products);
+  return {
+    ...draft,
+    sellPriceMode: 'sources',
+    sellPriceSources: [priced.price, ...sources.filter((s) => s !== priced.price)],
+    serviceProducts: lacks ? [...draft.serviceProducts, ...priced.products] : draft.serviceProducts,
+  };
+}
+/** 新谈的价放进老合同，对原来的价意味着什么。 */
+function priceNote(before: CustomerContractDraft, priced: Priced | undefined, scopeName: (scope: string) => string): string {
+  if (!priced) return '';
+  if (before.sellPriceMode !== 'sources') return `这份合同原来${before.sellPriceMode === 'notPriced' ? '写明不计价' : '没写按什么价收'}。写上「${scopeName(priced.price)}」以后，它管的新运单都只按这里写的价算。`;
+  const others = before.sellPriceSources.filter((s) => s.trim() !== '' && s !== priced.price);
+  return others.length ? `「${scopeName(priced.price)}」放在最前面：新运单先按它算，它的价表里没有的，再按${others.map((s) => `「${scopeName(s)}」`).join('、')}算。不是这样谈的，在下面调先后。` : '';
+}
+function openingOf(cover: CustomerCover, start: Exclude<ContractStart, { on: 'publish' }>, scopeName: (scope: string) => string): { opened: CustomerContractDraft; from?: string; caution?: string } {
   const zone = currentDisplayTimeZone();
   const today = startOfDay(wallTimeOf(new Date(), zone).slice(0, 10));
   const controlOf = (record: CustomerContractRecord) => {
@@ -49,18 +77,19 @@ function openingOf(cover: CustomerCover, start: Exclude<ContractStart, { on: 'pu
     const { record, stored, renew } = start;
     const control = controlOf(record);
     const kept = stored?.readable ? contractDraftOfPayload(payloadOfDraft(stored), zone) : null;
-    const opened = openedFrom(kept ?? contractDraftOfRecord(record, control), { scope: record.scope, today });
+    const before = openedFrom(kept ?? contractDraftOfRecord(record, control), { scope: record.scope, today });
+    const opened = withPrice(before, start.priced);
     const ends = record.selectionEndsAt ?? record.effectiveEndsAt;
     return {
       // 续签从旧版到期那一刻接上，中间不断档；已经过了的就从今天起。
       opened: renew && ends && Date.parse(ends) > Date.now() ? { ...opened, effectiveStartsAt: localClock(ends, zone) } : opened,
       from: record.version,
-      caution: kept || control ? undefined : '没有读到上一版的「接单前要不要做财务控制」，请重新选。',
+      caution: [priceNote(before, start.priced, scopeName), kept || control ? '' : '没有读到上一版的「接单前要不要做财务控制」，请重新选。'].join('') || undefined,
     };
   }
   const model = start.like ? cover.contracts.get(start.like)?.record : undefined;
   const blank = newContract({ customerAccount: start.accountId });
-  if (!model) return { opened: openedFrom(blank, { scope: '', today }) };
+  if (!model) return { opened: withPrice(openedFrom(blank, { scope: start.priced?.price ?? '', today }), start.priced) };
   // 照别的客户那份签：条款照抄，编号和客户是自己的。
   const like = contractDraftOfRecord(model, controlOf(model));
   return {
@@ -79,7 +108,7 @@ export function ContractSheet({ cover, start, names, onDirty, onClose, onDone }:
   const signed = rule.answer?.kind === 'outcome' && rule.answer.body.requiresCustomerContract;
   const shared = { word: '客户合同', names, onDirty, onClose, onDone };
   if (start.on === 'publish') return <ContractPublish {...shared} record={start.record} known={known ?? []} />;
-  const { opened, from, caution } = openingOf(cover, start);
+  const { opened, from, caution } = openingOf(cover, start, (scope) => names.scopes.get(scope) ?? scope);
   return (
     <RuleSheet
       {...shared}

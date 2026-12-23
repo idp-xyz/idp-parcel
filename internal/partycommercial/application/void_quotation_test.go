@@ -68,14 +68,14 @@ func TestARepliedQuotationCannotBeVoided(t *testing.T) {
 func TestAVoidedQuotationWorkbookSaysSo(t *testing.T) {
 	book := newReplyBook(t)
 	sent := book.sendOne(t)
-	before, err := book.exporter.Handle(context.Background(), book.tenant, sent.Send.ID())
+	before, err := book.exporter.Handle(context.Background(), book.tenant, sent.Send.ID(), time.UTC)
 	if err != nil || before.Outcome != application.QuotationExportReady || bytesContain(before.Body, "已作废") {
 		t.Fatalf("作废前 = %s %v", before.Outcome, err)
 	}
 	if _, err := book.voider(t).Handle(context.Background(), book.voidCommand(t, sent, "底价算错")); err != nil {
 		t.Fatal(err)
 	}
-	after, err := book.exporter.Handle(context.Background(), book.tenant, sent.Send.ID())
+	after, err := book.exporter.Handle(context.Background(), book.tenant, sent.Send.ID(), time.UTC)
 	if err != nil || after.Outcome != application.QuotationExportReady || !bytesContain(after.Body, "已作废") || bytesContain(after.Body, "底价算错") {
 		t.Fatalf("作废后 = %s %v", after.Outcome, err)
 	}

@@ -1,0 +1,103 @@
+/* 给客户的报价单：纸上就是白底黑字，不跟着页面的深浅色走。屏上看的和打印出来的是同一份样式。 */
+.quote-paper {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 210mm;
+  margin: 0 auto;
+  padding: 14mm;
+  box-shadow: 0 0 0 1px #d9d9d9;
+  background: #fff;
+  color: #1a1a1a;
+  font: 13px/1.6 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', system-ui, sans-serif;
+}
+.quote-paper h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+}
+.quote-paper h2 {
+  margin: 22px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.quote-paper p {
+  margin: 0 0 4px;
+}
+.quote-paper header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid #1a1a1a;
+}
+.quote-paper .qp-from {
+  font-size: 15px;
+  font-weight: 600;
+  text-align: right;
+}
+.quote-paper .qp-void {
+  margin: 14px 0 0;
+  padding: 8px 12px;
+  border: 2px solid #b42318;
+  color: #b42318;
+  font-weight: 600;
+}
+.quote-paper dl {
+  display: grid;
+  grid-template-columns: 6em 1fr;
+  gap: 4px 12px;
+  margin: 16px 0 0;
+}
+.quote-paper dt {
+  color: #595959;
+}
+.quote-paper dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* 打印用的那一页没有文档类型声明，表格不承接外面的字号，要写明。 */
+.quote-paper table {
+  width: 100%;
+  font: inherit;
+  border-collapse: collapse;
+}
+.quote-paper th,
+.quote-paper td {
+  padding: 5px 8px;
+  border: 1px solid #bfbfbf;
+  text-align: left;
+  vertical-align: top;
+}
+.quote-paper thead th {
+  background: #f2f2f2;
+  font-weight: 600;
+}
+.quote-paper tbody th {
+  white-space: nowrap;
+}
+.quote-paper .qp-grid td + td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.quote-paper .qp-grid th + th {
+  text-align: right;
+}
+.quote-paper tr {
+  break-inside: avoid;
+}
+.quote-paper h2 {
+  break-after: avoid;
+}
+.quote-paper footer {
+  margin-top: 26px;
+  padding-top: 8px;
+  border-top: 1px solid #bfbfbf;
+  color: #595959;
+  font-size: 12px;
+}
+@page {
+  size: A4;
+  margin: 12mm;
+}

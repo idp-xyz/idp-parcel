@@ -34,7 +34,7 @@ const book = bookOf(records, now);
 // 角色的那家。接单依据与协议认公司主体编号，账号使用授权认往来单位编码。
 test('要到别的页办的几样带着谁过去', () => {
   const contract = awayHash(book, 'CU', 'contract', 'P2');
-  deepEqual(customerAskOf(contract), { open: 'contract', account: 'SYN-ACC-1', from: 'business-parties' });
+  deepEqual(customerAskOf(contract), { open: 'contract', account: 'SYN-ACC-1', from: 'business-parties', price: '', products: [] });
   const basis = awayHash(book, 'CU', 'basis', 'P2');
   deepEqual(customerAskOf(basis), { open: 'basis', account: 'SYN-ACC-1', company: 'LE2', from: 'business-parties' });
   deepEqual(customerAskOf(awayHash(book, 'CU', 'basis')), { open: 'basis', account: 'SYN-ACC-1', company: 'LE1', from: 'business-parties' });

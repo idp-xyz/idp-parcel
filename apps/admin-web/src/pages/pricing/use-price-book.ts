@@ -8,7 +8,7 @@ import { listPriceCardDrafts, type PriceCardDraftRow } from './api';
 import { priceBookOf, type PriceBook } from './price-book';
 import { pricingAnswersDomain } from './pricing-writes';
 
-const everyPriceDraft = (): Promise<ApiResult<PriceCardDraftRow[]>> => readWholeRegister((after) => listPriceCardDrafts({ pageSize: 200 }, after), (body) => body.drafts);
+export const everyPriceDraft = (): Promise<ApiResult<PriceCardDraftRow[]>> => readWholeRegister((after) => listPriceCardDrafts({ pageSize: 200 }, after), (body) => body.drafts);
 
 export function usePriceBook() {
   const [now, setNow] = useState(Date.now);

@@ -263,7 +263,7 @@ function PriceSection({ draft, patch, problems, locked, names }: RuleFieldsProps
                   locked={locked}
                   onChange={(next) => set(index, next)}
                   options={options}
-                  hint={scope.trim() && options.length ? '还没有卖价卡用这个计价范围，先核对是不是写错了；价卡没发之前算不出价。' : '和价卡上写的一样，系统才找得到价。'}
+                  hint={scope.trim() && options.length ? '还没有发布的售价卡用这个计价范围，核对一下有没有写错；发布以后才算得出价。' : '和价卡上写的一样，系统才找得到价。'}
                 />
               </div>
               {several ? (

@@ -32,7 +32,10 @@ import { BasisForm, type BasisSaved } from './BasisForm';
 import { basisColumnsOf, BasisRegister } from './BasisRegister';
 import { newDeliveryHash, relationshipsOfPartyHash } from './business-parties-address';
 import { ContractRegister, contractRowKey, ContractVersionPanel, useContractColumns } from './ContractRegister';
-import { ContractSheet, type ContractStart } from './ContractSheet';
+import { ContractSheet, type ContractStart, type Priced } from './ContractSheet';
+import { productsApart } from './contract-products';
+import { PricePlaceSheet } from './PricePlaceSheet';
+import { versionStanding } from './version-period';
 import {
   basisName,
   customerFolds,
@@ -93,7 +96,7 @@ const selectedOf = (text: string | null) => {
   const at = text?.indexOf(':') ?? -1;
   return text && at > 0 ? { kind: text.slice(0, at) as 'account' | 'basis' | 'contract' | 'draft', id: text.slice(at + 1) } : null;
 };
-type Compose = ({ kind: 'contract'; start: ContractStart } | { kind: 'open'; partyIds: readonly string[] } | { kind: 'fix'; accountId: string } | { kind: 'basis'; start: BasisSource }) & { key: number; back: string };
+type Compose = ({ kind: 'contract'; start: ContractStart } | { kind: 'open'; partyIds: readonly string[] } | { kind: 'fix'; accountId: string } | { kind: 'basis'; start: BasisSource } | { kind: 'place'; accountId: string; priced: Priced; contracts: readonly CustomerContractRecord[] }) & { key: number; back: string };
 type Opening = Compose extends infer C ? (C extends Compose ? Omit<C, 'key' | 'back'> : never) : never;
 
 /**
@@ -200,21 +203,35 @@ export function CustomerWorkspace() {
     if (cover && !cover.book.records.accounts) return tell('现在不能开账户', '客户账户没读到，看不出谁已经有了，刷新以后再试');
     openForm({ kind: 'open', partyIds }, back);
   };
-  const sign = (accountId = '', like?: string, back = '') => {
+  const sign = (accountId = '', like?: string, back = '', priced?: Priced) => {
     if (cover && !cover.book.records.accounts) return tell('现在不能签合同', '客户账户没读到，看不出有哪几个能签，刷新以后再试');
     if (!liveAccounts.length) {
       tell('先开客户账户', '合同是和一个客户账户签的，还没有能签的账户');
       return openAccount();
     }
-    openForm({ kind: 'contract', start: { on: 'new', accountId: accountId || (liveAccounts.length === 1 ? liveAccounts[0].key : ''), like } }, back);
+    openForm({ kind: 'contract', start: { on: 'new', accountId: accountId || (liveAccounts.length === 1 ? liveAccounts[0].key : ''), like, priced } }, back);
   };
   /** 上一版当时交的那份稿还在，全文照它带。 */
-  const amend = async (record: CustomerContractRecord, renew = false) => {
+  const amend = async (record: CustomerContractRecord, renew = false, back = '', priced?: Priced) => {
     const line = cover?.contracts.get(record.objectId);
     if (line?.draft) return tell('已经有一份没发布', `先把 ${line.draft.objectId} ${line.draft.version} 批准发布，或者改那一份`);
     const known = line?.record?.version === record.version && line.control;
     const answer = known ? null : await readPublicationDraft('CUSTOMER_CONTRACT', record.objectId, record.version);
-    openForm({ kind: 'contract', start: { on: 'amend', record, renew, stored: (answer?.kind === 'outcome' && answer.body.draft) || undefined } });
+    openForm({ kind: 'contract', start: { on: 'amend', record, renew, stored: (answer?.kind === 'outcome' && answer.body.draft) || undefined, priced } }, back);
+  };
+  /**
+   * 报价谈成了，让合同写上这套价：已经写着它的、同一个业务范围的那份，接着签新版本，免得同一个账户多出一份。在用的合同都不是
+   * 这个范围的，写进去会把那份合同管的单也改成新价，由人选写进哪份还是另签。
+   */
+  const signPriced = (accountId: string, priced: Priced, back: string) => {
+    const using = [...(cover?.contracts.values() ?? [])].filter((l) => l.accountId === accountId && l.record && versionStanding(l.record) === 'EFFECTIVE').map((l) => l.record!);
+    const naming = using.filter((r) => r.sellPriceArrangement?.sources.some((s) => s.pricingScope === priced.price));
+    const on = naming.length ? naming : using.filter((r) => r.scope === priced.price);
+    const fits = on.filter((r) => !productsApart(r.serviceProductIds, priced.products));
+    const only = on.length === 1 ? on[0] : fits.length === 1 ? fits[0] : undefined;
+    if (only) return void amend(only, false, back, priced);
+    if (!using.length) return sign(accountId, undefined, back, priced);
+    openForm({ kind: 'place', accountId, priced, contracts: using }, back);
   };
   const basisOf = (accountId: string, more: Partial<BasisSource> = {}, back = '') => {
     if (cover && !cover.book.records.keys) return tell('现在不能登接单依据', '已登的接单依据没读到，看不出登过没有，刷新以后再试');
@@ -325,10 +342,10 @@ export function CustomerWorkspace() {
     if (!errand || !cover || !grant.settled || data.refreshing) return;
     setErrand(null);
     if (!mayWrite) return tell('当前账号只能查看', '要登记或修改，请权限管理员授予登记权限');
-    if (errand.open === 'account') return openAccount([], errand.from);
+    if (errand.open === 'account') return openAccount(errand.customer ? [errand.customer] : [], errand.from);
     if (errand.account && cover.book.records.accounts && !cover.accounts.has(errand.account)) return tell('没有找到这个客户账户', errand.account);
     if (errand.account) setCurrent('account:' + errand.account);
-    if (errand.open === 'contract') sign(errand.account, undefined, errand.from);
+    if (errand.open === 'contract') errand.price ? signPriced(errand.account, errand, errand.from) : sign(errand.account, undefined, errand.from);
     else basisOf(errand.account, { companyId: errand.company }, errand.from);
   }, [errand, cover, grant.settled, mayWrite, data.refreshing]);
 
@@ -573,7 +590,7 @@ export function CustomerWorkspace() {
   const nobody = !!cover && !cover.customers.length;
   const nothing = view === 'customers' ? !rows.length : view === 'check' && !checkRows.length;
   /** 左边标出哪一行：开着表单时是它在办的那一户，否则是右栏里看着的。 */
-  const composing = compose && (compose.kind === 'contract' ? (compose.start.on === 'new' ? (compose.start.accountId ? 'account:' + compose.start.accountId : null) : 'contract:' + compose.start.record.objectId) : compose.kind === 'basis' ? 'account:' + compose.start.accountId : compose.kind === 'fix' ? 'account:' + compose.accountId : compose.partyIds.length === 1 ? 'customer:' + compose.partyIds[0] : null);
+  const composing = compose && (compose.kind === 'contract' ? (compose.start.on === 'new' ? (compose.start.accountId ? 'account:' + compose.start.accountId : null) : 'contract:' + compose.start.record.objectId) : compose.kind === 'basis' ? 'account:' + compose.start.accountId : compose.kind === 'fix' || compose.kind === 'place' ? (compose.accountId ? 'account:' + compose.accountId : null) : compose.partyIds.length === 1 ? 'customer:' + compose.partyIds[0] : null);
   const lit = compose ? composing : pickedLine && (pickedRecord || pickedDraft) ? 'contract:' + pickedLine.key : pickedBasis ? 'basis:' + pickedBasis.key : pickedAccount ? 'account:' + pickedAccount.key : null;
 
   const head = (
@@ -645,6 +662,14 @@ export function CustomerWorkspace() {
   const closure = pickedLine && pickedRecord && mayWrite ? closureOf(pickedLine, pickedRecord.version) : null;
   const form = !cover || !compose ? null : compose.kind === 'contract' ? (
     <ContractSheet {...{ cover, onDirty }} start={compose.start} names={directory} onClose={quit} onDone={contractDone} />
+  ) : compose.kind === 'place' ? (
+    <PricePlaceSheet
+      price={compose.priced.price}
+      contracts={compose.contracts}
+      scopeName={(scope) => directory.scopes.get(scope) ?? scope}
+      onPick={(contract) => (contract ? void amend(contract, false, compose.back, compose.priced) : sign(compose.accountId, undefined, compose.back, compose.priced))}
+      onClose={quit}
+    />
   ) : compose.kind === 'open' ? (
     <OpenAccountSheet {...{ cover, onDirty }} partyIds={compose.partyIds} refresh={data.refresh} onClose={quit} onSaved={accountsDone} onLeft={(ids) => leave(() => landed(`开好了 ${ids.length} 个账户`, '其余的没有开', 'account:' + ids[0], null))} />
   ) : compose.kind === 'fix' && cover.accounts.has(compose.accountId) ? (

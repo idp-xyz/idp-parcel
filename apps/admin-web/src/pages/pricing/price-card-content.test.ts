@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { amountRoundingMissingWarning, parsePriceCardContent, priceCardStatus, type FeeItem, type PriceCardContentView } from './price-card-content';
+import { baseRateGrid, amountRoundingMissingWarning, parsePriceCardContent, priceCardStatus, type FeeItem, type PriceCardContentView } from './price-card-content';
 
 // 价卡详情的解析。五张演示种子卡取自仓里的真实文档（scripts/demo-seeds/data/pricing，种子的 plan 块就是登记的规范化
 // 文档，后端读口原样交出的就是它）；路径相对 apps/admin-web，run-tests.mjs 固定以它为 cwd 起 node --test。
@@ -86,6 +86,24 @@ test('成本卡：一项基础运费，按分区和重量段查价，只按实�
   equal(view.header.purpose, '供应商成本');
   equal(view.weightRule, '只按实重计价，不计体积重；计价重量向上进位到 0.5 千克。');
   deepEqual(view.references, [{ kindLabel: '分区目录', name: 'SYN-CAT-ZONE-CN-SG', usedFor: ['用于：按收件邮编查分区'], target: null }]);
+});
+
+// Covers: 给客户的报价单上，基础运费摆成一张表：重量段一行一段、一列一个分区；首重续重一行一个分区；有一格看不懂就不摆。
+test('基础价表摆成表格', () => {
+  deepEqual(baseRateGrid(cost()), { head: ['计价重量', '分区 Z1'], rows: [['不足 1 千克', '30 元'], ['1 至不足 5 千克', '85 元'], ['5 至不足 30 千克', '260 元']], note: '每件按计价重量落在哪一段收，不是每千克的价。' });
+  const first = baseRateGrid(v1());
+  deepEqual(first?.head, ['分区', '首重', '首重价', '续重每', '续重价']);
+  equal(first?.rows.every((r) => r.length === 5), true);
+  equal(first?.note, '每件各算一次首重；续重不足一档按一档计。');
+  equal(baseRateGrid({ ...v1(), aggregation: 'PER_SHIPMENT' })?.note, '每票各算一次首重；续重不足一档按一档计。');
+  // 两个分区的重量段切得不一样：空着的格子会被读成不收，退回逐行念的那一份。
+  const uneven = cost();
+  uneven.rateTable.entries = [...uneven.rateTable.entries, { ...uneven.rateTable.entries[0], zone: 'Z2', maximum: { value: { coefficient: '2', scale: 0 }, unit: 'KG' } }];
+  equal(baseRateGrid(uneven), null);
+  const odd = cost();
+  odd.rateTable.unit = 'STONE';
+  equal(baseRateGrid(odd), null);
+  equal(baseRateGrid({}), null);
 });
 
 // Covers: FULL-01——燃油按序列当期费率、超尺寸与超重同组、偏远一档二档各一条规则（同组、优先级不同）。

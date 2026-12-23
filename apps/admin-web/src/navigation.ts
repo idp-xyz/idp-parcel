@@ -535,7 +535,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   'quotation-sends': {
     title: '报价发出',
-    summary: '哪几条报价在等客户答复、客户答复了什么。报价从价格表发出，在这里下载报价单、记客户的接受或拒绝，发错的在这里作废。',
+    summary: '给客户报过的价：答没答复，接受以后还差哪一步才用到新运单上。在这里报价、出报价单、记客户的接受或拒绝，发错的作废。',
     owner: '参与方与商业（party-commercial）',
     source: 'dox/decisions.md「对客报价」',
   },

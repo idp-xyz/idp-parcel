@@ -1,6 +1,6 @@
 import { test } from 'node:test';
-import { equal } from 'node:assert/strict';
-import { quotationReplyGap, quotationReplyPayload } from './quotation-reply';
+import { deepEqual, equal, match } from 'node:assert/strict';
+import { quotationReplyIssues, quotationReplyPayload } from './quotation-reply';
 
 test('代录载荷不带代录人或登记时刻，接受不带原因，缺客户时刻就缺席', () => {
   const payload = quotationReplyPayload({
@@ -31,9 +31,13 @@ test('拒绝保留原因', () => {
   equal(payload.rejectionReason, '价格过高');
 });
 
-test('还差哪一格按表单次序说一条，拒绝原因可以不填', () => {
-  equal(quotationReplyGap({ decision: '', repliedAt: '', evidenceIndex: '' }), '先选客户接受还是拒绝');
-  equal(quotationReplyGap({ decision: 'REJECTED', repliedAt: '', evidenceIndex: '' }), '还差客户答复的时间');
-  equal(quotationReplyGap({ decision: 'REJECTED', repliedAt: '2026-11-24T00:00:00Z', evidenceIndex: ' ' }), '还差凭据编号');
-  equal(quotationReplyGap({ decision: 'REJECTED', repliedAt: '2026-11-24T00:00:00Z', evidenceIndex: 'E-1' }), null);
+test('逐格说差什么；答复要在有效期里，还没到的时刻不收', () => {
+  const send = { validFrom: '2026-11-20T00:00:00Z', validUntil: '2026-12-01T00:00:00Z' };
+  const now = Date.parse('2026-11-25T00:00:00Z');
+  const full = { quotationId: 'QTS-1', decision: 'REJECTED' as const, repliedAt: '2026-11-24T00:00:00Z', evidenceIndex: 'SYN-E-1', rejectionReason: '', contentDigest: '' };
+  deepEqual(quotationReplyIssues(full, send, now), {});
+  deepEqual(Object.keys(quotationReplyIssues({ ...full, decision: '', repliedAt: '', evidenceIndex: ' ' }, send, now)), ['decision', 'repliedAt', 'evidenceIndex']);
+  match(quotationReplyIssues({ ...full, repliedAt: '2026-11-19T00:00:00Z' }, send, now).repliedAt ?? '', /要在有效期内/);
+  match(quotationReplyIssues({ ...full, repliedAt: '2026-12-01T00:00:00Z' }, send, Date.parse('2026-12-05T00:00:00Z')).repliedAt ?? '', /要在有效期内/, '止点那一刻不算');
+  equal(quotationReplyIssues({ ...full, repliedAt: '2026-11-26T00:00:00Z' }, send, now).repliedAt, '还没到这个时候');
 });

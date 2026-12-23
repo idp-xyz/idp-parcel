@@ -253,7 +253,7 @@ func (handler *SendQuotationHandler) Handle(ctx context.Context, command SendQuo
 	if err != nil {
 		return none, err
 	}
-	file, fileName, err := customerRateSheet(send, time.Time{}, fact.Workbook)
+	file, fileName, err := customerRateSheet(send, time.Time{}, fact.Workbook, time.UTC)
 	if err != nil {
 		return none, err
 	}

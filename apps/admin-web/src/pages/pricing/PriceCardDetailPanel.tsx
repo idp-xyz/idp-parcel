@@ -32,7 +32,8 @@ import {
 import { note, PriceCardViewSections } from './price-card-parts';
 import { usePriceCardContent } from './use-price-card-content';
 import { useChargeCodeCatalogue } from './use-charge-code-catalogue';
-import { QuotationSendForm } from './QuotationSendForm';
+import { sendQuotationHash } from './quotation-address';
+import { cardRef } from './quote-book';
 import { serviceProductsCollide, servedProductsLabel, servedProductsText } from './service-products';
 import { transportNote } from '../catalogue-view';
 
@@ -182,9 +183,8 @@ export function PriceCardDetailPanel({
   const [siblings, setSiblings] = useState<PriceCardRecord[] | null>(null);
   const [closing, setClosing] = useState(startClosing);
   const [reference, setReference] = useState('');
-  const [quoting, setQuoting] = useState(false);
   const giving = closing && reference.trim() !== '';
-  const unsent = giving || quoting;
+  const unsent = giving;
   useUnsavedGuard(registrationGroup('price-card-closure'), giving);
   const report = useRef(onDirty);
   report.current = onDirty;
@@ -457,11 +457,10 @@ export function PriceCardDetailPanel({
           </div>
         ) : null}
         <Body answer={answer} view={view} retry={retry} />
-        {row.direction === 'SELL' && mayWrite ? (
-          <details className="mt-5 rounded-lg border border-idpxyz-border px-3 py-2">
-            <summary className="cursor-pointer type-body font-medium text-idpxyz-text">按这一版给客户报价</summary>
-            <QuotationSendForm lane="REGISTERED_PRICE_CARD" planId={row.planId} planVersion={row.planVersion} contentDigest={row.contentDigest} onDirty={setQuoting} />
-          </details>
+        {row.direction === 'SELL' && mayWrite && ['IN_FORCE', 'NOT_YET'].includes(priceCardStatus(row, new Date())) ? (
+          <a className={linkClass + ' mt-5'} href={sendQuotationHash({ card: cardRef(row) })}>
+            按这一版给客户报价
+          </a>
         ) : null}
         {handled ? (
           <dl className="mt-5 rounded-lg border border-idpxyz-border px-3" aria-label="经手">

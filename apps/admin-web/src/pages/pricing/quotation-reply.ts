@@ -1,8 +1,11 @@
+import { quotationValidityText } from './quotation-reading';
+
 /** 代录报价答复的载荷。不带租户、代录人或登记时刻：那些由服务端从信封和时钟取。 */
 
 export interface QuotationReplyDraft {
   quotationId: string;
-  decision: 'ACCEPTED' | 'REJECTED';
+  /** 空串是还没选。 */
+  decision: 'ACCEPTED' | 'REJECTED' | '';
   repliedAt: string;
   evidenceIndex: string;
   rejectionReason: string;
@@ -11,7 +14,7 @@ export interface QuotationReplyDraft {
 
 export interface QuotationReplyPayload {
   quotationId: string;
-  decision: 'ACCEPTED' | 'REJECTED';
+  decision: string;
   repliedAt?: string;
   evidenceIndex: string;
   rejectionReason: string;
@@ -30,12 +33,20 @@ export const quotationReplyOutcomeLabels: Record<string, string> = {
   NOT_FOUND: '没有这条报价。',
 };
 
-/** 还不能提交的缘由，照表单从上到下的次序说头一条；null 即可以提交。 */
-export function quotationReplyGap(draft: Pick<QuotationReplyDraft, 'repliedAt' | 'evidenceIndex'> & { decision: string }): string | null {
-  if (draft.decision === '') return '先选客户接受还是拒绝';
-  if (draft.repliedAt.trim() === '') return '还差客户答复的时间';
-  if (draft.evidenceIndex.trim() === '') return '还差凭据编号';
-  return null;
+/** 逐格的问题；都填对了是空的。答复要落在有效期里，不然服务端不收；还没到的时刻多半是填错了。 */
+export function quotationReplyIssues(draft: QuotationReplyDraft, send: { validFrom: string; validUntil: string }, now: number): Partial<Record<'decision' | 'repliedAt' | 'evidenceIndex', string>> {
+  const at = Date.parse(draft.repliedAt);
+  return {
+    ...(draft.decision ? {} : { decision: '选一个' }),
+    ...(Number.isNaN(at)
+      ? { repliedAt: '填客户答复的时间' }
+      : at < Date.parse(send.validFrom) || at >= Date.parse(send.validUntil)
+        ? { repliedAt: `要在有效期内：${quotationValidityText(send.validFrom, send.validUntil)}` }
+        : at > now + 60_000
+          ? { repliedAt: '还没到这个时候' }
+          : {}),
+    ...(draft.evidenceIndex.trim() ? {} : { evidenceIndex: '填凭据的存档编号' }),
+  };
 }
 
 /** 答复时刻由 InstantInput 按页面时区换成带时区的写法交进来；空着就缺席，交给服务端答未受理。 */
@@ -44,8 +55,8 @@ export function quotationReplyPayload(draft: QuotationReplyDraft): QuotationRepl
     quotationId: draft.quotationId,
     decision: draft.decision,
     repliedAt: draft.repliedAt.trim() === '' ? undefined : draft.repliedAt.trim(),
-    evidenceIndex: draft.evidenceIndex,
-    rejectionReason: draft.decision === 'ACCEPTED' ? '' : draft.rejectionReason,
+    evidenceIndex: draft.evidenceIndex.trim(),
+    rejectionReason: draft.decision === 'ACCEPTED' ? '' : draft.rejectionReason.trim(),
     contentDigest: draft.contentDigest,
   };
 }

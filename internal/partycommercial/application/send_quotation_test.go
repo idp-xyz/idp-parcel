@@ -43,7 +43,7 @@ func TestApprovedSellDraftSendsAndASecondExportDoesNotAppend(t *testing.T) {
 		t.Fatalf("发出落了 %d 行", book.store.appends)
 	}
 
-	exported, err := book.exporter.Handle(context.Background(), book.tenant, result.Send.ID())
+	exported, err := book.exporter.Handle(context.Background(), book.tenant, result.Send.ID(), time.UTC)
 	if err != nil {
 		t.Fatal(err)
 	}

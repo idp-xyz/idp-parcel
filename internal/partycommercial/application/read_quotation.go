@@ -110,10 +110,11 @@ func (handler *ExportQuotationHandler) Handle(
 	ctx context.Context,
 	tenant domain.TenantID,
 	id domain.QuotationID,
+	zone *time.Location,
 ) (ExportQuotationResult, error) {
 	var none ExportQuotationResult
-	if tenant.String() == "" || id.String() == "" {
-		return none, fmt.Errorf("party commercial: quotation export needs a tenant and an id")
+	if tenant.String() == "" || id.String() == "" || zone == nil {
+		return none, fmt.Errorf("party commercial: quotation export needs a tenant, an id and a time zone")
 	}
 	send, found, err := handler.store.GetQuotationSend(ctx, tenant, id)
 	if err != nil {
@@ -142,7 +143,7 @@ func (handler *ExportQuotationHandler) Handle(
 	if err != nil {
 		return none, err
 	}
-	file, fileName, err := customerRateSheet(send, void.VoidedAt(), fact.Workbook)
+	file, fileName, err := customerRateSheet(send, void.VoidedAt(), fact.Workbook, zone)
 	if err != nil {
 		return none, err
 	}

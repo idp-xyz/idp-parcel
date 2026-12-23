@@ -12,7 +12,7 @@ import { useKept, useParties } from './use-party-network';
 import { readWholeRegister } from './whole-register';
 
 /** 待批准发布的列表不带正文，签给哪个账户要逐份读；哪一份没读到，就当它正文读不出来。 */
-async function everyPendingContract(): Promise<ApiResult<ContractDraft[]>> {
+export async function everyPendingContract(): Promise<ApiResult<ContractDraft[]>> {
   const listed = await readWholeRegister((after) => listOpenPublicationDrafts({ pageSize: 200 }, after), (body) => body.drafts.filter((d) => d.kind === 'CUSTOMER_CONTRACT'));
   if (listed.kind !== 'outcome') return listed;
   const drafts = await Promise.all(

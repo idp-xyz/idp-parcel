@@ -9,9 +9,6 @@ export const quotationVoidOutcomeLabels: Record<string, string> = {
   NOT_FOUND: '没有这条报价。',
 };
 
-/** 作废之后仍能下载留底，所以要说清那份文件不是拿去给客户的。 */
-export const quotationVoidedHandOverNote = '已作废，不要再发给客户。下载的报价单只供留底，封面写明已作废。';
-
 /** 客户还没答复、也没作废过的才有得作废。过期的也算：它还能补记答复，作废就是不让再补。 */
 export function quotationCanVoid(detail: { reading?: string; reply?: unknown; void?: unknown }): boolean {
   return detail.reading !== undefined && detail.reply === undefined && detail.void === undefined;

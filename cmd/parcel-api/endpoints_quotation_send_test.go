@@ -59,6 +59,6 @@ func (unwiredQuotationReading) Get(context.Context, domain.TenantID, domain.Quot
 
 type unwiredQuotationExport struct{}
 
-func (unwiredQuotationExport) Handle(context.Context, domain.TenantID, domain.QuotationID) (commercialapp.ExportQuotationResult, error) {
+func (unwiredQuotationExport) Handle(context.Context, domain.TenantID, domain.QuotationID, *time.Location) (commercialapp.ExportQuotationResult, error) {
 	return commercialapp.ExportQuotationResult{}, errOrchestrationNotWired
 }

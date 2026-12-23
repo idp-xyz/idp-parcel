@@ -4,11 +4,12 @@ import type { StatusTone } from '../../vocabulary/status';
 import { formatInstant } from '../moment';
 import { periodMomentText } from './series-values';
 import type { QuotationListItem } from './quotation-api';
+import type { QuoteLine } from './quote-book';
 
 const dayMs = 86_400_000;
 
-/** 离到期不足这么多天还没答复，列表上提示去催。 */
-const nearlyExpiredDays = 3;
+/** 离到期不足这么多天还没答复，提醒去催。 */
+export const nearlyExpiredDays = 3;
 
 export const quotationReadings = ['PENDING', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'REFERENCED_PRICE_WITHDRAWN', 'NOT_YET_VALID', 'VOIDED'] as const;
 
@@ -58,6 +59,15 @@ export function quotationStandingOf(item: Judged, asOf: string): QuotationStandi
     default:
       return { label, tone: 'muted' };
   }
+}
+
+/** 左边那一行与右栏顶上怎么说：客户接受了的，接着说差哪一步。 */
+export function quoteStandingOf({ item, use }: Pick<QuoteLine, 'item' | 'use'>, asOf: string): QuotationStanding {
+  if (!use) return quotationStandingOf(item, asOf);
+  if (use.step === 'using') return { label: '在用', tone: 'good', note: use.why };
+  if (use.step === 'behind') return { label: '排在后面', tone: 'info', note: use.why };
+  const waits = use.step === 'pending' || use.step === 'later';
+  return { label: quotationReadingLabels.ACCEPTED, tone: waits ? 'info' : use.step === 'replaced' || use.step === 'unknown' ? 'muted' : 'warn', note: use.why };
 }
 
 /**

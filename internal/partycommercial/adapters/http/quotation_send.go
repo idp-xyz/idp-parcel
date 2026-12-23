@@ -289,7 +289,7 @@ func NewQueryQuotationSendEndpoint(intake CommercialCatalogueIntake, reader Quot
 }
 
 type QuotationExporter interface {
-	Handle(ctx context.Context, tenant domain.TenantID, id domain.QuotationID) (application.ExportQuotationResult, error)
+	Handle(ctx context.Context, tenant domain.TenantID, id domain.QuotationID, zone *time.Location) (application.ExportQuotationResult, error)
 }
 
 var _ QuotationExporter = (*application.ExportQuotationHandler)(nil)
@@ -311,7 +311,7 @@ func NewExportQuotationEndpoint(intake CommercialCatalogueIntake, exporter Quota
 			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 			return
 		}
-		result, err := exporter.Handle(request.Context(), query.Scope.Tenant(), id)
+		result, err := exporter.Handle(request.Context(), query.Scope.Tenant(), id, exportZone(request.URL.Query().Get("timeZone")))
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
@@ -336,6 +336,18 @@ func NewExportQuotationEndpoint(intake CommercialCatalogueIntake, exporter Quota
 			Conclusion string `json:"conclusion"`
 		}{Outcome: result.Outcome.String(), Conclusion: result.Conclusion})
 	})
+}
+
+// exportZone 认封面上的日子按哪里的日历写。没给、认不得的按协调世界时，封面上会标出来；「Local」是部署机器所在的时区，谁也没这么说过。
+func exportZone(name string) *time.Location {
+	if name == "" || name == "Local" {
+		return time.UTC
+	}
+	zone, err := time.LoadLocation(name)
+	if err != nil {
+		return time.UTC
+	}
+	return zone
 }
 
 type quotationSendAnswer struct {

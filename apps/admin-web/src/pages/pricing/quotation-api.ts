@@ -133,6 +133,7 @@ export function readQuotationSend(quotationId: string): Promise<ApiResult<Quotat
   return exchangeMasterData<QuotationSendDetailBody>(`${quotationSendListPath}/${encodeURIComponent(quotationId)}`);
 }
 
-export function downloadQuotationWorkbook(quotationId: string) {
-  return exchangeMasterDataFile(`${quotationSendListPath}/${encodeURIComponent(quotationId)}/workbook`);
+/** 封面上的有效期按 `timeZone` 写日子；没有这一格的旧服务端照旧写协调世界时。 */
+export function downloadQuotationWorkbook(quotationId: string, timeZone: string) {
+  return exchangeMasterDataFile(`${quotationSendListPath}/${encodeURIComponent(quotationId)}/workbook?timeZone=${encodeURIComponent(timeZone)}`);
 }

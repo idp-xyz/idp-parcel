@@ -1,48 +1,29 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FileSpreadsheet } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
 import { primaryActionClass } from '../../components/primary-action';
 import { StatusPill } from '../../components/StatusPill';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
-import { useAnswer } from '../../query/answers';
 import { formatInstant } from '../moment';
 import { DetailRow } from '../party/detail-primitives';
 import { dayText, untilText } from '../party/party-network';
-import { inputClass, Sheet } from '../party/party-workspace-parts';
+import { inputClass, linkClass, Sheet } from '../party/party-workspace-parts';
 import { registrationGroup, useUnsavedGuard } from '../party/unsaved-guard';
 import { technicalRows } from '../settlement/ops-ui';
-import { approvePriceCardDraft, publishPriceCardDraft, readPriceCardWorkbook, withdrawPriceCardDraft, type PriceCardDraftRow, type PriceCardOverlap, type PriceCardWorkbook } from './api';
-import { workbookToDocument } from './card-form/document';
+import { approvePriceCardDraft, publishPriceCardDraft, withdrawPriceCardDraft, type PriceCardDraftRow, type PriceCardOverlap, type PriceCardWorkbook } from './api';
 import type { CardFormState } from './card-form/model';
 import { NotRepresentable, workbookAsNewVersion } from './card-form/workbook-to-form';
 import { cardChanges } from './price-card-compare';
-import { parsePriceCardContent, type PriceCardContentView } from './price-card-content';
 import { DraftActionFeedback, PriceCardViewSections, ProblemTable } from './price-card-parts';
 import { draftActionNoteOf, draftReferencePayload, priceCardDraftStatusLabels, sortPriceCardProblems, withdrawalReason, type DraftActionNote, type PriceCardDraftAction } from './price-card-import';
 import type { PlanLine } from './price-book';
 import { priceCardPeriodEnd } from './price-card-list';
-import { pricingAnswersDomain } from './pricing-writes';
 import { sideNames } from './PriceTree';
-import { QuotationSendForm } from './QuotationSendForm';
+import { sendQuotationHash } from './quotation-address';
+import { cardRef } from './quote-book';
 import { servedProductsLabel, servedProductsText } from './service-products';
-import { useChargeCodeCatalogue } from './use-charge-code-catalogue';
-
-/** 一版价卡写了什么，从工作簿读：草稿和册上的都读得到，两边同一种说法才比得了。 */
-function useWorkbook(planId: string, version: string, digest: string, enabled: boolean) {
-  const { answer } = useAnswer([pricingAnswersDomain, 'price-card-workbook', planId, version, digest], () => readPriceCardWorkbook(planId, version), { enabled });
-  const catalogue = useChargeCodeCatalogue();
-  const workbook = answer?.kind === 'outcome' && answer.body.outcome === 'WORKBOOK' ? answer.body.workbook : undefined;
-  const view = useMemo((): PriceCardContentView | null => {
-    if (!workbook) return null;
-    try {
-      return parsePriceCardContent(workbookToDocument(workbook));
-    } catch {
-      return null;
-    }
-  }, [workbook, catalogue]);
-  return { asked: answer !== null, workbook, view };
-}
+import { useCardWorkbook } from './use-card-workbook';
 
 /** 没发布的一份：看它写了什么、和上一版差在哪，轮到谁就由谁批准、发布，用不上了就撤下。 */
 export function PriceDraftPanel({
@@ -77,10 +58,10 @@ export function PriceDraftPanel({
   const { id, version } = draft.plan;
   const { content, status } = draft;
   const digest = content?.contentDigest ?? '';
-  const own = useWorkbook(id, version, digest, !!content);
+  const own = useCardWorkbook(id, version, digest, !!content);
   // 最近发布的那一版，不按版本号猜。
   const previous = [...line.versions].filter((v) => v.planVersion !== version).sort((a, b) => Date.parse(b.registeredAt) - Date.parse(a.registeredAt))[0];
-  const before = useWorkbook(previous?.planId ?? '', previous?.planVersion ?? '', previous?.contentDigest ?? '', !!content && !!previous);
+  const before = useCardWorkbook(previous?.planId ?? '', previous?.planVersion ?? '', previous?.contentDigest ?? '', !!content && !!previous);
   const span = (from: string, to?: string) => `${dayText(from)} 起，${untilText(to)}`;
   const products = content ? servedProductsText(content.direction, content.serviceProducts) : null;
   const changes =
@@ -97,13 +78,12 @@ export function PriceDraftPanel({
   const [reason, setReason] = useState('');
   const unsent = reason.trim() !== '';
   useUnsavedGuard(registrationGroup('price-draft-withdrawal'), unsent);
-  const [quoting, setQuoting] = useState(false);
   const report = useRef(onDirty);
   report.current = onDirty;
   useEffect(() => {
-    report.current(unsent || quoting, busy !== null);
+    report.current(unsent, busy !== null);
     return () => report.current(false);
-  }, [unsent, quoting, busy]);
+  }, [unsent, busy]);
 
   /** 答复回来时人还看着这一份才往下带：已经打开别的了，就不把右栏抢回来。 */
   const live = useRef(true);
@@ -192,10 +172,9 @@ export function PriceDraftPanel({
             <p className="type-body text-idpxyz-breadcrumb">{own.asked ? '这份的收费内容没有读出来，请下载原来的表格核对。' : '正在读收费内容…'}</p>
           ) : null}
           {status === 'APPROVED' && content?.direction === 'SELL' && content.contentDigest && mayWrite ? (
-            <details className="rounded-lg border border-idpxyz-border px-3 py-2">
-              <summary className="cursor-pointer type-body font-medium text-idpxyz-text">先拿这份价给客户报价</summary>
-              <QuotationSendForm lane="APPROVED_DRAFT" planId={id} planVersion={version} contentDigest={content.contentDigest} onDirty={setQuoting} />
-            </details>
+            <a className={linkClass} href={sendQuotationHash({ card: cardRef({ planId: id, planVersion: version }) })} title="还没发布也能先报，客户接受以后再发布">
+              先拿这份价给客户报价
+            </a>
           ) : null}
           <dl className="rounded-lg border border-idpxyz-border px-3" aria-label="经手">
             <DetailRow label="录入">
