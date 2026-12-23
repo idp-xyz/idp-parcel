@@ -13,7 +13,7 @@ import { partyAnswersDomain } from './party-writes';
 import type { PublicationDraftRecord } from './publication-draft-api';
 import type { NameDirectory } from './ref-links';
 import { openedFrom } from './rule-books';
-import { payloadOfDraft } from './rule-form';
+import { payloadOfDraft, shellOf, unreadDraft } from './rule-form';
 import { RulePublishSheet, RuleSheet, type RuleJob } from './RuleSheet';
 import { readSigningEvidences } from './signing-evidence';
 import { SigningEvidenceSection } from './SigningEvidenceSection';
@@ -41,7 +41,10 @@ function openingOf(cover: CustomerCover, start: Exclude<ContractStart, { on: 'pu
     const line = cover.contracts.get(record.objectId);
     return line?.record?.version === record.version ? line.control : undefined;
   };
-  if (start.on === 'revise') return { opened: contractDraftOfPayload(payloadOfDraft(start.record), zone) ?? newContract({ objectId: start.record.objectId }) };
+  if (start.on === 'revise') {
+    const kept = contractDraftOfPayload(payloadOfDraft(start.record), zone);
+    return kept ? { opened: kept } : { opened: newContract(shellOf(start.record, zone)), caution: unreadDraft };
+  }
   if (start.on === 'amend') {
     const { record, stored, renew } = start;
     const control = controlOf(record);
@@ -95,7 +98,7 @@ export function ContractSheet({ cover, start, names, onDirty, onClose, onDone }:
 }
 
 /** 发布批过的稿。公司规定合同要有签署证据才能发布的，这一版的证据就地登；没登之前发不出去。 */
-function ContractPublish(props: Omit<ComponentProps<typeof RulePublishSheet>, 'extra' | 'hold'>) {
+export function ContractPublish(props: Omit<ComponentProps<typeof RulePublishSheet>, 'extra' | 'hold'>) {
   const { objectId, version } = props.record;
   const read = useAnswer([partyAnswersDomain, 'signing-evidence', 'CUSTOMER_CONTRACT', objectId, version], () => readSigningEvidences('CUSTOMER_CONTRACT', objectId, version), { fresh: true });
   const body = read.answer?.kind === 'outcome' && read.answer.body.requiresCustomerContract ? read.answer.body : null;

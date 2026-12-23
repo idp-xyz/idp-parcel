@@ -1,7 +1,7 @@
 import { periodText } from './agreement-period';
 import { formatInstant } from '../moment';
-// 「审批与发布」页的纯逻辑（ADR-0314 决定三）：把列表读口交回的载体折成行、给详情抽屉复述的几项、批准与发布各在哪个状态
-// 下可做、胶囊筛的查询条件。全部是纯函数，node:test 钉着；组件 PendingPublicationsPage.tsx / PendingDraftPanel.tsx 只负责摆。
+// 一份审批稿的右栏要的几样（ADR-0314 决定三）：复述的事实、批准与发布各在哪个状态下可做、读不出内容时怎么恢复。排队的次序、
+// 和上一版的比较在 approval-queue.ts。全部是纯函数，node:test 钉着；组件 PendingDraftPanel.tsx 只负责摆。
 //
 // **本文件不算摘要、不判谁能批准**：摘要原样取自服务端的读回，批准职责由服务端的审批职责规则判。这里只按状态词决定按钮
 // 亮不亮——状态词是服务端的，亮了按下去服务端仍会答它的结果。
@@ -9,24 +9,8 @@ import { formatInstant } from '../moment';
 import type { TechnicalRow } from '../../components/TechnicalDetails';
 import { shortPrincipalRef } from '../../components/principal-ref';
 import { labelFor } from '../../vocabulary/status';
-import type { CatalogueConditions } from '../catalogue-query';
 import { momentText, publicationKindLabels, publicationSummary, type PublicationFact } from './publication-summary';
-import type { PublicationDraftListResponseBody, PublicationDraftRecord } from './publication-draft-api';
-
-/** 表里的一行：键是（类别 × 对象 × 版本）三元，与读回路径同一个身份。 */
-export interface PendingDraftRow {
-  key: string;
-  source: PublicationDraftRecord;
-}
-
-export function draftKeyOf(record: Pick<PublicationDraftRecord, 'kind' | 'objectId' | 'version'>): string {
-  return `${record.kind}|${record.objectId}|${record.version}`;
-}
-
-/** 列表答复的行，保服务端给的顺序（录入时刻由新到旧）。 */
-export function pendingRowsOf(body: PublicationDraftListResponseBody): PendingDraftRow[] {
-  return body.drafts.map((source) => ({ key: draftKeyOf(source), source }));
-}
+import type { PublicationDraftRecord } from './publication-draft-api';
 
 /** 批准与发布各在哪个状态下摆出：待批准才能批准，已批准才能发布，已发布两样都不再有。 */
 export interface DraftDecisions {
@@ -73,13 +57,15 @@ export function approvalLabel(r: Pick<PublicationDraftRecord, 'status' | 'return
   if (r.status === 'PENDING_APPROVAL') return '待审批';
   return labelFor(r.status);
 }
+/** 登了姓名的说姓名，没登的说标识那一截。 */
+export const personOf = (reference: string, names: ReadonlyMap<string, string>) => names.get(reference) ?? shortPrincipalRef(reference);
 export function draftFacts(
   record: PublicationDraftRecord,
   timeZone: string,
   names: ReadonlyMap<string, string> = new Map(),
   presentation: 'full' | 'panel' = 'full',
 ): PublicationFact[] {
-  const person = (reference: string) => names.get(reference) ?? shortPrincipalRef(reference);
+  const person = (reference: string) => personOf(reference, names);
   const agreement = record.kind === 'SUPPLIER_AGREEMENT';
   const timestamp = (s: string) => (agreement ? formatInstant(s, { timeZone }) : momentText(s, timeZone));
   const facts: PublicationFact[] = agreement
@@ -131,22 +117,5 @@ export function canonicalDocumentText(content: unknown): string {
   return content === undefined ? '' : JSON.stringify(content, null, 2);
 }
 
-/** 读不出的行在筛选里叫的那个词；列表与详情同一个说法。 */
+/** 读不出内容的叫法。 */
 export const unreadableWord = '内容读不出';
-
-/**
- * 胶囊筛：全部、按状态码，或只看读不出的。读不出的单列一格，免得混在「待批准」里被当成能批的。
- * 按状态的两格下推成读口的 status 维（ADR-0144）；读不出不是库上的一列——可读与否经重建门之后才知道（ADR-0344）——读口筛不了，
- * 那一格只筛到手的这一页（pendingRowsOnPage）。
- */
-export type PendingStatusFilter = 'ALL' | 'PENDING_APPROVAL' | 'APPROVED' | 'UNREADABLE';
-
-/** 待批准清单一问的条件：检索词与状态（「全部」与「读不出」都不带这一维）；录入时刻新→旧是读口的缺省序，不写进查询串。 */
-export function pendingListConditions(keyword: string, filter: PendingStatusFilter): CatalogueConditions {
-  return { q: keyword, filters: { status: filter === 'PENDING_APPROVAL' || filter === 'APPROVED' ? [filter] : [] } };
-}
-
-/** 这一页上摆哪几行：按状态的两格读口已筛过，这里只做读不出那一格。 */
-export function pendingRowsOnPage(rows: readonly PendingDraftRow[], filter: PendingStatusFilter): PendingDraftRow[] {
-  return filter === 'UNREADABLE' ? rows.filter((row) => !row.source.readable) : [...rows];
-}

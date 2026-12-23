@@ -152,8 +152,8 @@ func TestPublicationDraftWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	if _, err := repo.TerminateSupplierAgreement(ctx, ports.SupplierTermination{}, time.Now()); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务不能终止协议：%v", err)
 	}
-	if _, err := drafts.ReturnSupplierDraft(ctx, domain.PublicationDraft{}, "", "", time.Now()); !errors.Is(err, bentopg.ErrTransactionRequired) {
-		t.Errorf("无事务不能退回协议：%v", err)
+	if _, err := drafts.ReturnDraft(ctx, domain.PublicationDraft{}, "", "", time.Now()); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务不能退回：%v", err)
 	}
 	if _, err := drafts.SubmitDraft(ctx, domain.PublicationDraft{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务录入载体应返回 ErrTransactionRequired，实得：%v", err)
@@ -197,6 +197,48 @@ func TestADraftRoundTripsThroughTheRehydrationGate(t *testing.T) {
 	}
 	if stored.Canonical().Digest() != submitted.Canonical().Digest() {
 		t.Fatalf("摘要 %s ≠ %s", stored.Canonical().Digest(), submitted.Canonical().Digest())
+	}
+}
+
+// Covers: 供应商协议以外的稿也退得回去：原因读得回来，编号与版本留着；没改就重交不算数，改过重交原因随之清掉；退过的、内容
+// 已经变过的不再退一次。
+func TestAReturnedDraftKeepsItsVersionUntilItIsRevised(t *testing.T) {
+	drafts, _, transactor, _ := newDraftRegistry(t)
+	ctx := t.Context()
+	shell := draftShellIn(t, "tenant-1", "scope-1", "credit-1", "v1")
+	submitted := pendingDraft(t, shell, 500_000, "op-submitter")
+	mustSubmitDraft(t, transactor, ctx, drafts, submitted)
+	sendBack := func(draft domain.PublicationDraft) bool {
+		t.Helper()
+		var returned bool
+		mustWithinPublicationTransaction(t, transactor, ctx, func(txCtx context.Context) error {
+			var err error
+			returned, err = drafts.ReturnDraft(txCtx, draft, "op-approver", "SYN-额度写高了", draftApprovedAt)
+			return err
+		})
+		return returned
+	}
+
+	if sendBack(pendingDraft(t, shell, 900_000, "op-submitter")) {
+		t.Fatal("内容对不上的稿也退了")
+	}
+	if !sendBack(submitted) {
+		t.Fatal("待批准的稿没退成")
+	}
+	if stored, _ := loadDraft(t, ctx, drafts, "tenant-1", shell); stored.ReturnReason() != "SYN-额度写高了" || stored.Status() != domain.PublicationDraftPendingApproval {
+		t.Fatalf("退回之后 = %q, %s", stored.ReturnReason(), stored.Status())
+	}
+	if sendBack(submitted) {
+		t.Fatal("退过的又退了一次")
+	}
+	if outcome := mustSubmitDraft(t, transactor, ctx, drafts, submitted); outcome != ports.PublicationDraftUnchangedAfterReturn {
+		t.Fatalf("没改就重交 = %s, want UNCHANGED_AFTER_RETURN", outcome)
+	}
+	if outcome := mustSubmitDraft(t, transactor, ctx, drafts, pendingDraft(t, shell, 400_000, "op-submitter")); outcome != ports.PublicationDraftRevised {
+		t.Fatalf("改过重交 = %s, want REVISED", outcome)
+	}
+	if stored, _ := loadDraft(t, ctx, drafts, "tenant-1", shell); stored.ReturnReason() != "" {
+		t.Fatalf("改过重交之后还带着退回原因：%q", stored.ReturnReason())
 	}
 }
 

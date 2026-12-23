@@ -135,7 +135,7 @@ function contractFacts(body: CustomerContractBodyPayload | undefined, names: Nam
       : `费用范围 ${binding.chargeScope}：不做（${binding.inapplicabilityBasis ?? '没写为什么'}）`,
   );
   const facts: PublicationFact[] = [
-    { label: '客户账户', value: contractContent.customerAccount },
+    { label: '客户账户', value: names.accounts ? nameWithId(names.accounts, contractContent.customerAccount) : contractContent.customerAccount },
     { label: '接单规则包', value: contractContent.rulePackage ?? '没有指定，按服务产品选' },
   ];
   if (preAcceptanceControl) {

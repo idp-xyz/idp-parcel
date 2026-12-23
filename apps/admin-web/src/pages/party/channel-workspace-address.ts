@@ -6,7 +6,7 @@ export type ChannelView = 'products' | 'providers' | 'matrix' | 'list';
 /** 「列表」里的四本册。 */
 export type ChannelRegister = 'versions' | 'channels' | 'mappings' | 'uses';
 /** 过来就要打开的表单。`key` 是产品编号加版本；登授权的带着用谁的账号、给我们哪家公司用，`from` 是登完回哪一页。 */
-export type ChannelAsk = { open: 'product' } | { open: 'channel'; provider: string } | { open: 'next' | 'fix' | 'channels'; key: string } | { open: 'account'; holder: string; company: string; from: string };
+export type ChannelAsk = { open: 'product' } | { open: 'channel'; provider: string } | { open: 'next' | 'fix' | 'channels' | 'publish'; key: string } | { open: 'account'; holder: string; company: string; from: string };
 
 const page = '#/service-products';
 const params = ['show', 'open', 'key', 'provider', 'holder', 'company', 'from'];
@@ -25,7 +25,7 @@ export function channelAskOf(hash: string): ChannelAsk | null {
   // 在哪家买的、用谁的账号，没写也开得了，人自己选。
   if (open === 'channel') return { open, provider: at('provider') };
   if (open === 'account') return { open, holder: at('holder'), company: at('company'), from: origins.includes(at('from')) ? at('from') : '' };
-  return (open === 'next' || open === 'fix' || open === 'channels') && at('key') ? { open, key: at('key') } : null;
+  return (open === 'next' || open === 'fix' || open === 'channels' || open === 'publish') && at('key') ? { open, key: at('key') } : null;
 }
 export function channelViewAskOf(hash: string): { view?: ChannelView; book?: ChannelRegister } {
   const [show, book] = [hashQueryValue(hash, 'show'), hashQueryValue(hash, 'book')];

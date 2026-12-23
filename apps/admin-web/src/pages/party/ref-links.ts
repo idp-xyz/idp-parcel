@@ -72,6 +72,8 @@ export interface NameDirectory {
   serviceProducts: ReadonlyMap<string, string>;
   /** 适用范围标识 → 名称。 */
   scopes: ReadonlyMap<string, string>;
+  /** 客户账户 → 它是哪家客户的。只有读了账户册的页才有。 */
+  accounts?: ReadonlyMap<string, string>;
   /** 参考配置引用串 → 标题，外加租户自己登记的索赔类型与材料。 */
   references: ReferenceTitles;
 }

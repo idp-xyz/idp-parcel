@@ -17,7 +17,6 @@ import {
 import { listOpenPublicationDrafts } from './publication-draft-api';
 import { listIdentityRegistrationNumberTypes, registrationNumberTypeCandidateConditions } from './registration-number-type-candidates';
 import { legalEntityListConditions } from './legal-entity-list';
-import { pendingListConditions } from './pending-publications';
 import { policyListConditions } from './policy-rows';
 import { versionListConditions } from './version-groups';
 import type { CatalogueConditions } from '../catalogue-query';
@@ -99,16 +98,14 @@ test('版本壳各册与策略目录按页面条件拼出查询串', async () =>
   ]);
 });
 
-// Covers: 待批准清单的两格状态下推，读不出不下推；注册号类型候选按层与国家（去首尾空白）收窄，国家候选只按身份层。
+// Covers: 待批准清单整册读；注册号类型候选按层与国家（去首尾空白）收窄，国家候选只按身份层。
 test('待批准清单与注册号类型候选按条件拼出查询串', async () => {
   const urls = captureRequests();
-  await listOpenPublicationDrafts(pendingListConditions('', 'APPROVED'));
-  await listOpenPublicationDrafts(pendingListConditions('', 'UNREADABLE'));
+  await listOpenPublicationDrafts({ pageSize: 200 });
   await listRegistrationNumberTypes(registrationNumberTypeCandidateConditions('PROFILE', ' SG '));
   await listIdentityRegistrationNumberTypes();
   deepEqual(urls, [
-    '/commercial-open-publication-drafts?status=APPROVED',
-    '/commercial-open-publication-drafts',
+    '/commercial-open-publication-drafts?pageSize=200',
     '/commercial-registration-number-types?countryCode=SG&layer=PROFILE',
     '/commercial-registration-number-types?layer=IDENTITY',
   ]);

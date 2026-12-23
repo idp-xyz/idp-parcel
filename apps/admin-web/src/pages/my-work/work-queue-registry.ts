@@ -19,6 +19,8 @@ import {
   customsHeldTally,
   customsNotConfiguredTally,
   disputedStatementTally,
+  draftApprovalTally,
+  draftReleaseTally,
   exceptionCaseTally,
   initialRouteTieTally,
   mergedReading,
@@ -30,7 +32,6 @@ import {
   postIntakeManualItemTally,
   postIntakeRequestTally,
   proposalToConfirmTally,
-  publicationDraftTally,
   readingOf,
   recoveryTally,
   rerouteSuggestionTally,
@@ -88,7 +89,15 @@ const proposals = () => once('stage-admission', async () => (await import('../go
 // 下面几支队列所在的册缺省是新的在前。首页要的是等得最久的那几件，所以点名按时刻正序取：件数超过一页时，手上那一页正是
 // 最久的一页，「最久的一件」才不是从最新的一页里挑出来的。缺省已是正序的册（待受理复核、卡关等）不必点名。
 const openDrafts = () =>
-  once('pending-publications', async () => (await import('../party/publication-draft-api')).listOpenPublicationDrafts({ sort: 'submittedAt' }));
+  once('pending-publications', async () => (await import('../party/publication-draft-api')).listOpenPublicationDrafts({ sort: 'submittedAt', pageSize: 200 }));
+
+/** 审批规则要不要换一个人批；没读到就当要，不把自己交的催给自己。 */
+const distinctApprover = async () => {
+  const rule = await import('../party/approval-duty-rule');
+  return rule.approverMustDiffer(await once('approval-duty-rule', rule.readApprovalDutyRule).catch(() => null));
+};
+/** 批准的人不必有登记权限：按审批规则指的那一格判。 */
+const approvalEntry = '/commercial-publication-draft-approvals';
 
 const seriesValues = () => once('reference-series', async () => (await import('../pricing/api')).listReferenceSeriesCoverage({ pageSize: 200 }));
 
@@ -338,9 +347,21 @@ export const workQueues: readonly WorkQueueSpec[] = [
   {
     key: 'pending-publications',
     page: 'pending-publications',
-    waiting: '合同、价格等改动等批准或发布',
+    part: '等批准',
+    waiting: '交上来的合同、价格等改动等批准',
+    entry: approvalEntry,
+    load: async (me) => {
+      const [answer, distinct] = await Promise.all([openDrafts(), distinctApprover()]);
+      return readingOf(answer, (body) => draftApprovalTally(body, me, distinct));
+    },
+  },
+  {
+    key: 'publications-to-release',
+    page: 'pending-publications',
+    part: '发布与修改',
+    waiting: '批过了可以发布，或退回来要改',
     registryWrite: true,
-    load: async (me) => readingOf(await openDrafts(), (body) => publicationDraftTally(body, me)),
+    load: async (me) => readingOf(await openDrafts(), (body) => draftReleaseTally(body, me, Date.now())),
   },
   {
     key: 'series-review',
@@ -411,12 +432,15 @@ export interface OutgoingItem {
   /** 在等谁做什么。 */
   awaiting: string;
   since: string;
+  /** 叫得动这个写口的人自己就办得了，不算在等别人。 */
+  unless?: string;
 }
 
 /** 读不到就是空：这一段只是提醒，哪一份读不到在它自己的页上说。 */
 export async function loadOutgoing(me: string | null): Promise<OutgoingItem[]> {
   if (me === null) return [];
   const [proposalAnswer, draftAnswer] = await Promise.all([proposals().catch(() => null), openDrafts().catch(() => null)]);
+  const distinct = await distinctApprover();
   const items: OutgoingItem[] = [];
   if (proposalAnswer?.kind === 'outcome' && Array.isArray(proposalAnswer.body?.proposals)) {
     const { proposalCommandLabels } = await import('../governance/registration-forms');
@@ -436,8 +460,9 @@ export async function loadOutgoing(me: string | null): Promise<OutgoingItem[]> {
         key: `draft/${draft.kind}/${draft.objectId}/${draft.version}`,
         page: 'pending-publications',
         title: `待发布的改动：${draft.objectId}（${draft.version}）`,
-        awaiting: '等另一位同事批准',
+        awaiting: distinct ? '等另一位同事批准' : '等有审批权限的同事批准',
         since: draft.submittedAt,
+        unless: distinct ? undefined : approvalEntry,
       });
     }
   }

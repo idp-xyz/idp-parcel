@@ -378,6 +378,12 @@ export function ChannelWorkspace() {
     if (errand.open === 'account') return openForm({ kind: 'account', start: { holder: errand.holder, company: errand.company }, back: errand.from });
     if (errand.open === 'channel') return newChannel(errand.provider || undefined);
     if (errand.open === 'product') return openProduct({ kind: 'new' });
+    if (errand.open === 'publish') {
+      const at = lineHolding(cover, errand.key);
+      if (!at) return tell('没有找到这一份稿', errand.key.replace('@', ' '));
+      setCurrent('product:' + at.key);
+      return openProduct({ kind: 'publish', key: at.key, version: errand.key.slice(errand.key.lastIndexOf('@') + 1) });
+    }
     const line = cover.byProduct.get(errand.key);
     if (!line?.record) return tell('没有找到这一版产品', errand.key.replace('@', ' '));
     setCurrent('product:' + line.key);

@@ -128,9 +128,10 @@ export interface WorkspaceView<View extends string> {
   icon: LucideIcon;
   title: string;
 }
-export function WorkspaceHead<View extends string>({
+export function WorkspaceHead<View extends string = string>({
   title,
   hint,
+  note,
   views,
   view,
   onView,
@@ -141,9 +142,12 @@ export function WorkspaceHead<View extends string>({
 }: {
   title: string;
   hint?: string;
-  views: readonly WorkspaceView<View>[];
-  view: View;
-  onView: (view: View) => void;
+  /** 标题旁一句整页都要知道的话。 */
+  note?: ReactNode;
+  /** 只有一种看法的页不给。 */
+  views?: readonly WorkspaceView<View>[];
+  view?: View;
+  onView?: (view: View) => void;
   search: {
     ref: RefObject<HTMLInputElement | null>;
     value: string;
@@ -165,14 +169,17 @@ export function WorkspaceHead<View extends string>({
       <h1 className="type-title font-semibold text-idpxyz-textBright" title={hint}>
         {title}
       </h1>
-      <div role="group" aria-label="视图" className="flex gap-0.5 rounded-md border border-idpxyz-border p-0.5 type-body">
-        {views.map(({ id, label, icon: Icon, title: why }) => (
-          <button key={id} type="button" className="sw-view" aria-pressed={view === id} title={why} onClick={() => onView(id)}>
-            <Icon aria-hidden className="h-3.5 w-3.5" />
-            {label}
-          </button>
-        ))}
-      </div>
+      {note}
+      {views ? (
+        <div role="group" aria-label="视图" className="flex gap-0.5 rounded-md border border-idpxyz-border p-0.5 type-body">
+          {views.map(({ id, label, icon: Icon, title: why }) => (
+            <button key={id} type="button" className="sw-view" aria-pressed={view === id} title={why} onClick={() => onView?.(id)}>
+              <Icon aria-hidden className="h-3.5 w-3.5" />
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <label className="flex h-8 min-w-[10rem] max-w-sm flex-1 items-center gap-2 rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 type-body focus-within:border-idpxyz-accent">
         <Search aria-hidden className="h-3.5 w-3.5 shrink-0 text-idpxyz-breadcrumb" />
         <input

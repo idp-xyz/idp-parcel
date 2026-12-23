@@ -18,7 +18,7 @@ import {
  *
  * 读不到（没有查阅读授予、网络不通）就不摆：这一格是提示，不为它挡住列表，也不摆一个说不清的状态。
  */
-export function ApprovalRuleBadge() {
+export function ApprovalRuleBadge({ refreshed }: { /** 页面每刷新一次变一下，跟着重读。 */ refreshed?: number }) {
   const active = useWorkspaceTabPanel()?.isActiveTab ?? true;
   const { navigation } = useNavigationStanding();
   const [answer, setAnswer] = useState<ApiResult<ApprovalDutyRuleReadBody> | null>(null);
@@ -31,7 +31,8 @@ export function ApprovalRuleBadge() {
     return () => {
       cancelled = true;
     };
-  }, [active]);
+  }, [active, refreshed]);
+  if (answer?.kind === 'transport' || answer?.kind === 'noAnswer') return <span className="type-caption text-idpxyz-textMuted">没有读到审批规则</span>;
   if (answer?.kind !== 'outcome') return null;
   if (!answer.body.registered || !answer.body.rule) {
     return (

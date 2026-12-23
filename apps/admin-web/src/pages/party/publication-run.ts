@@ -58,7 +58,7 @@ export interface Job<Item = unknown> {
   busy: boolean;
   /** 卡在哪；空串就是没有卡住。 */
   issue: string;
-  /** 卡住以后得去「待批准发布」接着办。 */
+  /** 卡住以后得去「审批与发布」接着办。 */
   elsewhere: boolean;
 }
 type NewJob<Item> = Pick<Job<Item>, 'id' | 'item' | 'kind' | 'payload' | 'startsAt' | 'objectId' | 'revises' | 'fresh' | 'before' | 'after'>;

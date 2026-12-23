@@ -40,6 +40,11 @@ export function readApprovalDutyRuleForAdministration(): Promise<ApiResult<Appro
   return exchangeMasterData<ApprovalDutyRuleReadBody>('/commercial-approval-duty-rule-administration');
 }
 
+/** 提交和批准要不要是两个人。没读到、没登记时当要：把自己交的排给自己批，点了也批不下来。 */
+export function approverMustDiffer(answer: ApiResult<ApprovalDutyRuleReadBody> | null): boolean {
+  return answer?.kind !== 'outcome' || answer.body.rule?.requiresDistinctSubjects !== false;
+}
+
 export interface ApprovalDutyRulePayload {
   requiresDistinctSubjects: boolean;
   requiredApproverLevel?: string;

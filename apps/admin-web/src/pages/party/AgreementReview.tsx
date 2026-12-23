@@ -68,6 +68,11 @@ export function AgreementReview({
       icon: 'summary',
       content: (
         <div className="space-y-3">
+          {all && all.kind !== 'outcome' ? (
+            <p role="status" className="type-body text-idpxyz-text">
+              没有读到这份协议的其他版本，这里比不出改了什么、有效期撞没撞上。
+            </p>
+          ) : null}
           <AgreementOverlap known={all?.kind === 'outcome' ? agreementKnownVersions({ agreements: all.body }) : null} payload={draft} />
           {previous && current ? (
             <Card icon={GitCompare} title="版本差异">

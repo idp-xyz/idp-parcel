@@ -20,20 +20,20 @@ import { emptyControlPolicyDraft, preAcceptanceFinancialControlPolicyDraftFromRe
 import { policyKindLabels } from './presentation';
 import { emptyPricePolicyDraft, pricePolicyDraftFromRecord } from './price-policy-form';
 import { PriceFields } from './PriceFields';
-import { listOpenPublicationDrafts, readPublicationDraft, type CommercialObjectKindName, type PublicationDraftRecord } from './publication-draft-api';
+import { readPublicationDraft, type CommercialObjectKindName, type PublicationDraftRecord } from './publication-draft-api';
 import { pendingPublicationsHash } from './publication-draft-flow';
 import { doneWords } from './publication-run';
 import type { NameDirectory } from './ref-links';
 import { authorizationBook, controlBook, creditBook, openedFrom, packageBook, priceBook, serviceBook } from './rule-books';
 import { authorizationDraftOf, controlDraftOf, creditDraftOf, packageDraftOf, priceDraftOf, serviceDraftOf } from './rule-drafts';
-import { payloadOfDraft, type RuleBook, type RuleShell } from './rule-form';
+import { payloadOfDraft, type RuleBook, type RuleShell, shellOf, unreadDraft } from './rule-form';
 import { RulePackageFields } from './RulePackageFields';
 import { RulePublishSheet, RuleSheet, type RuleFieldsProps, type RuleJob } from './RuleSheet';
 import { ServiceRuleFields } from './ServiceRuleFields';
 import { partyAnswersDomain } from './party-writes';
 import { useKept } from './use-party-network';
 import { versionScopeOf } from './version-period';
-import { readWholeRegister } from './whole-register';
+import { everyOpenDraft, readWholeRegister } from './whole-register';
 import { useLeaveGuard, useSidePane, WorkspaceBody } from './WorkspaceFrame';
 
 type Sheeted = 'CREDIT_POLICY' | 'PRICE_POLICY' | 'PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY' | 'AUTHORIZATION_RULE' | 'CUSTOMER_SERVICE_RULE' | 'ACCEPTANCE_RULE_PACKAGE';
@@ -75,7 +75,7 @@ function sheetOf<D extends RuleShell>(of: {
     const stored = compose.on !== 'new' && compose.record?.readable ? draft(payloadOfDraft(compose.record), zone) : null;
     let opened = blank();
     let from: string | undefined;
-    if (compose.on === 'revise') opened = stored ?? opened;
+    if (compose.on === 'revise') opened = stored ?? { ...opened, ...shellOf(compose.record, zone) };
     else if (compose.on === 'amend') {
       const { record } = compose.source;
       opened = openedFrom(stored ?? row(compose.source) ?? opened, { scope: versionScopeOf(record) ?? '', today });
@@ -87,7 +87,7 @@ function sheetOf<D extends RuleShell>(of: {
       return kept && 'objectId' in record && 'version' in record ? [{ version: { ...record, scope: versionScopeOf(record) }, draft: { ...kept, scope: versionScopeOf(record) ?? kept.scope } }] : [];
     });
     return (
-      <RuleSheet key={compose.token} others={others} {...props} {...{ book, icon, from }} opened={loosen(opened)} revising={compose.on === 'revise' ? compose.record.version : undefined} caution={compose.on === 'amend' && !stored ? short : undefined}>
+      <RuleSheet key={compose.token} others={others} {...props} {...{ book, icon, from }} opened={loosen(opened)} revising={compose.on === 'revise' ? compose.record.version : undefined} caution={stored ? undefined : compose.on === 'amend' ? short : compose.on === 'revise' ? unreadDraft : undefined}>
         {(form) => <Fields {...form} />}
       </RuleSheet>
     );
@@ -144,8 +144,6 @@ const sheets: Record<Sheeted, ReturnType<typeof sheetOf>> = {
 
 /** 让位给谁、和谁撞上要看全这一册，不能只看列表翻到的那一页；一页一份答复原样留着。 */
 const everyVersion = (kind: CommercialPolicyKind) => readWholeRegister((after) => listCommercialPolicyPage(commercialPolicyConditions(kind, { pageSize: 200 }), after), (body) => [body]);
-/** 各册没发布的稿合起来读一遍。 */
-const everyOpenDraft = () => readWholeRegister((after) => listOpenPublicationDrafts({ pageSize: 200 }, after), (body) => body.drafts);
 
 /**
  * 一本规则册：左边是各版的列表，右边是选中那一版的详情或正在填的表单。没发布的稿摆在列表上面，批过的就地发布。
@@ -188,7 +186,9 @@ export function RuleBookView({
   const sources = useMemo(() => (versions.body ?? []).flatMap((body) => rowsOf(body).flatMap((row) => row.source ?? [])), [versions.body]);
   const drafts = useKept(everyOpenDraft);
   const word = policyKindLabels[kind];
-  const waiting = (drafts.body ?? []).filter((d) => d.kind === sheetKinds[kind]);
+  const asking = search.trim();
+  // 带着编号过来的，把那一份排到头一个，不折进「另外几份」。
+  const waiting = (drafts.body ?? []).filter((d) => d.kind === sheetKinds[kind]).sort((a, b) => Number(b.objectId === asking) - Number(a.objectId === asking));
 
   const done = (job: RuleJob, closed?: { left: number }) => {
     setReload((n) => n + 1);
@@ -200,7 +200,7 @@ export function RuleBookView({
   const pickUp = async (row: PublicationDraftRecord, on: 'publish' | 'revise') => {
     const answer = await readPublicationDraft(row.kind, row.objectId, row.version);
     if (known === null) addToast({ type: 'error', title: '还没读到其他版本', message: '不知道该让哪一版让位，刷新以后再试' });
-    else if (answer.kind === 'outcome' && answer.body.draft?.readable) open({ on, record: answer.body.draft });
+    else if (answer.kind === 'outcome' && (answer.body.draft?.readable || (answer.body.draft && on === 'revise'))) open({ on, record: answer.body.draft });
     else addToast({ type: 'error', title: '没有读到这份稿', message: '刷新以后再试' });
   };
   /** 上一版当时交的那份稿还在，全文照它带；读不到再照册上那一行。 */

@@ -463,7 +463,8 @@ function useOwnSubjectClaim(wanted: boolean): string | null {
 function QueueBoard({ rail, onNavigate }: { rail: ReactNode; onNavigate?: (id: string) => void }) {
   const { firstRound, refresh } = useWorkQueueRefresh();
   const { readings, outgoing, loadedAt } = useWorkQueueSnapshot();
-  const { held, isMine } = useDutyStanding();
+  const { held, standing, isMine } = useDutyStanding();
+  const others = outgoing.filter((item) => !item.unless || !standing.mayCallEntry(item.unless));
   const now = loadedAt ?? Date.now();
 
   const lines = workQueues.map((spec): QueueLine<WorkQueueSpec> => ({ spec, reading: readings[spec.key] ?? { kind: 'loading' } }));
@@ -553,14 +554,14 @@ function QueueBoard({ rail, onNavigate }: { rail: ReactNode; onNavigate?: (id: s
             ) : null}
           </section>
 
-          {outgoing.length > 0 ? (
+          {others.length > 0 ? (
             <section className={`mt-4 ${card}`}>
               <div className="flex h-10 items-center gap-3 border-b border-idpxyz-border px-4">
                 <h2 className={cardTitle}>你发起、在等别人的</h2>
                 <span className="truncate type-caption text-idpxyz-textMuted">办的人不是你，卡住的是你的事</span>
               </div>
               <ul>
-                {outgoing.map((item) => (
+                {others.map((item) => (
                   <OutgoingRow key={item.key} item={item} now={now} onNavigate={onNavigate} />
                 ))}
               </ul>

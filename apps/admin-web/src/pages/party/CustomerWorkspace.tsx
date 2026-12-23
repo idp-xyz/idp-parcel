@@ -55,7 +55,7 @@ import { contractKnownVersions } from './known-versions';
 import { customerAskOf, customerListOf, customerPlainHash, type CustomerAsk, type PartyContractsList } from './party-contracts-address';
 import { treeStep } from './party-network';
 import { DragCard, keysTaken, KeyTable, linkClass, useCopy } from './party-workspace-parts';
-import { readPublicationDraft } from './publication-draft-api';
+import { readPublicationDraft, type PublicationDraftRecord } from './publication-draft-api';
 import { pendingPublicationsHash, readyToPublish } from './publication-draft-flow';
 import { doneWords } from './publication-run';
 import { useCommercialNameDirectory } from './RefLink';
@@ -393,7 +393,14 @@ export function CustomerWorkspace() {
   const sideOpen = !!cover && (!!compose || !!pickedRecord || !!pickedDraft || !!pickedBasis || !!pickedAccount);
   const pane = useSidePane('customers.split.layout', { open: sideOpen, min: compose ? formMin : sideMin });
   /** 一份合同能做的几件：右栏与菜单同一份。 */
-  const revise = (line: ContractLine) => (mayWrite && line.draft?.readable && line.draft.status === 'PENDING_APPROVAL' ? () => openForm({ kind: 'contract', start: { on: 'revise', record: line.draft! } }) : undefined);
+  const revise = (line: ContractLine) => (mayWrite && line.draft?.status === 'PENDING_APPROVAL' ? () => (line.draft!.readable ? openForm({ kind: 'contract', start: { on: 'revise', record: line.draft! } }) : void refill(line.draft!)) : undefined);
+  /** 手上这份没有内容的，可能只是那一次没读到：再读一次，真读不出来的才照编号重新填。 */
+  const refill = async ({ kind, objectId, version }: PublicationDraftRecord) => {
+    const answer = await readPublicationDraft(kind, objectId, version);
+    const record = answer.kind === 'outcome' ? answer.body.draft : undefined;
+    if (record) openForm({ kind: 'contract', start: { on: 'revise', record } });
+    else addToast({ type: 'error', title: '没有读到这份稿', message: '刷新以后再试' });
+  };
 
   // ── 菜单 ──
   const followEntry = (lifted: Lifted, label: string, x: number, y: number): SupplyMenuEntry[] => {
@@ -620,7 +627,11 @@ export function CustomerWorkspace() {
             {data.stale ? '没能刷新，显示的是上一次读到的内容' : data.unread ? '有几册没读到，相关的几项暂时说不准' : '这会儿核不了依据齐不齐：没连上，或服务端比页面旧'}
           </span>
         ) : null}
-        {cover.loose.length ? (
+        {mayWrite && cover.loose.length === 1 && cover.loose[0].status === 'PENDING_APPROVAL' ? (
+          <button type="button" className={linkClass} onClick={() => void refill(cover.loose[0])}>
+            合同稿 {cover.loose[0].objectId} 没读出内容，重新填
+          </button>
+        ) : cover.loose.length ? (
           <a className={linkClass} href={pendingPublicationsHash(cover.loose.length === 1 ? cover.loose[0].objectId : '')}>
             另有 {cover.loose.length} 份合同稿没读出内容，去看
           </a>

@@ -94,6 +94,15 @@ func (double *publicationDraftRegistryDouble) AdvanceDraft(_ context.Context, dr
 	return ports.PublicationDraftAdvanced, nil
 }
 
+func (double *publicationDraftRegistryDouble) ReturnDraft(_ context.Context, draft domain.PublicationDraft, _, reason string, _ time.Time) (bool, error) {
+	existing, present := double.rows[keyOf(draft)]
+	if !present || !existing.SameSubmissionAs(draft) || existing.ReturnReason() != "" {
+		return false, nil
+	}
+	double.rows[keyOf(draft)] = existing.WithReturnReason(reason)
+	return true, nil
+}
+
 // approvalDutyRuleDouble 演「租户登了 / 没登审批职责规则」。
 type approvalDutyRuleDouble struct {
 	rule  domain.ApprovalDutyRule
@@ -348,6 +357,48 @@ func TestApprovalReadsTheDutyRuleBeforeItLetsAnyoneApprove(t *testing.T) {
 	}
 	if missing := approveCredit(t, newDraftRegistryDouble(), strict, operatorSubject(t, "op-approver", "level-approver")); missing.Outcome() != application.ApprovalDraftNotFound {
 		t.Fatalf("missing draft outcome = %q, want DRAFT_NOT_FOUND", missing.Outcome())
+	}
+}
+
+// Covers: 退回对每一类稿都成立（这里用信用政策），并与批准同一道审批职责：提交人不能退自己的，不够格的退不了；退回的稿改过
+// 重交之前不可再批。
+func TestAnyKindOfDraftCanBeReturnedByWhoeverMayApproveIt(t *testing.T) {
+	drafts := newDraftRegistryDouble()
+	submitCredit(t, drafts, 500_000)
+	tenant, kind, objectID, version := draftIdentity(t)
+	strict := approvalDutyRuleDouble{rule: dutyRule(t, true, "level-approver"), found: true}
+	handler := application.NewApprovePublicationDraftHandler(drafts, strict, fixedClock{at: draftApprovedAt})
+	reason := "SYN-额度写高了"
+	sendBack := func(approver domain.OperatorSubject) application.ApprovePublicationDraftOutcome {
+		t.Helper()
+		result, err := handler.Handle(context.Background(), application.ApprovePublicationDraftCommand{
+			Tenant: tenant, Kind: kind, ObjectID: objectID, Version: version, Approver: approver, ReturnReason: &reason,
+		})
+		if err != nil {
+			t.Fatalf("退回：%v", err)
+		}
+		return result.Outcome()
+	}
+
+	if outcome := sendBack(operatorSubject(t, "op-submitter", "level-approver")); outcome != application.PublicationDraftNeedsAnotherApprover {
+		t.Fatalf("提交人退自己的 = %q, want NEEDS_ANOTHER_APPROVER", outcome)
+	}
+	if outcome := sendBack(operatorSubject(t, "op-clerk", "level-clerk")); outcome != application.PublicationDraftApproverNotQualified {
+		t.Fatalf("不够格的人退回 = %q, want APPROVER_NOT_QUALIFIED", outcome)
+	}
+	approver := operatorSubject(t, "op-approver", "level-approver")
+	if outcome := sendBack(approver); outcome != application.PublicationDraftReturned {
+		t.Fatalf("outcome = %q, want DRAFT_RETURNED", outcome)
+	}
+	if stored, _, _ := drafts.LoadDraft(context.Background(), tenant, kind, objectID, version); stored.ReturnReason() != reason || stored.Status() != domain.PublicationDraftPendingApproval {
+		t.Fatalf("退回之后 = %q, %s", stored.ReturnReason(), stored.Status())
+	}
+	if again := approveCredit(t, drafts, strict, approver); again.Outcome() != application.ApprovalTermsRejected {
+		t.Fatalf("退回的稿没改就批 = %q, want NOT_ACCEPTED", again.Outcome())
+	}
+	submitCredit(t, drafts, 400_000)
+	if revised := approveCredit(t, drafts, strict, approver); revised.Outcome() != application.PublicationDraftApproved {
+		t.Fatalf("改过重交再批 = %q, want DRAFT_APPROVED", revised.Outcome())
 	}
 }
 

@@ -212,9 +212,13 @@ export function disputedStatementTally(body: {
 
 interface PublicationDraft {
   status?: string;
+  /** 正文读不出来的是假：批不了也发不了，只能由提交的人重填。 */
+  readable?: boolean;
+  returnReason?: string;
   submitter?: string;
   submittedAt?: string;
   approvedAt?: string;
+  effectiveStartsAt?: string;
 }
 
 /** 「OPERATOR/<发行方>#<sub>」去掉通道前缀，得到与本会话的操作者标识同形的键。 */
@@ -222,26 +226,35 @@ export function operatorKeyOf(identity: string | undefined): string {
   return (identity ?? '').replace(/^OPERATOR\//, '');
 }
 
-/** 自己提交、还在等别人批准的：批准要换一个人，这一份轮不到提交人自己办。 */
-function awaitingSomeoneElse(draft: PublicationDraft, me: string | null): boolean {
-  return draft.status === 'PENDING_APPROVAL' && me !== null && operatorKeyOf(draft.submitter) === me;
+const submittedBy = (draft: PublicationDraft, me: string | null) => me !== null && operatorKeyOf(draft.submitter) === me;
+const awaitsApproval = (draft: PublicationDraft) => draft.status === 'PENDING_APPROVAL' && !draft.returnReason && draft.readable !== false;
+
+/** 审批与发布里等批准的。审批规则要求换一个人批时，自己提交的不算。页外还有时至少有这么多。 */
+export function draftApprovalTally(body: PageOf & { drafts: PublicationDraft[] }, me: string | null, distinct: boolean): QueueTally {
+  return tallyOfDrafts(body, (draft) => awaitsApproval(draft) && !(distinct && submittedBy(draft, me)));
 }
 
-/**
- * 审批与发布里轮到这个人办的：别人提交、等批准的，加上已批准、等发布的。只有全部草稿都在这一页上才分得出哪些是自己的；
- * 分不出时用读口的总数。
- */
-export function publicationDraftTally(body: PageOf & { drafts: PublicationDraft[] }, me: string | null): QueueTally {
-  const mine = body.drafts.filter((draft) => !awaitingSomeoneElse(draft, me));
+/** 审批与发布里等登记的人接着办的：批过了、到了开始日子可以发布的，和自己被退回、读不出内容要重填的。认不出是谁时都算，不猜。 */
+export function draftReleaseTally(body: PageOf & { drafts: PublicationDraft[] }, me: string | null, now: number): QueueTally {
+  return tallyOfDrafts(body, (draft) =>
+    draft.status === 'APPROVED' && draft.readable !== false
+      ? !(Date.parse(draft.effectiveStartsAt ?? '') > now)
+      : (!!draft.returnReason || draft.readable === false) && (me === null || submittedBy(draft, me)),
+  );
+}
+
+function tallyOfDrafts(body: PageOf & { drafts: PublicationDraft[] }, counts: (draft: PublicationDraft) => boolean): QueueTally {
+  const mine = body.drafts.filter(counts);
   return {
-    total: totalOf(body, body.drafts) - (body.drafts.length - mine.length),
+    total: mine.length,
     since: mine.map((draft) => (draft.status === 'APPROVED' ? (draft.approvedAt ?? draft.submittedAt) : draft.submittedAt)),
+    ...(totalOf(body, body.drafts) > body.drafts.length ? { atLeast: true as const } : {}),
   };
 }
 
-/** 自己提交、在等别人批准的草稿各从何时起在等。 */
+/** 自己提交、在等批准的草稿各从何时起在等。 */
 export function ownPendingDrafts<Draft extends PublicationDraft>(body: { drafts: Draft[] }, me: string | null): Draft[] {
-  return body.drafts.filter((draft) => awaitingSomeoneElse(draft, me));
+  return body.drafts.filter((draft) => awaitsApproval(draft) && submittedBy(draft, me));
 }
 
 /** 改路建议：调用方已按待裁筛过。 */

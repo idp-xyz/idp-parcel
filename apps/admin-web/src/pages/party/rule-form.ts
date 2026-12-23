@@ -1,5 +1,5 @@
 // 商业规则几本册共用的那半张表单：编号、业务范围、起止，和发布以后让哪几版让位。各册自己的格子与载荷在各自的 *-form.ts。
-import { agreementInstant } from './agreement-period';
+import { agreementInstant, localClock } from './agreement-period';
 import type { KnownVersion } from './known-versions';
 import { untilText } from './party-network';
 import type { CommercialObjectKindName, CommercialPublicationPayload, PublicationDraftRecord } from './publication-draft-api';
@@ -113,10 +113,25 @@ export function placed<D extends RuleShell>(book: RuleBook<D>, draft: D, problem
 }
 
 /** 存着的审批稿还原成载荷：正文按册名挂着，和提交时是同一套键。读不出正文的只剩外面几格。 */
+/** 正文读不出来的稿，版本壳上的编号、范围和日期还在：照它开表单，其余重新填。 */
+export const shellOf = (record: PublicationDraftRecord, zone: string) => ({
+  objectId: record.objectId,
+  scope: record.scope,
+  effectiveStartsAt: localClock(record.effectiveStartsAt, zone),
+  effectiveEndsAt: record.effectiveEndsAt ? localClock(record.effectiveEndsAt, zone) : '',
+});
+export const unreadDraft = '交过的内容读不出来，只剩编号、业务范围和日期，其余请重新填一遍再交。';
+
 export function payloadOfDraft(record: PublicationDraftRecord): CommercialPublicationPayload {
   const { kind, objectId, version, scope, effectiveStartsAt, effectiveEndsAt, references } = record;
   const content = record.readable && record.content && typeof record.content === 'object' ? (record.content as Record<string, unknown>) : {};
   const { canonicalization: _, kind: __, ...body } = content;
+  // 存的那份把合同写成「编号/版本」一串，提交时是分开的两格。
+  const terms = body.settlementPolicy as Record<string, unknown> | undefined;
+  if (typeof terms?.contract === 'string') {
+    const at = terms.contract.lastIndexOf('/');
+    body.settlementPolicy = { ...terms, contract: { objectId: terms.contract.slice(0, at), version: terms.contract.slice(at + 1) } };
+  }
   return {
     ...body,
     kind,

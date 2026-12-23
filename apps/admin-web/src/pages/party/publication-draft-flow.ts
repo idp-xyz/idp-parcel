@@ -141,7 +141,7 @@ const draftChanged = 'DRAFT_CHANGED';
 
 /**
  * 答`已变更`的那一口。批准与发布绑的是存为待批准时服务端答的那对摘要（ADR-0314）；册上这份载体被别的操作者改动之后，再按一次
- * 仍带旧摘要、仍答已变更，所以那颗按钮要收回，改摆续办：去「待批准发布」页读回现在的内容、在那里批或发；批准那一口答的还可以
+ * 仍带旧摘要、仍答已变更，所以那颗按钮要收回，改摆续办：去「审批与发布」页读回现在的内容、在那里批或发；批准那一口答的还可以
  * 用表单上这份重新存为待批准（`待批准期间修订`，覆盖别人的改动）拿到新摘要再批——发布那一口答的不行，载体已批准、内容固定，
  * 录入口只会答 `CONTENT_FIXED`。只看同键的答复；发布口的答复比批准口的后到，先看它。
  */
@@ -151,7 +151,7 @@ export function changedDecisionOf(flow: PublicationFlowState, key: string): 'app
   return null;
 }
 
-/** 「待批准发布」页的地址，检索词预填对象标识：落地就只剩这个对象的稿，不用再找。 */
+/** 「审批与发布」页的地址，检索词预填对象标识：落地就只剩这个对象的稿，不用再找。 */
 export function pendingPublicationsHash(objectId: string): string {
   return hashWithQueryValue('#/pending-publications', ADDRESS_KEYWORD_PARAM, objectId);
 }

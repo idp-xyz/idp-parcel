@@ -121,4 +121,7 @@ test('审批稿还原成载荷：正文键照提交时的来，引用收成一�
   const shell = { kind: 'AUTHORIZATION_RULE', objectId: 'SYN-AU-1', version: 'v1', scope: 'SYN-SC', effectiveStartsAt: '2026-01-01T00:00:00Z', references: { PRICE_RULE: 'SYN-PP-1' } };
   deepEqual(payloadOfDraft(record), { ...shell, authorizationRule: { cancellationAuthority: [] } });
   deepEqual(payloadOfDraft({ ...record, readable: false }), shell);
+  // 结算政策存的合同是一串，提交时分两格：不分开，核对的人看到的合同是空的。
+  const settled = payloadOfDraft({ ...record, kind: 'SETTLEMENT_POLICY', content: { settlementPolicy: { method: 'TERMS', contract: 'SYN/CC-1/v2' } } } as unknown as PublicationDraftRecord);
+  deepEqual(settled.settlementPolicy, { method: 'TERMS', contract: { objectId: 'SYN/CC-1', version: 'v2' } });
 });

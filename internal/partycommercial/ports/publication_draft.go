@@ -185,6 +185,7 @@ func (open OpenPublicationDraft) Unreadable() (*domain.UnreadablePublicationDraf
 	return open.unreadable, open.unreadable != nil
 }
 
-type SupplierDraftReturns interface {
-	ReturnSupplierDraft(ctx context.Context, draft domain.PublicationDraft, actor, reason string, at time.Time) (bool, error)
+// PublicationDraftReturns 把一份待批准的稿退回给提交人，写明原因；编号与版本留着，改过重交才可再批。稿在这之间变过就答假。
+type PublicationDraftReturns interface {
+	ReturnDraft(ctx context.Context, draft domain.PublicationDraft, actor, reason string, at time.Time) (bool, error)
 }

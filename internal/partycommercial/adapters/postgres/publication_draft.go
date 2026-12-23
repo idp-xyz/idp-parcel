@@ -660,7 +660,7 @@ func approvalDutyRuleFrom(tenant domain.TenantID, distinct bool, level *string) 
 	return domain.NewApprovalDutyRule(tenant, distinct, required)
 }
 
-func (r *PublicationDrafts) ReturnSupplierDraft(ctx context.Context, d domain.PublicationDraft, actor, reason string, at time.Time) (bool, error) {
+func (r *PublicationDrafts) ReturnDraft(ctx context.Context, d domain.PublicationDraft, actor, reason string, at time.Time) (bool, error) {
 	exec, err := r.db.RequireExecutor(ctx)
 	if err != nil {
 		return false, err
@@ -671,8 +671,8 @@ func (r *PublicationDrafts) ReturnSupplierDraft(ctx context.Context, d domain.Pu
 	}
 	start, end := intervalColumns(d.Effective())
 	tag, err := exec.Exec(ctx, `UPDATE party_commercial.publication_draft SET return_reason=$1,returned_by=$2,returned_at=$3
-  WHERE tenant_id=$4 AND object_kind=3 AND object_id=$5 AND version_label=$6 AND status=$7
+  WHERE tenant_id=$4 AND object_kind=$15 AND object_id=$5 AND version_label=$6 AND status=$7
   AND return_reason IS NULL AND content_digest=$8 AND submitted_at=$9 AND submitter_ref=$10
- AND scope_ref=$11 AND effective_starts_at=$12 AND effective_ends_at IS NOT DISTINCT FROM $13 AND declared_references=$14::jsonb`, reason, actor, at, d.Tenant().String(), d.ObjectID().String(), d.Version().String(), uint8(domain.PublicationDraftPendingApproval), d.Canonical().Digest().String(), d.SubmittedAt(), d.Submitter().String(), d.Scope().String(), start, end, references)
+ AND scope_ref=$11 AND effective_starts_at=$12 AND effective_ends_at IS NOT DISTINCT FROM $13 AND declared_references=$14::jsonb`, reason, actor, at, d.Tenant().String(), d.ObjectID().String(), d.Version().String(), uint8(domain.PublicationDraftPendingApproval), d.Canonical().Digest().String(), d.SubmittedAt(), d.Submitter().String(), d.Scope().String(), start, end, references, uint8(d.Kind()))
 	return tag.RowsAffected() == 1, err
 }

@@ -8,6 +8,7 @@ import {
   approverLevelWordsOf,
   emptyApprovalDutyRuleDraft,
   separationWords,
+  approverMustDiffer,
 } from './approval-duty-rule';
 
 test('要不要不同的人必须由人选：没选不能交，也不替他选', () => {
@@ -50,4 +51,14 @@ test('登记的答复：只有登上与重放算成了，冲突、持不到与�
   const unknown = approvalDutyRuleOutcomeNote('SOMETHING_NEW');
   equal(unknown.done, false);
   equal(unknown.text.includes('SOMETHING_NEW'), true);
+});
+
+// Covers: 只有读到规则、写明可以是同一个人时才许自己批自己交的；没读到、没登记都当要换人。
+test('没读到审批规则时当要换一个人批', () => {
+  const read = (rule?: object) => ({ kind: 'outcome', status: 200, body: { registered: !!rule, rule } }) as unknown as Parameters<typeof approverMustDiffer>[0];
+  equal(approverMustDiffer(read({ requiresDistinctSubjects: false })), false);
+  equal(approverMustDiffer(read({ requiresDistinctSubjects: true })), true);
+  equal(approverMustDiffer(read()), true);
+  equal(approverMustDiffer({ kind: 'transport', message: 'SYN' }), true);
+  equal(approverMustDiffer(null), true);
 });

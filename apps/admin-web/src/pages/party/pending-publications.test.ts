@@ -6,18 +6,11 @@ import {
   decisionsOf,
   draftDecisions,
   draftFacts,
-  draftKeyOf,
   draftTechnicalRows,
-  pendingListConditions,
-  pendingRowsOf,
-  pendingRowsOnPage,
   unreadableRecovery,
 } from './pending-publications';
-import { catalogueRequestPath } from '../catalogue-query';
 
-const firstPage = { size: 200, next: null, total: null };
-
-// 本文件钉的是「待批准发布」页的纯逻辑（ADR-0314 决定三）：行的身份、按状态摆出的动作、抽屉复述的事实。
+// 本文件钉的是审批稿右栏的纯逻辑（ADR-0314 决定三）：按状态摆出的动作、复述的事实、读不出内容时怎么恢复。
 // 不算摘要、不判谁能批准——摘要原样取自读回，批准职责由服务端判。
 
 function record(over: Partial<PublicationDraftRecord> = {}): PublicationDraftRecord {
@@ -38,18 +31,6 @@ function record(over: Partial<PublicationDraftRecord> = {}): PublicationDraftRec
     ...over,
   };
 }
-
-// Covers: AT-PC-068——行的身份是（类别 × 对象 × 版本）三元，顺序照服务端给的（录入时刻由新到旧），空列表是空行。
-test('行键取版本身份三元，顺序保服务端给的', () => {
-  const first = record({ objectId: 'CP-B' });
-  const second = record({ objectId: 'CP-A', version: 'v1' });
-  deepEqual(
-    pendingRowsOf({ outcome: 'PUBLICATION_DRAFTS_LISTED', drafts: [first, second], page: firstPage }).map((row) => row.key),
-    ['CREDIT_POLICY|CP-B|v2', 'CREDIT_POLICY|CP-A|v1'],
-  );
-  equal(draftKeyOf(second), 'CREDIT_POLICY|CP-A|v1');
-  deepEqual(pendingRowsOf({ outcome: 'PUBLICATION_DRAFTS_LISTED', drafts: [], page: firstPage }), []);
-});
 
 // Covers: AT-PC-068——待批准才摆批准、已批准才摆发布、已发布两样都不摆；陌生状态词一样都不摆（宁可不亮）。
 test('批准与发布按状态词各亮各的', () => {
@@ -95,16 +76,6 @@ test('规范化文档缩进排版，缺席为空串', () => {
   equal(canonicalDocumentText(undefined), '');
 });
 
-// 检索词与按状态的两格下推到读口（ADR-0144）；「全部」与「读不出」都不带 status 维——读不出不是库上的一列。
-test('检索词与状态下推成查询串，读不出不下推', () => {
-  const path = (filter: Parameters<typeof pendingListConditions>[1]) =>
-    catalogueRequestPath('/commercial-open-publication-drafts', pendingListConditions(' SYN-CP ', filter), null);
-  equal(path('ALL'), '/commercial-open-publication-drafts?q=SYN-CP');
-  equal(path('PENDING_APPROVAL'), '/commercial-open-publication-drafts?status=PENDING_APPROVAL&q=SYN-CP');
-  equal(path('APPROVED'), '/commercial-open-publication-drafts?status=APPROVED&q=SYN-CP');
-  equal(path('UNREADABLE'), '/commercial-open-publication-drafts?q=SYN-CP');
-});
-
 // Covers: AT-PC-071——本构建读不回的载体（readable 为假）照样是列表里的一行，动作一个都不摆：待批准不摆批准、已批准不摆发布；
 // 读得回的照状态。
 test('读不回的载体不摆批准与发布，读得回的照状态', () => {
@@ -120,19 +91,4 @@ test('读不回的恢复动作按状态说，陌生状态不猜', () => {
   equal(unreadableRecovery('APPROVED').includes('排下一个版本号'), true);
   equal(unreadableRecovery('PUBLISHED').includes('不需要处理'), true);
   equal(unreadableRecovery('SOMETHING_NEW'), '');
-});
-
-// Covers: AT-PC-071——读不出的那一格只筛到手的这一页；按状态的两格读口已筛过，页上不再筛一遍。
-test('读不出只筛本页，按状态的两格照读口答的摆', () => {
-  const rows = pendingRowsOf({
-    outcome: 'PUBLICATION_DRAFTS_LISTED',
-    drafts: [record(), record({ objectId: 'CP-2', readable: false }), record({ objectId: 'CP-3', status: 'APPROVED' })],
-    page: firstPage,
-  });
-  deepEqual(
-    pendingRowsOnPage(rows, 'UNREADABLE').map((row) => row.source.objectId),
-    ['CP-2'],
-  );
-  equal(pendingRowsOnPage(rows, 'ALL').length, 3);
-  equal(pendingRowsOnPage(rows, 'PENDING_APPROVAL').length, 3);
 });

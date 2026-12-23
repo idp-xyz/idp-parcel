@@ -53,6 +53,10 @@ export const everyProductChannelMapping = (): Promise<ApiResult<ProductChannelMa
 export const everyChannelAccountUse = (): Promise<ApiResult<ChannelAccountUseRecord[]>> =>
   readWholeRegister((after) => listChannelAccountUses(fullPage, after), (body) => body.channelAccountUses);
 
+/** 各类没发布的稿合起来读一遍。 */
+export const everyOpenDraft = (): Promise<ApiResult<PublicationDraftRecord[]>> =>
+  readWholeRegister((after) => listOpenPublicationDrafts(fullPage, after), (body) => body.drafts);
+
 export const everyServiceProduct = (): Promise<ApiResult<ServiceProductRecord[]>> =>
   readWholeRegister((after) => listServiceProducts(fullPage, after), (body) => body.products);
 

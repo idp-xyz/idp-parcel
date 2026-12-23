@@ -206,7 +206,7 @@ func (handler *SubmitPublicationDraftHandler) Handle(
 	case ports.PublicationDraftSaved:
 		result.outcome = PublicationDraftSubmitted
 	case ports.PublicationDraftUnchangedAfterReturn:
-		return SubmitPublicationDraftResult{outcome: PublicationDraftNotAccepted, refusalCause: fmt.Errorf("协议已退回，请根据退回意见修改后重新提交")}, nil
+		return SubmitPublicationDraftResult{outcome: PublicationDraftNotAccepted, refusalCause: fmt.Errorf("这一份已退回，请根据退回意见修改后重新提交")}, nil
 	case ports.PublicationDraftReplayed:
 		result.outcome = PublicationDraftReplayed
 	case ports.PublicationDraftRevised:
@@ -237,7 +237,7 @@ const (
 	ApprovalDraftChanged
 	ApprovalDraftNotReadable
 	ApprovalTermsRejected
-	SupplierDraftReturned
+	PublicationDraftReturned
 )
 
 func (outcome ApprovePublicationDraftOutcome) String() string {
@@ -258,7 +258,7 @@ func (outcome ApprovePublicationDraftOutcome) String() string {
 		return "DRAFT_ALREADY_PUBLISHED"
 	case ApprovalDraftChanged:
 		return "DRAFT_CHANGED"
-	case SupplierDraftReturned:
+	case PublicationDraftReturned:
 		return "DRAFT_RETURNED"
 	case ApprovalTermsRejected:
 		return "NOT_ACCEPTED"
@@ -380,18 +380,18 @@ func (handler *ApprovePublicationDraftHandler) Handle(
 		return ApprovePublicationDraftResult{outcome: ApprovalTermsRejected, refusalCause: fmt.Errorf("此稿已退回，请先更正并重新提交：%s", draft.ReturnReason())}, nil
 	}
 	if command.ReturnReason != nil {
-		store, ok := handler.drafts.(ports.SupplierDraftReturns)
-		if !ok || draft.Kind() != domain.SupplierAgreementObject || *command.ReturnReason == "" {
+		store, ok := handler.drafts.(ports.PublicationDraftReturns)
+		if !ok || *command.ReturnReason == "" {
 			return ApprovePublicationDraftResult{outcome: ApprovalTermsRejected, refusalCause: errors.New("无法退回此稿")}, nil
 		}
-		returned, err := store.ReturnSupplierDraft(ctx, draft, command.Approver.Reference().String(), *command.ReturnReason, approvedAt)
+		returned, err := store.ReturnDraft(ctx, draft, command.Approver.Reference().String(), *command.ReturnReason, approvedAt)
 		if err != nil {
 			return ApprovePublicationDraftResult{}, err
 		}
 		if !returned {
 			return ApprovePublicationDraftResult{outcome: ApprovalDraftChanged}, nil
 		}
-		return ApprovePublicationDraftResult{outcome: SupplierDraftReturned}, nil
+		return ApprovePublicationDraftResult{outcome: PublicationDraftReturned}, nil
 	}
 	if issue, err := handler.purchase.check(ctx, draft.Tenant(), draft.Scope(), draft.Effective(), draft.Content().SupplierAgreement); err != nil {
 		return ApprovePublicationDraftResult{}, err

@@ -91,7 +91,7 @@ export function RunList<Item>({
       </ul>
       {away.length && !busy ? (
         <a className={linkClass} href={pendingPublicationsHash(away.length === 1 ? away[0].objectId : '')}>
-          去「待批准发布」接着办
+          去「审批与发布」接着办
         </a>
       ) : null}
       <Footer>

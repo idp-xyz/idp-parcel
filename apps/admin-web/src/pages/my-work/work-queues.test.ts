@@ -11,6 +11,8 @@ import {
   customsHeldTally,
   customsNotConfiguredTally,
   disputedStatementTally,
+  draftApprovalTally,
+  draftReleaseTally,
   exceptionCaseTally,
   groupedQueues,
   longestWaitOf,
@@ -21,7 +23,6 @@ import {
   pendingCaseParcelTally,
   pendingEffectiveTimeTally,
   proposalToConfirmTally,
-  publicationDraftTally,
   queueIsMine,
   readingOf,
   recoveryTally,
@@ -122,19 +123,43 @@ test('异常案件不数已关闭的', () => {
   deepEqual(tally, { total: 1, since: [ago(4)], oldestInHand: true });
 });
 
-// Covers: 批准要换一个人——自己提交、等批准的不是自己的待办，是「在等别人的」；已批准等发布的谁有授予谁办。
-test('审批与发布分出自己提交在等别人的', () => {
+// Covers: 审批规则要求换一个人批时，自己提交、等批准的不是自己的待办，是「在等别人的」；许一个人又交又批时照算。批过的不混进等批准的数里。
+test('等批准的分出自己提交、在等别人的', () => {
   const me = 'http://issuer#alice';
   const drafts = [
     { status: 'PENDING_APPROVAL', submitter: 'OPERATOR/http://issuer#alice', submittedAt: ago(30) },
     { status: 'PENDING_APPROVAL', submitter: 'OPERATOR/http://issuer#bob', submittedAt: ago(5) },
     { status: 'APPROVED', submitter: 'http://issuer#alice', submittedAt: ago(40), approvedAt: ago(2) },
   ];
-  deepEqual(publicationDraftTally({ drafts, page: { total: 3 } }, me), { total: 2, since: [ago(5), ago(2)] });
+  deepEqual(draftApprovalTally({ drafts, page: { total: 3 } }, me, true), { total: 1, since: [ago(5)] });
+  equal(draftApprovalTally({ drafts }, me, false).total, 2);
+  deepEqual(draftReleaseTally({ drafts, page: { total: 3 } }, me, now), { total: 1, since: [ago(2)] });
+  // 列表没取完：数得出的只是至少有这么多。
+  equal(draftApprovalTally({ drafts, page: { total: 300 } }, me, true).atLeast, true);
   equal(ownPendingDrafts({ drafts }, me).length, 1);
   // 认不出自己是谁：都算在待办里，不猜。
-  equal(publicationDraftTally({ drafts }, null).total, 3);
+  equal(draftApprovalTally({ drafts }, null, true).total, 2);
   equal(ownPendingDrafts({ drafts }, null).length, 0);
+});
+
+// Covers: 退回的改动等提交的人改——自己被退回的是自己的待办，不再算在等别人；别人被退回的不是我的。批过了没到开始日子的发布不了，不催。
+test('退回的归提交的人，没到日子的不催', () => {
+  const me = 'http://issuer#alice';
+  const drafts = [
+    { status: 'PENDING_APPROVAL', returnReason: '额度写错了', submitter: 'OPERATOR/http://issuer#alice', submittedAt: ago(30) },
+    { status: 'PENDING_APPROVAL', returnReason: '范围不对', submitter: 'OPERATOR/http://issuer#bob', submittedAt: ago(5) },
+    { status: 'APPROVED', submitter: 'OPERATOR/http://issuer#bob', submittedAt: ago(5), effectiveStartsAt: ago(-24) },
+  ];
+  deepEqual(draftReleaseTally({ drafts, page: { total: 3 } }, me, now), { total: 1, since: [ago(30)] });
+  equal(draftApprovalTally({ drafts }, me, false).total, 0);
+  // 正文读不出来的批不了也发不了，只等提交的人重填。
+  const unread = [
+    { status: 'PENDING_APPROVAL', readable: false, submitter: 'OPERATOR/http://issuer#bob', submittedAt: ago(3) },
+    { status: 'APPROVED', readable: false, submitter: 'OPERATOR/http://issuer#alice', submittedAt: ago(4), approvedAt: ago(2) },
+  ];
+  equal(draftApprovalTally({ drafts: unread }, me, true).total, 0);
+  equal(draftReleaseTally({ drafts: unread }, me, now).total, 1);
+  equal(ownPendingDrafts({ drafts }, me).length, 0);
 });
 
 // Covers: 治理提议一人提、另一位确认——自己提的不在自己的待确认里。

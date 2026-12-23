@@ -274,8 +274,8 @@ func (payload PublicationDraftReferencePayload) ApproveCommand(
 	if err != nil {
 		return application.ApprovePublicationDraftCommand{}, err
 	}
-	if payload.ReturnReason != nil && (kind != domain.SupplierAgreementObject || strings.TrimSpace(*payload.ReturnReason) == "" || len(*payload.ReturnReason) > 1200) {
-		return application.ApprovePublicationDraftCommand{}, fmt.Errorf("%w: 退回供应商协议必须填写原因", ErrMalformedRequest)
+	if payload.ReturnReason != nil && (strings.TrimSpace(*payload.ReturnReason) == "" || len(*payload.ReturnReason) > 1200) {
+		return application.ApprovePublicationDraftCommand{}, fmt.Errorf("%w: 退回必须填写原因，且不超过 1200 字节", ErrMalformedRequest)
 	}
 	return application.ApprovePublicationDraftCommand{
 		ReturnReason: payload.ReturnReason,

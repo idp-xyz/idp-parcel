@@ -1,216 +1,329 @@
-import { approvalLabel } from './pending-publications';
-import { useTabViewState } from '../../templates/workspace-view-state';
-import { useEffect, useState } from 'react';
-import { WorkbenchPageTemplate, type WorkbenchColumn } from '../../templates';
+import './supplier-workspace.css';
+import './party-workspace.css';
+import './rule-books.css';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Ban, CircleHelp, Copy, Eye, PencilLine, Send } from 'lucide-react';
+import { Dialog, DialogContent } from '@idpxyz/ui-primitives';
+import { useToast } from '@idpxyz/ui-theme-runtime';
+import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
+import { EmptyState, NoResults } from '../../components/states';
+import { statusToneText } from '../../components/status-tone';
 import { moduleInfoById } from '../../navigation';
-import { catalogueViewState } from '../catalogue-view';
-import { catalogueConditionsNarrow } from '../catalogue-query';
-import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
-import { pastFirstPage } from '../shipment-request/cursor-pager';
-import { entryHint } from '../operator-grants';
-import { useMayWriteRegistry } from '../use-operator-grants';
+import { StateSlot } from '../../templates/state-slot';
 import { useAddressKeyword } from '../../templates/use-address-keyword';
-import { chipClass } from '../../components/registration';
-import { StatusPill } from '../../components/StatusPill';
-import { Instant } from './detail-primitives';
-import { PendingDraftPanel, type PendingDraftIdentity } from './PendingDraftPanel';
-import { ApprovalRuleBadge } from './ApprovalRuleBadge';
-import {
-  draftKeyOf,
-  pendingListConditions,
-  pendingRowsOf,
-  pendingRowsOnPage,
-  unreadableWord,
-  type PendingDraftRow,
-  type PendingStatusFilter,
-} from './pending-publications';
-import { listOpenPublicationDrafts } from './publication-draft-api';
-import { publicationKindLabels } from './publication-summary';
-import { PrincipalRef } from '../../components/PrincipalRef';
+import { useTabScroll, useTabViewState } from '../../templates/workspace-view-state';
+import { catalogueViewState } from '../catalogue-view';
 import { useOperatorNames } from '../operator-access/use-operator-names';
+import { useApprovalEntry, useMayWriteRegistry } from '../use-operator-grants';
+import { useRefdataNames } from '../use-refdata-names';
+import { draftCode, draftHomeHash, draftKeyOf, nextWaiting, productPublishHash, queueRows, queueSections, stageKey, type QueueRow, type Standing } from './approval-queue';
+import { ApprovalRuleBadge } from './ApprovalRuleBadge';
+import { ApprovalTree } from './ApprovalTree';
+import { ContractPublish } from './ContractSheet';
+import type { KnownVersion } from './known-versions';
+import { treeStep } from './party-network';
+import { keysTaken, KeyTable, useCopy } from './party-workspace-parts';
+import { PendingDraftPanel } from './PendingDraftPanel';
+import { personOf } from './pending-publications';
+import { readPublicationDraft, type PublicationDraftRecord } from './publication-draft-api';
+import { doneWords } from './publication-run';
+import { publicationKindLabels } from './publication-summary';
+import { everyKnownVersion } from './published-versions';
+import { useCommercialNameDirectory } from './RefLink';
+import { RulePublishSheet, type RuleJob } from './RuleSheet';
+import { SupplyMenu, type SupplyMenuEntry, type SupplyMenuState } from './SupplyMenu';
+import { useApprover } from './use-approver';
+import { everyAccount, useKept } from './use-party-network';
+import { everyOpenDraft } from './whole-register';
+import { useLeaveGuard, useSidePane, WorkspaceBody, WorkspaceHead } from './WorkspaceFrame';
+import type { NextStep } from './WorkspaceTree';
 
-// 主责上下文与场景出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
-const info = moduleInfoById['pending-publications'];
-
-// 列只放批准者要看的：改的是什么（类别 + 编号 + 版本）、状态、谁在什么时候提交。适用范围引用、摘要、主体全串进详情的
-// 「技术详情」——适用范围是册上的范围引用，不是批准者核对的业务内容。右栏开时只留编号、版本与状态。
-type ShownRow = PendingDraftRow & { left?: boolean };
-
-const columnsWith = (names: ReadonlyMap<string, string>): WorkbenchColumn<ShownRow>[] => [
-  {
-    key: 'kind',
-    header: '类别',
-    hideWhenDetailOpen: true,
-    render: (row) => publicationKindLabels[row.source.kind] ?? row.source.kind,
-  },
-  {
-    key: 'object',
-    header: '编号',
-    render: (row) => (
-      <div>
-        {row.source.supplierSummary?.profile?.name ? <p className="font-medium">{row.source.supplierSummary.profile.name}</p> : null}
-        <span className="font-mono">{row.source.objectId}</span>
-      </div>
-    ),
-  },
-  {
-    key: 'version',
-    header: '版本',
-    render: (row) => <span className="font-mono">{row.source.version}</span>,
-  },
-  {
-    key: 'status',
-    header: '状态',
-    // 读不出内容的改动照样在列表里，状态之外另标一枚；点开说怎么办。
-    render: (row) =>
-      row.left ? (
-        <StatusPill label="已离开列表" tone="info" />
-      ) : (
-        <span className="inline-flex items-center gap-1.5">
-          {row.source.returnReason ? (
-            <span className="type-body text-idpxyz-breadcrumb">已退回</span>
-          ) : (
-            <StatusPill code={row.source.status} label={approvalLabel(row.source)} />
-          )}
-          {row.source.readable ? null : <StatusPill label={unreadableWord} tone="bad" />}
-        </span>
-      ),
-  },
-  {
-    key: 'submitter',
-    header: '提交人',
-    hideWhenDetailOpen: true,
-    // 登了姓名的示姓名；没登的示标识的短名，全串悬停与详情里都有。
-    render: (row) => {
-      const name = names.get(row.source.submitter);
-      return name ? (
-        <span className="type-body" title={row.source.submitter}>
-          {name}
-        </span>
-      ) : (
-        <span className="font-mono type-body">
-          <PrincipalRef value={row.source.submitter} />
-        </span>
-      );
-    },
-  },
-  {
-    key: 'submitted-at',
-    header: '提交时间',
-    hideWhenDetailOpen: true,
-    render: (row) => (
-      <span className="font-mono type-body">
-        <Instant value={row.source.submittedAt} />
-      </span>
-    ),
-  },
-];
-
-const statusFilters: ReadonlyArray<{ id: PendingStatusFilter; label: string }> = [
-  { id: 'ALL', label: '全部' },
-  { id: 'PENDING_APPROVAL', label: '待审批' },
-  { id: 'APPROVED', label: '已批准待发布' },
-  { id: 'UNREADABLE', label: `${unreadableWord}（只筛本页）` },
-];
+const go = (hash: string) => {
+  window.location.hash = hash;
+};
 
 /**
- * 审批与发布：客户合同、服务产品、价格政策等改动存为待批准、或已批准而还没发布的那几份（ADR-0314 决定三）。
- *
- * 列出来是为了换个人批准、隔天再来、刷新页面都找得回在途的改动：点开一行在右栏读回内容，批准与发布就在栏底做，带的是
- * 栏里看到的那份内容与版本壳的摘要（容器照票 commercial-registers-edit-containers/06）。录入仍在各册自己的页面。
- *
- * 读口已迁到 ADR-0144（票 catalogue-read-pagination-rollout/11）：检索词沿地址上的 `?q=` 停稳后下推，「待批准 / 已批准待发布」下推成
- * status 维，翻页走游标，换条件回第一页；次序是读口的缺省序（录入时刻新→旧）。「内容读不出」读口筛不了，只筛到手的这一页
- * （pending-publications.ts）。胶囊不带计数：一页里数出来的不是各状态的总数。检索覆盖哪几格以读口为准，类别不在其内。
+ * 审批与发布：各页交上来、还没发布的改动，按此刻轮到谁排。点开一份，右栏把它写了什么、和上一版差在哪摆出来，当场批准或退回；
+ * 批过的在这里发布，旧版跟着让位。改内容回原来填它的那一页。
  */
 export function PendingPublicationsPage() {
-  // 检索词在地址里（`?q=`），刷新与换标签回来也还在。
-  const [search, setSearch] = useAddressKeyword();
-  const [status, setStatus] = useTabViewState<PendingStatusFilter>('PendingPublicationsPage.status', 'ALL');
-  const conditions = pendingListConditions(useSettledKeyword(search), status);
-  const { answer, pagination, retry } = useCatalogueCursor('party', conditions, listOpenPublicationDrafts, 'listOpenPublicationDrafts');
-  // 右栏开着的那一行。记整行而不只记键：发布之后那一行离开列表，栏不能跟着关——人要看完发布的答复；行留在表里直到换行或关栏。
-  const [selectedKey, selectKey] = useTabViewState<string | null>('pending-publications.selected', null);
-  const [held, hold] = useState<PendingDraftRow | null>(null);
-  const setSelected = (row: PendingDraftRow | null) => {
-    selectKey(row?.key ?? null);
-    hold(row);
+  const activeTab = useWorkspaceTabPanel()?.isActiveTab ?? true;
+  const { addToast } = useToast();
+  const copy = useCopy();
+  const directory = useCommercialNameDirectory();
+  const accounts = useKept(everyAccount);
+  /** 合同只写着账户编码，批的人认的是哪家客户。 */
+  const names = useMemo(() => ({ ...directory, accounts: new Map((accounts.body ?? []).map((a) => [a.accountId, directory.parties.get(a.customerPartyId) ?? a.customerPartyId])) }), [directory, accounts.body]);
+  const operators = useOperatorNames();
+  const mayApprove = useApprovalEntry('/commercial-publication-draft-approvals');
+  const mayWrite = useMayWriteRegistry();
+  const approver = useApprover();
+  const { me, distinct } = approver;
+  const drafts = useKept(everyOpenDraft);
+  // 币种名译自名表：读回来时重绘。
+  useRefdataNames();
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 60000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const [phrase, setPhrase] = useAddressKeyword();
+  const [closed, setClosed] = useTabViewState<ReadonlySet<string>>('pending-publications.closed', () => new Set(), false);
+  const [current, setCurrent] = useTabViewState<string | null>('pending-publications.row', null, false);
+  const [selected, setSelected] = useTabViewState<string | null>('pending-publications.selected', null);
+  /** 正要发布的那一份，和同一个编号在用的各版。 */
+  const [compose, setCompose] = useState<{ record: PublicationDraftRecord; known: KnownVersion[]; key: number } | null>(null);
+  const [menu, setMenu] = useState<SupplyMenuState | null>(null);
+  const [helping, setHelping] = useState(false);
+  const [turns, setTurns] = useState(0);
+  const { leave, settle, onDirty, asking, dialog: leaving } = useLeaveGuard(() => setCompose(null));
+  const show = (key: string | null) => leave(() => setSelected(key));
+
+  const standing = useMemo((): Standing => ({ me, mayApprove, mayWrite, distinct, now: Math.max(now, Date.now()) }), [me, mayApprove, mayWrite, distinct, now]);
+  const person = useCallback((reference: string) => personOf(reference, operators), [operators]);
+  // 是谁、规则是什么没问清以前分不出轮到谁，先不摆，免得几行跳来跳去。
+  const ready = drafts.body !== null && approver.ready;
+  const all = drafts.body ?? [];
+  const sections = useMemo(() => (ready ? queueSections(drafts.body!, standing, { phrase, names, person }) : []), [ready, drafts.body, standing, phrase, names, person]);
+  const rows = useMemo(() => queueRows(sections, closed), [sections, closed]);
+  const row = rows.find((r) => r.key === current);
+  const waiting = sections.find((s) => s.stage === 'approve')?.drafts ?? [];
+  const at = waiting.findIndex((d) => draftKeyOf(d) === selected);
+  /** 眼前这份在等我批的里面排第几：批完它就不在里面了，接着批的是排在它后面的那一份。 */
+  const place = useRef(0);
+  if (at >= 0) place.current = at;
+  const following = nextWaiting(waiting, selected, at >= 0 ? at : place.current);
+
+  // 从别的页带着编号过来，只对得上一份的直接打开。同事刚交的可能还不在手上这份列表里：对不上先重读一次，再说有没有。
+  const landed = useRef('');
+  const [seeking, setSeeking] = useState('');
+  useEffect(() => {
+    if (!ready || !phrase || landed.current === phrase || (seeking === phrase && drafts.query.fetching)) return;
+    const own = all.filter((d) => d.objectId === phrase.trim());
+    if (!own.length && seeking !== phrase) {
+      setSeeking(phrase);
+      return drafts.query.retry();
+    }
+    landed.current = phrase;
+    setSeeking('');
+    if (own.length === 1 && !compose) open(own[0]);
+  }, [ready, phrase, drafts.query.fetching]);
+
+  // ── 要办的事 ──
+  const tell = (title: string, message: string) => addToast({ type: 'info', title, message });
+  const open = (d: PublicationDraftRecord) => {
+    setCurrent(draftKeyOf(d));
+    show(draftKeyOf(d));
+  };
+  const serial = useRef(0);
+  const publish = async (d: PublicationDraftRecord) => {
+    if (d.kind === 'SERVICE_PRODUCT') return leave(() => go(productPublishHash(d)));
+    if (d.kind === 'SUPPLIER_AGREEMENT') return open(d);
+    const turn = (serial.current += 1);
+    const [answer, known] = await Promise.all([readPublicationDraft(d.kind, d.objectId, d.version), everyKnownVersion(d.kind)]);
+    if (turn !== serial.current) return;
+    const record = answer.kind === 'outcome' ? answer.body.draft : undefined;
+    if (!record?.readable || !known) return tell('现在不能发布', record?.readable ? '没有读到在用的各版，不知道该让哪一版让位，刷新以后再试' : '没有读到这份稿，刷新以后再试');
+    leave(() => {
+      setCurrent(draftKeyOf(d));
+      setSelected(draftKeyOf(d));
+      setCompose({ record, known, key: turn });
+    });
+  };
+  const published = (job: RuleJob, stopped?: { left: number }) => {
+    const { said, next } = doneWords([job], { unit: '份', live: '新接的单就按它算' });
+    addToast({ type: stopped?.left ? 'warning' : 'success', title: `${job.objectId} ${job.version}：${said || '没有办'}`, message: stopped?.left ? '还没办完，点它接着办' : next });
+    if (!stopped) settle();
+  };
+  const nextOf = (r: QueueRow): NextStep | null => {
+    if (r.kind === 'stage') return null;
+    const { draft, stage } = r;
+    if (stage === 'approve') return { label: '核对', title: '看它写了什么、和上一版差在哪，再批准或退回', run: () => open(draft) };
+    if (stage === 'publish') return { label: '发布', title: `${draftCode(draft)} 批过了，发布以后才算数`, run: () => void publish(draft) };
+    if (mayWrite && (stage === 'revise' || stage === 'unreadable')) return { label: '去改', title: `到原来填它的那一页，${stage === 'revise' ? '照退回意见改好' : '重新填一次'}再交`, run: () => leave(() => go(draftHomeHash(draft))) };
+    return null;
   };
 
-  const rows = answer?.kind === 'outcome' ? pendingRowsOf(answer.body) : [];
-  const visible = pendingRowsOnPage(rows, status);
-  const selected = visible.find((row) => row.key === selectedKey) ?? held;
-  useEffect(() => {
-    if (selected && selected.key !== held?.key) hold(selected);
-  }, [selected, held]);
-  // 选中的那一行已不在（发布后离开列表、或被筛掉）时钉在表尾，栏才开得住。钉着的行标成「已离开列表」而不显旧状态：
-  // 列表里的状态是上一次取回的，栏里读回的才是现在的，两处并排显两个状态会让人以为没发出去。
-  const shown = selected !== null && !visible.some((row) => row.key === selected.key) ? [...visible, { ...selected, left: true }] : visible;
-  // 录入入口在各册自己的页面，没有登记册配置写授予的操作者看不到它们（ADR-0315）；本页自己没有那个入口，说明文案不往那里指，
-  // 也不解释一个本页没有的入口。
-  const mayWrite = useMayWriteRegistry();
-  const columns = columnsWith(useOperatorNames());
-  // 读不出的一格只在这一页真有这样的行（或正选着它）时才摆：平常摆一个恒空的「内容读不出」只会让人以为出过事。
-  const shownFilters = statusFilters.filter(
-    (filter) => filter.id !== 'UNREADABLE' || status === 'UNREADABLE' || rows.some((row) => !row.source.readable),
-  );
-  const pageOnly = status === 'UNREADABLE';
+  // ── 左边 ──
+  const scroll = useTabScroll('pending-publications.tree', ready);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const focusStage = () => stageRef.current?.focus({ preventScroll: true });
+  const toggle = (r: QueueRow) => {
+    setCurrent(r.key);
+    setClosed((before) => {
+      const after = new Set(before);
+      if (!after.delete(r.key)) after.add(r.key);
+      return after;
+    });
+  };
+  const foldAll = (fold: boolean) => {
+    setClosed(fold ? new Set(sections.map((s) => stageKey(s.stage))) : new Set());
+    if (fold && row) setCurrent(stageKey(row.stage));
+  };
+  const pick = (r: QueueRow) => (r.kind === 'draft' ? open(r.draft) : toggle(r));
+  const openMenu = (r: QueueRow, x: number, y: number) => {
+    setCurrent(r.key);
+    if (r.kind === 'stage') return;
+    const { draft, stage } = r;
+    const next = nextOf(r);
+    const entries: SupplyMenuEntry[] = [
+      ...(next && next.label !== '核对' ? [{ icon: next.label === '发布' ? Send : PencilLine, label: next.label, run: next.run }] : []),
+      { icon: Eye, label: stage === 'approve' ? '核对' : '看内容', run: () => open(draft) },
+      ...(mayWrite && draft.status === 'PENDING_APPROVAL' && next?.label !== '去改' ? [{ icon: PencilLine, label: '去原来那一页改', run: () => leave(() => go(draftHomeHash(draft))) }] : []),
+      { icon: Copy, label: '复制编号', run: () => copy('编号', draft.objectId) },
+    ];
+    setMenu({ x, y, label: '可以做的事', entries });
+  };
 
-  return (
-    <WorkbenchPageTemplate<ShownRow>
-      title={info.title}
-      viewStateKey="pending-publications"
-      titleAside={<ApprovalRuleBadge />}
-      subtitle={`核对供应商协议、客户合同及其他业务变更，审批通过后发布。${entryHint(mayWrite, '新的改动在各自的页面里录入。', '')}`}
-      onRefresh={retry}
-      refreshing={answer === null}
-      search={{ value: search, onChange: setSearch, placeholder: '搜编号、版本或提交人' }}
-      // 胶囊常摆：筛空了也要能点回「全部」。
-      extraFilters={
-        <>
-          {shownFilters.map((filter) => (
-            <button
-              key={filter.id}
-              type="button"
-              className={chipClass(filter.id === status)}
-              aria-pressed={filter.id === status}
-              onClick={() => setStatus(filter.id === status ? 'ALL' : filter.id)}
-            >
-              {filter.label}
-            </button>
-          ))}
-        </>
-      }
-      pagination={pagination}
-      noMatchText={
-        pageOnly && rows.length > 0
-          ? `这一页上没有${unreadableWord}的改动；只筛本页的条件不看其余几页，翻页看看`
-          : '当前筛选条件下没有匹配的改动'
-      }
-      onClearFilters={() => {
-        setSearch('');
-        setStatus('ALL');
-      }}
-      columns={columns}
-      rows={shown}
-      rowKey={(row) => row.key}
-      selectedKey={selected?.key ?? null}
-      onSelect={(key) => setSelected(key === null ? null : (shown.find((row) => row.key === key) ?? null))}
-      renderDetail={(key) => {
-        const row = shown.find((candidate) => candidate.key === key);
-        if (!row) return null;
-        const identity: PendingDraftIdentity = { kind: row.source.kind, objectId: row.source.objectId, version: row.source.version };
-        // 按载体身份给 key：换一行整个重挂，上一份的批准与发布答复不留。游标这一页不在取数层里，批准、发布之后由 retry 重取。
-        return <PendingDraftPanel key={draftKeyOf(identity)} target={identity} onClose={() => setSelected(null)} onChanged={retry} />;
-      }}
-      // 空态按摆出来的行数判：列表空了而钉着的那一行还在，表就还在，栏才开得住。
-      viewState={catalogueViewState(answer, shown.length, retry, {
-        module: info,
-        endpoint: 'GET /commercial-open-publication-drafts',
-        emptyTitle: '暂无待审批或待发布的变更',
-        emptyDescription: entryHint(mayWrite, '在业务页面提交审批后，可在这里查看审批进度。', '提交审批后，相关记录将在这里显示。'),
-        narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination) || pageOnly,
-      })}
+  // ── 键盘 ──
+  const onKey = (event: KeyboardEvent) => {
+    if (!ready || event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || menu || helping || asking) return;
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (keysTaken(target) && !(event.key === 'Escape' && target?.closest('[data-pane="detail"]'))) return;
+    const run = (then: () => void) => {
+      event.preventDefault();
+      then();
+    };
+    if (event.key === '/') return run(() => searchRef.current?.focus());
+    if (event.key === '?') return run(() => setHelping(true));
+    if (event.key === 'Escape') {
+      if (compose) return run(() => leave(focusStage));
+      if (selected)
+        return run(() => {
+          show(null);
+          focusStage();
+        });
+      return;
+    }
+    if (target && target !== document.body && !stageRef.current?.contains(target)) return;
+    if (target?.closest('button,a,input') && (event.key === ' ' || event.key === 'Enter')) return;
+    if (event.shiftKey && event.key === 'ArrowRight') return run(() => foldAll(false));
+    if (event.shiftKey && event.key === 'ArrowLeft') return run(() => foldAll(true));
+    if (event.key === 'Enter') return row && run(() => pick(row));
+    const step = treeStep(rows, current, event.key, Math.max(1, Math.floor((scroll.ref.current?.clientHeight ?? 440) / 46) - 2));
+    if (!step) return;
+    run(() => {
+      if ('toggle' in step) return toggle(step.toggle);
+      setCurrent(step.focus);
+      focusStage();
+      // 右栏开着时跟着光标换；正要发布时不动它。
+      const to = rows.find((r) => r.key === step.focus);
+      if (selected && !compose && to?.kind === 'draft') show(to.key);
+    });
+  };
+  const handler = useRef(onKey);
+  handler.current = onKey;
+  useEffect(() => {
+    if (!activeTab) return;
+    const listener = (event: KeyboardEvent) => handler.current(event);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, [activeTab]);
+
+  // ── 摆出来 ──
+  const [kind, objectId, version] = (selected ?? '').split('|');
+  const target = version && kind in publicationKindLabels ? { kind: kind as PublicationDraftRecord['kind'], objectId, version } : null;
+  const pane = useSidePane('pending-publications.split.layout', { open: !!target || !!compose, min: compose ? 460 : 420 });
+  /** 刷新时右栏那一份和审批规则也重读，免得列表是新的、右边还是旧的。 */
+  const reread = () => {
+    drafts.query.retry();
+    approver.retry();
+    setTurns((n) => n + 1);
+  };
+  const stateOf = (answer: Parameters<typeof catalogueViewState>[0]) =>
+    catalogueViewState<unknown>(answer, 0, reread, { module: moduleInfoById['pending-publications'], endpoint: 'GET /commercial-open-publication-drafts', emptyTitle: '', emptyDescription: '' });
+  const blocked = drafts.answer && drafts.answer.kind !== 'outcome' ? stateOf(drafts.answer) : null;
+  const failed = drafts.query.answer && drafts.query.answer.kind !== 'outcome' ? stateOf(drafts.query.answer) : null;
+  const refreshing = drafts.query.fetching && ready;
+  const Publish = compose?.record.kind === 'CUSTOMER_CONTRACT' ? ContractPublish : RulePublishSheet;
+  const side = compose ? (
+    <div key={compose.key} className="flex min-h-0 flex-1 flex-col">
+      <Publish record={compose.record} known={compose.known} word={publicationKindLabels[compose.record.kind]} {...{ names, onDirty }} onClose={() => leave(focusStage)} onDone={published} />
+    </div>
+  ) : target && ready ? (
+    <PendingDraftPanel
+      key={selected}
+      target={target}
+      {...{ names, approver, onDirty }}
+      refreshed={turns}
+      onClose={() => show(null)}
+      onPublish={(record) => void publish(record)}
+      following={following ? { count: waiting.length - Number(at >= 0), run: () => open(following) } : undefined}
     />
+  ) : null;
+  return (
+    <>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-idpxyz-bg">
+        <WorkspaceHead
+          title="审批与发布"
+          hint="各页交上来的改动，批准并发布以后才算数"
+          note={<ApprovalRuleBadge refreshed={turns} />}
+          search={{
+            ref: searchRef,
+            value: phrase,
+            label: '检索没发布的改动',
+            title: '编号、类别、业务范围、供应商、提交人都能搜；空格隔开几个词，要同时满足',
+            placeholder: '编号、类别或提交人',
+            onChange: (value) => {
+              landed.current = value;
+              setPhrase(value);
+            },
+            onQuit: focusStage,
+            onDown: rows.length
+              ? () => {
+                  setCurrent((rows.find((r) => r.kind === 'draft') ?? rows[0]).key);
+                  focusStage();
+                }
+              : undefined,
+          }}
+          onHelp={() => setHelping(true)}
+          refresh={{ run: reread, busy: drafts.query.fetching, failure: failed ? { message: failed.kind === 'error' ? failed.description : undefined } : null }}
+        />
+        {drafts.stale ? (
+          <p role="status" className="flex shrink-0 items-center gap-1.5 border-b border-idpxyz-border px-6 py-2 type-body text-idpxyz-text">
+            <Ban aria-hidden className={'h-3.5 w-3.5 ' + statusToneText.warning} />
+            没能刷新，显示的是上一次读到的内容
+          </p>
+        ) : null}
+        <WorkspaceBody pane={pane} label={compose ? '发布' : '详情'} refreshing={refreshing} side={side}>
+          {!ready || (!rows.length && !!seeking && seeking === phrase) ? (
+            <StateSlot state={blocked && blocked.kind !== 'ready' ? blocked : { kind: 'loading', shape: 'table' }} />
+          ) : !all.length ? (
+            <EmptyState title="没有等着批准或发布的改动" description="合同、产品、价格和各项规则提交审批以后，排在这里等人批准、发布。" />
+          ) : !rows.length ? (
+            <NoResults message="没有匹配的改动" search={phrase ? { value: phrase, onChange: setPhrase } : undefined} onClear={() => setPhrase('')} />
+          ) : (
+            <ApprovalTree {...{ rows, current, names, person, standing, nextOf, stageRef, scroll }} selected={selected} count={sections.reduce((n, s) => n + s.drafts.length, 0)} width={pane.listWidth} onPick={pick} onToggle={toggle} onMenu={openMenu} />
+          )}
+        </WorkspaceBody>
+      </div>
+      {menu ? <SupplyMenu menu={menu} onClose={() => setMenu(null)} /> : null}
+      <Dialog open={helping} onOpenChange={setHelping}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto p-6" aria-label="快捷键">
+          <div className="space-y-5">
+            <h2 className="flex items-center gap-2 type-title font-semibold text-idpxyz-textBright">
+              <CircleHelp aria-hidden className="h-4 w-4 text-idpxyz-accent" />
+              快捷键
+            </h2>
+            <KeyTable
+              title="看"
+              lines={[
+                ['上下移动', '↑ ↓'],
+                ['展开、收起一段', '→ ←'],
+                ['打开这一份', 'Enter'],
+                ['全部展开', 'Shift + →'],
+                ['全部收起', 'Shift + ←'],
+                ['更多操作', '右键'],
+                ['检索', '/'],
+                ['关闭右栏', 'Esc'],
+              ]}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
+      {leaving}
+    </>
   );
 }
