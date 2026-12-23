@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { field } from '../card-form/fields';
+import { zoneTablesHash } from '../price-card-address';
 import { catalogueChoices, listReferenceCatalogues, type CatalogueChoice, type ReferenceCatalogueRecord } from '../reference-catalogues';
 import { SectionTitle, TextField, hintClass } from './controls';
 import { useEditor } from './EditorContext';
@@ -27,7 +28,7 @@ function useRegisteredCatalogues(): ReferenceCatalogueRecord[] | 'unavailable' |
 function catalogueHint(catalogues: ReferenceCatalogueRecord[] | 'unavailable' | null): string {
   if (catalogues === null) return '正在读已登记的分区表与偏远档位表…';
   if (catalogues === 'unavailable') return '已登记的目录读不到，请直接填目录标识。';
-  if (catalogues.length === 0) return '还没有登记任何分区表或偏远档位表：要按收件邮编查分区或档位，先到「分区与偏远表」签登记并复核，再回来选。';
+  if (catalogues.length === 0) return '还没有登记任何分区表或偏远档位表：要按收件邮编查分区或档位，先回价格表，在「分区与偏远表」里登记并复核，再回来接着填。';
   return '目录决定收件地址属于哪个分区、哪个偏远档位。从输入提示里选已登记的目录，也可以直接填目录标识；复核通过的那一版才参与计价。';
 }
 
@@ -99,6 +100,12 @@ export function StepRefs() {
 
       <section>
         <SectionTitle hint={catalogueHint(catalogues)}>地址目录</SectionTitle>
+        <p className={`${hintClass} mb-2`}>
+          <a className="text-idpxyz-link hover:underline" href={zoneTablesHash}>
+            去看分区与偏远表
+          </a>
+          ，填了的留着，回来接着录。
+        </p>
         <ChoiceList id={zoneListId} choices={catalogueChoices(registered, 'ZONE')} />
         <ChoiceList id={remoteListId} choices={catalogueChoices(registered, 'REMOTE_TIER')} />
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

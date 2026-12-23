@@ -29,6 +29,25 @@ export function useOwnAddressChange(onOwnAddressChange: () => void): void {
 }
 
 /**
+ * 只在带来了新地址时才调：切走标签再回来也算一次地址变化，落回的却还是走时那一个，照它重摆一遍会把人正填着的收起来。
+ * 页面自己改写了地址，要调交回的函数记一下。
+ */
+export function useAddressArrival(onArrival: () => void): () => void {
+  const ownHash = useOwnHash();
+  const seen = useRef<string | null>(null);
+  if (seen.current === null) seen.current = ownHash();
+  const note = () => {
+    seen.current = ownHash() || seen.current;
+  };
+  useOwnAddressChange(() => {
+    if (window.location.hash === seen.current) return;
+    note();
+    onArrival();
+  });
+  return note;
+}
+
+/**
  * 读本页这张标签名下的地址，地址栏此刻归别的标签时答空串。挂载时也要这样读：页面分块到得晚，人可能已经切去别的标签，
  * 藏着挂上来的页直接读 hash 会把别人的地址当成自己的。回到这张标签时地址再变一次，由 `useOwnAddressChange` 补读。
  */

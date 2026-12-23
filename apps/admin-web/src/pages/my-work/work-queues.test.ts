@@ -19,6 +19,8 @@ import {
   mergedReading,
   overdueClaimTally,
   ownPendingDrafts,
+  priceApprovalTally,
+  priceReleaseTally,
   ownPendingProposals,
   pendingCaseParcelTally,
   pendingEffectiveTimeTally,
@@ -140,6 +142,24 @@ test('等批准的分出自己提交、在等别人的', () => {
   // 认不出自己是谁：都算在待办里，不猜。
   equal(draftApprovalTally({ drafts }, null, true).total, 2);
   equal(ownPendingDrafts({ drafts }, null).length, 0);
+});
+
+// Covers: 价卡一样分两队：等批准的（要换人批时自己录的不算），批过了等发布的和自己没填对的。
+test('价卡等批准的和等录的人接着办的分开数', () => {
+  const me = 'http://issuer#alice';
+  const drafts = [
+    { status: 'VALIDATED', submitter: me, submittedAt: ago(30) },
+    { status: 'VALIDATED', submitter: 'http://issuer#bob', submittedAt: ago(5) },
+    { status: 'APPROVED', submitter: 'http://issuer#bob', submittedAt: ago(40), approvedAt: ago(2) },
+    { status: 'DRAFT', submitter: me, submittedAt: ago(3) },
+    { status: 'DRAFT', submitter: 'http://issuer#bob', submittedAt: ago(4) },
+  ].map((draft) => ({ ...draft, plan: { id: 'SYN-P' } }));
+  deepEqual(priceApprovalTally({ drafts }, me, true), { total: 1, since: [ago(5)] });
+  equal(priceApprovalTally({ drafts }, me, false).total, 2);
+  deepEqual(priceReleaseTally({ drafts }, me), { total: 2, since: [ago(2), ago(3)] });
+  // 没填对的那份撤不下来：后来换别的版本登上了，就不再催它。
+  equal(priceReleaseTally({ drafts }, me, [{ planId: 'SYN-P', registeredAt: ago(1) }]).total, 1);
+  equal(priceReleaseTally({ drafts }, me, [{ planId: 'SYN-P', registeredAt: ago(9) }, { planId: 'SYN-Q', registeredAt: ago(1) }]).total, 2);
 });
 
 // Covers: 退回的改动等提交的人改——自己被退回的是自己的待办，不再算在等别人；别人被退回的不是我的。批过了没到开始日子的发布不了，不催。

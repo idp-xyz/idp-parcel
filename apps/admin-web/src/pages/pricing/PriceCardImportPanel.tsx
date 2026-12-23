@@ -1,24 +1,28 @@
 import { formatInstant } from '../moment';
-import { useState } from 'react';
-import { Button, Card, CardContent, CardHeader, CardTitle } from '@idpxyz/ui-primitives';
+import { useEffect, useRef, useState } from 'react';
+import { Download, FileSpreadsheet, FileUp } from 'lucide-react';
+import { Button } from '@idpxyz/ui-primitives';
+import { useToast } from '@idpxyz/ui-theme-runtime';
 import { primaryActionClass } from '../../components/primary-action';
 import { OperatorRefusalNote } from '../../components/states';
 import type { ApiResult } from '../catalogue-api';
+import { linkClass, Sheet } from '../party/party-workspace-parts';
 import { labelOf, problemNote } from './presentation';
 import { priceCardPurposeLabels, priceDirectionLabels } from '../../vocabulary/price-card';
 import { TechnicalDetails, httpRows } from '../../components/TechnicalDetails';
 import { technicalRows } from '../settlement/ops-ui';
 import { servedProductsLabel, servedProductsText } from './service-products';
+import { ProblemTable } from './price-card-parts';
 import { PriceCardOverlapNotice } from './PriceCardOverlapNotice';
 import {
   previewPriceCardImport,
   priceCardTemplateFileName,
   priceCardTemplateHref,
   submitPriceCardDraft,
+  type PriceCardDraftRow,
   type PriceCardDraftSubmissionBody,
   type PriceCardImportContent,
   type PriceCardImportReading,
-  type PriceCardProblem,
 } from './api';
 import {
   draftSubmittable,
@@ -29,95 +33,105 @@ import {
   sortPriceCardProblems,
 } from './price-card-import';
 
-type Phase = 'idle' | 'previewing' | 'saving';
-
 /**
- * 导入价卡：下载模板、上传同一份字节做预览、再存为草稿。
- *
- * 端点今天答 403 时只呈现未配置。预览与草稿的样例不写在这里——没有真答复就不画表。
+ * 导入做好的 Excel：选好或拖进来就检查，没有问题直接存下等批准；有问题的逐格列出来，也可以先存着，改好再导入一次。
+ * 存下的就是检查过的那一份字节，换了文件要重新检查。
  */
-export function PriceCardImportPanel() {
+export function PriceCardImportPanel({ file: dropped, onDirty, onClose, onSaved }: { /** 拖到页面上的那一份。 */ file?: File; onDirty: (dirty: boolean, running?: boolean) => void; onClose: () => void; onSaved: (draft: PriceCardDraftRow) => void }) {
+  const { addToast } = useToast();
   const [file, setFile] = useState<File | null>(null);
-  const [phase, setPhase] = useState<Phase>('idle');
+  const [phase, setPhase] = useState<'idle' | 'previewing' | 'saving'>('idle');
   const [preview, setPreview] = useState<ApiResult<PriceCardImportReading> | null>(null);
   const [draft, setDraft] = useState<ApiResult<PriceCardDraftSubmissionBody> | null>(null);
+  const [over, setOver] = useState(false);
+  const turn = useRef(0);
+  const input = useRef<HTMLInputElement>(null);
+  const report = useRef(onDirty);
+  report.current = onDirty;
+  useEffect(() => {
+    report.current(file !== null && phase !== 'idle', phase === 'saving');
+    return () => report.current(false);
+  }, [file, phase]);
 
-  function choose(next: File | null) {
+  const choose = async (next: File | null | undefined) => {
+    if (!next) return;
+    const own = (turn.current += 1);
     setFile(next);
+    setDraft(null);
     setPreview(null);
-    setDraft(null);
-  }
-
-  async function previewFile() {
-    if (!file) return;
+    if (!/\.xlsx$/i.test(next.name)) {
+      setFile(null);
+      return addToast({ type: 'info', title: '要 Excel 文件', message: `${next.name} 不是 .xlsx，请用模板填好再导入` });
+    }
     setPhase('previewing');
-    setDraft(null);
-    const answer = await previewPriceCardImport(file, file.name);
+    const answer = await previewPriceCardImport(next, next.name);
+    // 检查途中又换了一份：答的是上一份，不作数。
+    if (own !== turn.current) return;
     setPreview(answer);
     setPhase('idle');
-  }
-
-  async function saveDraft() {
+  };
+  const chooseRef = useRef(choose);
+  chooseRef.current = choose;
+  useEffect(() => void chooseRef.current(dropped), [dropped]);
+  const save = async () => {
     if (!file) return;
     setPhase('saving');
     const answer = await submitPriceCardDraft(file, file.name);
-    setDraft(answer);
     setPhase('idle');
-  }
-
+    if (answer.kind === 'outcome' && answer.body.draft && answer.body.outcome.startsWith('DRAFT_')) return onSaved(answer.body.draft);
+    setDraft(answer);
+  };
+  const passed = preview?.kind === 'outcome' && preview.body.outcome === 'VALIDATED';
+  // 毛病不在表格里的（代码没登、币种没启用、没连上），别处办好了照手上这一份再查，不用重新拖。
+  const again = preview !== null && !draftSubmittable(preview);
   return (
-    <div className="flex-1 overflow-auto p-4">
-      <Card>
-        <CardHeader>
-          <CardTitle>导入价卡</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          {/* 预览与存草稿打的是同一份字节（预览过的就是存下的那份）；录入人由接入渠道给，表单不收。 */}
-          <p className="type-body leading-4 text-idpxyz-textMuted">
-            适合已经在 Excel 里做好的价卡：下载模板，按模板填好后上传，先「检查并预览」，没有问题再「存为草稿」。
-            存下的草稿到「草稿与审批」签里批准、发布。
-          </p>
-          <p className="type-body leading-4">
-            <a className="text-idpxyz-accent underline" href={priceCardTemplateHref} download={priceCardTemplateFileName}>
-              下载模板（{priceCardTemplateFileName}）
-            </a>
-          </p>
-          <label className="type-body leading-4 text-idpxyz-textMuted">
-            选择填好的 Excel 文件
-            <input
-              className="mt-1 block type-body leading-4 text-idpxyz-text"
-              type="file"
-              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              onChange={(event) => choose(event.target.files?.[0] ?? null)}
-            />
-          </label>
-          <div className="flex items-center gap-3">
-            <Button onClick={() => void previewFile()} disabled={!file || phase !== 'idle'}>
-              {phase === 'previewing' ? '检查中…' : '检查并预览'}
-            </Button>
-            <Button
-              variant="default"
-              className={primaryActionClass}
-              onClick={() => void saveDraft()}
-              disabled={!file || phase !== 'idle' || !draftSubmittable(preview)}
-            >
-              {phase === 'saving' ? '保存中…' : '存为草稿'}
-            </Button>
-          </div>
-          <p className="type-body leading-4 text-idpxyz-textMuted">
-            先预览这份文件才能存为草稿；换了文件要重新预览。
-          </p>
-          {preview ? (
-            <ReadingAnswer
-              title="预览"
-              answer={preview}
-              labels={priceCardPreviewOutcomeLabels}
-            />
-          ) : null}
+    <>
+      <Sheet icon={FileUp} title="导入价卡" intro="在 Excel 里做好的价卡，拖进来就检查" onClose={onClose}>
+        <div className="space-y-4 pb-5">
+          <button
+            type="button"
+            className={'flex w-full flex-col items-center gap-1 rounded-lg border border-dashed px-4 py-6 type-body ' + (over ? 'border-idpxyz-accent bg-idpxyz-activeItem' : 'border-idpxyz-border hover:border-idpxyz-accent')}
+            disabled={phase === 'saving'}
+            onClick={() => input.current?.click()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setOver(true);
+            }}
+            onDragLeave={() => setOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setOver(false);
+              void choose(e.dataTransfer.files[0]);
+            }}
+          >
+            <FileSpreadsheet aria-hidden className="h-5 w-5 text-idpxyz-accent" />
+            <span className="max-w-full truncate font-medium text-idpxyz-textBright">{file ? file.name : '把 Excel 拖到这里，或点一下选文件'}</span>
+            <span className="text-idpxyz-breadcrumb">{phase === 'previewing' ? '正在检查…' : file ? '换一份就再拖一次' : '.xlsx，一份一张价卡'}</span>
+          </button>
+          <input ref={input} type="file" className="hidden" aria-label="选择填好的 Excel 文件" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => {
+              void choose(e.target.files?.[0]);
+              // 改好同名的一份再选，也要算换过。
+              e.target.value = '';
+            }}
+          />
+          <a className={linkClass} href={priceCardTemplateHref} download={priceCardTemplateFileName}>
+            <Download aria-hidden className="h-3.5 w-3.5" />
+            下载空白模板
+          </a>
+          {preview ? <ReadingAnswer title="检查" answer={preview} labels={priceCardPreviewOutcomeLabels} /> : null}
           {draft ? <DraftAnswer answer={draft} /> : null}
-        </CardContent>
-      </Card>
-    </div>
+        </div>
+      </Sheet>
+      <div className="flex shrink-0 items-center justify-end gap-2 border-t border-idpxyz-border px-5 py-3">
+        <Button type="button" variant="outline" size="sm" disabled={phase === 'saving'} onClick={onClose}>
+          取消
+        </Button>
+        <Button type="button" variant="default" size="sm" className={primaryActionClass} disabled={!file || phase !== 'idle' || !preview} onClick={() => void (again ? choose(file) : save())}>
+          {phase === 'saving' ? '存下中…' : again ? '再检查一次' : preview && !passed ? '先存着，回头再改' : '存下，等批准'}
+        </Button>
+      </div>
+    </>
   );
 }
 
@@ -135,7 +149,7 @@ export function ReadingAnswer({
   }
   const reading = answer.body;
   return (
-    <section className="flex flex-col gap-2 type-body leading-4">
+    <section role="status" className="flex flex-col gap-2 type-body leading-5">
       <p>
         {title}：{labelOf(labels, reading.outcome)}
       </p>
@@ -145,7 +159,14 @@ export function ReadingAnswer({
         </p>
       ) : null}
       {reading.content ? <ContentSummary content={reading.content} /> : null}
-      {uncataloguedChargeCodesText(reading) ? <p className="font-mono">{uncataloguedChargeCodesText(reading)}</p> : null}
+      {uncataloguedChargeCodesText(reading) ? (
+        <p>
+          {uncataloguedChargeCodesText(reading)}
+          <a className={`${linkClass} ml-2`} href="#/charge-codes">
+            去登记费用代码
+          </a>
+        </p>
+      ) : null}
       <PriceCardOverlapNotice overlaps={reading.overlaps} direction={reading.content?.direction} />
       <ProblemTable problems={sortPriceCardProblems(reading.problems ?? [])} />
       <TechnicalDetails
@@ -168,20 +189,20 @@ export function ReadingAnswer({
 
 function DraftAnswer({ answer }: { answer: ApiResult<PriceCardDraftSubmissionBody> }) {
   if (answer.kind !== 'outcome') {
-    return <ChannelNote title="存草稿" answer={answer} />;
+    return <ChannelNote title="存下" answer={answer} />;
   }
   const body = answer.body;
   return (
     <section className="flex flex-col gap-2 type-body leading-4">
-      <p>存草稿：{labelOf(priceCardDraftOutcomeLabels, body.outcome)}</p>
+      <p>存下：{labelOf(priceCardDraftOutcomeLabels, body.outcome)}</p>
       {body.draft ? (
         <p>
-          草稿现在是「{labelOf(priceCardDraftStatusLabels, body.draft.status)}」 ·{' '}
+          现在是「{labelOf(priceCardDraftStatusLabels, body.draft.status)}」 ·{' '}
           <span className="font-mono">{body.draft.plan.id}</span> 版本 <span className="font-mono">{body.draft.plan.version}</span> ·
           录入于 {formatInstant(body.draft.submittedAt)}
         </p>
       ) : (
-        <p className="text-idpxyz-textMuted">这次没有改动草稿；草稿现在的样子到「草稿与审批」签里看。</p>
+        <p className="text-idpxyz-textMuted">这次没有存下。</p>
       )}
       <TechnicalDetails
         rows={technicalRows([
@@ -204,7 +225,7 @@ function ContentSummary({ content }: { content: PriceCardImportContent }) {
       <dd>
         {labelOf(priceDirectionLabels, content.direction)} · {labelOf(priceCardPurposeLabels, content.purpose)}
       </dd>
-      <dt>适用范围</dt>
+      <dt>业务范围</dt>
       <dd className="font-mono">{content.scope}</dd>
       {products !== null ? (
         <>
@@ -217,38 +238,6 @@ function ContentSummary({ content }: { content: PriceCardImportContent }) {
       <dt>价表</dt>
       <dd>{content.rateTable.rows} 行</dd>
     </dl>
-  );
-}
-
-/** 逐格问题表；草稿签展开`草稿`行时用同一张，同一格问题两签摆法一样。 */
-export function ProblemTable({ problems }: { problems: PriceCardProblem[] }) {
-  if (problems.length === 0) {
-    return <p className="text-idpxyz-textMuted">没有发现问题。</p>;
-  }
-  return (
-    <table className="w-full text-left type-body leading-4">
-      <thead className="text-idpxyz-textMuted">
-        <tr>
-          <th className="py-1 pr-3 font-normal">工作表</th>
-          <th className="py-1 pr-3 font-normal">行</th>
-          <th className="py-1 pr-3 font-normal">列</th>
-          <th className="py-1 font-normal">问题</th>
-        </tr>
-      </thead>
-      <tbody>
-        {problems.map((problem, index) => (
-          <tr key={`${problem.sheet}-${problem.row}-${problem.column}-${problem.code}-${index}`}>
-            <td className="py-1 pr-3 font-mono">{problem.sheet}</td>
-            <td className="py-1 pr-3 font-mono">{problem.row}</td>
-            <td className="py-1 pr-3 font-mono">{problem.column}</td>
-            {/* 问题码不上屏，悬停可见：对接模板规则时要它。 */}
-            <td className="py-1" title={problem.code}>
-              {problem.message}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
   );
 }
 
@@ -288,7 +277,7 @@ function ChannelNote({ title, answer }: { title: string; answer: ApiResult<unkno
     case 'transport':
       return (
         <p className="type-body leading-4 text-idpxyz-danger">
-          {title}：连不上系统（{answer.message}）；检查网络后重试。
+          {title}：没有连上服务，检查网络后再试一次。
         </p>
       );
   }

@@ -32,10 +32,6 @@ export function priceCardStatusFiltersPage(status: PriceCardStatusFilter): boole
 /** 状态胶囊的先后：先看还在用的，再看未生效，最后是已收尾的。 */
 export const priceCardStatusOrder: readonly PriceCardStatusCode[] = ['IN_FORCE', 'NOT_YET', 'EXPIRED', 'CUT_OFF', 'RETIRED'];
 
-export function priceCardRowKey(row: { planId: string; planVersion: string }): string {
-  return `${row.planId}@${row.planVersion}`;
-}
-
 /** 到手的这一页上再筛：只在页内那四态时筛，「全部」与「已退役」原样交出。 */
 export function priceCardsOfStatus<Row extends PriceCardStatusInput>(
   rows: readonly Row[],
@@ -80,6 +76,16 @@ export function priceCardPeriodEnd(row: PriceCardStatusInput): PriceCardPeriodEn
   const readable = candidates.filter((candidate) => !Number.isNaN(Date.parse(candidate.at)));
   if (readable.length === 0) return null;
   return readable.reduce((earliest, candidate) => (Date.parse(candidate.at) < Date.parse(earliest.at) ? candidate : earliest));
+}
+
+/**
+ * 照一版改出新版，起止先填哪天：旧版定了到期日的从到期那一刻接上，还没开始的照旧，别的从今天零点起、长期有效。照抄旧版的起始日，
+ * 新版一发布就管回过去，旧版只能整版停用。
+ */
+export function revisionPeriod(row: PriceCardStatusInput, now: Date, today: string): { startsAt: string; endsAt: string } {
+  if (Date.parse(row.effectiveFrom) > now.getTime()) return { startsAt: row.effectiveFrom, endsAt: row.effectiveTo ?? '' };
+  const end = priceCardPeriodEnd(row);
+  return { startsAt: end?.cause === 'PERIOD' && Date.parse(end.at) > now.getTime() ? end.at : today, endsAt: '' };
 }
 
 /** 终点后面那半句：是收尾截掉的就说是哪一种；登记的适用期终点不加话。 */

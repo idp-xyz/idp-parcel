@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { accessRefusalTitle, isOperatorRefusal } from '../../../auth/access-refusal';
 import { aggregationLabels, priceCardPurposeLabels, priceDirectionLabels, shipmentWeightAggregationLabels, shipmentWeightRoundingPointLabels } from '../../../vocabulary/price-card';
-import { listServiceProducts } from '../../party/api';
+import { currentDisplayTimeZone } from '../../moment';
+import { dayEnd, dayStart, finalDay, firstDay } from '../../party/agreement-period';
+import { commercialPolicyLoaders, listServiceProducts } from '../../party/api';
 import { serviceProductObjectOptions } from '../../party/picker-options';
 import { useLoaded } from '../../party/PublicationFormFields';
+import { ScopePicker } from '../../party/ScopePicker';
 import { field } from '../card-form/fields';
 import { basicsWithAggregation, basicsWithDirection, defaultBaseChargeCode, type BasicsState } from '../card-form/model';
 import { currencyChoices, enabledCurrencyChoices } from '../card-form/options';
@@ -19,7 +22,8 @@ import {
   serviceProductsNotTakenNote,
   toggleServiceProduct,
 } from '../service-products';
-import { FieldBox, SelectField, TextField, SectionTitle, hintClass } from './controls';
+import { authorizationKey, priceAuthorizations } from '../price-authorizations';
+import { DayField, FieldBox, SelectField, TextField, SectionTitle, hintClass, useFieldErrors } from './controls';
 import { useEditor } from './EditorContext';
 import { SystemPlanVersionField } from './SystemPlanVersionField';
 import { cardChargeCodeOptions } from '../../../vocabulary/charge-code-catalogue';
@@ -47,10 +51,10 @@ function ServiceProductsField({ chosen, onChange }: { chosen: readonly string[];
     answer === null || answer.kind === 'outcome'
       ? null
       : answer.kind === 'unconfigured'
-        ? '暂时读不到服务产品册（接入渠道未配置），先按标识添加，几个标识用英文分号隔开；标识对不对由预览时检查。'
+        ? '暂时读不到服务产品册（接入渠道未配置），先按标识添加，几个标识用英文分号隔开；标识对不对检查时会说。'
         : isOperatorRefusal(answer)
-          ? `暂时读不到服务产品册（${accessRefusalTitle(answer.kind)}），先按标识添加，几个标识用英文分号隔开；标识对不对由预览时检查。`
-          : '服务产品册读不到，先按标识添加，几个标识用英文分号隔开；标识对不对由预览时检查。';
+          ? `暂时读不到服务产品册（${accessRefusalTitle(answer.kind)}），先按标识添加，几个标识用英文分号隔开；标识对不对检查时会说。`
+          : '服务产品册读不到，先按标识添加，几个标识用英文分号隔开；标识对不对检查时会说。';
 
   return (
     <FieldBox id={id} label="适用服务产品" labelsControl={false} labelId={labelId} className="md:col-span-2" hint={restProductsHint}>
@@ -95,12 +99,79 @@ function ServiceProductsField({ chosen, onChange }: { chosen: readonly string[];
   );
 }
 
+/** 业务范围从名册里选，没有的就地登记。 */
+function ScopeField({ value, onChange }: { value: string; onChange: (scope: string) => void }) {
+  const id = field.basics('scope');
+  const errors = useFieldErrors(id);
+  return (
+    <div data-field={id} tabIndex={-1} className="outline-none">
+      <ScopePicker label="业务范围" path={id} problems={errors.length ? { [id]: errors.map((e) => e.text) } : {}} value={value} locked={false} automatic must onChange={onChange} />
+    </div>
+  );
+}
+
+// 示例与 Excel 里只写日期的，按那天零点（UTC）算，和服务端读法一致；页面上照业务时区说是哪一天。
+const momentOf = (text: string) => (/^\d{4}-\d{2}-\d{2}$/.test(text.trim()) ? `${text.trim()}T00:00:00Z` : text.trim());
+
+/** 同方向、此刻能用的那几条里选；只有一条就替人选上。读不到册时退回手填，能不能用由服务端在检查时说。 */
+function AuthorizationField({ direction, id, version, onChange }: { direction: string; id: string; version: string; onChange: (id: string, version: string) => void }) {
+  const rules = useLoaded(commercialPolicyLoaders.AUTHORIZATION_RULE);
+  const policies = useLoaded(commercialPolicyLoaders.PRICE_POLICY);
+  const known = rules?.kind === 'outcome' && rules.body.kind === 'AUTHORIZATION_RULE' ? rules.body.policies : null;
+  const prices = policies?.kind === 'outcome' && policies.body.kind === 'PRICE_POLICY' ? policies.body.policies : null;
+  const choices = useMemo(() => (known && prices && direction ? priceAuthorizations(known, prices, direction, new Date()) : []), [known, prices, direction]);
+  const chosen = id && authorizationKey({ id, version });
+  const only = choices.length === 1 ? choices[0] : null;
+  const choose = useRef(onChange);
+  choose.current = onChange;
+  const usable = choices.some((c) => authorizationKey(c) === chosen);
+  // 照旧版带过来的那条可能已经收尾：能用的只剩一条就直接换上，几条里选要人定。
+  useEffect(() => {
+    if (only && !usable) choose.current(only.id, only.version);
+  }, [only, usable]);
+  if (rules === null || policies === null) return <p className={hintClass}>正在读定价授权…</p>;
+  if (!known || !prices)
+    return (
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <TextField id={field.basics('authId')} label="授权规则编号" required mono value={id} onChange={(next) => onChange(next, version)} hint="授权规则没有读到，先照「商业规则」里的编号填" />
+        <TextField id={field.basics('authVersion')} label="授权规则版本" required mono value={version} onChange={(next) => onChange(id, next)} />
+      </div>
+    );
+  if (!direction) return <p className={hintClass}>先选这张价卡给谁用。</p>;
+  const stale = chosen && !usable;
+  return (
+    <SelectField
+      id={field.basics('authId')}
+      label="凭哪条授权"
+      required
+      className="max-w-md"
+      value={chosen}
+      options={[...choices.map((c) => ({ value: authorizationKey(c), label: `${c.id} ${c.version}（价格政策 ${c.policy}）` })), ...(stale ? [{ value: chosen, label: `${id} ${version}（现在不能用了）` }] : [])]}
+      onChange={(key) => {
+        const next = choices.find((c) => authorizationKey(c) === key);
+        onChange(next?.id ?? '', next?.version ?? '');
+      }}
+      hint={
+        choices.length ? undefined : (
+          <>
+            还没有能用的：先发布一条{priceDirectionLabels[direction] ?? ''}的价格政策，再发布指名它的授权规则。
+            <a className="ml-1 text-idpxyz-link hover:underline" href="#/commercial-policies?register=PRICE_POLICY">
+              去商业规则
+            </a>
+          </>
+        )
+      }
+    />
+  );
+}
+
 export function StepBasics() {
   const { state, update, spec, env } = useEditor();
   const catalogue = useChargeCodeCatalogue();
   const feeCodes = state.fees.map((fee) => fee.code);
   const baseCodeOptions = cardChargeCodeOptions(catalogue, state.basics.baseChargeCode, feeCodes, chargeCodeWithCode);
   const { basics } = state;
+  const zone = currentDisplayTimeZone();
   const patch = (change: Partial<BasicsState>) => update((draft) => ({ ...draft, basics: { ...draft.basics, ...change } }));
   const purposes = allowedValues(spec, sheetNames.card, 'purpose');
   const currencies = currencyChoices(spec, env.currencies);
@@ -110,19 +181,19 @@ export function StepBasics() {
   return (
     <div className="space-y-6">
       <section>
-        <SectionTitle hint="这张价卡叫什么、给谁用。方案标识加版本在系统里唯一。">方案</SectionTitle>
+        <SectionTitle hint="这张价卡的编号，用在哪一块业务，是收客户的还是付供应商的。">哪张价卡</SectionTitle>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <TextField id={field.basics('planId')} label="方案标识" required mono value={basics.planId} onChange={(planId) => patch({ planId })} hint="如 CN-SG-EXPRESS-SELL，一经使用不要改" />
+          <TextField id={field.basics('planId')} label="价卡编号" required mono value={basics.planId} onChange={(planId) => patch({ planId })} hint="如 CN-SG-EXPRESS-SELL；协议里已经写了编号的，要和协议一字不差" />
           <SystemPlanVersionField />
-          <TextField id={field.basics('scope')} label="适用范围" required mono value={basics.scope} onChange={(scope) => patch({ scope })} hint="这张价卡用于哪一块业务，填已有的范围标识" />
+          <ScopeField value={basics.scope} onChange={(scope) => patch({ scope })} />
           <SelectField
             id={field.basics('direction')}
-            label="价格方向"
+            label="给谁用"
             required
             value={basics.direction}
             options={labelled(allowedValues(spec, sheetNames.card, 'direction'), priceDirectionLabels)}
             onChange={(direction) => update((draft) => ({ ...draft, basics: basicsWithDirection(draft.basics, direction, purposes) }))}
-            hint="售价是对客户收的，成本是供应商收我们的"
+            hint="售价是收客户的，成本是付供应商的"
           />
           <SelectField
             id={field.basics('purpose')}
@@ -218,19 +289,16 @@ export function StepBasics() {
       </section>
 
       <section>
-        <SectionTitle hint="只填日期按当天零点（UTC）算；要写明时区就填完整时刻，如 2026-01-01T00:00:00+08:00。">生效时间</SectionTitle>
+        <SectionTitle hint="从那天零点起，到最后一天过完为止。">有效期</SectionTitle>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <TextField id={field.basics('periodStartsAt')} label="生效起点" required mono placeholder="2026-01-01" value={basics.periodStartsAt} onChange={(periodStartsAt) => patch({ periodStartsAt })} />
-          <TextField id={field.basics('periodEndsAt')} label="生效止点" mono placeholder="不填即长期有效" value={basics.periodEndsAt} onChange={(periodEndsAt) => patch({ periodEndsAt })} />
+          <DayField id={field.basics('periodStartsAt')} label="从哪天起" required value={firstDay(momentOf(basics.periodStartsAt), zone)} onChange={(day) => patch({ periodStartsAt: dayStart(day, zone) })} />
+          <DayField id={field.basics('periodEndsAt')} label="最后一天（含）" hint="空着就是长期有效" value={finalDay(momentOf(basics.periodEndsAt), zone)} onChange={(day) => patch({ periodEndsAt: dayEnd(day, zone) })} />
         </div>
       </section>
 
       <section>
-        <SectionTitle hint="价格方向要有商务授权背书，填授权的标识和版本。">价格方向授权</SectionTitle>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <TextField id={field.basics('authId')} label="授权标识" required mono value={basics.authId} onChange={(authId) => patch({ authId })} />
-          <TextField id={field.basics('authVersion')} label="授权版本" required mono value={basics.authVersion} onChange={(authVersion) => patch({ authVersion })} />
-        </div>
+        <SectionTitle hint="公司准许定这个方向的价，凭的是「商业规则」里哪一条授权。">定价授权</SectionTitle>
+        <AuthorizationField direction={basics.direction} id={basics.authId} version={basics.authVersion} onChange={(authId, authVersion) => patch({ authId, authVersion })} />
       </section>
 
       <details className="rounded border border-idpxyz-border px-3 py-2">

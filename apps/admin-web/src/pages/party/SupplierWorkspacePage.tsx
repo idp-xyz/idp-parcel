@@ -42,7 +42,7 @@ import { listRatioCap } from '../../templates/workbench';
 import { useTabScroll, useTabViewRef, useTabViewState } from '../../templates/workspace-view-state';
 import { catalogueViewState } from '../catalogue-view';
 import { currentDisplayTimeZone } from '../moment';
-import { quotedPriceCardHash } from '../pricing/price-card-address';
+import { priceCardHash } from '../pricing/price-card-address';
 import { useMayWriteRegistry } from '../use-operator-grants';
 import { agreementDetailHash, agreementStartHash } from './agreement-detail-view';
 import { agreementState } from './agreement-management';
@@ -482,7 +482,7 @@ export function SupplierWorkspacePage() {
       const planId = id.split('@')[0];
       return [
         { icon: Copy, label: '复制价格表编号', run: () => copy('价格表编号', planId) },
-        { icon: SquareArrowOutUpRight, label: '打开价格表', run: goto(quotedPriceCardHash(planId, true)) },
+        { icon: SquareArrowOutUpRight, label: '打开价格表', run: goto(priceCardHash(planId)) },
       ];
     }
     if (kind === 'segment') {

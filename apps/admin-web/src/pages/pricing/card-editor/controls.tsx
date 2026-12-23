@@ -132,6 +132,16 @@ export function TextField({
   );
 }
 
+/** 按天填的一格，值是 `YYYY-MM-DD`；落成哪个时刻由用它的那一步定。 */
+export function DayField({ id, label, value, onChange, required, hint }: { id: string; label: string; value: string; onChange: (day: string) => void; required?: boolean; hint?: ReactNode }) {
+  const errors = useFieldErrors(id);
+  return (
+    <FieldBox id={id} label={label} required={required} hint={hint}>
+      <Input id={id} data-field={id} type="date" max="9999-12-30" value={value} aria-invalid={errors.length > 0} className={`type-value ${errors.length > 0 ? invalidClass : ''}`} onChange={(event) => onChange(event.target.value)} />
+    </FieldBox>
+  );
+}
+
 export function SelectField({
   id,
   label,

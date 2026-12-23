@@ -11,7 +11,7 @@ import { bookOf } from './party-network';
 
 export const everyParty = (dates: string) => readWholeRegister((after) => listBusinessParties({ pageSize: 200, filters: { validityWindow: [dates] } }, after), (b) => b.parties);
 export const everyAccount = () => readWholeRegister((after) => listCustomerAccounts({ pageSize: 200 }, after), (b) => b.accounts);
-const everyContract = () => readWholeRegister((after) => listCustomerContracts({ pageSize: 200 }, after), (b) => b.contracts);
+export const everyContract = () => readWholeRegister((after) => listCustomerContracts({ pageSize: 200 }, after), (b) => b.contracts);
 const everyKey = async () => {
   const answer = await listResolutionKeys();
   return answer.kind === 'outcome' ? { ...answer, body: answer.body.keys } : answer;

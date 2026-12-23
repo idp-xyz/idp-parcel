@@ -78,7 +78,7 @@ export function StepBounds() {
             </div>
           </FieldBox>
         </div>
-        <p className={`${hintClass} mt-2`}>设了最低 / 最高收费的，要落在进位单位的整数倍上，否则预览会提示。</p>
+        <p className={`${hintClass} mt-2`}>设了最低 / 最高收费的，要落在进位单位的整数倍上，否则检查不通过。</p>
       </section>
     </div>
   );

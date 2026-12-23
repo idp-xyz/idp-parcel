@@ -145,8 +145,8 @@ export function formToWorkbook(state: CardFormState, spec: PriceCardTemplateSpec
         family: { field: field.base('family'), label: '价表类型' },
         currency: basicsTarget('currency', '币种'),
         weightUnit: basicsTarget('weightUnit', '重量单位'),
-        periodStartsAt: basicsTarget('periodStartsAt', '生效起点'),
-        periodEndsAt: basicsTarget('periodEndsAt', '生效止点'),
+        periodStartsAt: basicsTarget('periodStartsAt', '从哪天起'),
+        periodEndsAt: basicsTarget('periodEndsAt', '最后一天'),
       },
     },
   );
@@ -365,8 +365,8 @@ export function formToWorkbook(state: CardFormState, spec: PriceCardTemplateSpec
             cells: {
               currency: basicsTarget('currency', '币种'),
               weightUnit: basicsTarget('weightUnit', '重量单位'),
-              periodStartsAt: basicsTarget('periodStartsAt', '生效起点'),
-              periodEndsAt: basicsTarget('periodEndsAt', '生效止点'),
+              periodStartsAt: basicsTarget('periodStartsAt', '从哪天起'),
+              periodEndsAt: basicsTarget('periodEndsAt', '最后一天'),
             },
           },
         );
@@ -500,9 +500,9 @@ export function formToWorkbook(state: CardFormState, spec: PriceCardTemplateSpec
     directionAuthorizationVersion: trim(basics.authVersion),
   };
   const cardTargets: Record<string, Target> = {
-    planId: basicsTarget('planId', '方案标识'),
+    planId: basicsTarget('planId', '价卡编号'),
     planVersion: basicsTarget('planVersion', '版本'),
-    scope: basicsTarget('scope', '适用范围'),
+    scope: basicsTarget('scope', '业务范围'),
     direction: basicsTarget('direction', '价格方向'),
     purpose: basicsTarget('purpose', '用途'),
     [serviceProductsCardField]: basicsTarget('serviceProducts', '适用服务产品'),
@@ -510,8 +510,8 @@ export function formToWorkbook(state: CardFormState, spec: PriceCardTemplateSpec
     [shipmentWeightAggregationField]: basicsTarget(shipmentWeightAggregationField, '票级计价重量聚合方式'),
     [shipmentWeightRoundingPointField]: basicsTarget(shipmentWeightRoundingPointField, '逐件求和进位点'),
     baseChargeCode: basicsTarget('baseChargeCode', '基础运费代码'),
-    periodStartsAt: basicsTarget('periodStartsAt', '生效起点'),
-    periodEndsAt: basicsTarget('periodEndsAt', '生效止点'),
+    periodStartsAt: basicsTarget('periodStartsAt', '从哪天起'),
+    periodEndsAt: basicsTarget('periodEndsAt', '最后一天'),
     rateTableId: { field: field.base('family'), label: '价表类型', path: '基础运费' },
     weightPolicyId: { field: field.weight('method'), label: '计重方法', path: '重量规则' },
     weightPolicyVersion: { field: field.weight('method'), label: '计重方法', path: '重量规则' },
@@ -521,8 +521,8 @@ export function formToWorkbook(state: CardFormState, spec: PriceCardTemplateSpec
     amountRoundingMode: { field: field.rounding('mode'), label: '取整方式', path: '金额取整' },
     amountRoundingIncrement: { field: field.rounding('increment'), label: '进位单位', path: '金额取整' },
     amountRoundingPoints: { field: field.rounding('points'), label: '取整的环节', path: '金额取整' },
-    directionAuthorizationId: basicsTarget('authId', '价格方向授权标识'),
-    directionAuthorizationVersion: basicsTarget('authVersion', '价格方向授权版本'),
+    directionAuthorizationId: basicsTarget('authId', '定价授权'),
+    directionAuthorizationVersion: basicsTarget('authId', '定价授权'),
   };
   origins.cardFields = cardTargets;
   const cardRows = cardFieldKeys(spec).map((key) => {

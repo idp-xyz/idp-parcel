@@ -31,6 +31,8 @@ import {
   pendingEffectiveTimeTally,
   postIntakeManualItemTally,
   postIntakeRequestTally,
+  priceApprovalTally,
+  priceReleaseTally,
   proposalToConfirmTally,
   readingOf,
   recoveryTally,
@@ -98,6 +100,16 @@ const distinctApprover = async () => {
 };
 /** 批准的人不必有登记权限：按审批规则指的那一格判。 */
 const approvalEntry = '/commercial-publication-draft-approvals';
+
+const openPriceCards = () =>
+  once('price-card-catalog', async () => (await import('../pricing/api')).listPriceCardDrafts({ pageSize: 200, filters: { status: ['DRAFT', 'VALIDATED', 'APPROVED'] } }));
+/** 价卡的审批规则只有管授予的人读得到，别人不去问；读不到当要换人批。 */
+const distinctPriceApprover = async () => {
+  const [{ readHeldGrants }, { mayAdministerAccess }] = await Promise.all([import('../use-operator-grants'), import('../operator-grants')]);
+  if (!mayAdministerAccess(await readHeldGrants().catch(() => undefined))) return true;
+  const answer = await once('price-card-approval-rule', async () => (await import('../pricing/duty-rules')).readPricingDutyRules()).catch(() => null);
+  return !(answer?.kind === 'outcome' && answer.body.priceCardApproval.requiresDistinctSubjects === false);
+};
 
 const seriesValues = () => once('reference-series', async () => (await import('../pricing/api')).listReferenceSeriesCoverage({ pageSize: 200 }));
 
@@ -362,6 +374,30 @@ export const workQueues: readonly WorkQueueSpec[] = [
     waiting: '批过了可以发布，或退回来要改',
     registryWrite: true,
     load: async (me) => readingOf(await openDrafts(), (body) => draftReleaseTally(body, me, Date.now())),
+  },
+  {
+    key: 'price-cards-to-approve',
+    page: 'price-card-catalog',
+    part: '等批准',
+    waiting: '新录的价卡等批准；批准并发布以前，还按旧价算',
+    entry: '/pricing-price-card-draft-approvals',
+    load: async (me) => {
+      const [answer, distinct] = await Promise.all([openPriceCards(), distinctPriceApprover()]);
+      return readingOf(answer, (body) => priceApprovalTally(body, me, distinct));
+    },
+  },
+  {
+    key: 'price-cards-to-release',
+    page: 'price-card-catalog',
+    part: '发布与修改',
+    waiting: '价卡批过了可以发布，或导入时没通过检查要改',
+    registryWrite: true,
+    load: async (me) => {
+      const answer = await openPriceCards();
+      const unread = answer.kind !== 'outcome' || !answer.body.drafts.some((draft) => draft.status === 'DRAFT');
+      const cards = unread ? null : await once('price-card-register', async () => (await import('../pricing/api')).listPriceCards({ pageSize: 200 })).catch(() => null);
+      return readingOf(answer, (body) => priceReleaseTally(body, me, cards?.kind === 'outcome' ? cards.body.cards : []));
+    },
   },
   {
     key: 'series-review',

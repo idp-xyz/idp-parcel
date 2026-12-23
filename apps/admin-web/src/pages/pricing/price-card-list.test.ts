@@ -3,11 +3,11 @@ import { deepEqual, equal } from 'node:assert/strict';
 import {
   priceCardPeriodEnd,
   priceCardListConditions,
-  priceCardRowKey,
   priceCardsOfStatus,
   priceCardStatusFilterOptions,
   priceCardStatusFiltersPage,
   priceCardStatusScopeNote,
+  revisionPeriod,
 } from './price-card-list';
 import type { PriceCardStatusInput } from './price-card-content';
 
@@ -21,10 +21,7 @@ const rows: Row[] = [
   { planId: 'SYN-PLAN-B', planVersion: 'v2', effectiveFrom: '2026-07-01T00:00:00Z' },
   { planId: 'SYN-PLAN-C', planVersion: 'v1', effectiveFrom: '2026-01-01T00:00:00Z', retiredAt: '2026-05-01T00:00:00Z' },
 ];
-
-test('行键是方案标识加版本', () => {
-  equal(priceCardRowKey(rows[2]), 'SYN-PLAN-B@v2');
-});
+const key = (row: { planId: string; planVersion: string }) => `${row.planId}@${row.planVersion}`;
 
 // Covers: 「全部」不带 retired；「已退役」下推 retired=true；其余四态都在未退役的版本里，下推 retired=false；检索词照带。
 test('状态胶囊下推成 retired 一维', () => {
@@ -50,8 +47,8 @@ test('页内状态筛选按此刻判，只管读口筛不了的那四态', () =>
   );
   equal(priceCardsOfStatus(rows, 'ALL', now).length, 4);
   equal(priceCardsOfStatus(rows, 'RETIRED', now).length, 4);
-  deepEqual(priceCardsOfStatus(rows, 'EXPIRED', now).map(priceCardRowKey), ['SYN-PLAN-B@v1']);
-  deepEqual(priceCardsOfStatus(rows, 'NOT_YET', now).map(priceCardRowKey), ['SYN-PLAN-B@v2']);
+  deepEqual(priceCardsOfStatus(rows, 'EXPIRED', now).map(key), ['SYN-PLAN-B@v1']);
+  deepEqual(priceCardsOfStatus(rows, 'NOT_YET', now).map(key), ['SYN-PLAN-B@v2']);
   equal(priceCardsOfStatus(rows, 'CUT_OFF', now).length, 0);
 });
 
@@ -82,4 +79,12 @@ test('适用期终点取适用期、后继截止与退役里最早的那个；�
     at: '2026-03-01T00:00:00Z',
     cause: 'PERIOD',
   });
+});
+
+test('改出新版的起止：到期的接着到期日，没定到期的从今天起，还没开始的照旧', () => {
+  const now = new Date('2026-06-10T04:00:00Z'), today = '2026-06-10T00:00:00Z';
+  deepEqual(revisionPeriod({ effectiveFrom: '2026-01-01T00:00:00Z', effectiveTo: '2026-07-01T00:00:00Z' }, now, today), { startsAt: '2026-07-01T00:00:00Z', endsAt: '' });
+  deepEqual(revisionPeriod({ effectiveFrom: '2026-01-01T00:00:00Z' }, now, today), { startsAt: today, endsAt: '' });
+  deepEqual(revisionPeriod({ effectiveFrom: '2026-01-01T00:00:00Z', effectiveTo: '2026-03-01T00:00:00Z' }, now, today), { startsAt: today, endsAt: '' });
+  deepEqual(revisionPeriod({ effectiveFrom: '2026-07-01T00:00:00Z', effectiveTo: '2026-09-01T00:00:00Z' }, now, today), { startsAt: '2026-07-01T00:00:00Z', endsAt: '2026-09-01T00:00:00Z' });
 });

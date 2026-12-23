@@ -23,6 +23,7 @@ import {
 import { familySheet, sheetNames } from './spec';
 import { serviceProductsCardField, serviceProductsOfCell, shipmentWeightAggregationField, shipmentWeightRoundingPointField } from './workbook';
 
+/** 页面表单填不了的那一处；`message` 是它叫什么，页面接在「页面表单填不了它的」后面念。 */
 export class NotRepresentable extends Error {}
 
 type Row = Record<string, string | number | null>;
@@ -45,14 +46,14 @@ export function workbookToForm(workbook: PriceCardWorkbook): CardFormState {
     const found = sheet(sheetNames.card).find((row) => row.field === key);
     return found === undefined ? '' : text(found, 'value');
   };
-  for (const unsupported of ['exclusions', 'manifest_dependencies']) {
-    if (sheet(unsupported).length > 0) throw new NotRepresentable(`表单不表达 ${unsupported}`);
+  for (const [name, word] of [['exclusions', '排除条款'], ['manifest_dependencies', '另外依赖的版本清单']]) {
+    if (sheet(name).length > 0) throw new NotRepresentable(word);
   }
 
   const mainTableId = card('rateTableId');
   const tables = sheet(sheetNames.tables);
   const header = tables.find((row) => text(row, 'tableId') === mainTableId);
-  if (header === undefined) throw new NotRepresentable('没有主价表');
+  if (header === undefined) throw new NotRepresentable('主价表（没有找到）');
 
   Object.assign(state.basics, {
     planId: card('planId'),
@@ -118,7 +119,7 @@ export function workbookToForm(workbook: PriceCardWorkbook): CardFormState {
 
   // 费用项：先固定费用，再附加费，各按表里的先后。
   for (const row of sheet(sheetNames.fixedCharges)) {
-    if (text(row, 'effect') !== 'ADD' || text(row, 'unit') !== '') throw new NotRepresentable('固定费用只表达按计价对象加收');
+    if (text(row, 'effect') !== 'ADD' || text(row, 'unit') !== '') throw new NotRepresentable('固定费用（不是按计价对象加收的）');
     const fee = blankFee('FIXED');
     fee.name = text(row, 'description');
     fee.code = text(row, 'chargeCode');
@@ -134,10 +135,10 @@ export function workbookToForm(workbook: PriceCardWorkbook): CardFormState {
   const seriesBindings = sheet(sheetNames.referenceSeries);
   for (const rule of sheet(sheetNames.surcharges)) {
     if (text(rule, 'effect') !== 'ADD' || text(rule, 'unit') !== '' || text(rule, 'minimumWeightId') !== '') {
-      throw new NotRepresentable('附加费只表达按计价对象加收、不带条件最低计价重量');
+      throw new NotRepresentable('附加费（不是按计价对象加收，或另有最低计价重量）');
     }
     const calc = calculations.find((row) => text(row, 'nodeId') === text(rule, 'calculationId'));
-    if (calc === undefined || text(calc, 'parentId') !== '') throw new NotRepresentable('计算树只表达单个根节点');
+    if (calc === undefined || text(calc, 'parentId') !== '') throw new NotRepresentable('附加费算法（几步连着算的）');
     const method = text(calc, 'method');
     const kind: FeeKind | undefined = (
       { FIXED_AMOUNT: 'CONDITIONAL', PERCENT_OF_BASIS: 'PERCENT', TABLE_LOOKUP: 'TABLE_ZONE', TABLE_LOOKUP_BY_REMOTE_TIER: 'TABLE_REMOTE' } as Record<
@@ -145,7 +146,7 @@ export function workbookToForm(workbook: PriceCardWorkbook): CardFormState {
         FeeKind
       >
     )[method];
-    if (kind === undefined) throw new NotRepresentable(`计算类型 ${method} 表单不表达`);
+    if (kind === undefined) throw new NotRepresentable(`附加费算法（${method}）`);
 
     const fee = blankFee(kind);
     fee.name = text(rule, 'description');
@@ -162,10 +163,10 @@ export function workbookToForm(workbook: PriceCardWorkbook): CardFormState {
     const rootId = text(rule, 'conditionId');
     hints[`fee:${fee.uid}:cond`] = rootId;
     const root = conditions.find((row) => text(row, 'nodeId') === rootId);
-    if (root === undefined) throw new NotRepresentable('触发条件不存在');
+    if (root === undefined) throw new NotRepresentable('附加费的收费条件（没有找到）');
     const rows: ConditionRow[] = [];
     const predicateRow = (node: Row, hintSlot: (uid: string) => string): ConditionRow => {
-      if (text(node, 'kind') !== 'PREDICATE') throw new NotRepresentable('条件只表达一层组合');
+      if (text(node, 'kind') !== 'PREDICATE') throw new NotRepresentable('附加费的收费条件（几层套着的）');
       const measure = featureMeasure(text(node, 'source'));
       const row = newCondition({
         source: text(node, 'source'),
@@ -198,14 +199,14 @@ export function workbookToForm(workbook: PriceCardWorkbook): CardFormState {
         const depId = text(calc, 'basisDependencyId');
         hints[`fee:${fee.uid}:dep`] = depId;
         const dependency = dependencies.find((row) => text(row, 'dependencyId') === depId);
-        if (dependency === undefined) throw new NotRepresentable('基数依赖不存在');
+        if (dependency === undefined) throw new NotRepresentable('百分比费用的基数（没有找到）');
         if (text(dependency, 'composition') === 'ALL_CHARGES' && text(dependency, 'excludes') === '') fee.basis = 'ALL';
         else if (text(dependency, 'composition') === 'LISTED_CHARGES' && text(dependency, 'includes') === state.basics.baseChargeCode && text(dependency, 'excludes') === '') {
           fee.basis = 'BASE';
-        } else throw new NotRepresentable('百分比的基数只表达「基础运费」或「其他全部费用」');
+        } else throw new NotRepresentable('百分比费用的基数（只填得了「基础运费」或「其他全部费用」）');
         if (text(calc, 'seriesKind') !== '') {
           // 百分比按序列取值时，表单只认得燃油费率。汇率等别的种类没有编辑器，这里不能收成燃油再交回去。
-          if (text(calc, 'seriesKind') !== 'FUEL_RATE') throw new NotRepresentable('表单不表达 reference_series');
+          if (text(calc, 'seriesKind') !== 'FUEL_RATE') throw new NotRepresentable('参考费率（不是一条燃油费率的）');
           fee.percentMode = 'SERIES';
           fee.seriesFactor = text(calc, 'seriesFactor');
         } else {
@@ -219,7 +220,7 @@ export function workbookToForm(workbook: PriceCardWorkbook): CardFormState {
         const tableId = text(calc, 'tableId');
         hints[`fee:${fee.uid}:table`] = tableId;
         const itemHeader = tables.find((row) => text(row, 'tableId') === tableId);
-        if (itemHeader === undefined || text(itemHeader, 'family') !== 'WEIGHT_ZONE') throw new NotRepresentable('附加费价表只表达按分区 / 档位与重量段');
+        if (itemHeader === undefined || text(itemHeader, 'family') !== 'WEIGHT_ZONE') throw new NotRepresentable('附加费价表（不是按分区或档位加重量段的）');
         hints[`fee:${fee.uid}:tableVersion`] = text(itemHeader, 'tableVersion');
         fee.tableRows = sheet(sheetNames.ratesWeightZone)
           .filter((row) => text(row, 'tableId') === tableId)
@@ -228,7 +229,7 @@ export function workbookToForm(workbook: PriceCardWorkbook): CardFormState {
           const tiers = [...new Set(fee.tableRows.map((row) => row.cells.zone))];
           const triggered = rows.map((row) => row.value);
           if (tiers.join('|') !== triggered.join('|') || rows.some((row) => row.source !== 'ADDRESS_TYPE' || row.operator !== 'EQ')) {
-            throw new NotRepresentable('偏远档位的触发条件须恰是价表里的各档位');
+            throw new NotRepresentable('偏远附加费（收费条件和价表里的档位不一致）');
           }
         }
         break;
@@ -241,7 +242,7 @@ export function workbookToForm(workbook: PriceCardWorkbook): CardFormState {
   // 绑定若在这里丢掉，交回去的卡少了序列：结算币种与价卡币种不同会改答汇率未解出，缺读数时也不再待判断。
   // 表单带得走的是：至多一条汇率序列（参考数据那一步的「汇率序列」），加上「没有燃油绑定」或「恰好一条燃油费率，且只有一个百分比费用按序列在读它」。
   const exchangeBindings = seriesBindings.filter((row) => text(row, 'kind') === 'EXCHANGE_RATE');
-  if (exchangeBindings.length > 1) throw new NotRepresentable('表单只表达一条汇率序列');
+  if (exchangeBindings.length > 1) throw new NotRepresentable('汇率（绑了不止一条）');
   state.refs.exchangeRateSeries = exchangeBindings[0] === undefined ? '' : text(exchangeBindings[0], 'seriesId');
   requireCarryableSeries(
     seriesBindings.filter((row) => text(row, 'kind') !== 'EXCHANGE_RATE'),
@@ -254,13 +255,13 @@ export function workbookToForm(workbook: PriceCardWorkbook): CardFormState {
 function requireCarryableSeries(rows: readonly Row[], fees: readonly FeeItemState[], text: (row: Row, key: string) => string) {
   const seriesFees = fees.filter((fee) => fee.kind === 'PERCENT' && fee.percentMode === 'SERIES');
   if (rows.length === 0) {
-    if (seriesFees.length > 0) throw new NotRepresentable('表单不表达 reference_series');
+    if (seriesFees.length > 0) throw new NotRepresentable('参考费率（不是一条燃油费率的）');
     return;
   }
   const [only] = rows;
   const [seriesFee] = seriesFees;
   if (rows.length !== 1 || only === undefined || text(only, 'kind') !== 'FUEL_RATE' || seriesFees.length !== 1 || seriesFee === undefined) {
-    throw new NotRepresentable('表单不表达 reference_series');
+    throw new NotRepresentable('参考费率（不是一条燃油费率的）');
   }
   seriesFee.seriesId = text(only, 'seriesId');
 }

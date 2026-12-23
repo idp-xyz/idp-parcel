@@ -1,18 +1,19 @@
 import { test } from 'node:test';
 import { equal } from 'node:assert/strict';
 import { hashQueryValue } from '../../templates/address-query';
-import { draftPlanOf, linkedPriceCardTabOf, quotedPriceCardHash, withoutPriceCardLink } from './price-card-address';
+import { priceCardHash, priceLookOf, hashOfLook, zoneTablesHash } from './price-card-address';
 
-// Covers: 没发布的草稿不在「全部价卡」里，链接要落到草稿那一签并只看这个方案；页内换签后两键去掉，检索词留着。
-test('报价引的价格表按在不在册落到对应的签', () => {
-  const draft = quotedPriceCardHash('SYN-PLAN/1', false);
-  equal(linkedPriceCardTabOf(draft), 'drafts');
-  equal(draftPlanOf(draft), 'SYN-PLAN/1');
-  const registered = quotedPriceCardHash('SYN-PLAN/1', true);
-  equal(linkedPriceCardTabOf(registered), 'catalog');
-  equal(hashQueryValue(registered, 'q'), 'SYN-PLAN/1');
-  equal(draftPlanOf(registered), '');
-  equal(withoutPriceCardLink(draft), '#/price-card-catalog');
-  equal(withoutPriceCardLink(registered), '#/price-card-catalog?q=SYN-PLAN%2F1');
-  equal(linkedPriceCardTabOf('#/price-card-catalog?tab=import'), null);
+// Covers: 带着编号过来的落在分层那一种，指名分区表或存过的视图各归各处；换了看法地址跟着写，换标签回来还是那一种，检索词留着。
+test('别处过来的链接落在哪种看法', () => {
+  const card = priceCardHash('SYN-PLAN/1');
+  equal(hashQueryValue(card, 'q'), 'SYN-PLAN/1');
+  equal(priceLookOf(card), 'tree');
+  equal(priceLookOf(zoneTablesHash), 'zones');
+  equal(hashOfLook(zoneTablesHash, 'tree'), '#/price-card-catalog');
+  equal(hashOfLook(card, 'tree'), card);
+  equal(priceLookOf(hashOfLook(card, 'zones')), 'zones');
+  equal(hashQueryValue(hashOfLook(card, 'zones'), 'q'), 'SYN-PLAN/1');
+  equal(priceLookOf('#/price-card-catalog'), null);
+  equal(priceLookOf('#/price-card-catalog?view=SYN-VIEW'), 'list');
+  equal(hashOfLook('#/price-card-catalog?view=SYN-VIEW', 'tree'), '#/price-card-catalog');
 });

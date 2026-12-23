@@ -25,7 +25,7 @@ import { DetailReadoutCard as Card, DetailReadoutField as Field, DetailReadoutGr
 import { StatusPill } from '../../components/StatusPill';
 import { statusToneText } from '../../components/status-tone';
 import { priceCardStatus, priceCardStatusLabel } from '../pricing/price-card-content';
-import { quotedPriceCardHash } from '../pricing/price-card-address';
+import { priceCardHash } from '../pricing/price-card-address';
 import { AgreementActions } from './AgreementSections';
 import { renewalIssue } from './agreement-options';
 import { endLabel, periodText, startLabel } from './agreement-period';
@@ -308,7 +308,7 @@ function AgreementSide({ data, network, a, mayWrite, onSelect, onClose, onAction
               action={
                 pricing.state !== 'missing' ? null : a.plans.length ? (
                   pricing.gap === '没约定计费' ? null : (
-                    <a className={linkClass} href={quotedPriceCardHash(a.plans[0].split('@')[0], true)}>
+                    <a className={linkClass} href={priceCardHash(a.plans[0].split('@')[0])}>
                       去价格表
                     </a>
                   )
@@ -758,7 +758,7 @@ function PlanSide({ data, network, plan, onSelect, onClose }: SideProps & { plan
           </Fact>
         }
         onOpen={() => {
-          window.location.hash = quotedPriceCardHash(planId, true);
+          window.location.hash = priceCardHash(planId);
         }}
         onClose={onClose}
       />
@@ -785,7 +785,7 @@ function PlanSide({ data, network, plan, onSelect, onClose }: SideProps & { plan
           ) : (
             <p className="type-body text-idpxyz-breadcrumb">
               还没有。发布时方向选采购，编号和业务范围跟协议写的一致，成本才算得出来。
-              <a className={linkClass} href={quotedPriceCardHash(planId, true)}>
+              <a className={linkClass} href={priceCardHash(planId)}>
                 去价格表
               </a>
             </p>

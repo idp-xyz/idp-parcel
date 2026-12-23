@@ -36,7 +36,7 @@ export const quotationSendOutcomeLabels: Record<string, string> = {
   NOT_SELL: '这张不是售价卡，不能报给客户。',
   CONTENT_NOT_FIXED: '这版价格还没批准，不能报给客户。',
   WITHDRAWN: '这版价格已经撤下，不能报给客户。',
-  ALREADY_REGISTERED: '这版价格刚刚发布了，请到「全部价卡」里从这张价格表发出。',
+  ALREADY_REGISTERED: '这版价格刚刚发布了，请到价格表打开这一版再发出。',
   CONTENT_CHANGED: '价格内容和你看到的不一样了，刷新后再发。',
   COUNTERPARTY_NOT_REGISTERED: '没找到这位客户，没有发出。',
   COUNTERPARTY_NOT_YET_EFFECTIVE: '这位客户的资料还没生效，没有发出。',

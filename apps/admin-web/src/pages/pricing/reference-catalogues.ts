@@ -4,6 +4,11 @@
 
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
 import type { RegistrationResponseBody } from '../../components/registration';
+import { currentDisplayTimeZone } from '../moment';
+import { dayEnd, dayStart, finalDay, firstDay } from '../party/agreement-period';
+import { dayText, untilText } from '../party/party-network';
+
+const zone = currentDisplayTimeZone;
 
 export interface ReferenceCatalogueEntry {
   prefix: string;
@@ -137,7 +142,7 @@ export interface CatalogueDraft {
   prefixLength: string;
   /** 每行一条「目的邮编前缀,取值」，逗号、制表符或空格分开（从表格里直接粘进来就是制表符）。 */
   entriesText: string;
-  /** 只填日期按当天零点（UTC），要写明时区就填完整时刻。 */
+  /** 按天填 `YYYY-MM-DD`，照业务时区落成时刻；最后一天含在内。 */
   effectiveFrom: string;
   effectiveTo: string;
   priorVersion: string;
@@ -159,26 +164,34 @@ export const emptyCatalogueDraft: CatalogueDraft = {
   correctionBasis: '',
 };
 
-/** 把粘进来的映射拆成条目。行号从 1 数，与人在文本框里看到的一致。 */
+// 只看邮编那一格：取值写成「偏远一区」的头一条不是表头。邮编不会是汉字，也不会叫这几个英文词；纯字母的邮编开头是有的，不能凭
+// 「没有数字」就当表头。
+const headerCell = /[\u4e00-\u9fff]|^(zip|post|prefix)/i;
+
+/** 把粘进来的两列拆成条目，带着表头的跳过表头。行号从 1 数，与人在文本框里看到的一致。 */
 export function parseCatalogueEntries(text: string, prefixLength: number | null): { entries: ReferenceCatalogueEntry[]; problems: string[] } {
   const entries: ReferenceCatalogueEntry[] = [];
   const problems: string[] = [];
   const seen = new Set<string>();
+  let first = true;
   text.split(/\r?\n/).forEach((raw, index) => {
     const line = raw.trim();
     if (line === '') return;
     const cells = line.split(/[\t,，\s]+/).filter((cell) => cell !== '');
+    const heading = first && headerCell.test(cells[0] ?? '');
+    first = false;
+    if (heading) return;
     if (cells.length !== 2) {
-      problems.push(`第 ${index + 1} 行要是「前缀,取值」两格，现在是 ${cells.length} 格。`);
+      problems.push(`第 ${index + 1} 行要有邮编和取值两格，现在是 ${cells.length} 格。`);
       return;
     }
     const [prefix, value] = cells;
     if (prefixLength !== null && prefix.length !== prefixLength) {
-      problems.push(`第 ${index + 1} 行的前缀「${prefix}」不是 ${prefixLength} 位。`);
+      problems.push(`第 ${index + 1} 行的邮编「${prefix}」不是 ${prefixLength} 位。`);
       return;
     }
     if (seen.has(prefix)) {
-      problems.push(`第 ${index + 1} 行的前缀「${prefix}」重复了。`);
+      problems.push(`第 ${index + 1} 行的邮编「${prefix}」重复了。`);
       return;
     }
     seen.add(prefix);
@@ -191,29 +204,27 @@ function splitList(text: string): string[] {
   return text.split(/[\s,，]+/).filter((item) => item !== '');
 }
 
-/** 日期按当天零点（UTC）；带时刻的原样交，由服务端按 RFC 3339 判。 */
-export function instantOfCatalogueDate(text: string): string {
-  const trimmed = text.trim();
-  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? `${trimmed}T00:00:00Z` : trimmed;
-}
-
-/** 草稿还差什么。空数组即可以提交；格式之外的判断（区间、更正关系、摘要）都留给服务端。 */
-export function catalogueDraftProblems(draft: CatalogueDraft): string[] {
-  const problems: string[] = [];
-  if (draft.catalogueId.trim() === '') problems.push('填目录编号。');
-  if (draft.catalogueVersion.trim() === '') problems.push('填版本。');
-  if (draft.kind === '') problems.push('选种类。');
-  if (draft.sourceIdentifier.trim() === '') problems.push('填来源（承运商原表的名称或编号）。');
-  if (draft.originScope === '') problems.push('选始发地范围。');
-  if (draft.originScope === 'POSTAL_PREFIXES' && splitList(draft.originPrefixes).length === 0) problems.push('填始发邮编前缀。');
+/** 哪一格还差什么，按格交回；空的即可以提交。格式之外的判断（区间、更正关系、摘要）都留给服务端。 */
+export function catalogueDraftIssues(draft: CatalogueDraft): Partial<Record<keyof CatalogueDraft, string>> {
+  const issues: Partial<Record<keyof CatalogueDraft, string>> = {};
+  const blank = (field: keyof CatalogueDraft) => draft[field].trim() === '';
+  if (blank('catalogueId')) issues.catalogueId = '给这张表定个编号';
+  if (blank('catalogueVersion')) issues.catalogueVersion = '写明是哪一版';
+  else if (draft.priorVersion && draft.catalogueVersion.trim() === draft.priorVersion) issues.catalogueVersion = '要换一个版本号，原来那版留着';
+  if (blank('kind')) issues.kind = '选分区表还是偏远档位表';
+  if (blank('sourceIdentifier')) issues.sourceIdentifier = '写明照承运商的哪份表登的';
+  if (blank('originScope')) issues.originScope = '选从哪里发出的适用';
+  if (draft.originScope === 'POSTAL_PREFIXES' && splitList(draft.originPrefixes).length === 0) issues.originPrefixes = '填始发邮编的开头几位';
+  if (blank('effectiveFrom')) issues.effectiveFrom = '选从哪天起';
+  else if (!blank('effectiveTo') && draft.effectiveTo < draft.effectiveFrom) issues.effectiveTo = '比开始那天还早';
   const length = Number(draft.prefixLength);
-  if (!Number.isInteger(length) || length <= 0) problems.push('前缀位数要是正整数。');
-  if (draft.effectiveFrom.trim() === '') problems.push('填生效日期。');
-  const parsed = parseCatalogueEntries(draft.entriesText, Number.isInteger(length) && length > 0 ? length : null);
-  if (parsed.entries.length === 0 && parsed.problems.length === 0) problems.push('粘贴映射，每行一条「前缀,取值」。');
-  problems.push(...parsed.problems);
-  if ((draft.priorVersion.trim() === '') !== (draft.correctionBasis.trim() === '')) problems.push('更正要同时填被更正的版本与更正理由。');
-  return problems;
+  const counted = Number.isInteger(length) && length > 0;
+  const parsed = parseCatalogueEntries(draft.entriesText, counted ? length : null);
+  if (parsed.problems.length) issues.entriesText = parsed.problems.slice(0, 3).join(' ') + (parsed.problems.length > 3 ? ` 另有 ${parsed.problems.length - 3} 行也要改。` : '');
+  else if (!parsed.entries.length) issues.entriesText = '把邮编和取值两列粘进来';
+  else if (!counted) issues.prefixLength = '填邮编看开头几位';
+  if (draft.priorVersion && blank('correctionBasis')) issues.correctionBasis = '写明凭什么更正';
+  return issues;
 }
 
 export function cataloguePayloadOf(draft: CatalogueDraft): ReferenceCataloguePayload {
@@ -229,9 +240,9 @@ export function cataloguePayloadOf(draft: CatalogueDraft): ReferenceCataloguePay
         : { scope: draft.originScope },
     prefixLength,
     entries: parseCatalogueEntries(draft.entriesText, prefixLength).entries,
-    effectiveFrom: instantOfCatalogueDate(draft.effectiveFrom),
+    effectiveFrom: dayStart(draft.effectiveFrom, zone()),
   };
-  if (draft.effectiveTo.trim() !== '') payload.effectiveTo = instantOfCatalogueDate(draft.effectiveTo);
+  if (draft.effectiveTo.trim() !== '') payload.effectiveTo = dayEnd(draft.effectiveTo, zone());
   if (draft.priorVersion.trim() !== '') {
     payload.correction = { priorVersion: draft.priorVersion.trim(), basis: draft.correctionBasis.trim() };
   }
@@ -249,9 +260,25 @@ export function correctionDraftOf(record: ReferenceCatalogueRecord): CatalogueDr
     originPrefixes: (record.origin.prefixes ?? []).join(', '),
     prefixLength: String(record.prefixLength),
     entriesText: record.entries.map((entry) => `${entry.prefix},${entry.value}`).join('\n'),
-    effectiveFrom: record.effectiveFrom,
-    effectiveTo: record.effectiveTo ?? '',
+    effectiveFrom: firstDay(record.effectiveFrom, zone()),
+    effectiveTo: record.effectiveTo ? finalDay(record.effectiveTo, zone()) : '',
     priorVersion: record.catalogueVersion,
     correctionBasis: '',
   };
+}
+
+/** 从哪天到哪天。 */
+export const cataloguePeriod = (record: ReferenceCatalogueRecord) => `${dayText(record.effectiveFrom)} 起，${untilText(record.effectiveTo)}`;
+
+/** 这一版眼下管不管用。 */
+export function catalogueUse(record: ReferenceCatalogueRecord): string {
+  if (!record.lastReview) return '还没有人复核，价卡暂时不按它查。对着承运商的原表逐条核对过再通过。';
+  return record.lastReview.decision === 'APPROVED' ? '复核通过，价卡在有效期内按它查。' : '被退回了，价卡不按它查。更正后登一个新的版本，再请人复核。';
+}
+
+/** 更正动了哪几条邮编。 */
+export function entryChanges(before: readonly ReferenceCatalogueEntry[], after: readonly ReferenceCatalogueEntry[]): { prefix: string; was?: string; now?: string }[] {
+  const was = new Map(before.map((e) => [e.prefix, e.value]));
+  const now = new Map(after.map((e) => [e.prefix, e.value]));
+  return [...new Set([...now.keys(), ...was.keys()])].sort().flatMap((prefix) => (was.get(prefix) === now.get(prefix) ? [] : [{ prefix, was: was.get(prefix), now: now.get(prefix) }]));
 }

@@ -169,7 +169,7 @@ function rejectsSeries(workbook: PriceCardWorkbook) {
     () => workbookToForm(workbook),
     (error: unknown) => {
       ok(error instanceof NotRepresentable);
-      equal((error as NotRepresentable).message, '表单不表达 reference_series');
+      equal((error as NotRepresentable).message, '参考费率（不是一条燃油费率的）');
       return true;
     },
   );
@@ -197,7 +197,7 @@ test('两条汇率序列表单不表达，不替人挑一条', () => {
   );
   throws(
     () => workbookToForm(workbook),
-    (error: unknown) => error instanceof NotRepresentable && error.message === '表单只表达一条汇率序列',
+    (error: unknown) => error instanceof NotRepresentable && error.message === '汇率（绑了不止一条）',
   );
 });
 
@@ -881,6 +881,9 @@ test('换价格方向：离开售价丢掉适用服务产品，用途照旧跟�
   deepEqual(basicsWithDirection(sell, 'INTERNAL', purposeCodes).serviceProducts, []);
   deepEqual(basicsWithDirection(sell, 'SELL', purposeCodes).serviceProducts, ['SYN-SP-FBA', 'SYN-SP-EXPRESS']);
   equal(basicsWithDirection({ ...sell, purpose: 'INTERNAL_PRICE' }, 'BUY', purposeCodes).purpose, 'INTERNAL_PRICE');
+  const authorized = { ...sell, authId: 'SYN-AU-1', authVersion: 'v1' };
+  equal(basicsWithDirection(authorized, 'BUY', purposeCodes).authId, '');
+  equal(basicsWithDirection(authorized, 'SELL', purposeCodes).authId, 'SYN-AU-1');
   equal(basicsWithDirection({ ...emptyState().basics }, 'SELL', purposeCodes).purpose, 'CUSTOMER_CHARGE');
   equal(basicsWithDirection({ ...emptyState().basics }, 'SELL', ['SUPPLIER_COST']).purpose, '');
 });
@@ -1042,18 +1045,18 @@ test('改出新版时原卡没写金额取整：三格留空，在「总额与�
   deepEqual(bounds.sort(), ['rounding.increment', 'rounding.mode', 'rounding.points']);
 });
 
-test('版本由系统排：没排好拦住预览，排好了不拦；格里的话照方案标识说', () => {
+test('版本由系统排：没排好拦住检查，排好了不拦；格里的话照价卡编号说', () => {
   const at = field.basics('planVersion');
   deepEqual(planVersionIssues({ status: 'idle' }), []);
-  deepEqual(planVersionIssues({ status: 'loading' }), [{ field: at, where: '基本信息', text: '正在排版本号，排好再预览' }]);
+  deepEqual(planVersionIssues({ status: 'loading' }), [{ field: at, where: '基本信息', text: '正在排版本号，排好再检查' }]);
   deepEqual(planVersionIssues({ status: 'failed' }), [{ field: at, where: '基本信息', text: '版本号没排出来，点「重试」' }]);
   const ready = { status: 'ready', version: 'v3', replacesPendingDraft: false, takenVersions: ['v1', 'v2'] } as const;
   deepEqual(planVersionIssues(ready), []);
-  equal(planVersionNote({ status: 'idle' }), '填了方案标识，系统接着已有的版本往下排。');
-  equal(planVersionNote({ ...ready, takenVersions: [] }), '这个方案标识的第一版。');
+  equal(planVersionNote({ status: 'idle' }), '填了价卡编号，系统接着已有的版本往下排。');
+  equal(planVersionNote({ ...ready, takenVersions: [] }), '这个价卡编号的第一版。');
   equal(planVersionNote(ready), '系统排的，接在已有的 2 版之后。');
   equal(planVersionCaution(ready), null);
-  equal(planVersionCaution({ ...ready, replacesPendingDraft: true }), '这一版已有一份还没批准的草稿，存为草稿会替换它。');
+  equal(planVersionCaution({ ...ready, replacesPendingDraft: true }), '这一版已有一份还没批准的，存下会换掉它。');
 });
 
 test('版本不再是人填的格：空着版本的基本信息不报「请填写版本」', () => {

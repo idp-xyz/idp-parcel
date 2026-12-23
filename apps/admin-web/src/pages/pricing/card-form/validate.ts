@@ -77,9 +77,9 @@ function basicsIssues(state: CardFormState, spec: PriceCardTemplateSpec): Issue[
   const issues: Issue[] = [];
   const { basics } = state;
   const check = pick(issues, '基本信息');
-  check.required(field.basics('planId'), '方案标识', basics.planId);
-  check.required(field.basics('scope'), '适用范围', basics.scope);
-  check.choice(field.basics('direction'), '价格方向', basics.direction, allowedValues(spec, sheetNames.card, 'direction'));
+  check.required(field.basics('planId'), '价卡编号', basics.planId);
+  check.required(field.basics('scope'), '业务范围', basics.scope);
+  check.choice(field.basics('direction'), '这张价卡给谁用', basics.direction, allowedValues(spec, sheetNames.card, 'direction'));
   check.choice(field.basics('purpose'), '用途', basics.purpose, allowedValues(spec, sheetNames.card, 'purpose'));
   check.choice(field.basics('aggregation'), '计价对象', basics.aggregation, allowedValues(spec, sheetNames.card, 'aggregation'));
   // 规格口列了票级两格时，按票必选、不预选；逐件求和再必选进位点。逐包裹与主单级不开这一选项。
@@ -110,19 +110,19 @@ function basicsIssues(state: CardFormState, spec: PriceCardTemplateSpec): Issue[
   else if (basics.currency.trim() === '') issues.push({ field: field.basics('currency'), where: '基本信息', text: '请选择币种' });
   check.choice(field.basics('weightUnit'), '重量单位', basics.weightUnit, allowedValues(spec, sheetNames.tables, 'weightUnit'));
   if (basics.periodStartsAt.trim() === '') {
-    issues.push({ field: field.basics('periodStartsAt'), where: '基本信息', text: '请填写生效起点' });
+    issues.push({ field: field.basics('periodStartsAt'), where: '基本信息', text: '请选从哪天起' });
   } else if (!momentOk(basics.periodStartsAt)) {
-    issues.push({ field: field.basics('periodStartsAt'), where: '基本信息', text: '生效起点不是可识别的日期，如 2026-01-01' });
+    issues.push({ field: field.basics('periodStartsAt'), where: '基本信息', text: '开始日期认不出来' });
   }
   if (basics.periodEndsAt.trim() !== '') {
     if (!momentOk(basics.periodEndsAt)) {
-      issues.push({ field: field.basics('periodEndsAt'), where: '基本信息', text: '生效止点不是可识别的日期；不设止点就留空' });
+      issues.push({ field: field.basics('periodEndsAt'), where: '基本信息', text: '最后一天认不出来；长期有效就空着' });
     } else if (momentOk(basics.periodStartsAt) && Date.parse(normalizeMoment(basics.periodEndsAt)) <= Date.parse(normalizeMoment(basics.periodStartsAt))) {
-      issues.push({ field: field.basics('periodEndsAt'), where: '基本信息', text: '生效止点要晚于生效起点' });
+      issues.push({ field: field.basics('periodEndsAt'), where: '基本信息', text: '最后一天比开始那天还早' });
     }
   }
-  check.required(field.basics('authId'), '价格方向授权标识', basics.authId);
-  check.required(field.basics('authVersion'), '价格方向授权版本', basics.authVersion);
+  if (basics.authId.trim() === '') issues.push({ field: field.basics('authId'), where: '基本信息', text: '请选凭哪条授权定价' });
+  else check.required(field.basics('authVersion'), '授权规则版本', basics.authVersion);
   return issues;
 }
 

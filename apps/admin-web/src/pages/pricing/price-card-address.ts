@@ -1,30 +1,25 @@
-// 价格表页的地址：`?tab=` 指名落在哪一签，`?draft=` 只看一个方案的草稿。只认别处链接要用的两签；人在页内换签后两键都去掉，
-// 换标签回来时才不会又跳回链接指的那一签。零依赖，node:test 直接跑。
+// 价格表页的地址：检索词与别的页共用 `?q=`，`?look=` 指名落在哪种看法。零依赖，node:test 直接跑。
 
-import { ADDRESS_KEYWORD_PARAM, hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
+import { ADDRESS_KEYWORD_PARAM, hashQueryValue, hashWithQueryValue, SAVED_VIEW_PARAM } from '../../templates/address-query';
 
 const PAGE = '#/price-card-catalog';
-const TAB_PARAM = 'tab';
-const DRAFT_PARAM = 'draft';
+const LOOK_PARAM = 'look';
 
-export type LinkedPriceCardTab = 'catalog' | 'drafts';
+export type PriceLook = 'tree' | 'list' | 'zones';
 
-export function linkedPriceCardTabOf(hash: string): LinkedPriceCardTab | null {
-  const tab = hashQueryValue(hash, TAB_PARAM);
-  return tab === 'catalog' || tab === 'drafts' ? tab : null;
+/** 地址点名的看法；没点名是 null，沿用这张标签上次停的那一种。保存的视图存的是列表的筛选，打开它就是看列表。 */
+export function priceLookOf(hash: string): PriceLook | null {
+  const look = hashQueryValue(hash, LOOK_PARAM);
+  if (look === 'zones' || look === 'list') return look;
+  if (hashQueryValue(hash, SAVED_VIEW_PARAM)) return 'list';
+  return hashQueryValue(hash, ADDRESS_KEYWORD_PARAM) ? 'tree' : null;
+}
+/** 换了看法以后的地址：看的不是层级就写明是哪一种，换标签回来才认得；不在看列表时也不再算在用哪份保存的视图。 */
+export function hashOfLook(hash: string, look: PriceLook): string {
+  const bare = hashWithQueryValue(hash, LOOK_PARAM, look === 'tree' ? '' : look);
+  return look === 'list' ? bare : hashWithQueryValue(bare, SAVED_VIEW_PARAM, '');
 }
 
-export function draftPlanOf(hash: string): string {
-  return hashQueryValue(hash, DRAFT_PARAM);
-}
-
-export function withoutPriceCardLink(hash: string): string {
-  return hashWithQueryValue(hashWithQueryValue(hash, TAB_PARAM, ''), DRAFT_PARAM, '');
-}
-
-/** 一条报价引的那张价格表在哪儿看：已在册的在「全部价卡」，还是草稿（含撤下的）的只在「草稿与审批」里有。 */
-export function quotedPriceCardHash(planId: string, onRegister: boolean): string {
-  return onRegister
-    ? hashWithQueryValue(hashWithQueryValue(PAGE, TAB_PARAM, 'catalog'), ADDRESS_KEYWORD_PARAM, planId)
-    : hashWithQueryValue(hashWithQueryValue(PAGE, TAB_PARAM, 'drafts'), DRAFT_PARAM, planId);
-}
+/** 一张价卡在哪儿看：在册的、还是草稿的、撤下了的，都在同一处。 */
+export const priceCardHash = (planId: string) => hashWithQueryValue(PAGE, ADDRESS_KEYWORD_PARAM, planId);
+export const zoneTablesHash = hashWithQueryValue(PAGE, LOOK_PARAM, 'zones');

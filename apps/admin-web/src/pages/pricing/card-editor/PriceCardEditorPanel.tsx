@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useMarkUnsavedInput } from '../../../templates/unsaved-input';
 import { useNumberedVersion } from '../../party/use-version-numbering';
-import { numberedVersion } from '../../party/version-numbering';
+import { numberedVersion, type VersionNumbering } from '../../party/version-numbering';
 import { Button, ConfirmDialog } from '@idpxyz/ui-primitives';
 import { AlertTriangle, Check } from 'lucide-react';
 import { confirmDialogFooter } from '../../../components/confirm-dialog-footer';
@@ -11,6 +11,7 @@ import {
   previewPriceCardWorkbook,
   readPriceCardVersionNumbering,
   submitPriceCardWorkbookDraft,
+  type PriceCardDraftRow,
   type PriceCardDraftSubmissionBody,
   type PriceCardImportReading,
   type PriceCardTemplateSpec,
@@ -40,14 +41,29 @@ import { useEditorEnv } from './use-editor-env';
  */
 const knownTemplateVersions: readonly string[] = ['PPT-2', 'PPT-3', 'PPT-4'];
 
-/** 从一张已登记价卡读回的开场。新版本号不随它带来：由系统按方案标识排。 */
+/** 带着内容打开的开场：从一张价卡读回来改的，或者协议、合同里已经写了编号和范围的。平时版本号由系统按价卡编号排，`version` 写了的才照它。 */
 export interface PriceCardRevision {
   nonce: number;
   planId: string;
+  /** 从哪一版改的；新建的是空串。 */
   fromVersion: string;
+  /** 收费内容照哪一张带的，编号与范围不是它的。 */
+  like?: string;
+  /** 改的是还没批准的那一份，存下还是同一版。 */
+  again?: boolean;
+  /** 只能是这一版：接着改没批准的那一份，或协议锁定了它。换了价卡编号、这一版已经占住了，就照系统排的。 */
+  version?: string;
   state: CardFormState;
 }
 
+interface EditorProps {
+  /** 存下以后去看那一份，接着批准、发布。 */
+  onOpenDrafts: () => void;
+  onDraftSaved: (draft: PriceCardDraftRow) => void;
+  /** 有没有填了还没存的：页面换成另一张之前要先问。 */
+  onUnsaved: (unsaved: boolean) => void;
+  onBack: () => void;
+}
 type Phase = 'idle' | 'previewing' | 'saving';
 type Pending = null | 'sample' | 'clear';
 
@@ -58,7 +74,7 @@ const stepIntro: Readonly<Record<StepId, string>> = {
   fees: '基础运费之外的收费，一项一项加：固定金额、满足条件才收的附加费、按比例收的燃油费等。',
   bounds: '给整票合计设最低 / 最高收费（不设就留空），并声明金额怎么取整（必填）。',
   refs: '价卡引用的外部清单：燃油费率序列、分区目录、偏远档位目录。',
-  preview: '检查并预览这张价卡，通过后存为草稿。',
+  preview: '先检查一遍，通过了再存下；批准并发布以后才按它算。',
 };
 
 function signatureOf(generated: GeneratedWorkbook | null): string {
@@ -79,34 +95,37 @@ function signatureOf(generated: GeneratedWorkbook | null): string {
 export function PriceCardEditorPanel({
   onOpenDrafts,
   onDraftSaved,
+  onUnsaved,
+  onBack,
   opening = null,
-}: {
-  onOpenDrafts: () => void;
-  onDraftSaved: () => void;
-  opening?: PriceCardRevision | null;
-}) {
+}: EditorProps & { opening?: PriceCardRevision | null }) {
   const { spec: specAnswer, env, reload } = useEditorEnv();
+  const back = (
+    <Button variant="outline" size="sm" onClick={onBack}>
+      返回价格表
+    </Button>
+  );
   if (specAnswer === null) {
-    return <div className="flex-1 p-6 type-value text-idpxyz-breadcrumb">正在读取价卡填写规则…</div>;
+    return <div className="flex-1 space-y-4 p-6 type-value text-idpxyz-breadcrumb">{back}<p>正在读取填写规则…</p></div>;
   }
   if (specAnswer.kind !== 'outcome') {
     return (
-      <div className="flex-1 overflow-auto p-6">
-        <ChannelProblem answer={specAnswer} what="读取价卡填写规则" onRetry={reload} />
+      <div className="flex-1 space-y-4 overflow-auto p-6">
+        {back}
+        <ChannelProblem answer={specAnswer} what="读取填写规则" onRetry={reload} />
       </div>
     );
   }
   if (!knownTemplateVersions.includes(specAnswer.body.templateVersion)) {
     return (
-      <div className="flex-1 overflow-auto p-6 type-value text-idpxyz-text">
-        <p className="font-medium text-idpxyz-textBright">价卡填写规则已经升级到 {specAnswer.body.templateVersion}</p>
-        <p className="mt-1 type-body text-idpxyz-breadcrumb">
-          这个页面按旧版规则设计，继续提交可能漏掉新增的内容。请刷新页面；仍然看到这条提示，请先用「导入价卡」，并联系管理员升级页面。
-        </p>
+      <div className="flex-1 space-y-4 overflow-auto p-6 type-value text-idpxyz-text">
+        {back}
+        <p className="font-medium text-idpxyz-textBright">填写规则已经升级到 {specAnswer.body.templateVersion}</p>
+        <p className="type-body text-idpxyz-breadcrumb">这个页面按旧规则做的，接着填可能漏掉新增的内容。请刷新页面；还看到这句，请先导入 Excel，并联系管理员升级页面。</p>
       </div>
     );
   }
-  return <Editor spec={specAnswer.body} env={env} onOpenDrafts={onOpenDrafts} onDraftSaved={onDraftSaved} opening={opening} />;
+  return <Editor spec={specAnswer.body} env={env} {...{ onOpenDrafts, onDraftSaved, onUnsaved, onBack, opening }} />;
 }
 
 function Editor({
@@ -114,12 +133,12 @@ function Editor({
   env,
   onOpenDrafts,
   onDraftSaved,
+  onUnsaved,
+  onBack,
   opening,
-}: {
+}: EditorProps & {
   spec: PriceCardTemplateSpec;
   env: ReturnType<typeof useEditorEnv>['env'];
-  onOpenDrafts: () => void;
-  onDraftSaved: () => void;
   opening: PriceCardRevision | null;
 }) {
   // 干净的初始状态只造一次：行与费用项的键每次现造都不同，拿两份各造的比较会一开始就「有改动」。
@@ -144,7 +163,7 @@ function Editor({
 
   // 排号从不暂停：存过草稿的那一版还没批准，再排还是它（并说出「会替换」）；批准了或撤下了，就该排到下一个号。
   const numberingNeverPaused = useRef(false);
-  const { numbering, renumber } = useNumberedVersion(
+  const { numbering: ranked, renumber } = useNumberedVersion(
     'price-card',
     state.basics.planId,
     async (planId) => {
@@ -155,6 +174,8 @@ function Editor({
     },
     numberingNeverPaused,
   );
+  const pinned = revision?.version && state.basics.planId.trim() === revision.planId && !(ranked.status === 'ready' && ranked.takenVersions.includes(revision.version)) ? revision.version : '';
+  const numbering = useMemo<VersionNumbering>(() => (pinned ? { status: 'ready', version: pinned, replacesPendingDraft: false, takenVersions: [] } : ranked), [pinned, ranked]);
   const planVersion = numberedVersion(numbering);
   // 顶上了系统排的号的那一份。有没有改动照 `state` 比：号是系统排的，它变了不算人改了内容。
   const numbered = useMemo<CardFormState>(() => ({ ...state, basics: { ...state.basics, planVersion } }), [state, planVersion]);
@@ -165,7 +186,11 @@ function Editor({
   const dirty = stateText !== cleanState;
 
   // 刷新与关页时浏览器自己弹确认；只在有没存下的内容时挂。换标签回来也不按新开页重挂（useMarkUnsavedInput）。
-  useMarkUnsavedInput(dirty && savedSignature !== signature);
+  const unsaved = dirty && savedSignature !== signature;
+  useMarkUnsavedInput(unsaved);
+  const report = useRef(onUnsaved);
+  report.current = onUnsaved;
+  useEffect(() => report.current(unsaved), [unsaved]);
   useEffect(() => {
     if (!dirty || savedSignature === signature) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -208,10 +233,10 @@ function Editor({
     }
   }, [focusRequest]);
 
-  // 存草稿的结果出现在预览之后，页面可能已经滚到下面：把结果带进视野。
+  // 存下的结果出现在检查结果之后，页面可能已经滚到下面：把结果带进视野。
   useEffect(() => {
     if (draft === null) return;
-    contentRef.current?.querySelector('[aria-label="存草稿的结果"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    contentRef.current?.querySelector('[aria-label="存下的结果"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [draft]);
 
   const jump = (fieldId: string) => {
@@ -277,7 +302,7 @@ function Editor({
       if (answer.body.draft) {
         setSavedSignature(preview.signature);
         setCleanState(stateText);
-        onDraftSaved();
+        onDraftSaved(answer.body.draft);
       }
       if (answer.body.reading.outcome !== 'VALIDATED') setPreview(applyReading({ kind: 'outcome', status: answer.status, body: answer.body.reading }, generated));
     }
@@ -301,6 +326,8 @@ function Editor({
     if (opening === null || opening.nonce === appliedOpening.current) return;
     appliedOpening.current = opening.nonce;
     load(opening.state, false);
+    // 照一张带过来的，各步都有内容，哪一步都能直接去。
+    if (opening.fromVersion || opening.like) setReached(stepOrder.length - 1);
     setRevision(opening);
   }, [opening]);
 
@@ -318,7 +345,8 @@ function Editor({
     if (step === 'preview') renumber();
   }, [step, renumber]);
 
-  const ctx = useMemo(() => ({ state: numbered, update, spec, env, errors, numbering, renumber }), [numbered, update, spec, env, errors, numbering, renumber]);
+  const versionNote = !pinned ? '' : revision?.again ? '改的就是这一版。' : '协议锁定的是这一版。';
+  const ctx = useMemo(() => ({ state: numbered, update, spec, env, errors, numbering, versionNote, renumber }), [numbered, update, spec, env, errors, numbering, versionNote, renumber]);
 
   const stepBody: Record<StepId, ReactElement> = {
     basics: <StepBasics />,
@@ -348,12 +376,19 @@ function Editor({
     <EditorContext.Provider value={ctx}>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-idpxyz-border px-4 py-2.5">
-          <div className="min-w-0">
-            <h2 className="type-title font-semibold text-idpxyz-textBright">{revision ? '改出新版' : '新建价卡'}</h2>
+          <Button variant="outline" size="sm" title="填了的留着，回来接着填" onClick={onBack}>
+            返回价格表
+          </Button>
+          <div className="min-w-0 flex-1">
+            <h2 className="type-title font-semibold text-idpxyz-textBright">{revision?.again && pinned ? '改这一份' : revision?.fromVersion ? '改出新版' : '录入价卡'}</h2>
             <p className="type-body text-idpxyz-breadcrumb">
-              {revision
-                ? `从 ${revision.planId} 版本 ${revision.fromVersion} 读回。新版本号由系统排；预览通过后存为草稿。`
-                : '按步骤填写，预览通过后存为草稿。要改已有的价卡，在详情里点「改出新版」，或用「导入价卡」上传 Excel。'}
+              {revision?.again && pinned
+                ? `${revision.planId} ${revision.fromVersion} 还没批准，改好存下还是这一版。`
+                : revision?.fromVersion
+                  ? `照 ${revision.planId} ${revision.fromVersion} 带出来改，版本号由系统排；检查通过就存下，等批准。`
+                  : revision?.like
+                    ? `收费内容照 ${revision.like} 带过来，编号和范围已经换好；改完不一样的地方，检查通过就存下，等批准。`
+                    : '一步一步填，检查通过就存下，等批准。'}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -424,7 +459,7 @@ function Editor({
                 <p className="mt-0.5 type-body text-idpxyz-breadcrumb">{stepIntro[step]}</p>
                 {(backendCounts[step] ?? 0) > 0 ? (
                   <p role="alert" className="mt-2 type-body text-[color:var(--ds-status-danger-fg)]">
-                    上次预览在这一步发现 {backendCounts[step]} 处要改（已标红）。改完回到最后一步重新预览。
+                    上次检查，这一步有 {backendCounts[step]} 处要改（已标红）。改完回到最后一步再检查一次。
                   </p>
                 ) : null}
               </div>
@@ -436,7 +471,7 @@ function Editor({
               </Button>
               {step === 'preview' ? (
                 <span className="type-body text-idpxyz-breadcrumb">
-                  {draftSaved ? '草稿已保存' : fresh && preview?.answer.kind === 'outcome' && preview.answer.body.outcome === 'VALIDATED' ? '预览通过，可以存为草稿' : ''}
+                  {draftSaved ? '已存下' : fresh && preview?.answer.kind === 'outcome' && preview.answer.body.outcome === 'VALIDATED' ? '检查通过，可以存下了' : ''}
                 </span>
               ) : (
                 <Button variant="default" className={primaryActionClass} onClick={next}>

@@ -74,18 +74,6 @@ export function Instant({ value, precision = 'second' }: { value: string; precis
 }
 
 /**
- * 有效区间格：两端各是一个 Instant，悬停各给原串；无终点时说「持续有效」——那是 CONTEXT 的口径（有效期间未
- * 声明终点即持续有效），不是「未知」。与 moment.ts 的 formatRange 同一种写法，只是把两端换成可悬停的格。
- */
-export function InstantRange({ from, to }: { from: string; to?: string }) {
-  return (
-    <span>
-      <Instant value={from} /> → {to ? <Instant value={to} /> : '持续有效'}
-    </span>
-  );
-}
-
-/**
  * 到期那一格：零点到期的写前一天「（含）」，别的时刻照写。协议、合作、授权在各页都按这一种说法，同一份到期日不会在两页差一天；
  * 完整的时刻在悬停里。`day` 只留日期，给一行一行比着看的表。
  */

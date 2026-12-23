@@ -246,10 +246,3 @@ export async function loadAgreementsUsingPlan(planId: string): Promise<ApiResult
     body: { uses: agreementsUsingPlan(planId, listed.body.agreements), truncated: listed.body.page.next !== null },
   };
 }
-
-/** 价格表列表要的：在用协议约定了的各方案。没读到，或在用协议不止一页没读全，交回 null：不全的集合会把没读到的说成没人用。 */
-export async function loadPlansInUse(): Promise<ReadonlySet<string> | null> {
-  const listed = await listSupplierAgreements({ filters: versionStatusFilters('in-use'), pageSize: 200 });
-  if (listed.kind !== 'outcome' || listed.body.page.next !== null) return null;
-  return plansInUseOf(listed.body.agreements);
-}

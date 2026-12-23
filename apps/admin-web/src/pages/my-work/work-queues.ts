@@ -252,6 +252,39 @@ function tallyOfDrafts(body: PageOf & { drafts: PublicationDraft[] }, counts: (d
   };
 }
 
+/** 没发布的价卡，形状镜像计价的草稿查阅读口。 */
+export interface PriceDraft {
+  plan: { id: string };
+  status: string;
+  submitter: string;
+  submittedAt: string;
+  approvedAt?: string;
+}
+const enteredBy = (draft: PriceDraft, me: string | null) => me !== null && operatorKeyOf(draft.submitter) === me;
+
+/** 价格表里等批准的。审批规则要求换一个人批时，自己录的不算。 */
+export function priceApprovalTally(body: PageOf & { drafts: PriceDraft[] }, me: string | null, distinct: boolean): QueueTally {
+  return tallyOfPriceDrafts(body, (draft) => draft.status === 'VALIDATED' && !(distinct && enteredBy(draft, me)));
+}
+
+/**
+ * 价格表里等录价卡的人接着办的：批过了可以发布的，和自己导入、没通过检查要改的。没通过检查的撤不下来，后来换别的版本登上了的
+ * （`cards` 里有登记得更晚的）不再算。
+ */
+export function priceReleaseTally(body: PageOf & { drafts: PriceDraft[] }, me: string | null, cards: readonly { planId: string; registeredAt: string }[] = []): QueueTally {
+  const passed = (draft: PriceDraft) => cards.some((card) => card.planId === draft.plan.id && Date.parse(card.registeredAt) > Date.parse(draft.submittedAt));
+  return tallyOfPriceDrafts(body, (draft) => draft.status === 'APPROVED' || (draft.status === 'DRAFT' && (me === null || enteredBy(draft, me)) && !passed(draft)));
+}
+
+function tallyOfPriceDrafts(body: PageOf & { drafts: PriceDraft[] }, counts: (draft: PriceDraft) => boolean): QueueTally {
+  const mine = body.drafts.filter(counts);
+  return {
+    total: mine.length,
+    since: mine.map((draft) => (draft.status === 'APPROVED' ? (draft.approvedAt ?? draft.submittedAt) : draft.submittedAt)),
+    ...(totalOf(body, body.drafts) > body.drafts.length ? { atLeast: true as const } : {}),
+  };
+}
+
 /** 自己提交、在等批准的草稿各从何时起在等。 */
 export function ownPendingDrafts<Draft extends PublicationDraft>(body: { drafts: Draft[] }, me: string | null): Draft[] {
   return body.drafts.filter((draft) => awaitsApproval(draft) && submittedBy(draft, me));

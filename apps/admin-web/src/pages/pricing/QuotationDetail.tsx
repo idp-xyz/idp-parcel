@@ -38,7 +38,7 @@ import {
   quotationSteps,
 } from './quotation-effectiveness';
 import { quotationReplyBlockedNote, quotationStandingOf, quotationValidityText } from './quotation-reading';
-import { quotedPriceCardHash } from './price-card-address';
+import { priceCardHash } from './price-card-address';
 import { quotationHandOverNote } from './quotation-send';
 import { quotationCanVoid, quotationVoidedHandOverNote } from './quotation-void';
 import { QuotationReplyForm } from './QuotationReplyForm';
@@ -133,7 +133,7 @@ function quotationFields(detail: QuotationSendDetailBody, send: QuotationSendBod
     {
       label: '价格表',
       value: (
-        <a className="text-idpxyz-accent hover:underline" href={priceCardHash(detail, send)}>
+        <a className="text-idpxyz-accent hover:underline" href={priceCardHash(send.planId)}>
           <span className="break-all font-mono">{send.planId}</span> 版本 {send.planVersion}
         </a>
       ),
@@ -153,10 +153,6 @@ function quotationTechnicalRows(send: QuotationSendBody) {
     { label: '规范化版本', value: send.canonicalization },
     { label: '发出方式', value: send.method },
   ]);
-}
-
-function priceCardHash(detail: QuotationSendDetailBody, send: QuotationSendBody): string {
-  return quotedPriceCardHash(send.planId, send.lane !== 'APPROVED_DRAFT' || detail.priceOnRegister === true);
 }
 
 function NextStep({ detail, send, onChanged }: { detail: QuotationSendDetailBody; send: QuotationSendBody; onChanged: () => void }) {
@@ -186,7 +182,7 @@ function NextStep({ detail, send, onChanged }: { detail: QuotationSendDetailBody
   } else if (next.action === 'contract' && mayWrite) {
     action = <StepLink href={newContractHash()}>去签订合同</StepLink>;
   } else if (next.action === 'price-card') {
-    action = <StepLink href={priceCardHash(detail, send)}>去看这张价格表</StepLink>;
+    action = <StepLink href={priceCardHash(send.planId)}>去看这张价格表</StepLink>;
   }
 
   return (

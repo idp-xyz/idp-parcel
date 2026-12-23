@@ -21,6 +21,8 @@ export interface EditorContextValue {
   errors: ReadonlyMap<string, FieldError[]>;
   /** 版本号是系统排的：排到哪一步了，以及没读出来时再问一次的口。 */
   numbering: VersionNumbering;
+  /** 这一版的号定死了的，说为什么是它；照系统排的是空串。 */
+  versionNote: string;
   renumber: () => void;
 }
 

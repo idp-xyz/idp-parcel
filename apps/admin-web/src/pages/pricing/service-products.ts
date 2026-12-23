@@ -40,6 +40,15 @@ export function servedProductsText(direction: string, serviceProducts: readonly 
   return named.length === 0 ? restProductsText : named.join('、');
 }
 
+/**
+ * 两张卡会不会在同一次选价里撞上，口径同计价的 ServiceProductsCollide：都不指名的撞；一张指名、一张接其余的不撞；
+ * 都指名的，有一个产品相同才撞。
+ */
+export function serviceProductsCollide(one: readonly string[] | undefined, other: readonly string[] | undefined): boolean {
+  if (!one?.length || !other?.length) return !one?.length && !other?.length;
+  return one.some((product) => other.includes(product));
+}
+
 /** 勾选或取消一个产品。同一个产品写两遍按一个算（ADR-0382 决定一），勾第二遍不重复记。 */
 export function toggleServiceProduct(chosen: readonly string[], objectId: string, on: boolean): string[] {
   const id = objectId.trim();

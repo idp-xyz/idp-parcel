@@ -1,34 +1,26 @@
-// 价卡导入签与草稿签的词表、排法与判读（票 price-card-import/05、06）。词取传输层 outcome 与草稿状态原名，
-// 不自造译法；逐格问题按表、行、列排，才能对回模板里的那一格。纯函数，node:test 钉着；两签的组件只负责摆。
+// 导入价卡、批准与发布没发布的价卡时用的词表、排法与判读。逐格问题按表、行、列排，才能对回模板里的那一格。纯函数，node:test 钉着。
 
 import { operatorRefusalSentence, type OperatorRefusalKind } from '../../auth/access-refusal';
-import type { ModuleInfo } from '../../navigation';
-import type { TemplateViewState } from '../../templates/state-slot';
 import type { ApiResult } from '../catalogue-api';
-import { type CatalogueConditions } from '../catalogue-query';
-import { catalogueViewState } from '../catalogue-view';
 import { httpRows, type TechnicalRow } from '../../components/TechnicalDetails';
 import {
-  priceCardDraftViewsPath,
   registrationOutcomeLabels,
-  type PriceCardDraftListResponseBody,
   type PriceCardDraftProgressBody,
   type PriceCardDraftReferencePayload,
-  type PriceCardDraftRow,
   type PriceCardPlanReference,
   type PriceCardProblem,
 } from './api';
 import { labelOf, problemNote } from './presentation';
 
 export const priceCardPreviewOutcomeLabels: Record<string, string> = {
-  VALIDATED: '检查通过，可以存为草稿',
-  HAS_PROBLEMS: '有问题：按下表逐格改好，再重新上传',
+  VALIDATED: '通过，可以存下等批准',
+  HAS_PROBLEMS: '有几处要改：照下表逐格改好，再拖一次',
   NOT_ACCEPTED: '读不出这是哪张价卡（方案编号或版本没填），请用模板重新填写',
-  DIRECTION_AUTHORIZATION_NOT_PUBLISHED: '引用的价格方向授权不在册，或还没发布。检查没有通过，不能当已校验',
-  DIRECTION_AUTHORIZATION_EXPIRED_OR_CLOSED: '引用的价格方向授权已到期或已收尾。检查没有通过',
-  DIRECTION_AUTHORIZATION_DIRECTION_MISMATCH: '引用的授权方向和价卡方向不一致。检查没有通过',
-  CURRENCY_NOT_ENABLED: '这张价卡的币种本公司还没有启用，或已经停用。检查没有通过；先到「基础数据 › 币种」启用它，再重新检查',
-  CHARGE_CODE_NOT_CATALOGUED: '这张价卡上有费用代码不在「费用代码」目录里。检查没有通过；先到「账务 › 费用代码」登记它们，再重新检查',
+  DIRECTION_AUTHORIZATION_NOT_PUBLISHED: '引用的定价授权找不到，或还没发布；先到「商业规则」发布它，再检查一次',
+  DIRECTION_AUTHORIZATION_EXPIRED_OR_CLOSED: '引用的定价授权已到期或不用了，换一条在用的',
+  DIRECTION_AUTHORIZATION_DIRECTION_MISMATCH: '引用的授权不是给这个方向的，换一条对得上的',
+  CURRENCY_NOT_ENABLED: '这张价卡的币种还没有启用，或已经停用；先到「基础数据 › 币种」启用，再检查一次',
+  CHARGE_CODE_NOT_CATALOGUED: '有费用代码还没登记，登记以后再检查一次',
 };
 
 /** 检查答「代码不在目录里」时点名是哪几个码；别的答案答 null。 */
@@ -39,32 +31,29 @@ export function uncataloguedChargeCodesText(reading: { outcome: string; uncatalo
 }
 
 export const priceCardDraftOutcomeLabels: Record<string, string> = {
-  DRAFT_SUBMITTED: '已存为草稿，到「草稿与审批」签里批准、发布',
+  DRAFT_SUBMITTED: '已存下，等批准',
   DRAFT_REPLAYED: '同一版、同样的内容早已存过，这次没有变化',
   DRAFT_REVISED: '这一版还没批准，已换成这次上传的内容',
   CONTENT_FIXED: '这一版已经批准，内容不能再改；要改请换一个新版本号',
   DRAFT_WITHDRAWN: '这一版已经撤下，版本号不再使用；要再用请换一个新版本号重新录入',
-  NOT_ACCEPTED: '没能存为草稿，请先按预览里的问题改好',
+  NOT_ACCEPTED: '没能存下，请先按检查出来的问题改好',
 };
 
 export const priceCardDraftStatusLabels: Record<string, string> = {
-  DRAFT: '草稿',
-  VALIDATED: '已校验',
-  APPROVED: '已批准',
+  DRAFT: '要改',
+  VALIDATED: '等批准',
+  APPROVED: '待发布',
   PUBLISHED: '已发布',
   // 总表里 WITHDRAWN 是「已撤回」。价卡这一格的词是「已撤下」，不改总表。
   WITHDRAWN: '已撤下',
 };
 
-/** 草稿状态筛选的词序，与读口 status 维的词表同一批。 */
-export const priceCardDraftStatusOrder = ['DRAFT', 'VALIDATED', 'APPROVED', 'PUBLISHED', 'WITHDRAWN'] as const;
-
 /**
- * 存草稿要先看过这一份文件的读法。未配置、传输失败、未形成答复都没让人看到读法，按「看过预览」
- * 放行就等于把一份没人读过的文件存进草稿册。
+ * 检查过的那一份能不能存下。逐格有问题的可以先存着；币种没启用、代码不在目录里、授权用不了的不行——服务端存的时候不再核这几样，
+ * 存下就成了「等批准」，批完才发现发布不出去。
  */
-export function draftSubmittable(preview: ApiResult<unknown> | null): boolean {
-  return preview?.kind === 'outcome';
+export function draftSubmittable(preview: ApiResult<{ outcome: string }> | null): boolean {
+  return preview?.kind === 'outcome' && ['VALIDATED', 'HAS_PROBLEMS'].includes(preview.body.outcome);
 }
 
 /** 按表、行、列排。同一格多条问题保持原顺序，方便对回模板里的那一格。 */
@@ -98,29 +87,29 @@ export const priceCardApprovalOutcomeLabels: Record<string, string> = {
   DRAFT_ALREADY_PUBLISHED: '这一版已经发布了',
   DRAFT_WITHDRAWN: '这一版已经撤下，不能再批准',
   DRAFT_CHANGED: '批准时这一版刚被人重新导入替换，这次没有批准；刷新后再看',
-  DRAFT_NOT_FOUND: '找不到这一版草稿，刷新后再看',
+  DRAFT_NOT_FOUND: '这一版已经不在了，刷新后再看',
 };
 
 /** 发布口的答案代数（`application.PublishPriceCardDraftOutcome` 原名）。登记那一格另按登记答案代数呈现。 */
 export const priceCardPublicationOutcomeLabels: Record<string, string> = {
-  DRAFT_PUBLISHED: '已发布，「全部价卡」里可以看到了',
-  PUBLICATION_NOT_LANDED: '没有发布成功，草稿仍是已批准',
+  DRAFT_PUBLISHED: '已发布，新的单就按它算',
+  PUBLICATION_NOT_LANDED: '没有发布成功，仍是已批准',
   DRAFT_NOT_APPROVED: '这一版还没批准，不能发布',
   DRAFT_ALREADY_PUBLISHED: '这一版已经发布了',
   DRAFT_WITHDRAWN: '这一版已经撤下，不能发布，也不会进价卡册',
-  DRAFT_NOT_FOUND: '找不到这一版草稿，刷新后再看',
-  ACCEPTANCE_REQUIRED: '发布要以一条有效接受为依据，这次没有带上，草稿仍是已批准',
-  CITATION_REJECTED: '所带的依据不是这一版的一条有效接受，没有发布，草稿仍是已批准',
+  DRAFT_NOT_FOUND: '这一版已经不在了，刷新后再看',
+  ACCEPTANCE_REQUIRED: '发布要以一条有效接受为依据，这次没有带上，仍是已批准',
+  CITATION_REJECTED: '所带的依据不是这一版的一条有效接受，没有发布，仍是已批准',
 };
 
 /** 撤下口的答案代数（`application.WithdrawPriceCardDraftOutcome` 原名）。 */
 export const priceCardWithdrawalOutcomeLabels: Record<string, string> = {
   DRAFT_WITHDRAWN: '已撤下。这一版不能再发布，版本号不再使用；还要用就另起版本号重新录入、重新批准',
   DRAFT_NOT_APPROVED: '这一版还没批准，不能撤下',
-  DRAFT_PUBLISHED: '这一版已经发布。已发布的去处是后继截止或退役，不是撤下',
+  DRAFT_PUBLISHED: '这一版已经发布，撤不下来；不想再用它，就发布新版让它让位',
   NOT_ACCEPTED: '没写原因，或原因里有不能保存的字符，没有撤下',
   DRAFT_CHANGED: '撤下时这一版刚被人动过，这次没有撤下；刷新后再看',
-  DRAFT_NOT_FOUND: '找不到这一版草稿，刷新后再看',
+  DRAFT_NOT_FOUND: '这一版已经不在了，刷新后再看',
 };
 
 export type PriceCardDraftAction = 'approve' | 'publish' | 'withdraw';
@@ -160,31 +149,9 @@ export function withdrawalReason(raw: string): string | null {
   return reason;
 }
 
-/** 草稿列表的状态筛选。null 是全部，不往读口发 status。 */
-export function draftListConditions(status: string | null, planId = ''): CatalogueConditions {
-  return { filters: { status: status === null ? [] : [status] }, ...(planId === '' ? {} : { q: planId }) };
-}
-
 /** 两口的载荷只有草稿引用；租户与批准者在操作者信封里，这里不放任何身份格。 */
 export function draftReferencePayload(plan: PriceCardPlanReference): PriceCardDraftReferencePayload {
   return { planId: plan.id, planVersion: plan.version };
-}
-
-export function draftKey(plan: PriceCardPlanReference): string {
-  return `${plan.id}@${plan.version}`;
-}
-
-/**
- * 推进成功的那一口带回推进后的行，就地换上——册上那一行此刻就是它；其余各行不动。没带行的答案（负向各格、发布没落定、
- * 渠道那一格）不改表：表上仍是册上最后读到的样子。
- */
-export function withProgressedDraft(
-  rows: readonly PriceCardDraftRow[],
-  answer: ApiResult<PriceCardDraftProgressBody>,
-): PriceCardDraftRow[] {
-  if (answer.kind !== 'outcome' || !answer.body.draft) return [...rows];
-  const next = answer.body.draft;
-  return rows.map((row) => (draftKey(row.plan) === draftKey(next.plan) ? next : row));
 }
 
 /** 一次动作的答复。`refused` 多带那一格，页面据它在需要登录时接一颗重新登录。 */
@@ -246,51 +213,6 @@ export function draftActionNoteOf(
         technical: httpRows(answer.status, answer.code),
       };
     case 'transport':
-      return { tone: 'problem', text: `连不上系统，没能${verb}（${answer.message}）；检查网络后重试。`, technical: [] };
+      return { tone: 'problem', text: `没能${verb}：没有连上服务，检查网络后再试一次。`, technical: [] };
   }
-}
-
-/**
- * 没形成答案时按码换成草稿册自己的说法：目录页那套说明有的点名「目录」，而草稿不进价卡目录，照搬会让人去查一个
- * 没出问题的读口。没收录的码照目录页原样。
- */
-const draftRegisterNoAnswerNotes: Record<string, string> = {
-  NO_ANSWER_FORMED: '草稿读不出来，这不代表没有草稿；请稍后重试。',
-  INTAKE_FAILED: '系统这次没能处理请求，没有读草稿；请稍后重试。',
-};
-
-/**
- * 草稿册的页面态：空册、就绪、渠道各格与故障照目录页同一套判读（catalogueViewState），只把说明里讲成目录读口的
- * 换成草稿册自己的——未配置那一格它挂的是操作者渠道，答 403 不等于「册上没有草稿」；没形成答案的说明见
- * draftRegisterNoAnswerNotes。
- */
-export function draftListViewState(
-  answer: ApiResult<PriceCardDraftListResponseBody> | null,
-  retry: () => void,
-  module: ModuleInfo,
-  narrowed = false,
-): TemplateViewState {
-  const state = catalogueViewState(answer, answer?.kind === 'outcome' ? answer.body.drafts.length : 0, retry, {
-    module,
-    endpoint: `GET ${priceCardDraftViewsPath}`,
-    emptyTitle: '还没有价卡草稿',
-    emptyDescription: '在「新建价卡」或「导入价卡」签里存为草稿后，会出现在这里等批准与发布。',
-    narrowed,
-  });
-  if (answer?.kind === 'noAnswer' && state.kind === 'error') {
-    const description = draftRegisterNoAnswerNotes[answer.code];
-    return description ? { ...state, description } : state;
-  }
-  if (state.kind !== 'unconfigured') return state;
-  return {
-    kind: 'unconfigured',
-    title: '访问通道尚未配置',
-    description: '草稿暂时读不到。这不代表没有草稿；页面不会用演示数据代替。',
-    facts: {
-      owner: module.owner,
-      source: module.source,
-      endpoint: `GET ${priceCardDraftViewsPath}`,
-      unlock: '请管理员配置访问通道；配置后导入、批准、发布一起可用。',
-    },
-  };
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import { OperatorRefusalNote, SectionError, TechnicalDetails, httpRows } from '../../components/states';
@@ -7,12 +7,15 @@ import { isOperatorRefusal } from '../../auth/access-refusal';
 import { priceCardPurposeLabels, priceDirectionLabels } from '../../vocabulary/price-card';
 import { CurrencyLabel } from '../refdata-labels';
 import { formatInstant } from '../moment';
-import { Fact, FactStrip, InstantRange } from '../party/detail-primitives';
+import { DetailRow, Fact, FactStrip } from '../party/detail-primitives';
+import { dayText, untilText } from '../party/party-network';
+import { registrationGroup, useUnsavedGuard } from '../party/unsaved-guard';
 import { priceCardPeriodEnd, priceCardPeriodEndNotes } from './price-card-list';
 import { problemNote } from './presentation';
-import { cutPriceCardSuccessor, downloadPriceCardSpreadsheet, listPriceCards, readPriceCardWorkbook, retirePriceCardVersion, type PriceCardContentFoundBody, type PriceCardRecord } from './api';
+import { cutPriceCardSuccessor, downloadPriceCardSpreadsheet, listPriceCards, readPriceCardWorkbook, retirePriceCardVersion, type PriceCardContentFoundBody, type PriceCardDraftRow, type PriceCardRecord } from './api';
 import { priceCardListConditions } from './price-card-list';
-import { closureActionFor, closureAnswerNote } from './price-card-closure';
+import { linkClass } from '../party/party-workspace-parts';
+import { clashOf, clashText, closureActionFor, closureAnswerNote, yieldsToNewer } from './price-card-closure';
 import { loadAgreementsPinning, loadAgreementsUsingPlan, type PinningAgreements, type PlanUses } from '../party/purchase-plan-pin';
 import { priceCardUseLine } from './price-card-use';
 import { PinningSourcingsNote } from '../channel-selection/PinningSourcingsNote';
@@ -24,14 +27,13 @@ import {
   parsePriceCardContent,
   priceCardStatus,
   priceCardStatusLabel,
-  type FeeItem,
   type PriceCardContentView,
-  type ReferenceRow,
 } from './price-card-content';
+import { note, PriceCardViewSections } from './price-card-parts';
 import { usePriceCardContent } from './use-price-card-content';
 import { useChargeCodeCatalogue } from './use-charge-code-catalogue';
 import { QuotationSendForm } from './QuotationSendForm';
-import { servedProductsLabel, servedProductsText } from './service-products';
+import { serviceProductsCollide, servedProductsLabel, servedProductsText } from './service-products';
 import { transportNote } from '../catalogue-view';
 
 // 价格表工作台的详情栏：点开一张价卡，直接看到它有哪些费用项、每项怎么收、什么时候收，不用靠试算一个个试。
@@ -40,146 +42,6 @@ import { transportNote } from '../catalogue-view';
 //
 // 读不到如实显示，不画成空：未配置、没有授予、查无、本构建读不了的格式各说各的话。读到的文档里有看不懂的结构，
 // 在费用项表里标「这一项暂不支持展示」并带原文折叠，页头另提示一句——不是这张卡没有这些收费。
-
-const sectionTitle = 'mb-2 type-value font-semibold text-idpxyz-textBright';
-const note = 'type-body text-idpxyz-breadcrumb';
-
-function Lines({ lines }: { lines: readonly string[] }) {
-  return (
-    <>
-      {lines.map((line, index) => (
-        <p key={`${index}-${line}`} className={index === 0 ? undefined : 'mt-0.5'}>
-          {line}
-        </p>
-      ))}
-    </>
-  );
-}
-
-function FeeItemRow({ item }: { item: FeeItem }) {
-  const unsupported = item.kind === 'unsupported';
-  return (
-    <tr className="border-b border-idpxyz-border align-top last:border-b-0" data-kind={item.kind}>
-      <th scope="row" className="px-2 py-2 text-left font-medium text-idpxyz-textBright">
-        {item.name}
-      </th>
-      <td className="px-2 py-2 text-idpxyz-text">
-        <Lines lines={item.how} />
-        {unsupported && item.raw !== undefined ? (
-          <details className="mt-1">
-            <summary className="cursor-pointer select-none text-idpxyz-breadcrumb hover:text-idpxyz-text">查看原文</summary>
-            <pre className="mt-1 max-h-48 overflow-auto rounded border border-idpxyz-border bg-idpxyz-sidebar p-2 font-mono type-caption leading-snug">
-              {JSON.stringify(item.raw, null, 2)}
-            </pre>
-          </details>
-        ) : null}
-      </td>
-      <td className="px-2 py-2 text-idpxyz-text">
-        {item.when.length > 0 ? <Lines lines={item.when} /> : <span className={note}>—</span>}
-      </td>
-      <td className="px-2 py-2 text-idpxyz-breadcrumb">
-        {item.notes.length > 0 ? <Lines lines={item.notes} /> : <span>—</span>}
-      </td>
-    </tr>
-  );
-}
-
-function FeeItemsTable({ items }: { items: readonly FeeItem[] }) {
-  return (
-    <div className="overflow-x-auto rounded border border-idpxyz-border">
-      <table className="w-full min-w-[560px] type-body">
-        <thead className="bg-idpxyz-sidebar text-left text-idpxyz-breadcrumb">
-          <tr className="border-b border-idpxyz-border">
-            <th scope="col" className="w-[19%] px-2 py-1.5 font-medium">费用</th>
-            <th scope="col" className="w-[33%] px-2 py-1.5 font-medium">怎么收</th>
-            <th scope="col" className="w-[28%] px-2 py-1.5 font-medium">什么时候收</th>
-            <th scope="col" className="w-[20%] px-2 py-1.5 font-medium">备注</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((item) => (
-            <FeeItemRow key={item.key} item={item} />
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function ReferenceList({ rows }: { rows: readonly ReferenceRow[] }) {
-  return (
-    <ul className="space-y-2">
-      {rows.map((row) => (
-        <li key={`${row.kindLabel}:${row.name}`} className="rounded border border-idpxyz-border px-3 py-2 type-body">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span className="rounded bg-idpxyz-hover px-1.5 py-0.5 text-idpxyz-breadcrumb">{row.kindLabel}</span>
-            <span className="font-mono text-idpxyz-textBright">{row.name}</span>
-            {/* 有对应的管理台页面才跳；目录今天没有页面，只显示。 */}
-            {row.target === 'reference-series' ? (
-              <a href="#/reference-series" className="ml-auto text-idpxyz-accent hover:underline focus-visible:underline">
-                去「汇率与燃油费率」查看
-              </a>
-            ) : null}
-          </div>
-          {row.usedFor.map((line) => (
-            <p key={line} className="mt-0.5 text-idpxyz-breadcrumb">
-              {line}
-            </p>
-          ))}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/**
- * 一张价卡的内容怎么念：费用项表、重量规则、不接收的情形、引用的参考数据。详情栏与价卡编辑器的预览共用这一份摆法，
- * 所以编辑器里预览到的和保存后详情栏里看到的是同一个样子。
- */
-export function PriceCardViewSections({ view }: { view: PriceCardContentView }) {
-  return (
-    <div className="space-y-5">
-      {view.unsupportedCount > 0 ? (
-        <p role="note" className="rounded border border-idpxyz-border border-l-2 border-l-[color:var(--ds-status-warning-fg)] px-3 py-2 type-body text-idpxyz-text">
-          有 {view.unsupportedCount} 项这版管理台暂不支持展示，已在下表里标出并附上原文；它们是这张卡的收费规则，不是没有。
-        </p>
-      ) : null}
-
-      <section aria-label="费用项">
-        <h3 className={sectionTitle}>费用项</h3>
-        <FeeItemsTable items={view.feeItems} />
-      </section>
-
-      {view.weightRule !== null || view.amountRounding !== null ? (
-        <section aria-label="重量规则">
-          <h3 className={sectionTitle}>重量规则</h3>
-          {view.weightRule !== null ? <p className="type-body leading-5 text-idpxyz-text">{view.weightRule}</p> : null}
-          {view.amountRounding !== null ? <p className="mt-1 type-body leading-5 text-idpxyz-text">{view.amountRounding}。</p> : null}
-        </section>
-      ) : null}
-
-      {view.refusals.length > 0 ? (
-        <section aria-label="不接收的情形">
-          <h3 className={sectionTitle}>不接收的情形</h3>
-          <ul className="space-y-1 type-body text-idpxyz-text">
-            {view.refusals.map((refusal) => (
-              <li key={`${refusal.clause}:${refusal.when}`}>
-                {refusal.when}时不接收<span className="text-idpxyz-breadcrumb">（条款：{refusal.clause}）</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      {view.references.length > 0 ? (
-        <section aria-label="引用的参考数据">
-          <h3 className={sectionTitle}>引用的参考数据</h3>
-          <ReferenceList rows={view.references} />
-        </section>
-      ) : null}
-    </div>
-  );
-}
 
 function Content({ body, view }: { body: PriceCardContentFoundBody; view: PriceCardContentView }) {
   const technical = [
@@ -276,9 +138,17 @@ function useParsedView(answer: ReturnType<typeof usePriceCardContent>['answer'])
   }, [answer, catalogue]);
 }
 
+const offline = '没有连上服务，检查网络后再试一次';
+
 export function PriceCardDetailPanel({
   row,
   mayWrite,
+  scopeName = (scope) => scope,
+  handled,
+  person = (reference) => reference,
+  startClosing = false,
+  onDirty,
+  onYield,
   onClose,
   onRevise,
   onClosed,
@@ -287,8 +157,18 @@ export function PriceCardDetailPanel({
 }: {
   row: PriceCardRecord;
   mayWrite: boolean;
+  scopeName?: (scope: string) => string;
+  /** 这一版走过审批的，谁录入、谁批准；直接登记的没有。 */
+  handled?: PriceCardDraftRow;
+  person?: (reference: string) => string;
+  /** 从「旧版让位」过来的：直接打开那一张。 */
+  startClosing?: boolean;
+  /** 收尾的依据写了还没提交：页面换一张、关右栏之前要先问。 */
+  onDirty?: (dirty: boolean, running?: boolean) => void;
+  /** 去办旧版让位。 */
+  onYield?: (older: PriceCardRecord) => void;
   onClose: () => void;
-  onRevise: (revision: { state: CardFormState; fromVersion: string }) => void;
+  onRevise: (state: CardFormState) => void;
   /** 收尾（截止或退役）落下之后目录页跟着重取列表：旧版的状态胶囊与本面板的入口都要跟着册上走。 */
   onClosed?: () => void;
   /** 目录页替本面板垫着的那句收尾答复：重取会把面板卸了重挂，面板自己的 state 垫不过去，由页面垫。 */
@@ -300,8 +180,18 @@ export function PriceCardDetailPanel({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [siblings, setSiblings] = useState<PriceCardRecord[] | null>(null);
-  const [closing, setClosing] = useState(false);
+  const [closing, setClosing] = useState(startClosing);
   const [reference, setReference] = useState('');
+  const [quoting, setQuoting] = useState(false);
+  const giving = closing && reference.trim() !== '';
+  const unsent = giving || quoting;
+  useUnsavedGuard(registrationGroup('price-card-closure'), giving);
+  const report = useRef(onDirty);
+  report.current = onDirty;
+  useEffect(() => {
+    report.current?.(unsent);
+    return () => report.current?.(false);
+  }, [unsent]);
   // 收尾之前要看见：此刻在用的供应商协议里锁定着这一版的那几份，收尾后它们之下的采购评价会答未配置。只提示，不拦。
   const [pinning, setPinning] = useState<PinningAgreements | 'unread' | null>(null);
   useEffect(() => {
@@ -336,7 +226,13 @@ export function PriceCardDetailPanel({
   useEffect(() => {
     if (mayWrite) void reloadSiblings();
   }, [mayWrite, reloadSiblings]);
-  const action = useMemo(() => (siblings === null ? null : closureActionFor(row, siblings, new Date())), [siblings, row]);
+  const clash = useMemo(() => {
+    const found = siblings === null ? undefined : clashOf(siblings, new Date());
+    return found && [found.row, found.successor].some((v) => v.planVersion === row.planVersion) ? found : undefined;
+  }, [siblings, row]);
+  const givesWay = clash?.row.planVersion === row.planVersion ? clash.action : null;
+  const action = useMemo(() => givesWay ?? (siblings === null ? null : closureActionFor(row, siblings, new Date())), [givesWay, siblings, row]);
+  const yields = action !== null && (action === givesWay || yieldsToNewer(row, action));
   const statusCode = priceCardStatus(row, new Date());
   const status = priceCardStatusLabel(statusCode);
   const roundingWarning = amountRoundingMissingWarning(view, statusCode);
@@ -350,18 +246,18 @@ export function PriceCardDetailPanel({
     const answer = await readPriceCardWorkbook(row.planId, row.planVersion);
     setBusy(false);
     if (answer.kind !== 'outcome') {
-      setNotice(answer.kind === 'transport' ? answer.message : '这张卡的工作簿没有读回来');
+      setNotice(answer.kind === 'transport' ? offline : '收费内容没有读到，刷新以后再试');
       return;
     }
     if (answer.body.outcome !== 'WORKBOOK' || answer.body.workbook === undefined) {
-      setNotice(answer.body.conclusion ?? '这张卡交不回可编辑的工作簿');
+      setNotice(answer.body.conclusion ?? '这一版在页面上改不了，请下载电子表格改好再导入');
       return;
     }
     try {
-      onRevise({ state: workbookAsNewVersion(answer.body.workbook), fromVersion: row.planVersion });
+      onRevise(workbookAsNewVersion(answer.body.workbook));
     } catch (error) {
       if (error instanceof NotRepresentable) {
-        setNotice(`表单表达不了这张卡（${error.message}）。可以下载电子表格再改。`);
+        setNotice(`页面表单填不了它的${error.message}。请下载电子表格，改好再导入。`);
         return;
       }
       throw error;
@@ -384,10 +280,10 @@ export function PriceCardDetailPanel({
     }
     if (answer.kind === 'outcome') {
       const body = answer.body as { conclusion?: string };
-      setNotice(body.conclusion ?? '这张卡交不回电子表格');
+      setNotice(body.conclusion ?? '这一版导不出电子表格');
       return;
     }
-    setNotice(answer.kind === 'transport' ? answer.message : '电子表格没有下载下来');
+    setNotice(answer.kind === 'transport' ? offline : '电子表格没有下载下来，再试一次');
   };
 
   const submitClosure = async () => {
@@ -403,10 +299,10 @@ export function PriceCardDetailPanel({
     const answer = action.kind === 'cut' ? await cutPriceCardSuccessor(payload) : await retirePriceCardVersion(payload);
     setBusy(false);
     if (answer.kind !== 'outcome') {
-      setNotice(answer.kind === 'transport' ? answer.message : '收尾没有落下来');
+      setNotice(answer.kind === 'transport' ? offline : '没有办成，请重试');
       return;
     }
-    const note = closureAnswerNote(action.kind, answer.body);
+    const note = closureAnswerNote(action.kind, row.planVersion, answer.body);
     setNotice(note);
     onClosureNote?.(note);
     setClosing(false);
@@ -426,7 +322,7 @@ export function PriceCardDetailPanel({
               <StatusPill label={status.label} tone={status.tone} />
             </div>
             <p className="mt-0.5 type-body text-idpxyz-breadcrumb">
-              {direction} · {purpose} · 适用范围 {row.scope}
+              {direction} · {purpose} · {scopeName(row.scope)}
             </p>
             {products !== null ? (
               <p className="mt-0.5 break-all type-body text-idpxyz-breadcrumb">
@@ -450,7 +346,7 @@ export function PriceCardDetailPanel({
                   setClosing(true);
                 }}
               >
-                {action.kind === 'cut' ? '后继截止' : '退役'}
+                {yields ? '让位给' : '停用，改回'} {action.successor.planVersion}
               </Button>
             ) : null}
             <Button variant="outline" size="sm" disabled={busy} onClick={() => void download()}>
@@ -482,12 +378,22 @@ export function PriceCardDetailPanel({
         {view?.header.shipmentWeightAggregation ? <Fact label="票级计价重量">{view.header.shipmentWeightAggregation}</Fact> : null}
         {view?.header.shipmentWeightRoundingPoint ? <Fact label="进位发生在">{view.header.shipmentWeightRoundingPoint}</Fact> : null}
         <Fact label="适用期">
-          <InstantRange from={row.effectiveFrom} to={priceCardPeriodEnd(row)?.at} />
+          {dayText(row.effectiveFrom)} 起，{untilText(priceCardPeriodEnd(row)?.at)}
           {priceCardPeriodEndNotes[priceCardPeriodEnd(row)?.cause ?? 'PERIOD']}
         </Fact>
       </FactStrip>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        {clash && !closing ? (
+          <div role="note" className="mb-4 flex items-start justify-between gap-3 rounded border border-idpxyz-border border-l-2 border-l-[color:var(--ds-status-warning-fg)] px-3 py-2 type-body text-idpxyz-text">
+            <span>{clashText(clash, new Date())}</span>
+            {onYield && mayWrite && clash.action && clash.successor.planVersion === row.planVersion ? (
+              <button type="button" className={linkClass + ' shrink-0'} onClick={() => onYield(clash.row)}>
+                让 {clash.row.planVersion} 让位
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         {useLine !== null ? (
           <p
             role="note"
@@ -508,13 +414,18 @@ export function PriceCardDetailPanel({
         {closing && action !== null ? (
           <div className="mb-4 rounded border border-idpxyz-border bg-idpxyz-sidebar px-4 py-3">
             <p className="type-value font-semibold text-idpxyz-textBright">
-              {action.kind === 'cut' ? '后继截止' : '退役'}：{row.planId} {row.planVersion} 让位给 {action.successor.planVersion}
+              {yields ? `${row.planVersion} 让位给 ${action.successor.planVersion}` : `停用 ${row.planVersion}，改回 ${action.successor.planVersion}`}
             </p>
             <p className="mt-1 type-body text-idpxyz-breadcrumb">
               {action.kind === 'cut'
-                ? `${row.planVersion} 用到 ${formatInstant(action.successor.effectiveFrom)} 为止，此后由 ${action.successor.planVersion} 接上。写入后不能撤回。`
-                : `两版同一天起算，所以 ${row.planVersion} 从提交这一刻起整版不再用，由 ${action.successor.planVersion} 接上。已经算出的费用不变，写入后不能撤回。`}
+                ? `${row.planVersion} 用到 ${formatInstant(action.successor.effectiveFrom)}，之后由 ${action.successor.planVersion} 接上。提交后不能撤回。`
+                : `${action.successor.planVersion} 起用得不比它晚，所以 ${row.planVersion} 从提交这一刻起整版停用。已经算出的费用不变，提交后不能撤回。`}
             </p>
+            {serviceProductsCollide(row.serviceProducts, action.successor.serviceProducts) ? null : (
+              <p role="status" className="mt-1 type-body text-[color:var(--ds-status-warning-fg)]">
+                两版管的产品不一样：{row.planVersion} 停下以后，{action.successor.planVersion} 管不到的产品就没有价了。
+              </p>
+            )}
             <PinningAgreementsNote pinning={pinning} version={row.planVersion} />
             <PinningSourcingsNote kind="buyPlan" objectId={row.planId} version={row.planVersion} />
             <LineCostPinsNote planId={row.planId} version={row.planVersion} successor={action.successor.planVersion} />
@@ -524,12 +435,12 @@ export function PriceCardDetailPanel({
                 className="mt-0.5 w-full rounded border border-idpxyz-border bg-transparent px-2 py-1 type-body text-idpxyz-text"
                 value={reference}
                 onChange={(event) => setReference(event.target.value)}
-                placeholder="做出这个决定的依据，例如决议或工单编号"
+                placeholder="凭什么换，如调价通知、工单编号"
               />
             </label>
             <div className="mt-2 flex gap-2">
               <Button variant="default" size="sm" disabled={busy || reference.trim() === ''} onClick={() => void submitClosure()}>
-                {action.kind === 'cut' ? '确认截止' : '确认退役'}
+                {yields ? '确认让位' : '确认停用'}
               </Button>
               <Button
                 variant="outline"
@@ -547,33 +458,45 @@ export function PriceCardDetailPanel({
         ) : null}
         <Body answer={answer} view={view} retry={retry} />
         {row.direction === 'SELL' && mayWrite ? (
-          <QuotationSendForm
-            lane="REGISTERED_PRICE_CARD"
-            planId={row.planId}
-            planVersion={row.planVersion}
-            contentDigest={row.contentDigest}
-          />
+          <details className="mt-5 rounded-lg border border-idpxyz-border px-3 py-2">
+            <summary className="cursor-pointer type-body font-medium text-idpxyz-text">按这一版给客户报价</summary>
+            <QuotationSendForm lane="REGISTERED_PRICE_CARD" planId={row.planId} planVersion={row.planVersion} contentDigest={row.contentDigest} onDirty={setQuoting} />
+          </details>
+        ) : null}
+        {handled ? (
+          <dl className="mt-5 rounded-lg border border-idpxyz-border px-3" aria-label="经手">
+            <DetailRow label="录入">
+              {person(handled.submitter)}，{formatInstant(handled.submittedAt)}
+            </DetailRow>
+            {handled.approver ? (
+              <DetailRow label="批准">
+                {person(handled.approver)}
+                {handled.approvedAt ? `，${formatInstant(handled.approvedAt)}` : ''}
+              </DetailRow>
+            ) : null}
+            {handled.publishedAt ? <DetailRow label="发布">{formatInstant(handled.publishedAt)}</DetailRow> : null}
+          </dl>
         ) : null}
       </div>
     </div>
   );
 }
 
-/** 收尾预览里那一句：在用协议里锁定着这一版的有哪些。读不到时照实说读不到，不说成「没有」。 */
+/** 让位之前那一句：在用协议里锁定着这一版的有哪些。读不到时照实说读不到，不说成「没有」。 */
 function PinningAgreementsNote({ pinning, version }: { pinning: PinningAgreements | 'unread' | null; version: string }) {
   if (pinning === null) return <p className="mt-1 type-body text-idpxyz-textMuted">正在查哪些供应商协议锁定着这一版…</p>;
-  if (pinning === 'unread') return <p className="mt-1 type-body text-idpxyz-textMuted">没查到供应商协议，收尾前请自己到供应商与采购核一遍有没有锁定这一版的。</p>;
+  if (pinning === 'unread') return <p className="mt-1 type-body text-idpxyz-textMuted">没查到供应商协议，换之前请自己到供应商与采购核一遍有没有锁定这一版的。</p>;
   if (pinning.agreements.length === 0) {
     return (
       <p className="mt-1 type-body text-idpxyz-breadcrumb">
-        在用的供应商协议里没有锁定 {version} 的{pinning.truncated ? '（只查了一页，可能不止）' : ''}；随价卡调价的协议收尾后自动认后继。
+        在用的供应商协议里没有锁定 {version} 的{pinning.truncated ? '（只查了一页，可能不止）' : ''}；跟着价卡调价的协议，换了以后自动按接它的那一版算。
       </p>
     );
   }
   return (
     <div className="mt-2 rounded border border-amber-500/30 bg-amber-500/10 px-3 py-2 type-body text-idpxyz-text">
       <p>
-        这几份在用的供应商协议锁定着 {version}，收尾后它们之下的采购评价会答「未配置」，要给协议发新版本改约定的价卡
+        这几份在用的供应商协议锁定着 {version}，换了以后走它们的单算不出成本，要给协议发新版本、改约定的价卡
         {pinning.truncated ? '（只查了一页，可能不止这些）' : ''}：
       </p>
       <ul className="mt-1 list-disc pl-5 font-mono">

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
 import { currentDisplayTimeZone } from '../moment';
 import { listBusinessParties, listGroupLegalEntities } from '../party/api';
+import { registrationGroup, useUnsavedGuard } from '../party/unsaved-guard';
 import { readWholeRegister } from '../party/whole-register';
 import { quotationHash } from './quotation-address';
 import { downloadQuotationWorkbook, sendQuotation, type QuotationSendResponseBody } from './quotation-api';
@@ -27,11 +28,14 @@ export function QuotationSendForm({
   planId,
   planVersion,
   contentDigest,
+  onDirty,
 }: {
   lane: QuotationPriceLane;
   planId: string;
   planVersion: string;
   contentDigest: string;
+  /** 填了还没发出：换一张、关右栏之前要先问。 */
+  onDirty?: (dirty: boolean) => void;
 }) {
   const [parties, setParties] = useState<{ id: string; name: string }[]>([]);
   const [entities, setEntities] = useState<{ id: string; name: string }[]>([]);
@@ -45,6 +49,14 @@ export function QuotationSendForm({
   const [failed, setFailed] = useState<ApiResult<QuotationSendResponseBody> | null>(null);
   const [quotationId, setQuotationId] = useState<string | null>(null);
   const timeZone = currentDisplayTimeZone();
+  const unsent = quotationId === null && [counterparty, legalEntity, validFrom, validUntil, terms].some((v) => v.trim() !== '');
+  useUnsavedGuard(registrationGroup('quotation-send'), unsent);
+  const report = useRef(onDirty);
+  report.current = onDirty;
+  useEffect(() => {
+    report.current?.(unsent);
+    return () => report.current?.(false);
+  }, [unsent]);
 
   useEffect(() => {
     let cancelled = false;

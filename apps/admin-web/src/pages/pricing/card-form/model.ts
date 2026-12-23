@@ -20,7 +20,7 @@ export const stepTitles: Readonly<Record<StepId, string>> = {
   // 金额取整是这一步里唯一的必填项，步骤名要说到它，否则改出新版去补取整的人找不到。
   bounds: '总额与取整',
   refs: '参考数据',
-  preview: '预览与存草稿',
+  preview: '检查并存下',
 };
 
 let uidCounter = 0;
@@ -179,6 +179,8 @@ export function basicsWithDirection(basics: BasicsState, direction: string, purp
     direction,
     purpose: paired !== undefined && purposes.includes(paired) && purposeFollows ? paired : basics.purpose,
     serviceProducts: declaresServiceProducts(direction) ? basics.serviceProducts : [],
+    // 授权按方向给，换了方向原来那条就用不上。
+    ...(direction === basics.direction ? {} : { authId: '', authVersion: '' }),
   };
 }
 
