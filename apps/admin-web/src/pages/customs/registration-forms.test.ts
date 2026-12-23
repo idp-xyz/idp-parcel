@@ -173,19 +173,16 @@ test('放行检查项目的提示说清三样都要登，「不是这一步的�
   ok(!snapshot.includes('还要等别的条件时'), '旧提示把两条规则说成可选');
 });
 
-test('税费付款事项：按核定税费付带核定税费，明确无需付款带依据，另一格收起', () => {
-  const built = build('duty-collaboration', {
-    kind: 'EXPLICITLY_NOT_REQUIRED',
-    dutyRef: '收起的格不写',
-    noPayBasis: 'B',
-    scopeRef: 'S',
-    obligorRef: 'O',
-    requirementRef: 'R',
-    targetRef: 'T',
-  });
-  ok(built.ok);
-  if (built.ok) {
-    deepEqual(built.payload, { kind: 'EXPLICITLY_NOT_REQUIRED', noPayBasis: 'B', scopeRef: 'S', obligorRef: 'O', requirementRef: 'R', targetRef: 'T' });
+test('税费付款事项：按核定税费付带核定税费，无需付款带依据，可以只说其中一笔', () => {
+  const base = { scopeRef: 'S', obligorRef: 'O', requirementRef: 'R', targetRef: 'T' };
+  const owed = build('duty-collaboration', { ...base, kind: 'ASSESSED_DUTY', dutyRef: 'D', noPayBasis: '收起的格不写' });
+  ok(owed.ok);
+  if (owed.ok) deepEqual(owed.payload, { ...base, kind: 'ASSESSED_DUTY', dutyRef: 'D' });
+  const waived = { ...base, kind: 'EXPLICITLY_NOT_REQUIRED', noPayBasis: 'B' };
+  for (const values of [waived, { ...waived, dutyRef: 'D' }]) {
+    const built = build('duty-collaboration', values);
+    ok(built.ok);
+    if (built.ok) deepEqual(built.payload, values);
   }
 });
 

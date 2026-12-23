@@ -199,3 +199,65 @@ func (catalogue *GateRuleCatalogue) ListWeightDiscrepancyGateRules(
 			return row.entry
 		}), nil
 }
+
+// payerRequirementPages 把付款人要求册落到列上（迁移 0020）：一个监管程序至多一行。
+var payerRequirementPages = ports.PayerRequirementPages.MustBind(cataloguepage.Columns{
+	Sorts:    map[string]string{"procedure": "procedure_ref", "registeredAt": "registered_at"},
+	Identity: []string{"procedure_ref"},
+	Keyword:  []string{"procedure_ref"},
+})
+
+func (catalogue *GateRuleCatalogue) ListPayerRequirements(
+	ctx context.Context,
+	tenant domain.TenantID,
+	limit int,
+	query cataloguepage.Query,
+) (cataloguepage.Result[ports.PayerRequirementEntry], error) {
+	fail := func(err error) (cataloguepage.Result[ports.PayerRequirementEntry], error) {
+		return cataloguepage.Result[ports.PayerRequirementEntry]{}, fmt.Errorf("list payer requirements: %w", err)
+	}
+	const source = "customs_compliance.duty_payment_payer_rule"
+	page, err := openPage(ctx, catalogue.db, payerRequirementPages, query, limit, source, "tenant_id = $1", tenant.String())
+	if err != nil {
+		return fail(err)
+	}
+	rows, err := page.rows(ctx, "procedure_ref, payer_requirement, registered_at", source)
+	if err != nil {
+		return fail(err)
+	}
+	defer rows.Close()
+
+	fetched := make([]ports.PayerRequirementEntry, 0, limit+1)
+	for rows.Next() {
+		var (
+			procedure, word string
+			entry           ports.PayerRequirementEntry
+		)
+		if err := rows.Scan(&procedure, &word, &entry.RegisteredAt); err != nil {
+			return fail(err)
+		}
+		if entry.Procedure, err = domain.NewCustomsProcedureReference(procedure); err != nil {
+			return fail(fmt.Errorf("rebuild payer requirement: %w", err))
+		}
+		if entry.Requirement, err = closedWord(word, domain.PayerRequired, domain.PayerNotRequired); err != nil {
+			return fail(fmt.Errorf("rebuild payer requirement: %w", err))
+		}
+		entry.RegisteredAt = entry.RegisteredAt.UTC()
+		fetched = append(fetched, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return fail(err)
+	}
+	result, err := cataloguepage.Finish(query, fetched, limit, page.total,
+		func(row ports.PayerRequirementEntry, sortField string) cataloguepage.Position {
+			value := row.Procedure.String()
+			if sortField == "registeredAt" {
+				value = cataloguepage.FormatInstant(row.RegisteredAt)
+			}
+			return cataloguepage.Position{Value: value, Identity: []string{row.Procedure.String()}}
+		})
+	if err != nil {
+		return fail(err)
+	}
+	return result, nil
+}

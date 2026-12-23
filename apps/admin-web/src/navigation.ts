@@ -154,7 +154,7 @@ export const parcelNavigationSections: NavigationSection[] = [
     title: '清关',
     items: [
       { id: 'customs-cases', label: '清关单', icon: 'customs-cases' },
-      { id: 'customs-restrictions', label: '合规限制与税费', icon: 'customs-restrictions' },
+      { id: 'customs-restrictions', label: '税费与扣货', icon: 'customs-restrictions' },
       { id: 'compliance-rules', label: '清关设置', icon: 'compliance-rules' },
     ],
   },
@@ -735,8 +735,8 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
     source: 'docs/domain/customs-compliance/CONTEXT.md 禁限运、归类、原产地、申报价值、监管凭证适用性等规则化合规判断及其规则版本、依据和决定方式',
   },
   'customs-restrictions': {
-    title: '合规限制与税费',
-    summary: '合规限制及其解除、税费付款事项与核对。',
+    title: '税费与扣货',
+    summary: '每一批的税谁付、付清没有，被海关或公司扣着没有、拦在哪几步。',
     owner: '关务与贸易合规（customs-compliance）',
     source: 'docs/domain/customs-compliance/CONTEXT.md 关务限制及解除、监管核定税费与放行门禁核对',
   },

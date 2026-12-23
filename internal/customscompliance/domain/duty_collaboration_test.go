@@ -54,6 +54,19 @@ func TestCollaborationTakesExactlyTwoObligationShapes(t *testing.T) {
 		t.Fatalf("basis = %q has = %v", basis, has)
 	}
 
+	if _, named := notRequired.Duty(); named {
+		t.Fatal("说整个范围无需付款的那一份凭空带了税费引用")
+	}
+	one := collaborationSpec(t, domain.ObligationExplicitlyNotRequired)
+	one.Duty = mustValue(t, domain.NewAssessedDutyReference, "assessed-duty/v1")
+	single, err := domain.FormDutyCollaboration(one)
+	if err != nil {
+		t.Fatalf("form single-duty waiver: %v", err)
+	}
+	if duty, named := single.Duty(); !named || duty != one.Duty || single.Kind() != domain.ObligationExplicitlyNotRequired {
+		t.Fatalf("只说一笔的无需付款走样：%v %v", duty, single.Kind())
+	}
+
 	crossed := collaborationSpec(t, domain.ObligationFromAssessedDuty)
 	crossed.NoPayBasis = "leftover"
 	if _, err := domain.FormDutyCollaboration(crossed); !errors.Is(err, domain.ErrInvalidDutyCollaboration) {

@@ -89,7 +89,10 @@ export function Sheet({ icon: Icon, title, intro, aside, onClose, children }: { 
       <div className="flex shrink-0 items-start gap-2 border-b border-idpxyz-border px-5 py-3">
         <Icon aria-hidden className="mt-1 h-4 w-4 shrink-0 text-idpxyz-accent" />
         <div className="min-w-0 flex-1">
-          <h2 className="type-title font-semibold text-idpxyz-textBright">{title}</h2>
+          {/* 有的标题照抄海关或对方的原文，可以很长；挤掉下面的内容不如收着，悬停看全。 */}
+          <h2 className="line-clamp-3 break-words type-title font-semibold text-idpxyz-textBright" title={title.length > 40 ? title : undefined}>
+            {title}
+          </h2>
           <p className="type-body text-idpxyz-breadcrumb">{intro}</p>
         </div>
         {aside}

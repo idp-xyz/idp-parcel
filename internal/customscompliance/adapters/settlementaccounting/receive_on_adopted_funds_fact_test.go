@@ -86,7 +86,7 @@ func (clock dutyClock) Now() time.Time { return clock.at }
 type unreachedDutyStores struct{ t *testing.T }
 
 func (double unreachedDutyStores) FindCollaboration(
-	context.Context, ccdomain.TenantID, ccdomain.DecisionScopeReference, ccdomain.AssessedDutyReference,
+	context.Context, ccdomain.TenantID, ccdomain.DecisionScopeReference, ccdomain.AssessedDutyReference, ccdomain.DutyObligationKind,
 ) (ccdomain.DutyPaymentCollaboration, bool, error) {
 	double.t.Helper()
 	double.t.Fatal("消费适配器不该读协作事项")
@@ -103,6 +103,14 @@ func (double unreachedDutyStores) SaveCollaboration(
 
 func (double unreachedDutyStores) FindVerification(
 	context.Context, ccports.DutyVerificationKey,
+) (ccports.DutyVerificationRecord, bool, error) {
+	double.t.Helper()
+	double.t.Fatal("消费适配器不该读核对")
+	return ccports.DutyVerificationRecord{}, false, nil
+}
+
+func (double unreachedDutyStores) LoadCurrentVerification(
+	context.Context, ccdomain.TenantID, ccdomain.DecisionScopeReference, ccdomain.AssessedDutyReference,
 ) (ccports.DutyVerificationRecord, bool, error) {
 	double.t.Helper()
 	double.t.Fatal("消费适配器不该读核对")
@@ -422,9 +430,9 @@ func newRederiveStores() *rederiveStores {
 }
 
 func (stores *rederiveStores) FindCollaboration(
-	_ context.Context, tenant ccdomain.TenantID, scope ccdomain.DecisionScopeReference, duty ccdomain.AssessedDutyReference,
+	_ context.Context, tenant ccdomain.TenantID, scope ccdomain.DecisionScopeReference, duty ccdomain.AssessedDutyReference, kind ccdomain.DutyObligationKind,
 ) (ccdomain.DutyPaymentCollaboration, bool, error) {
-	collaboration, found := stores.collaborations[tenant.String()+"|"+scope.String()+"|"+duty.String()]
+	collaboration, found := stores.collaborations[tenant.String()+"|"+scope.String()+"|"+duty.String()+"|"+kind.String()]
 	return collaboration, found, nil
 }
 
@@ -432,7 +440,7 @@ func (stores *rederiveStores) SaveCollaboration(
 	_ context.Context, tenant ccdomain.TenantID, collaboration ccdomain.DutyPaymentCollaboration,
 ) (ccports.CaseConfigurationSaveOutcome, error) {
 	duty, _ := collaboration.Duty()
-	stores.collaborations[tenant.String()+"|"+collaboration.Scope().String()+"|"+duty.String()] = collaboration
+	stores.collaborations[tenant.String()+"|"+collaboration.Scope().String()+"|"+duty.String()+"|"+collaboration.Kind().String()] = collaboration
 	return ccports.CaseConfigurationRegistered, nil
 }
 
@@ -445,6 +453,20 @@ func (stores *rederiveStores) FindVerification(
 ) (ccports.DutyVerificationRecord, bool, error) {
 	record, found := stores.verifications[verificationKeyOf(key)]
 	return record, found, nil
+}
+
+func (stores *rederiveStores) LoadCurrentVerification(
+	_ context.Context, tenant ccdomain.TenantID, scope ccdomain.DecisionScopeReference, duty ccdomain.AssessedDutyReference,
+) (ccports.DutyVerificationRecord, bool, error) {
+	var current ccports.DutyVerificationRecord
+	found := false
+	for _, record := range stores.verifications {
+		if record.Key.TenantID == tenant && record.Key.Scope == scope && record.Key.Duty == duty &&
+			(!found || record.Verification.VerifiedAt().After(current.Verification.VerifiedAt())) {
+			current, found = record, true
+		}
+	}
+	return current, found, nil
 }
 
 func (stores *rederiveStores) ListVerificationsByFundsFact(

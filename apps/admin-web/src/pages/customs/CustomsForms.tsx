@@ -9,8 +9,8 @@ import { Choice, FormFrame, ManyField, momentText, readWall, StartField, wrongMa
 import { countryLabel } from '../refdata-names';
 import { labelFor } from '../../vocabulary/status';
 import { resultLayers, shown, stepLabel, type CustomsBook, type Direction, type GuardedStep, type JurisdictionEntry, type NodeEntry, type PathEntry, type PortEntry, type ProcedureEntry, type ResultLayer } from './customs-book';
-import { blankSteps, caseGuarded, caseIssues, caseSteps, coverageSteps, gateSteps, latest, pathCodeOf, pathFormOf, pathIssues, pathSteps, portDraftOf, portIssues, portSteps, portWrong, readingSteps, startIssue, stepDraftsOf, stepWrong, zoneSteps, type CaseDraft, type CustomsStep, type PathDraft, type StepDrafts } from './customs-draft';
-import { CountriesField, KnownInput, StepsField, useCustomsWrite, type CountryGroupChoice } from './customs-fields';
+import { asksPayer, blankSteps, caseGuarded, caseIssues, caseSteps, coverageSteps, gateSteps, latest, pathCodeOf, pathFormOf, pathIssues, pathSteps, payerSteps, portDraftOf, portIssues, portSteps, portWrong, readingSteps, startIssue, stepDraftsOf, stepWrong, zoneSteps, type CaseDraft, type CustomsStep, type PathDraft, type PayerChoice, type StepDrafts } from './customs-draft';
+import { CountriesField, KnownInput, PayerField, StepsField, useCustomsWrite, type CountryGroupChoice } from './customs-fields';
 import { directionLabel, rowKey, sideCountries } from './customs-tree';
 
 export interface CustomsFormProps {
@@ -155,10 +155,11 @@ export function CaseForm({ country = '', direction = 'EXPORT', book, countries, 
   const own = known.filter((area) => area.countries.some((code) => sideCountries({ country }).includes(code)));
   const [initial] = useState<CaseDraft>(() => ({ jurisdiction: own.length === 1 ? own[0].code : '', countries: sideCountries({ country }), direction, procedure: '', required: '', basis: '', steps: blankSteps(), reading: '' }));
   const [draft, setDraft] = useState(initial);
+  const [payer, setPayer] = useState<PayerChoice>('');
   const area = book.jurisdictions.get(draft.jurisdiction.trim());
   const covers = area?.all.length ? shown(area).countries : [];
   const write = useCustomsWrite({
-    unsaved: !same(draft, initial),
+    unsaved: !same(draft, initial) || !!payer,
     onDirty,
     onDone: () => {
       const into = (covers.length ? covers : draft.countries).find((code) => sideCountries({ country }).includes(code)) ?? draft.countries[0] ?? '';
@@ -168,7 +169,8 @@ export function CaseForm({ country = '', direction = 'EXPORT', book, countries, 
   const patch = (change: Partial<CaseDraft>) => (write.edited(), setDraft((now) => ({ ...now, ...change })));
   const issues = caseIssues(draft, { records: opened.records, jurisdictions: book.jurisdictions });
   // 哪几条要登照打开时的册子拆：登到一半断了，册子会重读，自己刚登上的那几条不能因此从里面掉出去。
-  const steps = caseSteps(draft, opened, (step) => stepLabel(step, draft.direction));
+  const asking = draft.required === 'yes' && asksPayer(draft.procedure, draft.steps, caseGuarded(draft, book), opened.records);
+  const steps = [...caseSteps(draft, opened, (step) => stepLabel(step, draft.direction)), ...payerSteps(draft.procedure, asking ? payer : '')];
   const see: Partial<typeof issues> = write.tried ? issues : {};
   const dated = steps.some((step) => step.versioned);
   const readings = distinct(book.records.readings.map((row) => row.rule));
@@ -217,6 +219,7 @@ export function CaseForm({ country = '', direction = 'EXPORT', book, countries, 
             <StepsField steps={caseGuarded(draft, book)} direction={draft.direction} held={[...book.procedures.values()].find((entry) => entry.procedure === draft.procedure.trim())?.steps ?? []} drafts={draft.steps} units={units} tried={write.tried} onChange={(value) => patch({ steps: value })} />
             <Hint>没定的那一步，货走到那里会停住；可以先登别的，定了再补</Hint>
           </Slot>
+          {asking ? <PayerField value={payer} onChange={(value) => (write.edited(), setPayer(value))} /> : null}
           {lacking ? (
             <Slot label="海关回执照哪份说明读">
               <KnownInput id="readings" label="海关回执照哪份说明读" known={readings} placeholder="说明的编号或名称" value={draft.reading} onChange={(reading) => patch({ reading })} />
@@ -239,14 +242,20 @@ export function StepsForm({ procedure, step, batch, book, units, onDirty, onClos
   const held = other ? (book.procedures.get(base.key)?.batches.find((b) => b.batch === name.trim())?.steps ?? []) : base.steps;
   const [initial] = useState<StepDrafts>(() => stepDraftsOf(other ? held : base.steps));
   const [drafts, setDrafts] = useState(initial);
+  const [payer, setPayer] = useState<PayerChoice>('');
+  const [records] = useState(book.records);
   const write = useCustomsWrite({
-    unsaved: !same(drafts, initial) || (batch === true && !!name.trim()),
+    unsaved: !same(drafts, initial) || !!payer || (batch === true && !!name.trim()),
     onDirty,
     onDone: () => onDone(other ? rowKey('batch', side, base.key, name.trim()) : rowKey('procedure', side, base.key), '放行规则登好了'),
   });
   const due = base.steps.filter((entry) => entry.due).map((entry) => entry.step);
   const steps = (due.length ? due : base.steps.map((entry) => entry.step)).filter((s) => !step || s === step || other);
-  const rows = steps.flatMap((s) => gateSteps(base.procedure, s, drafts[s], held.find((entry) => entry.step === s), stepLabel(s, base.direction), other ? name.trim() : undefined));
+  const asking = asksPayer(base.procedure, drafts, steps, records);
+  const rows = [
+    ...steps.flatMap((s) => gateSteps(base.procedure, s, drafts[s], held.find((entry) => entry.step === s), stepLabel(s, base.direction), other ? name.trim() : undefined)),
+    ...payerSteps(base.procedure, asking ? payer : ''),
+  ];
   const wrong = steps.some((s) => stepWrong(drafts[s]) && held.find((entry) => entry.step === s)?.state !== 'release');
   const noName = other && !name.trim();
   return (
@@ -258,6 +267,7 @@ export function StepsForm({ procedure, step, batch, book, units, onDirty, onClos
         </Slot>
       ) : null}
       <StepsField steps={steps} direction={base.direction} held={held} drafts={drafts} units={units} tried={write.tried} onChange={(value) => (write.edited(), setDrafts(value))} />
+      {asking ? <PayerField value={payer} onChange={(value) => (write.edited(), setPayer(value))} /> : null}
       <Hint>登了就不能改：之前按它放过、卡住的货都照着当时那一条</Hint>
     </FormFrame>
   );

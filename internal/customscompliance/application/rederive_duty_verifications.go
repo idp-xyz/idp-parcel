@@ -34,7 +34,7 @@ var ErrDutyVerificationHandoffRejected = errors.New(
 //
 // 触发只看「该事实已有既往核对版本」、不看 corrects（裁决 2）：不带回指的新版本可以在既往核对之后落地，带回指的首版
 // 也可能在任何核对之前到，两者互不蕴含。谱系按（税费、范围、程序）分、各取最近一版承前——同一事实可以被关联到多条
-// 谱系，每条各成一版；「最近」按核对时刻、同一时刻按指纹字典序取定，与 CurrentDutyVerificationView 取「当前」同一把尺。
+// 谱系，每条各成一版；「最近」按核对时刻、同一时刻按指纹字典序取定，与 DutyPaymentStandingView 取每笔「当前」同一把尺。
 //
 // 形成走既有 VerifyPayment：两道前置、付款人三停格、指纹、落册、交接一版一封都是同一条路——(a′) 与人重核的版本在册上
 // 没有第二种形。付款人维因此按新版本的付款人 + 前版程序的规则重判：要求而新版本未提供 → 该谱系不形成、点名
@@ -47,7 +47,7 @@ var ErrDutyVerificationHandoffRejected = errors.New(
 // 归整笔未决（DutyVerificationHandoffUnavailable，重投自愈），信封被框架确定性拒收归硬失败
 // （ErrDutyVerificationHandoffRejected，人动手）；两格都让消费门回滚，版本行、新核对版本、交接意图三者同生同灭。
 //
-// 新版本成为 CurrentDutyVerificationView 的当前一版后，放行门禁那一道对 PENDING 答未决（gateUndecided(DutyVerificationPending)）
+// 新版本成为 DutyPaymentStandingView 里那一笔的当前一版后，放行门禁那一道对 PENDING 答未决（gateUndecided(DutyVerificationPending)）
 // 而不是未满足——事实变了、人没重核之前门禁不该放也不该判失败（裁决 1「取证量到的后果照单接受」）；人重核走 VerifyPayment
 // 带新资金版本、断言三轴再成一版，门禁随之。
 
@@ -147,7 +147,7 @@ func (handler *DutyPaymentReconciliationHandler) RederiveDutyVerificationsOnFund
 			Validity:     domain.FundsFactPending,
 			Basis:        latest.Basis,
 		}
-		lineage.Result, err = handler.VerifyPayment(ctx, derived)
+		lineage.Result, err = handler.verifyPayment(ctx, derived, false)
 		if err != nil {
 			return DutyVerificationRederivationResult{}, err
 		}
@@ -181,7 +181,7 @@ type lineageKey struct {
 
 // latestVerificationPerLineage 从一条事实的全部核对版本里按谱系各取最近一版，按谱系首次出现的顺序交回。输入按
 // 核对时刻升序、同一时刻按指纹字典序（DutyVerificationStore.ListVerificationsByFundsFact 的口径），所以只在时刻
-// **严格更晚**时换人——同一时刻并存的两版留下指纹字典序小的那版，与 LoadCurrentDutyVerification 取「当前」一致。
+// **严格更晚**时换人——同一时刻并存的两版留下指纹字典序小的那版，与 LoadDutyPaymentStanding 取「当前」一致。
 func latestVerificationPerLineage(records []ports.DutyVerificationRecord) []ports.DutyVerificationRecord {
 	var (
 		order  []lineageKey

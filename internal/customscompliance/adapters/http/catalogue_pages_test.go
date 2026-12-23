@@ -44,6 +44,7 @@ var (
 	_ customshttp.GateConditionCatalogueReader     = (*pageRecorder)(nil)
 	_ customshttp.GateRuleCatalogueReader          = (*pageRecorder)(nil)
 	_ customshttp.PortsPathsCatalogueReader        = (*pageRecorder)(nil)
+	_ customshttp.RestrictionCatalogueReader       = (*pageRecorder)(nil)
 	_ customshttp.CredentialCatalogueReader        = (*pageRecorder)(nil)
 	_ customshttp.DutyCollaborationCatalogueReader = (*pageRecorder)(nil)
 	_ customshttp.DutyVerificationCatalogueReader  = (*pageRecorder)(nil)
@@ -161,6 +162,24 @@ func (recorder *pageRecorder) ListWeightDiscrepancyGateRules(
 	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.WeightDiscrepancyGateRuleEntry], error) {
 	return recorded[ports.WeightDiscrepancyGateRuleEntry](recorder, tenant, limit, query)
+}
+
+func (recorder *pageRecorder) ListPayerRequirements(
+	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.PayerRequirementEntry], error) {
+	return recorded[ports.PayerRequirementEntry](recorder, tenant, limit, query)
+}
+
+func (recorder *pageRecorder) ListRegulatoryRestrictions(
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[domain.RegulatoryRestriction], error) {
+	return recorded[domain.RegulatoryRestriction](recorder, tenant, limit, query)
+}
+
+func (recorder *pageRecorder) ListInternalRestrictions(
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[domain.InternalRestriction], error) {
+	return recorded[domain.InternalRestriction](recorder, tenant, limit, query)
 }
 
 func (recorder *pageRecorder) ListDeclarationPaths(
@@ -331,6 +350,23 @@ func pagedCatalogues() []pagedCatalogue {
 			filters: url.Values{"action": {action}}, outOfVocabulary: outside("action"), list: "rules",
 		},
 		{
+			name: "付款人要求", target: "/customs-gate-rules?registry=payer-requirement",
+			catalogue: ports.PayerRequirementPages, endpoint: serving(customshttp.NewQueryGateRulesEndpoint),
+			sort: "-registeredAt", at: at(pageInstant, "SYN-BOUNDARY-01"), list: "rules",
+		},
+		{
+			name: "监管限制", target: "/customs-restrictions?registry=regulatory",
+			catalogue: ports.RegulatoryRestrictionPages, endpoint: serving(customshttp.NewQueryRestrictionsEndpoint),
+			sort: "startedAt", at: at(pageInstant, "SYN-RESTRICTION-01"),
+			filters: url.Values{"inForce": {"true"}}, outOfVocabulary: outside("inForce"), list: "restrictions",
+		},
+		{
+			name: "内部合规限制", target: "/customs-restrictions?registry=internal",
+			catalogue: ports.InternalRestrictionPages, endpoint: serving(customshttp.NewQueryRestrictionsEndpoint),
+			sort: "startedAt", at: at(pageInstant, "SYN-RESTRICTION-01"),
+			filters: url.Values{"inForce": {"true"}}, outOfVocabulary: outside("inForce"), list: "restrictions",
+		},
+		{
 			name: "凭证", target: "/customs-credentials", catalogue: ports.CredentialPages,
 			endpoint: serving(customshttp.NewQueryCredentialsEndpoint),
 			sort:     "-registeredAt", at: at(pageInstant, "SYN-CREDENTIAL-01"), list: "credentials",
@@ -338,7 +374,7 @@ func pagedCatalogues() []pagedCatalogue {
 		{
 			name: "协作事项", target: "/customs-duty-collaborations", catalogue: ports.DutyCollaborationPages,
 			endpoint: serving(customshttp.NewQueryDutyCollaborationsEndpoint),
-			sort:     "-formedAt", at: at(pageInstant, "SYN-SCOPE-01", "SYN-DUTY-01"),
+			sort:     "-formedAt", at: at(pageInstant, "SYN-SCOPE-01", "SYN-DUTY-01", "ASSESSED_DUTY"),
 			filters:         url.Values{"kind": {cataloguepage.Words[domain.DutyObligationKind]()[0]}},
 			outOfVocabulary: outside("kind"), list: "collaborations",
 		},

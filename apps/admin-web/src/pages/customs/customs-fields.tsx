@@ -5,11 +5,12 @@ import { inputClass } from '../party/party-workspace-parts';
 import { registrationGroup } from '../party/unsaved-guard';
 import { useSheetForm } from '../party/WorkspaceFrame';
 import { SearchableSelect, type PickerOption } from '../party/PublicationFormFields';
+import { Hint, Slot } from '../party/PublicationRun';
 import { ManyField, readWall } from '../network/network-fields';
 import type { Start } from '../network/network-draft';
 import { countryLabel } from '../refdata-names';
 import { guardedSteps, stepLabel, type Direction, type GuardedStep, type StepEntry } from './customs-book';
-import { stepWrong, type CustomsStep, type StepDraft, type StepDrafts } from './customs-draft';
+import { stepWrong, type CustomsStep, type PayerChoice, type StepDraft, type StepDrafts } from './customs-draft';
 import { runCustoms, type LandedCustoms } from './customs-run';
 import { stepWords } from './CustomsTree';
 import { customsAnswersDomain } from './use-customs-book';
@@ -42,14 +43,14 @@ export function useCustomsWrite({ unsaved, onDirty, onDone }: { unsaved: boolean
 }
 
 /** 能从用过的里挑、也能写新的一格。 */
-export function KnownInput({ id, label, value, known, wrong, placeholder, onChange }: { id: string; label: string; value: string; known: readonly string[]; wrong?: boolean; placeholder?: string; onChange: (value: string) => void }) {
+export function KnownInput({ id, label, value, known, nameOf, wrong, placeholder, onChange }: { id: string; label: string; value: string; known: readonly string[]; /** 候选是编号时，名称写在旁边。 */ nameOf?: (text: string) => string; wrong?: boolean; placeholder?: string; onChange: (value: string) => void }) {
   return (
     <>
       <input aria-label={label} className={inputClass} list={known.length ? id : undefined} placeholder={placeholder} value={value} data-wrong={wrong ? '' : undefined} onChange={(e) => onChange(e.target.value)} />
       {known.length ? (
         <datalist id={id}>
           {known.map((text) => (
-            <option key={text} value={text} />
+            <option key={text} value={text} label={nameOf && nameOf(text) !== text ? nameOf(text) : undefined} />
           ))}
         </datalist>
       ) : null}
@@ -66,6 +67,26 @@ export function CountriesField({ chosen, countries, groups, wrong, onChange }: {
       <ManyField label="加一个国家" options={countries} nameOf={(code) => countryLabel(code)} add="加一个国家" {...{ chosen, onChange }} />
       {groups.length ? <SearchableSelect key={'groups ' + chosen.length} ariaLabel="整组加上" options={[...groups]} value="" emptyLabel="整组加上（如欧盟）" onChange={(code) => onChange([...new Set([...chosen, ...(groups.find((group) => group.value === code)?.members ?? [])])])} /> : null}
     </span>
+  );
+}
+
+/** 付税费的流水上要不要写明付款人；一种清关方式登一次。`must` 在核对付款时：没登就核对不了。 */
+export function PayerField({ value, must, wrong, onChange }: { value: PayerChoice; must?: boolean; wrong?: boolean; onChange: (value: PayerChoice) => void }) {
+  return (
+    <Slot label="付税费的流水上要不要写明是谁付的" must={must} as="div" issue={wrong ? '选一个' : undefined}>
+      <Choice
+        label="付税费的流水上要不要写明是谁付的"
+        options={[
+          { value: 'yes', label: '必须写明' },
+          { value: 'no', label: '不用' },
+        ]}
+        value={value as 'yes' | 'no'}
+        wrong={wrong}
+        onChange={(next) => onChange(!must && value === next ? '' : next)}
+      />
+      {value === 'yes' ? <Hint>没写付款人的流水，要先到「收付款核销」补上付款人才对得了</Hint> : null}
+      <Hint>{must ? '这种清关方式头一次核对税费付款，先定下来；定了不能改' : '看这种清关方式的海关认不认没写付款人的流水；可以先空着，核对第一笔付款时再定'}</Hint>
+    </Slot>
   );
 }
 

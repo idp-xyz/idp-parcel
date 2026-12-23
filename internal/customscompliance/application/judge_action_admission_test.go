@@ -167,7 +167,7 @@ type admissionFixture struct {
 	weightRules   *weightRuleViewDouble
 	submissions   *submissionViewDouble
 	memberWeights *memberWeightViewDouble
-	verification  *currentDutyVerificationDouble
+	verification  *dutyPaymentStandingDouble
 	releases      *releaseViewDouble
 	store         *admissionStoreDouble
 	clock         *mutableClock
@@ -189,7 +189,7 @@ func newAdmissionFixture() *admissionFixture {
 		weightRules:   &weightRuleViewDouble{rule: domain.WeightDiscrepancyNotAPrecondition(), found: true},
 		submissions:   &submissionViewDouble{},
 		memberWeights: &memberWeightViewDouble{},
-		verification:  &currentDutyVerificationDouble{},
+		verification:  &dutyPaymentStandingDouble{},
 		releases:      &releaseViewDouble{},
 		store:         &admissionStoreDouble{recorded: map[string]time.Time{}},
 		clock:         &mutableClock{at: admissionAppAt.Add(time.Minute)},

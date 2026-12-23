@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal, match, ok } from 'node:assert/strict';
 import { customsBookOf, type CustomsRecords, type NetworkSources } from './customs-book';
-import { blankSteps, caseIssues, caseSteps, coverageSteps, gateSteps, pathSteps, portDraftOf, portIssues, portSteps, readingSteps, startIssue, zoneSteps, type CaseDraft, type CustomsStep } from './customs-draft';
+import { asksPayer, blankSteps, caseIssues, caseSteps, coverageSteps, gateSteps, pathSteps, payerSteps, portDraftOf, portIssues, portSteps, readingSteps, startIssue, zoneSteps, type CaseDraft, type CustomsStep } from './customs-draft';
 import { runCustoms, type CustomsRunTools, type LandedCustoms } from './customs-run';
 
 const at = Date.parse('2026-12-23T08:00:00Z');
@@ -218,4 +218,15 @@ test('换了方向就只登看得见的那几步', () => {
 test('辖区改名单整份重报', () => {
   const book = bookOf({ coverages: [{ jurisdiction: 'SYN-JUR', countries: ['US'], basis: 'b', appliesFrom: '2026-01-01T00:00:00Z', inForce: true, registeredAt: '2026-01-01T00:00:00Z' }] });
   deepEqual(coverageSteps(book, 'SYN-JUR', ['US', 'CN'], 'b2')[0].payload, { jurisdictionRef: 'SYN-JUR', countries: ['CN', 'US'], basis: 'b2' });
+});
+
+test('等税费付清的才问付款流水上要不要写明付款人；登过的、册子没读到的不问', () => {
+  const paid = { ...blankSteps(), FINAL_DELIVERY: { wait: 'release' as const, duty: 'paid' as const, weight: 'ignore' as const, delta: '', unit: 'KG' } };
+  const held = [{ procedure: 'SYN-P', payerRequired: true, registeredAt: '2026-01-01T00:00:00Z' }];
+  equal(asksPayer(' SYN-P2 ', paid, ['FINAL_DELIVERY'], { payers: held }), true);
+  equal(asksPayer(' SYN-P ', paid, ['FINAL_DELIVERY'], { payers: held }), false);
+  equal(asksPayer('SYN-P2', paid, ['FINAL_DELIVERY'], { payers: undefined }), false);
+  equal(asksPayer('SYN-P2', blankSteps(), ['FINAL_DELIVERY'], { payers: [] }), false);
+  deepEqual(payerSteps(' SYN-P2 ', 'yes').map((step) => step.payload), [{ procedureRef: 'SYN-P2', payerRequired: true }]);
+  deepEqual(payerSteps('SYN-P2', ''), []);
 });

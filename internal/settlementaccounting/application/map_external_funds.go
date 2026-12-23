@@ -130,10 +130,11 @@ type AdoptFundsFactCommand struct {
 	OperationEvidence string
 }
 
-// CorrectFundsFactCommand 携带一次外部更正的采用：同一事实的新版本回指当前链头，只有金额变
+// CorrectFundsFactCommand 携带一次外部更正的采用：同一事实的新版本回指当前链头，金额取更正后的整额
 // （UC-SA-001「更正必须形成新来源版本」；AT-SA-114 保留原版本、按新有效版本重算）。更正是采用
-// 的一种，走同一个用例（票 sa-cc/20 裁决 2）；来源、付款人、种类、币种与业务发生时刻从链头照抄，
-// 命令上不再接——外部更正改的是金额，其余若也变了那是另一条事实，不是更正。
+// 的一种，走同一个用例（票 sa-cc/20 裁决 2）；来源、种类、币种与业务发生时刻从链头照抄，命令上不再接——
+// 其余若也变了那是另一条事实，不是更正。付款人只许补来源原先没提供的那一格：真实程序要付款事实写明付款人时，
+// 登的时候没写的那一条没有别的路能补上。
 type CorrectFundsFactCommand struct {
 	TenantID domain.TenantID
 	Fact     string
@@ -143,6 +144,8 @@ type CorrectFundsFactCommand struct {
 	Version     string
 	AmountMinor int64
 	CorrectedAt time.Time
+	// Payer 空即照链头：链头没写付款人的，更正之后还是没写。
+	Payer string
 	// OperationEvidence 同 AdoptFundsFactCommand 那一格：更正可能出自与首版不同的人，记在这一版上。
 	OperationEvidence string
 }
@@ -523,6 +526,18 @@ func (handler *MapExternalFundsHandler) CorrectFact(
 	if err != nil {
 		// 金额、版本与时刻的缺席上面都判过了，领域门在这里拒的只剩更正早于事实发生。
 		return fundsRefusedAt("更正时刻不能早于资金事实的发生时刻", "correctedAt"), nil
+	}
+	if strings.TrimSpace(command.Payer) != "" {
+		payer, err := domain.NewFundsPayerReference(command.Payer)
+		if err != nil {
+			return fundsRefusedAt("付款人写法不对", "payerRef"), nil
+		}
+		switch corrected, err = corrected.SupplyPayer(payer); {
+		case errors.Is(err, domain.ErrFundsPayerAlreadyProvided):
+			return fundsRefusedAt("这一笔已经写明付款人，更正不改付款人：付款人登错了是另一笔收付款，另行登记", "payerRef"), nil
+		case err != nil:
+			return FundsResult{}, err
+		}
 	}
 	scopes, err := handler.factScopes(ctx, command.TenantID, corrected)
 	if err != nil {
@@ -1651,12 +1666,12 @@ func adoptDigest(command AdoptFundsFactCommand) string {
 		command.Source, command.Payer, int64(command.Kind), command.Currency, command.AmountMinor, command.Version, command.OccurredAt))
 }
 
-// correctDigest 只算命令自己带的四样：回指、新版本、金额、更正时刻。来源 / 付款人 / 种类 / 币种 / 发生时刻
+// correctDigest 只算命令自己带的几样：回指、新版本、金额、更正时刻，带了才算的付款人。来源 / 种类 / 币种 / 发生时刻
 // 从链头照抄，不在命令上，也就不进摘要——同一新版本字面换一个金额或换一个回指是另一份内容（冲突），
 // 不是重放。与 adoptDigest 元素不同是有意的：同一（事实、版本）若先经 AdoptFact 作首版落下、再有人拿它
 // 当更正版本来提，两份摘要必不相等，答`冲突`而不是把首版当成更正的重放。
 func correctDigest(command CorrectFundsFactCommand) string {
-	return settlementCanonicalDigest(domain.CanonicalizeCorrectFundsFactPayload(command.Corrects, command.Version, command.AmountMinor, command.CorrectedAt))
+	return settlementCanonicalDigest(domain.CanonicalizeCorrectFundsFactPayload(command.Corrects, command.Version, command.AmountMinor, command.CorrectedAt, command.Payer))
 }
 
 func mapDigest(command MapFundsCommand) string {

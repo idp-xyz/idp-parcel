@@ -89,7 +89,7 @@ export function listComplianceRules<Registry extends ComplianceRegistry>(
 // 形状以 internal/customscompliance/adapters/http/query_case_registers.go 为准,
 // 此处只做镜像不虚构。
 
-/** 案件配置册封闭三格,与传输层 ?registry= 分派同词。门禁两表归 customs-restrictions 页(票 06),不在本集。 */
+/** 案件配置册封闭三格,与传输层 ?registry= 分派同词。 */
 export type CaseRegisterRegistry = 'readiness' | 'submission-authority' | 'closure-obligation';
 
 /**
@@ -179,7 +179,7 @@ export function listCaseRegisters<Registry extends CaseRegisterRegistry>(
   );
 }
 
-// —— 门禁条件册(customs-restrictions 页放行门禁核对签) ——
+// —— 门禁条件册 ——
 // 形状以 internal/customscompliance/adapters/http/query_gate_conditions.go 为准,
 // 此处只做镜像不虚构。
 
@@ -320,11 +320,11 @@ export function listPortsPaths<Registry extends PortsPathsRegistry>(
   );
 }
 
-// —— 两条门禁规则册(customs-restrictions 页两签) ——
+// —— 门禁规则册：税费付款、毛重差异、付款人要求 ——
 // 形状以 internal/customscompliance/adapters/http/query_gate_rules.go 为准。
 
-/** 两本规则册,与传输层 ?registry= 分派同词。 */
-export type GateRuleRegistry = 'duty-payment' | 'weight-discrepancy';
+/** 三本规则册,与传输层 ?registry= 分派同词。 */
+export type GateRuleRegistry = 'duty-payment' | 'weight-discrepancy' | 'payer-requirement';
 
 /**
  * 两本规则册共有的几格：门禁三维键、登记时刻与登记人。每把键至多一条、不分版本——同键换规则答内容冲突。scope 为 * 的是随监管
@@ -354,6 +354,19 @@ export interface WeightDiscrepancyGateRuleRecord extends GateRuleKeyRecord {
   unit?: string;
 }
 
+/** 一种监管程序要不要付款事实写明付款人。一种程序一条，登了不能改；没登的程序核对不了税费付款。 */
+export interface PayerRequirementRecord {
+  procedure: string;
+  payerRequired: boolean;
+  registeredAt: string;
+}
+
+export interface PayerRequirementListResponseBody {
+  outcome: 'PAYER_REQUIREMENTS_LISTED';
+  rules: PayerRequirementRecord[];
+  page: CataloguePage;
+}
+
 export interface DutyPaymentGateRuleListResponseBody {
   outcome: 'DUTY_PAYMENT_GATE_RULES_LISTED';
   rules: DutyPaymentGateRuleRecord[];
@@ -369,9 +382,10 @@ export interface WeightDiscrepancyGateRuleListResponseBody {
 interface GateRuleBodyByRegistry {
   'duty-payment': DutyPaymentGateRuleListResponseBody;
   'weight-discrepancy': WeightDiscrepancyGateRuleListResponseBody;
+  'payer-requirement': PayerRequirementListResponseBody;
 }
 
-/** 收哪些键见 ports.DutyPaymentGateRulePages 与 WeightDiscrepancyGateRulePages。 */
+/** 收哪些键见 ports.DutyPaymentGateRulePages、WeightDiscrepancyGateRulePages 与 PayerRequirementPages。 */
 export function listGateRules<Registry extends GateRuleRegistry>(
   conditions: RegistryConditions<Registry>,
   after: string | null = null,
@@ -419,14 +433,14 @@ export function listCredentials(
   return exchangeMasterData<CredentialListResponseBody>(catalogueRequestPath('/customs-credentials', conditions, after));
 }
 
-// —— 税费付款协作事项册与税费付款核对册(customs-restrictions 页两签,票 sa-cc/10) ——
+// —— 税费付款协作事项册与税费付款核对册 ——
 // 形状以 internal/customscompliance/adapters/http/query_duty_collaborations.go 与
 // query_duty_verifications.go 为准,此处只做镜像不虚构。两册各立入口、不设 ?registry=:
 // 它们是 UC-CC-009「七层对象必须分离」里的两层,各自一口。
 
 /**
  * 一份税费付款协作事项。kind 封闭二值:ASSESSED_DUTY 带 duty 不带 noPayBasis,
- * EXPLICITLY_NOT_REQUIRED 反之——第三种「没有结果所以不用付」在类型上没有格(CONTEXT
+ * EXPLICITLY_NOT_REQUIRED 带 noPayBasis,只说其中一笔时另带 duty——第三种「没有结果所以不用付」在类型上没有格(CONTEXT
  * 「税费付款协作事项」:缺少税费结果不能被解释为无需付款)。obligor 只是法定义务人,
  * 实际付款方与最终承担费用的客户可以不同、不能互相推导(CONTEXT「不能互相推导」),本行没有那两列。
  */
@@ -494,6 +508,82 @@ export function listDutyVerifications(
   return exchangeMasterData<DutyVerificationListResponseBody>(catalogueRequestPath('/customs-duty-verifications', conditions, after));
 }
 
+// —— 扣货两册（GET /customs-restrictions，按 registry 分）与内部限制的建立、决定 ——
+// 形状以 internal/customscompliance/adapters/http 的 query_restrictions.go 与 internal_restriction_endpoints.go 为准。两册不并成一册：
+// 海关放行不解除公司自己设的限制，公司解除也不等于海关放行。
+
+/** 依据一条海关决定立的限制。releasedBy 与 releasedAt 同现同缺，缺席即还扣着。 */
+export interface RegulatoryRestrictionRecord {
+  restriction: string;
+  /** 依据的那条外部监管结果的来源标识。 */
+  decision: string;
+  scope: string;
+  constrains: string[];
+  effectiveAt: string;
+  releasedBy?: string;
+  releasedAt?: string;
+}
+export interface CoverageRecord {
+  scope: string;
+  action: string;
+  /** 开始时的适用性：IN_FORCE / UNCONFIRMED / CONFLICTING；决定里的覆盖项不带。 */
+  standing?: string;
+}
+/** 责任来源后来作的决定：CONFIRM 确认要拦，RELEASE 不再拦。 */
+export interface RestrictionDecisionRecord {
+  decision: string;
+  kind: string;
+  covers: CoverageRecord[];
+  evidence: string;
+  decidedBy: string;
+  authority: string;
+  decidedAt: string;
+}
+export interface InternalRestrictionRecord {
+  restriction: string;
+  source: string;
+  basis: string;
+  mode: string;
+  decidedBy: string;
+  condition: string;
+  startedAt: string;
+  coverage: CoverageRecord[];
+  decisions: RestrictionDecisionRecord[];
+}
+export type RestrictionRegistry = 'regulatory' | 'internal';
+interface RestrictionBodyByRegistry {
+  regulatory: { outcome: 'REGULATORY_RESTRICTIONS_LISTED'; restrictions: RegulatoryRestrictionRecord[]; page: CataloguePage };
+  internal: { outcome: 'INTERNAL_RESTRICTIONS_LISTED'; restrictions: InternalRestrictionRecord[]; page: CataloguePage };
+}
+/** 收哪些键见 ports.RegulatoryRestrictionPages 与 InternalRestrictionPages。 */
+export function listRestrictions<Registry extends RestrictionRegistry>(
+  conditions: RegistryConditions<Registry>,
+  after: string | null = null,
+): Promise<ApiResult<RestrictionBodyByRegistry[Registry]>> {
+  return exchangeMasterData<RestrictionBodyByRegistry[Registry]>(catalogueRequestPath('/customs-restrictions', conditions, after));
+}
+
+export interface InternalRestrictionPayload {
+  restrictionId: string;
+  source: string;
+  basis: string;
+  condition: string;
+  startedAt: string;
+  coverage: CoverageRecord[];
+}
+export interface InternalRestrictionDecisionPayload {
+  restrictionId: string;
+  decisionId: string;
+  kind: 'CONFIRM' | 'RELEASE';
+  source: string;
+  covers: CoverageRecord[];
+  evidence: string;
+  authority: string;
+  decidedAt: string;
+}
+export const establishInternalRestriction = (payload: InternalRestrictionPayload): Promise<ApiResult<RegistrationResponseBody>> => postMasterData<RegistrationResponseBody>('/customs-internal-restrictions', payload);
+export const decideInternalRestriction = (payload: InternalRestrictionDecisionPayload): Promise<ApiResult<RegistrationResponseBody>> => postMasterData<RegistrationResponseBody>('/customs-internal-restriction-decisions', payload);
+
 // —— 五类配置登记的在线登记口(ADR-0085,票 admin-write-faces/02 切片 02b) ——
 // 形状以 internal/customscompliance/adapters/http/register_configuration.go 为准。
 //
@@ -529,6 +619,7 @@ export type CustomsRegistrationKind =
   | 'gate-catalog'
   | 'duty-payment-gate-rule'
   | 'weight-discrepancy-gate-rule'
+  | 'payer-requirement'
   | 'node-zone'
   | 'candidate-port'
   | 'declaration-path'
@@ -541,6 +632,7 @@ export const customsRegistrationEndpoints: Record<CustomsRegistrationKind, strin
   'gate-catalog': '/customs-gate-catalog-registrations',
   'duty-payment-gate-rule': '/customs-duty-payment-gate-rule-registrations',
   'weight-discrepancy-gate-rule': '/customs-weight-discrepancy-gate-rule-registrations',
+  'payer-requirement': '/customs-payer-requirement-registrations',
   'node-zone': '/customs-node-zone-registrations',
   'candidate-port': '/customs-candidate-port-registrations',
   'declaration-path': '/customs-declaration-path-registrations',

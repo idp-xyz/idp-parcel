@@ -1,6 +1,7 @@
 package postgres_test
 
 import (
+	"net/url"
 	"testing"
 	"time"
 
@@ -121,6 +122,40 @@ func TestDutyCollaborationCatalogueListsBothKindsVerbatim(t *testing.T) {
 		if entry.Scope().String() == "SYN-UNIT-09" {
 			t.Fatal("跨租户可见")
 		}
+	}
+}
+
+// Covers: 同一笔税费定过谁付、又单独说过不用付，是两行——逐行翻页时两行都翻得到，不因为范围与税费引用相同就漏掉一行；只说一笔的
+// 无需付款带着它的税费引用。
+func TestDutyCollaborationPagesDoNotDropAWaivedDuty(t *testing.T) {
+	catalogue, fixture := newDutyReconciliationCatalogue(t)
+	fixture.seed(t,
+		`INSERT INTO customs_compliance.duty_payment_collaboration
+			(tenant_id, scope_ref, duty_ref, kind, no_pay_basis, obligor_ref, requirement_ref, target_ref, formed_at)
+		 VALUES
+			('tenant-a', 'SYN-UNIT-01', 'SYN-DUTY-01', 'ASSESSED_DUTY', '', 'SYN-OBLIGOR-01', 'SYN-ASSESSMENT-01', 'SYN-DUTY-DESK', $1),
+			('tenant-a', 'SYN-UNIT-01', 'SYN-DUTY-01', 'EXPLICITLY_NOT_REQUIRED', 'SYN-NOTICE-01', 'SYN-OBLIGOR-01', 'SYN-NOTICE-01', 'SYN-DUTY-DESK', $1)`,
+		viewBaseAt)
+	var kinds []domain.DutyObligationKind
+	query := firstPage(t, ports.DutyCollaborationPages)
+	for range 3 {
+		page, err := catalogue.ListDutyCollaborations(t.Context(), viewValue(t, domain.NewTenantID, "tenant-a"), customerscope.All(), 1, query)
+		if err != nil {
+			t.Fatalf("上列：%v", err)
+		}
+		for _, row := range page.Rows {
+			if duty, named := row.Duty(); !named || duty.String() != "SYN-DUTY-01" {
+				t.Fatalf("税费引用走样：%v", duty)
+			}
+			kinds = append(kinds, row.Kind())
+		}
+		if page.Next == "" {
+			break
+		}
+		query = nextPage(t, ports.DutyCollaborationPages, url.Values{}, page.Next)
+	}
+	if len(kinds) != 2 || kinds[0] == kinds[1] {
+		t.Fatalf("两行该都翻到：%v", kinds)
 	}
 }
 

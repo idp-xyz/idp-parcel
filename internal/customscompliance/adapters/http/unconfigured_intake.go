@@ -83,6 +83,13 @@ func (UnconfiguredIntake) IntakeDutyPaymentGateRuleRegistration(
 	return application.RegisterDutyPaymentGateRuleCommand{}, ErrAccessChannelNotConfigured
 }
 
+func (UnconfiguredIntake) IntakePayerRequirementRegistration(
+	context.Context,
+	*http.Request,
+) (application.RegisterPayerRequirementCommand, error) {
+	return application.RegisterPayerRequirementCommand{}, ErrAccessChannelNotConfigured
+}
+
 func (UnconfiguredIntake) IntakeWeightDiscrepancyGateRuleRegistration(
 	context.Context,
 	*http.Request,

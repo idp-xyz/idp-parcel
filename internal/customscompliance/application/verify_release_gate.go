@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
@@ -41,7 +42,7 @@ func (outcome VerifyGateOutcome) String() string {
 }
 
 // VerifyGateUndecidedReason 指名门禁核对停在哪一步等谁。「税费付款」那一道有三个各自的诚实停点
-// （票 sa-cc/06，ADR-0137 决定三）——规则未配置 / 没有付款核对 / 三态待确认或冲突——它们都不是
+// （票 sa-cc/06，ADR-0137 决定三）——规则未配置 / 还有税费没核对过 / 三态待确认或冲突——它们都不是
 // 「未满足」：未满足是规则判出来的结论，停点是还判不了。其余几格是目录未登记与依赖故障。
 type VerifyGateUndecidedReason uint8
 
@@ -151,7 +152,7 @@ func gateUndecided(reason VerifyGateUndecidedReason) VerifyReleaseGateResult {
 type VerifyReleaseGateDeps struct {
 	Conditions        ports.GateConditionView
 	DutyRules         ports.DutyPaymentGateRuleView
-	DutyVerifications ports.CurrentDutyVerificationView
+	DutyVerifications ports.DutyPaymentStandingView
 	WeightRules       ports.WeightDiscrepancyGateRuleView
 	Submissions       ports.CurrentDeclarationSubmissionView
 	MemberWeights     ports.MemberMeasuredWeightView
@@ -173,7 +174,7 @@ func NewVerifyReleaseGateHandler(deps VerifyReleaseGateDeps) (*VerifyReleaseGate
 	}{
 		{"gate condition view", deps.Conditions == nil},
 		{"duty payment gate rule view", deps.DutyRules == nil},
-		{"current duty verification view", deps.DutyVerifications == nil},
+		{"duty payment standing view", deps.DutyVerifications == nil},
 		{"weight discrepancy gate rule view", deps.WeightRules == nil},
 		{"current declaration submission view", deps.Submissions == nil},
 		{"member measured weight view", deps.MemberWeights == nil},
@@ -304,7 +305,7 @@ func (handler *VerifyReleaseGateHandler) handOffGate(
 type releaseGateSources struct {
 	conditions        ports.GateConditionView
 	dutyRules         ports.DutyPaymentGateRuleView
-	dutyVerifications ports.CurrentDutyVerificationView
+	dutyVerifications ports.DutyPaymentStandingView
 	weightRules       ports.WeightDiscrepancyGateRuleView
 	submissions       ports.CurrentDeclarationSubmissionView
 	memberWeights     ports.MemberMeasuredWeightView
@@ -334,8 +335,8 @@ func (assessment releaseGateAssessment) preconditions() []domain.PreconditionRef
 
 // assessReleaseGate 读一道门禁：盘前置条件逐项判断（目录未登记即停——没有清单的门禁判断无从复核；空清单是
 // 只等放行，不受门禁只认目录上的明说）→ 取「税费付款」那一道的登记规则（没有即「规则未配置」停点，不取任何
-// 默认折法）→ 规则要读核对时取当前那一版、按接受集合折出这一道（无核对 / 三态待确认或冲突各自停点）→ 领域
-// 折叠（冲突压过满足与未满足）。error 只留给编程错误。
+// 默认折法）→ 规则要读核对时逐笔税费取当前那一版、按接受集合折出这一道（见 judgeDutyPayments）→ 领域折叠
+// （冲突压过满足与未满足）。error 只留给编程错误。
 func assessReleaseGate(
 	ctx context.Context,
 	sources releaseGateSources,
@@ -392,27 +393,23 @@ func assessReleaseGate(
 	var reading domain.DutyPaymentGateReading
 	applied := false
 	if !rule.NotAPrecondition() {
-		record, found, err := sources.dutyVerifications.LoadCurrentDutyVerification(ctx, tenant, scope)
+		standing, err := sources.dutyVerifications.LoadDutyPaymentStanding(ctx, tenant, scope)
 		if err != nil {
 			return stop(DutyVerificationViewUnavailable)
 		}
-		if !found {
-			return stop(DutyVerificationAbsent)
-		}
-		reading, err = rule.Judge(record.Verification)
+		var reason VerifyGateUndecidedReason
+		reading, applied, reason, err = judgeDutyPayments(rule, standing)
 		switch {
-		case errors.Is(err, domain.ErrDutyPaymentGateUndecided):
-			return stop(DutyVerificationPending)
 		case err != nil:
-			// 规则与核对都经领域构造把过门，走到这里是编程错误，不折成任何业务格。
 			return releaseGateAssessment{}, err
+		case reason != VerifyGateUndecidedReasonNone:
+			return stop(reason)
+		case applied:
+			findings = append(findings, domain.PreconditionFinding{
+				Precondition: domain.DutyPaymentPrecondition,
+				State:        reading.State,
+			})
 		}
-		reading.Verification.Version = record.Key.Digest
-		findings = append(findings, domain.PreconditionFinding{
-			Precondition: domain.DutyPaymentPrecondition,
-			State:        reading.State,
-		})
-		applied = true
 	}
 
 	var weightReading domain.WeightDiscrepancyGateReading
@@ -511,4 +508,46 @@ func judgeWeightDiscrepancy(
 		return none, VerifyGateUndecidedReasonNone, err
 	}
 	return judged, VerifyGateUndecidedReasonNone, nil
+}
+
+// judgeDutyPayments 拿一个范围此刻要付的各笔税费对着规则折出「税费付款」这一道。每一笔都要核对过、都被接受才算满足：付清一笔
+// 不替另一笔作答。还有没核对过的先停在那里，其次是待确认或冲突；都判得出时，记录上留起决定作用的那一笔——有不满足的留它，都满足
+// 的留核对时刻最晚的，任何一笔换版都会换出新的门禁版本。
+//
+// applied=false 而没有停点，说的是登过明确无需付款依据、此外没有要付的：这一道跳过，其余前提照判（UC-CC-009「只能跳过当前付款
+// 条件，其他门禁仍独立核对」）。没有税费消息、也没有那份依据，仍停在没核对，不读成无需付款。
+func judgeDutyPayments(
+	rule domain.DutyPaymentGateRule,
+	standing ports.DutyPaymentStanding,
+) (domain.DutyPaymentGateReading, bool, VerifyGateUndecidedReason, error) {
+	none := domain.DutyPaymentGateReading{}
+	if len(standing.Duties) == 0 {
+		if standing.NotRequired {
+			return none, false, VerifyGateUndecidedReasonNone, nil
+		}
+		return none, false, DutyVerificationAbsent, nil
+	}
+	for _, duty := range standing.Duties {
+		if !duty.Verified {
+			return none, false, DutyVerificationAbsent, nil
+		}
+	}
+	deciding, decidedAt := none, time.Time{}
+	for _, duty := range standing.Duties {
+		reading, err := rule.Judge(duty.Current.Verification)
+		switch {
+		case errors.Is(err, domain.ErrDutyPaymentGateUndecided):
+			return none, false, DutyVerificationPending, nil
+		case err != nil:
+			// 规则与核对都经领域构造把过门，走到这里是编程错误，不折成任何业务格。
+			return none, false, VerifyGateUndecidedReasonNone, err
+		}
+		reading.Verification.Version = duty.Current.Key.Digest
+		at := duty.Current.Verification.VerifiedAt()
+		worse := reading.State == domain.PreconditionUnmet && deciding.State != domain.PreconditionUnmet
+		if decidedAt.IsZero() || worse || (reading.State == deciding.State && at.After(decidedAt)) {
+			deciding, decidedAt = reading, at
+		}
+	}
+	return deciding, true, VerifyGateUndecidedReasonNone, nil
 }

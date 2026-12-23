@@ -294,7 +294,7 @@ func (stub dutyStoreStub) HandOffDutyPaymentVerification(
 }
 
 func (stub dutyStoreStub) FindCollaboration(
-	context.Context, domain.TenantID, domain.DecisionScopeReference, domain.AssessedDutyReference,
+	context.Context, domain.TenantID, domain.DecisionScopeReference, domain.AssessedDutyReference, domain.DutyObligationKind,
 ) (domain.DutyPaymentCollaboration, bool, error) {
 	return stub.collaboration, stub.collaborationFound, stub.findErr
 }
@@ -328,6 +328,12 @@ func (stub dutyStoreStub) ListFundsFactVersions(
 
 func (stub dutyStoreStub) FindVerification(
 	context.Context, ports.DutyVerificationKey,
+) (ports.DutyVerificationRecord, bool, error) {
+	return ports.DutyVerificationRecord{}, false, nil
+}
+
+func (stub dutyStoreStub) LoadCurrentVerification(
+	context.Context, domain.TenantID, domain.DecisionScopeReference, domain.AssessedDutyReference,
 ) (ports.DutyVerificationRecord, bool, error) {
 	return ports.DutyVerificationRecord{}, false, nil
 }

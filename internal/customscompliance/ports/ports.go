@@ -1305,9 +1305,9 @@ type CredentialGateView interface {
 	LoadCredentialGate(ctx context.Context, key CredentialGateKey) (CredentialGateRecord, bool, error)
 }
 
-// DutyCollaborationStore 保存税费付款协作事项并按（范围，税费引用）取回（UC-CC-009 步 4–5，
-// 票 mechanism-executor-triage/07 CC-c）。一个范围对一份税费义务依据至多一份协作事项：核定
-// 税费格按税费引用立键，明确无需付款格的税费引用为空——两格是两行，税费更正换税费引用
+// DutyCollaborationStore 保存税费付款协作事项并按（范围，税费引用，义务依据）取回（UC-CC-009 步 4–5，
+// 票 mechanism-executor-triage/07 CC-c）。一个范围对一份税费义务依据至多一份协作事项：核定税费格按税费引用
+// 立键；明确无需付款格带税费引用即只说那一笔，税费引用为空即说整个范围。两格各占一行，税费更正换税费引用
 // 自然换行，历史不覆盖。写入代数与其余登记册同（ADR-0031，不 UPSERT）：同键已在册交回
 // `已登记`，内容是否同一份由编排读回自己比。
 type DutyCollaborationStore interface {
@@ -1316,6 +1316,7 @@ type DutyCollaborationStore interface {
 		tenant domain.TenantID,
 		scope domain.DecisionScopeReference,
 		duty domain.AssessedDutyReference,
+		kind domain.DutyObligationKind,
 	) (domain.DutyPaymentCollaboration, bool, error)
 	SaveCollaboration(
 		ctx context.Context,
@@ -1464,8 +1465,17 @@ type DutyVerificationRecord struct {
 // 字典序）——「资金事实新版本到达 → 该事实有没有既往核对版本、各谱系最近一版是哪版」（票 sa-cc/19 裁决 2）
 // 这一问就是它答的；空切片即这条事实从没被核对过。它不按范围、不按税费过滤：一条事实可以被关联到多个
 // （税费、范围、程序）谱系，谱系怎么分是编排的事。
+//
+// LoadCurrentVerification 取一笔税费在一个范围上现在算数的那一版，口径与 DutyPaymentStandingView 逐笔取的「当前」同一份；
+// found=false 即这一笔还没核对过。
 type DutyVerificationStore interface {
 	FindVerification(ctx context.Context, key DutyVerificationKey) (DutyVerificationRecord, bool, error)
+	LoadCurrentVerification(
+		ctx context.Context,
+		tenant domain.TenantID,
+		scope domain.DecisionScopeReference,
+		duty domain.AssessedDutyReference,
+	) (DutyVerificationRecord, bool, error)
 	ListVerificationsByFundsFact(
 		ctx context.Context,
 		tenant domain.TenantID,
@@ -1474,19 +1484,33 @@ type DutyVerificationStore interface {
 	SaveVerification(ctx context.Context, record DutyVerificationRecord) (CaseConfigurationSaveOutcome, error)
 }
 
-// CurrentDutyVerificationView 按（租户、申报范围）取回**当前**那一版付款核对，伺候放行门禁核对里
-// 「税费付款」那一道（票 sa-cc/06）。「当前」= 核对时刻（VerifiedAt）最新的那一版，不按到达顺序、
-// 不按版本指纹——同范围多版并存是常态（迟到事实、税费更正各成一版），门禁读的是核对权威此刻最新
-// 的说法；同一时刻并存的两版按指纹字典序取定，让「当前」在同一份数据上只有一个答案。监管程序是
-// 核对**记录的依据维**（付款人维按哪个程序的规则判，票 sa-cc/22），不是「按范围取当前」的过滤维——
-// 核对身份仍是税费版本 / 资金事实 / 范围三维，所以这里不按边界过滤；门禁的边界在门禁自己的键上。
-// found=false 即该范围没有任何一版核对——门禁在那一格答未决并指名等核对，不是未满足。
-type CurrentDutyVerificationView interface {
-	LoadCurrentDutyVerification(
+// AssessedDutyStanding 是一笔核定税费此刻的核对：Verified=false 即这一笔还没有任何一版核对，Current 是零值。
+type AssessedDutyStanding struct {
+	Duty     domain.AssessedDutyReference
+	Current  DutyVerificationRecord
+	Verified bool
+}
+
+// DutyPaymentStanding 是一个申报范围此刻要付的税费各站在哪。一个范围常有几笔（关税、增值税、补缴各一份核定），逐笔列，
+// 不拿最近核对的那一笔替全部作答。
+//
+//   - 要付的来自付款协作事项，和监管核定到这个范围上、还没有人登付款协作事项的税费：没人定谁付不等于不用付。监管已经更正的那一份换成更正后的那一份——旧那份的核对说的是旧数，不能算到新数头上。
+//   - 登过明确无需付款依据的，那份依据管在它之前登下的各笔（只说其中一笔的，只管那一笔）；在它之后又登下的（或又更正过来的）照样要付，留在 Duties 里。
+//     NotRequired 只在 Duties 为空时作答：真是靠那份依据空的，假是还没人说过要不要付——后者不是无需付款。
+type DutyPaymentStanding struct {
+	Duties      []AssessedDutyStanding
+	NotRequired bool
+}
+
+// DutyPaymentStandingView 按（租户、申报范围）取回上面那份读数，伺候放行门禁里「税费付款」那一道。每笔的当前一版＝核对时刻
+// （VerifiedAt）最新的那一版，同一时刻并存的两版按指纹字典序取定，让「当前」在同一份数据上只有一个答案。监管程序是核对记录的
+// 依据维，不是过滤维，所以不按边界过滤；门禁的边界在门禁自己的键上。Duties 按税费引用排序。
+type DutyPaymentStandingView interface {
+	LoadDutyPaymentStanding(
 		ctx context.Context,
 		tenant domain.TenantID,
 		scope domain.DecisionScopeReference,
-	) (DutyVerificationRecord, bool, error)
+	) (DutyPaymentStanding, error)
 }
 
 // DutyPaymentVerificationHandoffIntent 把一版已形成的税费付款核对交给 `settlement-accounting`
@@ -1575,6 +1599,13 @@ type WeightDiscrepancyGateRuleEntry struct {
 	RegisteredBy string
 }
 
+// PayerRequirementEntry 是付款人要求册上列的一行：哪个监管程序核对税费付款时要不要写明付款人，什么时候登的。
+type PayerRequirementEntry struct {
+	Procedure    domain.CustomsProcedureReference
+	Requirement  domain.PayerRequirement
+	RegisteredAt time.Time
+}
+
 // GateRuleCatalogueRead 是两条门禁规则册的伴生列表读口（ADR-0077 Decision 一/五）：管理台 customs-restrictions 页上列
 // 已登的规则，上线向导拿它对门禁目录核两条规则登齐没有。不拓宽 DutyPaymentGateRuleView / WeightDiscrepancyGateRuleView
 // 点读口：点读按三维键伺候门禁编排，上列按租户伺候查阅。租户在签名上、limit 非正拒、空册答空列表；查询声明是
@@ -1592,6 +1623,12 @@ type GateRuleCatalogueRead interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[WeightDiscrepancyGateRuleEntry], error)
+	ListPayerRequirements(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[PayerRequirementEntry], error)
 }
 
 // CredentialCatalogueEntry 是监管凭证登记册上列的一行：在册的不可变凭证版本连同登记
@@ -1638,6 +1675,24 @@ type DutyCollaborationCatalogueRead interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[domain.DutyPaymentCollaboration], error)
+}
+
+// RestrictionCatalogueRead 是监管限制与内部合规限制两册的伴生列表读口：现在谁扣着哪一批货、拦哪几步、凭什么、解没解除。两册
+// 各列各的，行直接用领域对象——内部那一种的覆盖项与决定都在对象上，适用性由读者按时点推，不在这里折成一个「已解除」。限制的
+// 范围指着申报单元或包裹，按客户收窄同税费两册；内部限制的覆盖项有一项看不见，整条不列。
+type RestrictionCatalogueRead interface {
+	ListRegulatoryRestrictions(
+		ctx context.Context,
+		tenant domain.TenantID, customers customerscope.Visibility,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[domain.RegulatoryRestriction], error)
+	ListInternalRestrictions(
+		ctx context.Context,
+		tenant domain.TenantID, customers customerscope.Visibility,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[domain.InternalRestriction], error)
 }
 
 // DutyVerificationCatalogueRead 是税费付款核对登记册的伴生列表读口（ADR-0077 Decision

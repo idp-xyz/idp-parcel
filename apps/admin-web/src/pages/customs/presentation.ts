@@ -41,6 +41,7 @@ export const registrationTitles: Record<CustomsRegistrationKind, string> = {
   'gate-catalog': '新增放行检查项目',
   'duty-payment-gate-rule': '设定税费付款这一道怎么查',
   'weight-discrepancy-gate-rule': '设定毛重差异这一道怎么查',
+  'payer-requirement': '设定付款流水上要不要写明付款人',
   'node-zone': '把网点归入关务区域',
   'candidate-port': '新增可用口岸',
   'declaration-path': '新增申报路径',
@@ -91,6 +92,10 @@ export const registrationSnapshotHints: Record<CustomsRegistrationKind, string> 
     '请填 action、boundaryRef（同放行检查项目那一格；scopeRef 不填即全部报关批次），再二选一：notAPrecondition: true（不比毛重），' +
       '或 maxDelta（容差，非负小数）与 unit（重量单位，如 KG）：实测毛重与申报毛重之差不超过容差才放过。要先登了放行检查项目才登得进。',
   ),
+  'payer-requirement': hint(
+    'payer-requirement',
+    '请填 procedureRef（监管程序）、payerRequired（true 付款流水上必须写明付款人 / false 不用，必填）。一种监管程序只能有一条，登了不能改。',
+  ),
   'node-zone': hint(
     'node-zone',
     '请填 nodeRef（网点）、zoneRef（关务区域，例如 CN、US）、appliesFrom（从何时起）。货从一个关务区域的网点交到另一个关务区域的网点，就是跨关区移动；' +
@@ -128,6 +133,7 @@ export const registrationFormHints: Record<CustomsRegistrationKind, string> = {
   'weight-discrepancy-gate-rule':
     '某个监管程序下的这一步，实测毛重与申报毛重差多少还放过。要先登了同一步的放行检查项目才登得进；' +
     `选「不比毛重」也算登了这一道。${formTail}`,
+  'payer-requirement': `按这种监管程序付的税费，付款流水上要不要写明是谁付的。没登的程序核对不了税费付款；一种程序只能有一条。${formTail}`,
   'node-zone': `网点归哪个关务区域。货从一个关务区域的网点交到另一个关务区域的网点，就是跨关区移动；两端都登了才判得出来。改归属就登一条起点更晚的新版本。${formTail}`,
   'candidate-port': `可以走的口岸和它所在的国家 / 地区。不填截止时间：要停用或改国家就登一条更晚起用的新版本。${formTail}`,
   'declaration-path': `经哪个口岸、按哪个方向、以哪种申报模式申报的一条路径。${formTail}`,
@@ -145,7 +151,7 @@ export const dutyRegistrationFormHints: Record<DutyRegistrationKind, string> = {
 export const dutyRegistrationSnapshotHints: Record<DutyRegistrationKind, string> = {
   'duty-collaboration': hint(
     'duty-collaboration',
-    '请填 kind（ASSESSED_DUTY 按海关核定税费付，带 dutyRef；或 EXPLICITLY_NOT_REQUIRED 明确无需付款，带 noPayBasis）、scopeRef（申报范围）、' +
+    '请填 kind（ASSESSED_DUTY 按海关核定税费付，带 dutyRef；或 EXPLICITLY_NOT_REQUIRED 明确无需付款，带 noPayBasis，只说其中一笔时另带 dutyRef）、scopeRef（申报范围）、' +
       'obligorRef（法定义务人）、requirementRef（付款要求来源）、targetRef（交接给谁）。' +
       '海关还没核定、也没有无需付款依据时，系统会答「还在等税费结果」，等结果到了重新提交同一份即可。',
   ),

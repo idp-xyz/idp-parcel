@@ -687,9 +687,9 @@ func CanonicalizeAdoptFundsFactPayload(source, payer string, kind int64, currenc
 	})
 }
 
-// CanonicalizeCorrectFundsFactPayload 定形「更正外部资金事实」。来源、付款人、种类、币种
+// CanonicalizeCorrectFundsFactPayload 定形「更正外部资金事实」。来源、种类、币种
 // 与发生时刻从链头照抄，不进这一口的摘要。
-func CanonicalizeCorrectFundsFactPayload(corrects, version string, amountMinor int64, correctedAt time.Time) ([]byte, string, error) {
+func CanonicalizeCorrectFundsFactPayload(corrects, version string, amountMinor int64, correctedAt time.Time, payer string) ([]byte, string, error) {
 	return marshalPayload(struct {
 		Canonicalization string `json:"canonicalization"`
 		Face             string `json:"face"`
@@ -697,6 +697,7 @@ func CanonicalizeCorrectFundsFactPayload(corrects, version string, amountMinor i
 		Version          string `json:"version"`
 		AmountMinor      int64  `json:"amount_minor"`
 		CorrectedAt      string `json:"corrected_at"`
+		Payer            string `json:"payer,omitempty"`
 	}{
 		Canonicalization: payloadCanonicalizationVersion,
 		Face:             "CORRECT_FUNDS_FACT",
@@ -704,6 +705,7 @@ func CanonicalizeCorrectFundsFactPayload(corrects, version string, amountMinor i
 		Version:          version,
 		AmountMinor:      amountMinor,
 		CorrectedAt:      canonicalInstant(correctedAt),
+		Payer:            strings.TrimSpace(payer),
 	})
 }
 

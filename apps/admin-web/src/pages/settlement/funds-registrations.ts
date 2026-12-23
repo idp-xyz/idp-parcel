@@ -1,4 +1,4 @@
-// 收付款核销页「登记收付款」签的两张表单：登记一笔、更正金额。纯 TypeScript，node:test 直接测。形状以
+// 收付款核销页「登记收付款」签的两张表单：登记一笔、更正一笔。纯 TypeScript，node:test 直接测。形状以
 // internal/settlementaccounting/adapters/registrationjson 的 ExternalFundsFactFromJSON 与 ExternalFundsFactCorrectionFromJSON 为准。
 // 版本不让人填：首次登记就是第一版，更正接在这笔钱当前的那一版之后，两处都由页面算出来——填错了服务端只会答回指不对。
 
@@ -79,7 +79,8 @@ export function fundsCorrectionForm(facts: readonly ExternalFundsFactRecord[]): 
         options: facts.map((fact) => ({ value: fact.fact, label: `${fact.fact} · 现在是 ${formatMoney(fact.amount, fact.currency)}` })),
         hint: '这里没有的，先在「收付款」里搜出来点一下',
       },
-      { path: 'amount', label: '正确的金额', kind: 'decimal', required: true, hint: '填改正之后的整个金额，不是差额；币种不变' },
+      { path: 'amount', label: '正确的金额', kind: 'decimal', hint: '填改正之后的整个金额，不是差额；币种不变。金额没错就空着' },
+      { path: 'payerRef', label: '补上付款人', kind: 'text', hint: '登的时候没写付款人的才补得上；写过的不能改' },
       { path: 'correctedAt', label: '更正时间', kind: 'datetime', required: true, hint: '银行或支付系统更正的时间，不早于原来的到账或付款时间' },
     ],
   };
@@ -92,12 +93,17 @@ export function fundsCorrectionPayload(
 ): Record<string, unknown> {
   const fact = facts.find((candidate) => candidate.fact === values.factRef);
   if (fact === undefined) throw new FundsAmountError('没有找到要更正的那笔收付款：先在「收付款」里点中它');
+  const amount = String(values.amount ?? '').trim();
+  const payer = String(values.payerRef ?? '').trim();
+  if (!amount && !payer) throw new FundsAmountError('金额和付款人至少填一样');
   return {
     factRef: fact.fact,
     corrects: fact.version,
     version: fundsFactVersionAfter(fact.version),
-    amountMinor: amountMinorOf(values.amount, fact.currency, names),
+    // 只补付款人的，金额照册上现在这一版交。
+    amountMinor: amount ? amountMinorOf(amount, fact.currency, names) : Number(fact.amount),
     correctedAt: values.correctedAt,
+    ...(payer ? { payerRef: payer } : {}),
   };
 }
 
@@ -142,11 +148,11 @@ export function fundsRegistrationTargets(facts: readonly ExternalFundsFactRecord
     },
     {
       id: 'external-funds-fact-correction',
-      label: '更正金额',
-      title: '更正一笔收付款的金额',
+      label: '更正',
+      title: '更正一笔收付款',
       endpoint: `POST ${correction}`,
       form: fundsCorrectionForm(facts),
-      snapshotHint: '只能改金额，原来的金额留在历史里。流水号、种类、币种或时间登错了，那是另一笔收付款，请另行登记。',
+      snapshotHint: '能改金额，能补上原来没写的付款人；原来那一版留在历史里。流水号、种类、币种或时间登错了，那是另一笔收付款，请另行登记。',
       submit: async (snapshot) => {
         const answer = await postShaped(correction, (values) => fundsCorrectionPayload(values as GuidedFormValues, facts))(snapshot);
         if (answer.kind !== 'outcome') return answer;

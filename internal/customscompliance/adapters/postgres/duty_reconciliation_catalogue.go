@@ -49,17 +49,17 @@ var (
 // dutyCollaborationPages 把 ports.DutyCollaborationPages 落到列上。q 在决定范围、税费引用与付款义务人上做字面包含。
 var dutyCollaborationPages = ports.DutyCollaborationPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"scope": "scope_ref", "formedAt": "formed_at"},
-	Identity: []string{"scope_ref", "duty_ref"},
+	Identity: []string{"scope_ref", "duty_ref", "kind"},
 	Filters:  map[string]string{"kind": "kind"},
 	Keyword:  []string{"scope_ref", "duty_ref", "obligor_ref"},
 })
 
-// scannedDutyCollaboration 留着键（范围、税费引用）与形成时刻的原值：游标位置取自 ORDER BY 用的列，不取重建后的领域对象——
-// 无需付款格的税费引用在领域上是零值，在键上是空串，两者不是同一个写法。
+// scannedDutyCollaboration 留着键（范围、税费引用、义务依据）与形成时刻的原值：游标位置取自 ORDER BY 用的列，不取重建后的领域对象——
+// 说整个范围无需付款的那一行，税费引用在领域上是零值，在键上是空串，两者不是同一个写法。
 type scannedDutyCollaboration struct {
-	collaboration domain.DutyPaymentCollaboration
-	scope, duty   string
-	formedAt      time.Time
+	collaboration     domain.DutyPaymentCollaboration
+	scope, duty, kind string
+	formedAt          time.Time
 }
 
 func (catalogue *DutyReconciliationCatalogue) ListDutyCollaborations(
@@ -88,10 +88,10 @@ func (catalogue *DutyReconciliationCatalogue) ListDutyCollaborations(
 	fetched := make([]scannedDutyCollaboration, 0, limit+1)
 	for rows.Next() {
 		var (
-			row                                            scannedDutyCollaboration
-			kind, noPayBasis, obligor, requirement, target string
+			row                                      scannedDutyCollaboration
+			noPayBasis, obligor, requirement, target string
 		)
-		if err := rows.Scan(&row.scope, &row.duty, &kind, &noPayBasis,
+		if err := rows.Scan(&row.scope, &row.duty, &row.kind, &noPayBasis,
 			&obligor, &requirement, &target, &row.formedAt); err != nil {
 			return fail(err)
 		}
@@ -99,15 +99,15 @@ func (catalogue *DutyReconciliationCatalogue) ListDutyCollaborations(
 		if err != nil {
 			return fail(fmt.Errorf("rebuild duty collaboration catalogue: %w", err))
 		}
-		// 无需付款格的税费引用在键上是空串（0016 自注）：那一格的领域对象要的是零值
-		// 引用，不是一个「空串」引用——后者构造期就拒。
+		// 说整个范围无需付款的那一行，税费引用在键上是空串：领域对象要的是零值引用，不是一个「空串」引用——
+		// 后者构造期就拒。
 		var duty domain.AssessedDutyReference
 		if row.duty != "" {
 			if duty, err = domain.NewAssessedDutyReference(row.duty); err != nil {
 				return fail(fmt.Errorf("rebuild duty collaboration catalogue: %w", err))
 			}
 		}
-		collaboration, err := rebuildCollaboration(kind, duty, noPayBasis, scope, obligor, requirement, target, row.formedAt)
+		collaboration, err := rebuildCollaboration(row.kind, duty, noPayBasis, scope, obligor, requirement, target, row.formedAt)
 		if err != nil {
 			return fail(fmt.Errorf("rebuild duty collaboration catalogue: %w", err))
 		}
@@ -123,7 +123,7 @@ func (catalogue *DutyReconciliationCatalogue) ListDutyCollaborations(
 			if sortField == "formedAt" {
 				value = cataloguepage.FormatInstant(row.formedAt)
 			}
-			return cataloguepage.Position{Value: value, Identity: []string{row.scope, row.duty}}
+			return cataloguepage.Position{Value: value, Identity: []string{row.scope, row.duty, row.kind}}
 		})
 	if err != nil {
 		return fail(err)

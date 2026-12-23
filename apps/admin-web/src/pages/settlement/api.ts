@@ -682,16 +682,16 @@ export const fundsRegistrationEndpoints: Record<FundsRegistrationKind, string> =
 export const fundsRegistrationOutcomeLabels: Record<string, string> = {
   FUNDS_FACT_ADOPTED: '已登记。它还没有核到任何地方，接着在「核销」里认定它付的是什么。',
   EXISTING_FUNDS_FACT: '这笔收付款之前已经登记过，内容一样，没有重复登记。',
-  FUNDS_FACT_CONFLICT: '同一笔收付款已经登记过，但内容不一样；请先核对已登记的那笔，金额要改请用「更正金额」。',
+  FUNDS_FACT_CONFLICT: '同一笔收付款已经登记过，但内容不一样；请先核对已登记的那笔，金额要改请用「更正」。',
   SOURCE_NOT_ACCEPTED: '没有登记：金额要大于零；更正时这笔钱若刚被别人更正过，重新打开这一页再改。',
 };
 
 /** 更正口的说法：被更正的那笔多半早就核过了，沿用登记口「还没有核到任何地方」那一句就是错的。 */
 export const fundsCorrectionOutcomeLabels: Record<string, string> = {
   ...fundsRegistrationOutcomeLabels,
-  FUNDS_FACT_ADOPTED: '金额已更正。先前的核销都还在，剩下没核的按新金额重新算。',
+  FUNDS_FACT_ADOPTED: '更正好了。先前的核销都还在，剩下没核的按现在的金额重新算。',
   EXISTING_FUNDS_FACT: '这次更正之前已经登记过，内容一样，没有重复登记。',
-  FUNDS_FACT_CONFLICT: '没有更正：这笔钱刚被别人更正成另一个金额；重新打开这一页，看清现在的金额再改。',
+  FUNDS_FACT_CONFLICT: '没有更正：这笔钱刚被别人更正过；重新打开这一页，看清现在的内容再改。',
 };
 
 // —— 对账单争议的两个写口（ADR-0354）——

@@ -396,6 +396,58 @@ func pagedRegisters() []pagedRegister {
 			filter: url.Values{"action": {"OUTBOUND_RELEASE"}}, other: url.Values{"action": {"FINAL_DELIVERY"}},
 		},
 		{
+			name: "付款人要求", catalogue: ports.PayerRequirementPages, key: synKey("PROCEDURE"),
+			add: func(t *testing.T, fixture *viewFixture, tenant string, n int) {
+				fixture.seed(t,
+					`INSERT INTO customs_compliance.duty_payment_payer_rule (tenant_id, procedure_ref, payer_requirement, registered_at)
+					 VALUES ($1, $2, $3, $4)`,
+					tenant, synKey("PROCEDURE")(n), pick(n, "REQUIRED", "NOT_REQUIRED"), viewBaseAt)
+			},
+			list: func(t *testing.T, fixture *viewFixture, tenant string, limit int, query cataloguepage.Query) keyedPage {
+				catalogue := built(adapter.NewGateRuleCatalogue(fixture.db))(t)
+				page, err := catalogue.ListPayerRequirements(t.Context(), tenantOf(t, tenant), limit, query)
+				return keyed(t, page, err, func(row ports.PayerRequirementEntry) string { return row.Procedure.String() })
+			},
+		},
+		{
+			// 两册限制缺省都是开始时刻倒序：第 n 行的开始时刻随 n 往前推。n 不大于 2 的已经解除。
+			name: "监管限制", catalogue: ports.RegulatoryRestrictionPages, key: synKey("HOLD"),
+			add: func(t *testing.T, fixture *viewFixture, tenant string, n int) {
+				var releasedBy *string
+				var releasedAt *time.Time
+				if n <= 2 {
+					result, at := "SYN-RESULT-FREE", minutes(200)
+					releasedBy, releasedAt = &result, &at
+				}
+				fixture.seed(t,
+					`INSERT INTO customs_compliance.regulatory_restriction
+						(tenant_id, restriction_id, decision_id, scope_ref, constrains, effective_at, released_by, released_at)
+					 VALUES ($1, $2, 'SYN-RESULT-HOLD', 'SYN-UNIT-01', '["OUTBOUND_RELEASE"]', $3, $4, $5)`,
+					tenant, synKey("HOLD")(n), minutes(100-n), releasedBy, releasedAt)
+			},
+			list: func(t *testing.T, fixture *viewFixture, tenant string, limit int, query cataloguepage.Query) keyedPage {
+				catalogue := built(adapter.NewRestrictionCatalogue(fixture.db))(t)
+				page, err := catalogue.ListRegulatoryRestrictions(t.Context(), tenantOf(t, tenant), customerscope.All(), limit, query)
+				return keyed(t, page, err, func(row domain.RegulatoryRestriction) string { return row.ID().String() })
+			},
+			filter: url.Values{"inForce": {"true"}}, other: url.Values{"inForce": {"false"}},
+		},
+		{
+			name: "内部合规限制", catalogue: ports.InternalRestrictionPages, key: synKey("OWN"),
+			add: func(t *testing.T, fixture *viewFixture, tenant string, n int) {
+				seedInternalRestriction(t, fixture, tenant, synKey("OWN")(n), "SYN-PCL-01", minutes(100-n))
+				if n <= 2 {
+					liftInternalRestriction(t, fixture, tenant, synKey("OWN")(n), "SYN-PCL-01", minutes(200))
+				}
+			},
+			list: func(t *testing.T, fixture *viewFixture, tenant string, limit int, query cataloguepage.Query) keyedPage {
+				catalogue := built(adapter.NewRestrictionCatalogue(fixture.db))(t)
+				page, err := catalogue.ListInternalRestrictions(t.Context(), tenantOf(t, tenant), customerscope.All(), limit, query)
+				return keyed(t, page, err, func(row domain.InternalRestriction) string { return row.ID().String() })
+			},
+			filter: url.Values{"inForce": {"true"}}, other: url.Values{"inForce": {"false"}},
+		},
+		{
 			name: "凭证", catalogue: ports.CredentialPages, key: synKey("CREDENTIAL"),
 			add: func(t *testing.T, fixture *viewFixture, tenant string, n int) {
 				fixture.seed(t,

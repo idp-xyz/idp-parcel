@@ -163,7 +163,7 @@ type JudgeActionAdmissionDeps struct {
 	InternalRestrictions ports.InternalRestrictionScopeView
 	Conditions           ports.GateConditionView
 	DutyRules            ports.DutyPaymentGateRuleView
-	DutyVerifications    ports.CurrentDutyVerificationView
+	DutyVerifications    ports.DutyPaymentStandingView
 	WeightRules          ports.WeightDiscrepancyGateRuleView
 	Submissions          ports.CurrentDeclarationSubmissionView
 	MemberWeights        ports.MemberMeasuredWeightView

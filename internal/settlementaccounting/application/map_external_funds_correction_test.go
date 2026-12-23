@@ -43,6 +43,47 @@ func adoptFirstVersion(t *testing.T, fixture *fundsFixture) application.AdoptFun
 	return command
 }
 
+// Covers: 登的时候没写付款人的那一笔，更正时补得上，金额不变也行；重按同一次更正认得出；已经写明付款人的改不成另一个，写同一个不算改。
+func TestACorrectionSuppliesAPayerTheSourceDidNotProvide(t *testing.T) {
+	fixture := newFundsFixture(t)
+	first := adoptCommand(t, domain.FundsReceiptConfirmed)
+	first.Payer = ""
+	if adopted, err := fixture.handler.AdoptFact(context.Background(), first); err != nil || adopted.Outcome() != application.FundsFactAdopted {
+		t.Fatalf("首版采用：outcome = %q err = %v", adopted.Outcome(), err)
+	}
+	command := correctCommand(t)
+	command.AmountMinor = first.AmountMinor
+	command.Payer = "payer-customer-7"
+	corrected, err := fixture.handler.CorrectFact(context.Background(), command)
+	if err != nil || corrected.Outcome() != application.FundsFactAdopted {
+		t.Fatalf("补付款人：outcome = %q err = %v", corrected.Outcome(), err)
+	}
+	record, _ := corrected.Fact()
+	if payer, provided := record.Fact.Payer(); !provided || payer.String() != command.Payer {
+		t.Fatalf("付款人没补上：(%q, %v)", payer, provided)
+	}
+	if again, err := fixture.handler.CorrectFact(context.Background(), command); err != nil || again.Outcome() != application.FundsFactExisting {
+		t.Fatalf("重按同一次：outcome = %q err = %v", again.Outcome(), err)
+	}
+	without := command
+	without.Payer = ""
+	if dropped, err := fixture.handler.CorrectFact(context.Background(), without); err != nil || dropped.Outcome() != application.FundsFactConflict {
+		t.Fatalf("同一版不带付款人是另一份内容：outcome = %q err = %v", dropped.Outcome(), err)
+	}
+
+	next := command
+	next.Corrects, next.Version = command.Version, "bank-receipt-1/v3"
+	next.Payer = "payer-customer-8"
+	refused, err := fixture.handler.CorrectFact(context.Background(), next)
+	if err != nil || refused.Outcome() != application.FundsNotAccepted {
+		t.Fatalf("改成另一个付款人：outcome = %q err = %v", refused.Outcome(), err)
+	}
+	next.Payer = command.Payer
+	if same, err := fixture.handler.CorrectFact(context.Background(), next); err != nil || same.Outcome() != application.FundsFactAdopted {
+		t.Fatalf("写同一个付款人：outcome = %q err = %v", same.Outcome(), err)
+	}
+}
+
 // Covers: sa-cc/20 完成判据 (1)「v1 已采用 → 更正 v2（回指 v1）→ 版本行 +1、身份行不变、再发一封（信封 ID 带 v2、
 // 载荷 corrects = v1）；FindByKey 交回 v2、FindVersion(v1) 仍原样」。内容列（来源 / 付款人 / 种类 / 币种 / 发生时刻）
 // 从链头照抄，只有金额变。

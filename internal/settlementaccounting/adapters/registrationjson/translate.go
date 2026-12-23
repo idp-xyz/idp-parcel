@@ -120,6 +120,7 @@ type externalFundsFactCorrectionContent struct {
 	Version     string    `json:"version"`
 	AmountMinor int64     `json:"amountMinor"`
 	CorrectedAt time.Time `json:"correctedAt"`
+	PayerRef    string    `json:"payerRef"`
 }
 
 type externalFundsFactCorrectionDocument struct {
@@ -127,9 +128,9 @@ type externalFundsFactCorrectionDocument struct {
 	externalFundsFactCorrectionContent
 }
 
-// ExternalFundsFactCorrectionFromJSON 译装一次外部更正的采用。载荷上只有更正自己带的格：来源、付款人、种类、币种与
-// 发生时刻从链头照抄、命令上不接（`application.CorrectFundsFactCommand` 头注），载荷若带了它们按未知字段拒——外部更正
-// 改的是金额，其余若也变了那是另一条事实。
+// ExternalFundsFactCorrectionFromJSON 译装一次外部更正的采用。载荷上只有更正自己带的格：来源、种类、币种与发生时刻从链头
+// 照抄、命令上不接（`application.CorrectFundsFactCommand` 头注），载荷若带了它们按未知字段拒——其余若也变了那是另一条事实。
+// payerRef 可空，只补来源原先没提供的付款人。
 func ExternalFundsFactCorrectionFromJSON(raw []byte) (application.CorrectFundsFactCommand, error) {
 	var document externalFundsFactCorrectionDocument
 	if err := decodeStrict(raw, &document); err != nil {
@@ -175,6 +176,7 @@ func externalFundsFactCorrectionFrom(
 		Version:     document.Version,
 		AmountMinor: document.AmountMinor,
 		CorrectedAt: document.CorrectedAt,
+		Payer:       document.PayerRef,
 	}, nil
 }
 

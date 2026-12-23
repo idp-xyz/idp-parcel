@@ -66,7 +66,7 @@ scripts/demo-seeds/demo-run/down.sh [--drop-db]
 | `20` 申报发送、技术回执 | `customs-cases`「提交版本」签 | 提交尝试（`REGISTERED_PENDING_SEND`）、发送事实、技术回执（`ACKNOWLEDGED`） |
 | `20` 放行结果 | `customs-cases`「监管结果与放行」签 | 放行结果 `FULL` |
 | `20` 交出读数 | `customs-cases`「门禁判断册」签 | 按**包裹号**查（传申报单元号得空册）；交给干线承运商那次读数 `ADMITTED` |
-| `20` 放行门禁核对 | `customs-restrictions`「门禁核对」签 | 门禁目录与前置认定 `MET` |
+| `20` 放行门禁核对 | `compliance-rules`「列表」里的「等不等放行」 | 门禁目录与前置认定 `MET` |
 | `30` 费用确认 | `charges-billing` | 客户费用册阶段、确认依据 |
 | `30` 对账单 | `reconciliation` | 客户对账单册（账户、期间、合计、行数）、供应商账单接收册（匹配数） |
 | `30` 审核应付、冻结/暴露/余额 | 无页面 | 只看终端输出 |

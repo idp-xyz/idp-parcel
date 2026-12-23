@@ -90,8 +90,8 @@ func (book *fakeDutyBook) LoadPayerRequirement(
 	return requirement, found, nil
 }
 
-func collaborationKey(tenant domain.TenantID, scope domain.DecisionScopeReference, duty domain.AssessedDutyReference) string {
-	return tenant.String() + "/" + scope.String() + "/" + duty.String()
+func collaborationKey(tenant domain.TenantID, scope domain.DecisionScopeReference, duty domain.AssessedDutyReference, kind domain.DutyObligationKind) string {
+	return tenant.String() + "/" + scope.String() + "/" + duty.String() + "/" + kind.String()
 }
 
 func (book *fakeDutyBook) FindCollaboration(
@@ -99,8 +99,9 @@ func (book *fakeDutyBook) FindCollaboration(
 	tenant domain.TenantID,
 	scope domain.DecisionScopeReference,
 	duty domain.AssessedDutyReference,
+	kind domain.DutyObligationKind,
 ) (domain.DutyPaymentCollaboration, bool, error) {
-	collaboration, found := book.collaborations[collaborationKey(tenant, scope, duty)]
+	collaboration, found := book.collaborations[collaborationKey(tenant, scope, duty, kind)]
 	return collaboration, found, nil
 }
 
@@ -113,7 +114,7 @@ func (book *fakeDutyBook) SaveCollaboration(
 		return ports.CaseConfigurationSaveOutcomeInvalid, book.collaborationErr
 	}
 	duty, _ := collaboration.Duty()
-	key := collaborationKey(tenant, collaboration.Scope(), duty)
+	key := collaborationKey(tenant, collaboration.Scope(), duty, collaboration.Kind())
 	if _, exists := book.collaborations[key]; exists {
 		return ports.CaseConfigurationAlreadyRegistered, nil
 	}
@@ -176,6 +177,23 @@ func (book *fakeDutyBook) FindVerification(
 ) (ports.DutyVerificationRecord, bool, error) {
 	record, found := book.verifications[verificationKey(key)]
 	return record, found, nil
+}
+
+func (book *fakeDutyBook) LoadCurrentVerification(
+	_ context.Context,
+	tenant domain.TenantID,
+	scope domain.DecisionScopeReference,
+	duty domain.AssessedDutyReference,
+) (ports.DutyVerificationRecord, bool, error) {
+	var current ports.DutyVerificationRecord
+	found := false
+	for _, record := range book.verifications {
+		if record.Key.TenantID == tenant && record.Key.Scope == scope && record.Key.Duty == duty &&
+			(!found || record.Verification.VerifiedAt().After(current.Verification.VerifiedAt())) {
+			current, found = record, true
+		}
+	}
+	return current, found, nil
 }
 
 // ListVerificationsByFundsFact 只被「资金事实新版本到达」的编排读；CLI 不收资金事实，本口只需满足端口。
@@ -415,7 +433,7 @@ func TestExecuteDutyCollaborationLandsReplaysAndConflicts(t *testing.T) {
 	if code != exitRegistered || !strings.Contains(message, "COLLABORATION_FORMED") {
 		t.Fatalf("形成 = %d（%s），要 %d 且含 COLLABORATION_FORMED", code, message, exitRegistered)
 	}
-	collaboration, found := fixture.duties.collaborations["SYN-T1/SYN-UNIT-01/SYN-DUTY-01/v1"]
+	collaboration, found := fixture.duties.collaborations["SYN-T1/SYN-UNIT-01/SYN-DUTY-01/v1/ASSESSED_DUTY"]
 	if !found {
 		t.Fatalf("协作事项没落册")
 	}
@@ -439,13 +457,13 @@ func TestExecuteDutyCollaborationLandsReplaysAndConflicts(t *testing.T) {
 	if code != exitConflict || !strings.Contains(message, "COLLABORATION_CONTENT_CONFLICT") {
 		t.Fatalf("换目标 = %d（%s），要 %d 且含 COLLABORATION_CONTENT_CONFLICT", code, message, exitConflict)
 	}
-	if fixture.duties.collaborations["SYN-T1/SYN-UNIT-01/SYN-DUTY-01/v1"].Target().String() != "SYN-DUTY-DESK" {
+	if fixture.duties.collaborations["SYN-T1/SYN-UNIT-01/SYN-DUTY-01/v1/ASSESSED_DUTY"].Target().String() != "SYN-DUTY-DESK" {
 		t.Fatalf("冲突把册面顶掉了——绝不覆盖被破")
 	}
 }
 
-// TestExecuteDutyCollaborationNotRequiredLandsWithBlankDutyKey 证明确无需付款格：税费引用
-// 为空、依据落册；键上的税费引用是空串（0016 自注），与核定格是两行。
+// TestExecuteDutyCollaborationNotRequiredLandsWithBlankDutyKey 证说整个范围无需付款的那一份：税费引用
+// 为空、依据落册；键上的税费引用是空串，与核定格是两行。
 func TestExecuteDutyCollaborationNotRequiredLandsWithBlankDutyKey(t *testing.T) {
 	fixture := newDutyFixture(t)
 
@@ -455,7 +473,7 @@ func TestExecuteDutyCollaborationNotRequiredLandsWithBlankDutyKey(t *testing.T) 
 	if code != exitRegistered || !strings.Contains(message, "COLLABORATION_FORMED") {
 		t.Fatalf("无需付款格形成 = %d（%s），要 0 且含 COLLABORATION_FORMED", code, message)
 	}
-	collaboration, found := fixture.duties.collaborations["SYN-T1/SYN-UNIT-01/"]
+	collaboration, found := fixture.duties.collaborations["SYN-T1/SYN-UNIT-01//EXPLICITLY_NOT_REQUIRED"]
 	if !found {
 		t.Fatalf("无需付款格没按空税费引用落键")
 	}

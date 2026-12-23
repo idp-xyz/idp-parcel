@@ -117,7 +117,7 @@ export function useNetworkWrite({ unsaved, onDirty, onDone }: { unsaved: boolean
 export type NetworkWrite = ReturnType<typeof useNetworkWrite>;
 
 /** 右栏里的一张表单：上面填，底下「登记」。 */
-export function FormFrame({ icon, title, intro, write, submit, onSubmit, onClose, children }: { icon: LucideIcon; title: string; intro: string; write: Pick<NetworkWrite, 'form' | 'busy' | 'alarm'>; submit: string; onSubmit: () => void; onClose: () => void; children: ReactNode }) {
+export function FormFrame({ icon, title, intro, write, submit, onSubmit, onClose, children }: { icon: LucideIcon; title: string; intro: string; write: Pick<NetworkWrite, 'form' | 'busy' | 'alarm'>; /** 现在办不了的给 null：只留关掉。 */ submit: string | null; onSubmit: () => void; onClose: () => void; children: ReactNode }) {
   return (
     <>
       <Sheet icon={icon} title={title} intro={intro} onClose={onClose}>
@@ -128,7 +128,7 @@ export function FormFrame({ icon, title, intro, write, submit, onSubmit, onClose
           className="pb-5"
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
-            onSubmit();
+            if (submit !== null) onSubmit();
           }}
         >
           <fieldset disabled={write.busy} className="m-0 min-w-0 space-y-5 border-0 p-0">
@@ -144,11 +144,13 @@ export function FormFrame({ icon, title, intro, write, submit, onSubmit, onClose
         ) : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" size="sm" disabled={write.busy} onClick={onClose}>
-            取消
+            {submit === null ? '关闭' : '取消'}
           </Button>
-          <Button type="submit" form="network-form" variant="default" size="sm" className={primaryActionClass} disabled={write.busy}>
-            {write.busy ? '正在登记…' : submit}
-          </Button>
+          {submit === null ? null : (
+            <Button type="submit" form="network-form" variant="default" size="sm" className={primaryActionClass} disabled={write.busy}>
+              {write.busy ? '正在登记…' : submit}
+            </Button>
+          )}
         </div>
       </div>
     </>

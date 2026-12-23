@@ -13,6 +13,7 @@ type customsRegistrationWiring struct {
 	gateCatalogRegistration             customshttp.GateCatalogRegistrar
 	dutyPaymentGateRuleRegistration     customshttp.DutyPaymentGateRuleRegistrar
 	weightGateRuleRegistration          customshttp.WeightDiscrepancyGateRuleRegistrar
+	payerRequirementRegistration        customshttp.PayerRequirementRegistrar
 	candidatePortRegistration           customshttp.CandidatePortRegistrar
 	declarationPathRegistration         customshttp.DeclarationPathRegistrar
 	caseRequirementRegistration         customshttp.CaseRequirementRegistrar
@@ -28,6 +29,7 @@ func init() {
 			"/customs-gate-catalog-registrations":                 {method: http.MethodPost, face: registryWriteFace()},
 			"/customs-duty-payment-gate-rule-registrations":       {method: http.MethodPost, face: registryWriteFace()},
 			"/customs-weight-discrepancy-gate-rule-registrations": {method: http.MethodPost, face: registryWriteFace()},
+			"/customs-payer-requirement-registrations":            {method: http.MethodPost, face: registryWriteFace()},
 			"/customs-candidate-port-registrations":               {method: http.MethodPost, face: registryWriteFace()},
 			"/customs-declaration-path-registrations":             {method: http.MethodPost, face: registryWriteFace()},
 			"/customs-case-requirement-registrations":             {method: http.MethodPost, face: registryWriteFace()},
@@ -42,6 +44,7 @@ func init() {
 				gateCatalogRegistration:             customsRegistration.gateCatalog,
 				dutyPaymentGateRuleRegistration:     customsRegistration.dutyPaymentGateRule,
 				weightGateRuleRegistration:          customsRegistration.weightGateRule,
+				payerRequirementRegistration:        customsRegistration.payerRequirement,
 				candidatePortRegistration:           customsRegistration.candidatePort,
 				declarationPathRegistration:         customsRegistration.declarationPath,
 				caseRequirementRegistration:         customsRegistration.caseRequirement,
@@ -65,6 +68,8 @@ func init() {
 				// 路径事物词取 CLI 命令名（duty-payment-gate-rule / weight-discrepancy-gate-rule）。
 				{Pattern: "/customs-duty-payment-gate-rule-registrations", Handler: customshttp.NewRegisterDutyPaymentGateRuleEndpoint(channels.operatorRegistries.customs, wiring.dutyPaymentGateRuleRegistration)},
 				{Pattern: "/customs-weight-discrepancy-gate-rule-registrations", Handler: customshttp.NewRegisterWeightDiscrepancyGateRuleEndpoint(channels.operatorRegistries.customs, wiring.weightGateRuleRegistration)},
+				// 税费付款核对要不要写明付款人，按监管程序登一条；没登的程序核对不进行，要看税费的步骤放不了行。
+				{Pattern: "/customs-payer-requirement-registrations", Handler: customshttp.NewRegisterPayerRequirementEndpoint(channels.operatorRegistries.customs, wiring.payerRequirementRegistration)},
 				{Pattern: "/customs-candidate-port-registrations", Handler: customshttp.NewRegisterCandidatePortEndpoint(channels.operatorRegistries.customs, wiring.candidatePortRegistration)},
 				{Pattern: "/customs-declaration-path-registrations", Handler: customshttp.NewRegisterDeclarationPathEndpoint(channels.operatorRegistries.customs, wiring.declarationPathRegistration)},
 				// 建案要求规则是关务的第五类配置，比另四类晚一步接进来：票 admin-write-faces/02

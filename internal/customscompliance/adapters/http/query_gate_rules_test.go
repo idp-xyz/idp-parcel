@@ -14,10 +14,11 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 )
 
-// stubGateRules 是两条门禁规则册读口的替身：交回预置的行或故障。
+// stubGateRules 是三本规则册读口的替身：交回预置的行或故障。
 type stubGateRules struct {
 	duty   []ports.DutyPaymentGateRuleEntry
 	weight []ports.WeightDiscrepancyGateRuleEntry
+	payer  []ports.PayerRequirementEntry
 	err    error
 }
 
@@ -31,6 +32,12 @@ func (stub *stubGateRules) ListWeightDiscrepancyGateRules(
 	context.Context, domain.TenantID, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.WeightDiscrepancyGateRuleEntry], error) {
 	return cataloguepage.Result[ports.WeightDiscrepancyGateRuleEntry]{Rows: stub.weight, Total: int64(len(stub.weight))}, stub.err
+}
+
+func (stub *stubGateRules) ListPayerRequirements(
+	context.Context, domain.TenantID, int, cataloguepage.Query,
+) (cataloguepage.Result[ports.PayerRequirementEntry], error) {
+	return cataloguepage.Result[ports.PayerRequirementEntry]{Rows: stub.payer, Total: int64(len(stub.payer))}, stub.err
 }
 
 func serveGateRules(t *testing.T, stub *stubGateRules, query string) *httptest.ResponseRecorder {
@@ -127,6 +134,32 @@ func TestWeightDiscrepancyGateRuleListTranscribesBothShapes(t *testing.T) {
 	}
 	if _, present := body.Rules[1]["maxDelta"]; present || body.Rules[1]["notAPrecondition"] != true {
 		t.Fatalf("不比毛重那一形不该带容差：%v", body.Rules[1])
+	}
+}
+
+// Covers: 付款人要求逐程序转写——要与不要各写明布尔，没有第三种；没登的程序不在列表里，不列成「不要」。
+func TestPayerRequirementListSaysWhetherEachProcedureAsksForThePayer(t *testing.T) {
+	_, asks := synRuleKey(t, "*")
+	stub := &stubGateRules{payer: []ports.PayerRequirementEntry{
+		{Procedure: asks, Requirement: domain.PayerRequired, RegisteredAt: catalogueBaseAt},
+		{Procedure: endpointValue(t, domain.NewCustomsProcedureReference, "SYN-PROC-TRANSIT"), Requirement: domain.PayerNotRequired, RegisteredAt: catalogueBaseAt},
+	}}
+	response := serveGateRules(t, stub, "?registry=payer-requirement")
+	var body struct {
+		Outcome string `json:"outcome"`
+		Rules   []struct {
+			Procedure     string `json:"procedure"`
+			PayerRequired *bool  `json:"payerRequired"`
+			RegisteredAt  string `json:"registeredAt"`
+		} `json:"rules"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || response.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %s err = %v", response.Code, response.Body.String(), err)
+	}
+	if body.Outcome != "PAYER_REQUIREMENTS_LISTED" || len(body.Rules) != 2 || body.Rules[0].Procedure != "SYN-PROC-IMPORT" ||
+		body.Rules[0].PayerRequired == nil || !*body.Rules[0].PayerRequired || body.Rules[1].PayerRequired == nil || *body.Rules[1].PayerRequired ||
+		body.Rules[0].RegisteredAt == "" {
+		t.Fatalf("响应走样：%s", response.Body.String())
 	}
 }
 

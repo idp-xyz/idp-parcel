@@ -13,6 +13,7 @@ import type {
   InterpretationRuleRecord,
   JurisdictionCoverageRecord,
   NodeCustomsZoneRecord,
+  PayerRequirementRecord,
   WeightDiscrepancyGateRuleRecord,
 } from './api';
 
@@ -26,6 +27,8 @@ export interface CustomsRecords {
   gates: readonly GateConditionCatalogueRecord[];
   duty: readonly DutyPaymentGateRuleRecord[];
   weight: readonly WeightDiscrepancyGateRuleRecord[];
+  /** 哪种清关方式要付款流水写明付款人。没读到是空：不当成没登过。 */
+  payers?: readonly PayerRequirementRecord[];
 }
 export interface NetworkSources {
   lines: readonly NetworkVersionRecord[];

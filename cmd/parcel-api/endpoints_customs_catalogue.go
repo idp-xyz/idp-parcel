@@ -17,6 +17,7 @@ type customsCatalogueWiring struct {
 	credentials        customshttp.CredentialCatalogueReader
 	dutyCollaborations customshttp.DutyCollaborationCatalogueReader
 	dutyVerifications  customshttp.DutyVerificationCatalogueReader
+	restrictions       customshttp.RestrictionCatalogueReader
 }
 
 func init() {
@@ -30,6 +31,7 @@ func init() {
 			"/customs-credentials":         {method: http.MethodGet, face: operationsReadFace()},
 			"/customs-duty-collaborations": {method: http.MethodGet, face: operationsReadFace()},
 			"/customs-duty-verifications":  {method: http.MethodGet, face: operationsReadFace()},
+			"/customs-restrictions":        {method: http.MethodGet, face: operationsReadFace(), probe: "/customs-restrictions?registry=regulatory"},
 		},
 		build: func(sources endpointSources) (customsCatalogueWiring, error) {
 			none := customsCatalogueWiring{}
@@ -63,6 +65,10 @@ func init() {
 			if err != nil {
 				return none, err
 			}
+			restrictions, err := ccpostgres.NewRestrictionCatalogue(sources.db)
+			if err != nil {
+				return none, err
+			}
 			return customsCatalogueWiring{
 				complianceRules:    complianceRules,
 				caseRegisters:      caseRegisters,
@@ -72,6 +78,7 @@ func init() {
 				credentials:        credentials,
 				dutyCollaborations: dutyReconciliation,
 				dutyVerifications:  dutyReconciliation,
+				restrictions:       restrictions,
 			}, nil
 		},
 		mount: func(channels endpointChannels, wiring customsCatalogueWiring) []httpapi.BusinessEndpoint {
@@ -87,7 +94,7 @@ func init() {
 				// 对应「各自独立的页」（票 admin-web-page-wiring-frontier/04 的归属裁决、06 实施）。
 				{Pattern: "/customs-case-registers", Handler: customshttp.NewQueryCaseRegistersEndpoint(complianceRulesIntake, wiring.caseRegisters)},
 				{Pattern: "/customs-gate-conditions", Handler: customshttp.NewQueryGateConditionsEndpoint(complianceRulesIntake, wiring.gateConditions)},
-				// 税费付款、毛重差异两条规则册是 customs-restrictions 页的两签，共用一个端点按 registry 分派。
+				// 税费付款、毛重差异两条规则册与付款人要求册共用一个端点按 registry 分派。
 				{Pattern: "/customs-gate-rules", Handler: customshttp.NewQueryGateRulesEndpoint(complianceRulesIntake, wiring.gateRules)},
 				// 口岸与申报路径两册（票 admin-remainder-mechanism-batch/03）是一张页面的两签
 				// 查阅面，共用一个端点按 registry 分派，Intake 与关务运营读面同族同变量。
@@ -100,6 +107,8 @@ func init() {
 				{Pattern: "/customs-credentials", Handler: customshttp.NewQueryCredentialsEndpoint(complianceRulesIntake, wiring.credentials)},
 				{Pattern: "/customs-duty-collaborations", Handler: customshttp.NewQueryDutyCollaborationsEndpoint(complianceRulesIntake, wiring.dutyCollaborations)},
 				{Pattern: "/customs-duty-verifications", Handler: customshttp.NewQueryDutyVerificationsEndpoint(complianceRulesIntake, wiring.dutyVerifications)},
+				// 监管限制与内部合规限制两册：现在谁扣着哪一批货。建立与解除各走自己的运营决定口。
+				{Pattern: "/customs-restrictions", Handler: customshttp.NewQueryRestrictionsEndpoint(complianceRulesIntake, wiring.restrictions)},
 			}
 		},
 	})

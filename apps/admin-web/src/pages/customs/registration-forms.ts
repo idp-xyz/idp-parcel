@@ -1,4 +1,4 @@
-// 清关设置、合规限制与税费两页各登记口，外加清关单页登记监管凭证的逐格表单（纯 TypeScript，node:test 钉着）。
+// 清关设置、税费与扣货两页各登记口，外加清关单页登记监管凭证的逐格表单（纯 TypeScript，node:test 钉着）。
 //
 // 表单装出的就是受控登记命令 parcel-customs-register 吃的那一份快照，只差 tenantId 一格：在线口的租户取登录的操作者，带了即拒。
 // 键与形状照服务端清关登记的译装（registrationjson 包）写；监管程序、辖区、读法这些是租户的引用，表单不替租户挑默认值。
@@ -278,6 +278,23 @@ export function customsRegistrationForm(kind: CustomsFormKind, choices: CustomsF
           text('unit', '重量单位', { suggestions: choices.weightUnits, shownWhen: checked }),
         ],
       };
+    case 'payer-requirement':
+      return {
+        fields: [
+          text('procedureRef', '监管程序', { suggestions: choices.boundaries }),
+          {
+            path: 'payerRequired',
+            label: '付款流水上要不要写明付款人',
+            kind: 'select',
+            required: true,
+            asBoolean: true,
+            options: [
+              { value: 'true', label: '必须写明' },
+              { value: 'false', label: '不用' },
+            ],
+          },
+        ],
+      };
     case 'duty-collaboration':
       return {
         fields: [
@@ -292,6 +309,7 @@ export function customsRegistrationForm(kind: CustomsFormKind, choices: CustomsF
             ],
           },
           text('dutyRef', '核定税费', { shownWhen: (values) => values.kind === 'ASSESSED_DUTY' }),
+          text('dutyRef', '哪一笔不用付', { required: false, hint: '海关已经核下来的，一笔登一份；一笔都还没核就空着，说的是整批', shownWhen: (values) => values.kind === 'EXPLICITLY_NOT_REQUIRED' }),
           text('noPayBasis', '无需付款的依据', { shownWhen: (values) => values.kind === 'EXPLICITLY_NOT_REQUIRED' }),
           text('scopeRef', '申报范围'),
           text('obligorRef', '法定义务人'),

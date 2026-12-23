@@ -164,7 +164,7 @@ func TestCommandPayloadsRoundTripAsSAC1(t *testing.T) {
 			document: `{"canonicalization":"SAC-1","face":"CORRECT_FUNDS_FACT","corrects":"V0","version":"V1","amount_minor":9,"corrected_at":"2026-03-05T02:11:12.345678901Z"}`,
 			digest:   "SAC-1:268ccb3d44c27b6af6564afc7caa631e325579b2d584d5832dac67f97080edda",
 			call: func() ([]byte, string, error) {
-				return domain.CanonicalizeCorrectFundsFactPayload("V0", "V1", 9, at)
+				return domain.CanonicalizeCorrectFundsFactPayload("V0", "V1", 9, at, "")
 			},
 		},
 		{

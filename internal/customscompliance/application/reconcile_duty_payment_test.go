@@ -66,8 +66,8 @@ func (double *dutyStoreDouble) LoadPayerRequirement(
 	return requirement, ok, nil
 }
 
-func collaborationKey(tenant domain.TenantID, scope domain.DecisionScopeReference, duty domain.AssessedDutyReference) string {
-	return tenant.String() + "|" + scope.String() + "|" + duty.String()
+func collaborationKey(tenant domain.TenantID, scope domain.DecisionScopeReference, duty domain.AssessedDutyReference, kind domain.DutyObligationKind) string {
+	return tenant.String() + "|" + scope.String() + "|" + duty.String() + "|" + kind.String()
 }
 
 func (double *dutyStoreDouble) FindCollaboration(
@@ -75,11 +75,12 @@ func (double *dutyStoreDouble) FindCollaboration(
 	tenant domain.TenantID,
 	scope domain.DecisionScopeReference,
 	duty domain.AssessedDutyReference,
+	kind domain.DutyObligationKind,
 ) (domain.DutyPaymentCollaboration, bool, error) {
 	if double.collaborationErr != nil {
 		return domain.DutyPaymentCollaboration{}, false, double.collaborationErr
 	}
-	found, ok := double.collaborations[collaborationKey(tenant, scope, duty)]
+	found, ok := double.collaborations[collaborationKey(tenant, scope, duty, kind)]
 	return found, ok, nil
 }
 
@@ -92,7 +93,7 @@ func (double *dutyStoreDouble) SaveCollaboration(
 		return ports.CaseConfigurationSaveOutcomeInvalid, double.collaborationErr
 	}
 	duty, _ := collaboration.Duty()
-	key := collaborationKey(tenant, collaboration.Scope(), duty)
+	key := collaborationKey(tenant, collaboration.Scope(), duty, collaboration.Kind())
 	if _, exists := double.collaborations[key]; exists {
 		return ports.CaseConfigurationAlreadyRegistered, nil
 	}
@@ -166,6 +167,30 @@ func (double *dutyStoreDouble) FindVerification(
 	}
 	found, ok := double.verifications[verificationKey(key)]
 	return found, ok, nil
+}
+
+// LoadCurrentVerification 照真库口径取核对时刻最新、同一时刻指纹字典序最小的那一版。
+func (double *dutyStoreDouble) LoadCurrentVerification(
+	_ context.Context,
+	tenant domain.TenantID,
+	scope domain.DecisionScopeReference,
+	duty domain.AssessedDutyReference,
+) (ports.DutyVerificationRecord, bool, error) {
+	if double.verificationErr != nil {
+		return ports.DutyVerificationRecord{}, false, double.verificationErr
+	}
+	var current ports.DutyVerificationRecord
+	found := false
+	for _, record := range double.verifications {
+		if record.Key.TenantID != tenant || record.Key.Scope != scope || record.Key.Duty != duty {
+			continue
+		}
+		at, held := record.Verification.VerifiedAt(), current.Verification.VerifiedAt()
+		if !found || at.After(held) || (at.Equal(held) && record.Key.Digest < current.Key.Digest) {
+			current, found = record, true
+		}
+	}
+	return current, found, nil
 }
 
 // ListVerificationsByFundsFact 照真库口径按核对时刻升序、同一时刻按指纹字典序列一条事实的全部核对版本。
@@ -406,13 +431,13 @@ func TestCollaborationRefusesContradictoryShapes(t *testing.T) {
 	blankTenant.TenantID = domain.TenantID{}
 	assessedWithBasis := assessedCollaborationCommand(t)
 	assessedWithBasis.NoPayBasis = "should not be here"
-	notRequiredWithDuty := notRequiredCollaborationCommand(t)
-	notRequiredWithDuty.Duty = configValue(t, domain.NewAssessedDutyReference, "SYN-DUTY-01/v1")
+	notRequiredWithoutBasis := notRequiredCollaborationCommand(t)
+	notRequiredWithoutBasis.NoPayBasis = ""
 
 	for name, command := range map[string]application.FormDutyCollaborationCommand{
 		"租户缺席":       blankTenant,
 		"核定格带无需付款依据": assessedWithBasis,
-		"无需付款格带税费引用": notRequiredWithDuty,
+		"无需付款格没有依据":  notRequiredWithoutBasis,
 	} {
 		result, err := handler.FormCollaboration(t.Context(), command)
 		if err != nil || result.Outcome() != application.DutyReconciliationNotAccepted {
@@ -677,6 +702,82 @@ func TestAChangedVerificationAppendsANewVersion(t *testing.T) {
 	}
 }
 
+// dutyHandlerAt 交回时钟停在 dutyBaseAt 之后第 n 小时的编排：先后几次核对谁算数只看核对时刻。
+func dutyHandlerAt(t *testing.T, store *dutyStoreDouble, n int) *application.DutyPaymentReconciliationHandler {
+	t.Helper()
+	deps := fullDutyDeps(store)
+	deps.Clock = dutyClock{at: dutyBaseAt.Add(time.Duration(n) * time.Hour)}
+	handler, err := application.NewDutyPaymentReconciliationHandler(deps)
+	if err != nil {
+		t.Fatalf("构造编排：%v", err)
+	}
+	return handler
+}
+
+// Covers: 核对从「付清」改成「没付够」再改回「付清」，第三次与头一次一字不差也要算数——另立一版压过第二次，不能答`已存在`了事；
+// 同一次重按仍是`已存在`，不再添行、不再交封。
+func TestAVerificationPutBackToAnEarlierAnswerBecomesTheCurrentOneAgain(t *testing.T) {
+	store := newDutyStore()
+	if _, err := newDutyHandler(t, store).FormCollaboration(t.Context(), assessedCollaborationCommand(t)); err != nil {
+		t.Fatalf("协作事项：%v", err)
+	}
+	if _, err := newDutyHandler(t, store).ReceiveFundsFact(t.Context(), fundsFactCommand(t)); err != nil {
+		t.Fatalf("资金事实：%v", err)
+	}
+	cleared := verifyDutyCommand(t)
+	short := verifyDutyCommand(t)
+	short.Coverage, short.Delta = domain.CoveragePartial, domain.DeltaShort
+
+	for n, step := range []struct {
+		command application.VerifyDutyPaymentCommand
+		want    application.DutyReconciliationOutcome
+		rows    int
+	}{
+		{cleared, application.DutyVerificationFormed, 1},
+		{short, application.DutyVerificationFormed, 2},
+		{cleared, application.DutyVerificationFormed, 3},
+		{cleared, application.DutyVerificationExisting, 3},
+		{short, application.DutyVerificationFormed, 4},
+	} {
+		result, err := dutyHandlerAt(t, store, n).VerifyPayment(t.Context(), step.command)
+		if err != nil || result.Outcome() != step.want {
+			t.Fatalf("第 %d 次：err=%v outcome=%v，应为 %v", n+1, err, result.Outcome(), step.want)
+		}
+		current, found, err := store.LoadCurrentVerification(t.Context(), step.command.TenantID, step.command.Scope, step.command.Duty)
+		if err != nil || !found || current.Verification.Coverage() != step.command.Coverage {
+			t.Fatalf("第 %d 次之后算数的不是刚说的那一版：err=%v found=%v %v", n+1, err, found, current.Verification.Coverage())
+		}
+		if len(store.verifications) != step.rows || len(store.handoffs) != step.rows {
+			t.Fatalf("第 %d 次之后：%d 版 %d 封，各应为 %d", n+1, len(store.verifications), len(store.handoffs), step.rows)
+		}
+	}
+}
+
+// Covers: 同一笔税费先定过谁付、后来又说不用付，两份各在册、互不算冲突；只说一笔的与说整批的也各是一份。
+func TestANoPaymentBasisForOneDutyStandsBesideItsPaymentCollaboration(t *testing.T) {
+	store := newDutyStore()
+	handler := newDutyHandler(t, store)
+	one := notRequiredCollaborationCommand(t)
+	one.Duty = assessedCollaborationCommand(t).Duty
+	other := one
+	other.NoPayBasis = "SYN-NOTICE-02: withdrawn"
+	for _, step := range []struct {
+		name    string
+		command application.FormDutyCollaborationCommand
+		want    application.DutyReconciliationOutcome
+	}{
+		{"定谁付", assessedCollaborationCommand(t), application.CollaborationFormed},
+		{"这一笔不用付", one, application.CollaborationFormed},
+		{"整批不用付", notRequiredCollaborationCommand(t), application.CollaborationFormed},
+		{"重按", one, application.CollaborationExisting},
+		{"换了依据", other, application.CollaborationContentConflict},
+	} {
+		if result, err := handler.FormCollaboration(t.Context(), step.command); err != nil || result.Outcome() != step.want {
+			t.Fatalf("%s：err=%v outcome=%v，应为 %v", step.name, err, result.Outcome(), step.want)
+		}
+	}
+}
+
 // Covers: 票 sa-cc/22 完成判据 (1)——程序是核对记录的依据维并折进版本指纹（裁决 1 / 2）：同三轴同依据、按不同
 // 程序的规则判付款人维，是两份不同的判断 → 两行并存、两封信封、指纹不同；同程序第二次是重放`已存在`；落册的
 // 核对对象自己带着它按哪个程序判。程序空白仍`未受理`（既有形，钉在
@@ -700,7 +801,7 @@ func TestVerificationsUnderDifferentProceduresAreDifferentVersions(t *testing.T)
 	}
 	underSecond := verifyDutyCommand(t)
 	underSecond.Procedure = configValue(t, domain.NewCustomsProcedureReference, "SYN-PROC-02")
-	if result, err := handler.VerifyPayment(t.Context(), underSecond); err != nil ||
+	if result, err := dutyHandlerAt(t, store, 1).VerifyPayment(t.Context(), underSecond); err != nil ||
 		result.Outcome() != application.DutyVerificationFormed {
 		t.Fatalf("同三轴同依据、按 SYN-PROC-02 判该是另一版：err=%v outcome=%v", err, result.Outcome())
 	}
@@ -768,7 +869,7 @@ func TestAVerificationReadsThePrerequisiteByTheVersionItNames(t *testing.T) {
 	}
 	onSecond := verifyDutyCommand(t)
 	onSecond.FundsVersion = second.Registration.Version
-	if result, err := handler.VerifyPayment(t.Context(), onSecond); err != nil ||
+	if result, err := dutyHandlerAt(t, store, 1).VerifyPayment(t.Context(), onSecond); err != nil ||
 		result.Outcome() != application.DutyVerificationFormed {
 		t.Fatalf("同三轴同依据同程序、只换资金版本该是另一版：err=%v outcome=%v", err, result.Outcome())
 	}

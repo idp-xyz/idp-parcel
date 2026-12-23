@@ -22,7 +22,7 @@ import (
 var (
 	_ ports.DutyPaymentGateRuleRegistry = (*GateConditionRegistrations)(nil)
 	_ ports.DutyPaymentGateRuleView     = (*GateConditionView)(nil)
-	_ ports.CurrentDutyVerificationView = (*DutyPaymentReconciliation)(nil)
+	_ ports.DutyPaymentStandingView     = (*DutyPaymentReconciliation)(nil)
 )
 
 // RegisterDutyPaymentGateRule 登记「税费付款」那一道的规则。registered_at 取事务内的库时钟：它是登记这一
@@ -210,51 +210,114 @@ func rebuildDutyPaymentGateRule(
 	return domain.AcceptDutyPaymentWhen(coverage, delta, validity)
 }
 
-// LoadCurrentDutyVerification 按（租户、范围）取回核对时刻最新的那一版；同一时刻并存的两版按版本指纹字典序
-// 取定，让「当前」在同一份数据上只有一个答案（读口头注的口径）。读回经 rebuildVerification 整门重验。
-func (store *DutyPaymentReconciliation) LoadCurrentDutyVerification(
+// dutyPaymentStandingQuery 逐笔列出一个范围此刻要付的税费与各自最近那一版核对。
+//
+// asked 从登过的付款协作事项和监管核定到这个范围上的税费出发，沿生效的更正关系一路换到最新的那一份核定；since 是这一笔最近一次被
+// 说出来的时刻（登记、核定或更正到达，取晚的）。核定经提交版本取：外部结果按提交版本有索引，按范围没有。登过明确无需付款依据的，只留下在那之后才说出来的；依据只说其中一笔的，只管那一笔。同一次读里取齐，避免要付的与核对分属两个快照。
+const dutyPaymentStandingQuery = `
+	WITH RECURSIVE asked AS (
+		SELECT item.duty_ref AS duty, item.formed_at AS since
+		  FROM customs_compliance.duty_payment_collaboration AS item
+		 WHERE item.tenant_id = $1 AND item.scope_ref = $2 AND item.kind = 'ASSESSED_DUTY'
+		 UNION
+		SELECT told.source_id, told.recorded_at
+		  FROM customs_compliance.declaration_submission AS filed
+		  JOIN customs_compliance.external_result AS told
+		    ON told.tenant_id = $1 AND told.submission_version = filed.version_id
+		   AND told.result ->> 'layer' = 'ASSESSED_DUTY' AND told.result ->> 'scope' = $2
+		 WHERE filed.tenant_id = $1 AND filed.unit_id = $2
+		 UNION
+		SELECT newer.source_id, GREATEST(asked.since, newer.recorded_at)
+		  FROM asked
+		  JOIN customs_compliance.external_result AS newer
+		    ON newer.tenant_id = $1 AND newer.corrects_source_id = asked.duty AND newer.correction_in_force
+	), owed AS (
+		SELECT asked.duty, max(asked.since) AS since
+		  FROM asked
+		 WHERE NOT EXISTS (
+			SELECT 1 FROM customs_compliance.external_result AS newer
+			 WHERE newer.tenant_id = $1 AND newer.corrects_source_id = asked.duty AND newer.correction_in_force)
+		 GROUP BY asked.duty
+	)
+	SELECT owed.duty, held.funds_ref, held.version_digest, held.funds_version, held.procedure_ref,
+	       held.coverage, held.delta, held.validity, held.basis, held.verified_at
+	  FROM owed
+	  LEFT JOIN LATERAL (
+		SELECT * FROM customs_compliance.duty_payment_verification AS verified
+		 WHERE verified.tenant_id = $1 AND verified.scope_ref = $2 AND verified.duty_ref = owed.duty
+		 ORDER BY verified.verified_at DESC, verified.version_digest ASC
+		 LIMIT 1) AS held ON true
+	 WHERE NOT EXISTS (
+		SELECT 1 FROM customs_compliance.duty_payment_collaboration AS waived
+		 WHERE waived.tenant_id = $1 AND waived.scope_ref = $2 AND waived.kind = 'EXPLICITLY_NOT_REQUIRED'
+		   AND waived.duty_ref IN ('', owed.duty) AND waived.formed_at >= owed.since)
+	 ORDER BY owed.duty`
+
+// LoadDutyPaymentStanding 读一个范围此刻要付的各笔税费（口径见 ports.DutyPaymentStanding）。核对经 rebuildVerification
+// 整门重验，坏行作错误交回。
+func (store *DutyPaymentReconciliation) LoadDutyPaymentStanding(
 	ctx context.Context,
 	tenant domain.TenantID,
 	scope domain.DecisionScopeReference,
-) (ports.DutyVerificationRecord, bool, error) {
-	none := ports.DutyVerificationRecord{}
+) (ports.DutyPaymentStanding, error) {
+	fail := func(err error) (ports.DutyPaymentStanding, error) {
+		return ports.DutyPaymentStanding{}, fmt.Errorf("load duty payment standing: %w", err)
+	}
 	if strings.TrimSpace(scope.String()) == "" {
-		return none, false, fmt.Errorf("load current duty verification: the scope is blank")
+		return fail(errors.New("the scope is blank"))
 	}
 	querier, err := store.db.ReadExecutor(ctx)
 	if err != nil {
-		return none, false, fmt.Errorf("load current duty verification: %w", err)
+		return fail(err)
 	}
+	rows, err := querier.Query(ctx, dutyPaymentStandingQuery, tenant.String(), scope.String())
+	if err != nil {
+		return fail(err)
+	}
+	defer rows.Close()
 
-	var (
-		dutyRaw, fundsRaw, digest, fundsVersion, procedure, coverage, delta, validity, basis string
-		verifiedAt                                                                           time.Time
-	)
-	err = querier.QueryRow(ctx,
-		`SELECT duty_ref, funds_ref, version_digest, funds_version, procedure_ref, coverage, delta, validity, basis, verified_at
-		   FROM customs_compliance.duty_payment_verification
-		  WHERE tenant_id = $1 AND scope_ref = $2
-		  ORDER BY verified_at DESC, version_digest ASC
-		  LIMIT 1`,
+	standing := ports.DutyPaymentStanding{}
+	for rows.Next() {
+		var (
+			dutyRaw                                                                     string
+			funds, digest, fundsVersion, procedure, coverage, delta, validity, basisRef *string
+			verifiedAt                                                                  *time.Time
+		)
+		if err := rows.Scan(&dutyRaw, &funds, &digest, &fundsVersion, &procedure, &coverage, &delta, &validity, &basisRef, &verifiedAt); err != nil {
+			return fail(err)
+		}
+		duty, err := domain.NewAssessedDutyReference(dutyRaw)
+		if err != nil {
+			return fail(err)
+		}
+		item := ports.AssessedDutyStanding{Duty: duty}
+		if verifiedAt != nil {
+			key := ports.DutyVerificationKey{TenantID: tenant, Duty: duty, Scope: scope, Digest: *digest}
+			if key.Funds, err = domain.NewExternalFundsFactReference(*funds); err != nil {
+				return fail(err)
+			}
+			verification, err := rebuildVerification(key, *fundsVersion, *procedure, *coverage, *delta, *validity, *verifiedAt)
+			if err != nil {
+				return fail(err)
+			}
+			item.Current, item.Verified = ports.DutyVerificationRecord{Key: key, Verification: verification, Basis: *basisRef}, true
+		}
+		standing.Duties = append(standing.Duties, item)
+	}
+	if err := rows.Err(); err != nil {
+		return fail(err)
+	}
+	rows.Close()
+	if len(standing.Duties) > 0 {
+		return standing, nil
+	}
+	if err := querier.QueryRow(ctx,
+		`SELECT EXISTS (
+			SELECT 1 FROM customs_compliance.duty_payment_collaboration
+			 WHERE tenant_id = $1 AND scope_ref = $2 AND kind = 'EXPLICITLY_NOT_REQUIRED')`,
 		tenant.String(), scope.String(),
-	).Scan(&dutyRaw, &fundsRaw, &digest, &fundsVersion, &procedure, &coverage, &delta, &validity, &basis, &verifiedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return none, false, nil
+	).Scan(&standing.NotRequired); err != nil {
+		return fail(err)
 	}
-	if err != nil {
-		return none, false, fmt.Errorf("load current duty verification: %w", err)
-	}
-
-	key := ports.DutyVerificationKey{TenantID: tenant, Scope: scope, Digest: digest}
-	if key.Duty, err = domain.NewAssessedDutyReference(dutyRaw); err != nil {
-		return none, false, fmt.Errorf("rebuild duty verification: %w", err)
-	}
-	if key.Funds, err = domain.NewExternalFundsFactReference(fundsRaw); err != nil {
-		return none, false, fmt.Errorf("rebuild duty verification: %w", err)
-	}
-	verification, err := rebuildVerification(key, fundsVersion, procedure, coverage, delta, validity, verifiedAt)
-	if err != nil {
-		return none, false, fmt.Errorf("rebuild duty verification: %w", err)
-	}
-	return ports.DutyVerificationRecord{Key: key, Verification: verification, Basis: basis}, true, nil
+	return standing, nil
 }

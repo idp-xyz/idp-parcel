@@ -6,6 +6,7 @@ import (
 	customsdomain "go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	customsports "go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
 
 func init() {
@@ -18,6 +19,7 @@ func init() {
 		credentials:        unwiredCredentialCatalogue{},
 		dutyCollaborations: unwiredDutyReconciliationCatalogue{},
 		dutyVerifications:  unwiredDutyReconciliationCatalogue{},
+		restrictions:       unwiredRestrictions{},
 	})
 }
 
@@ -51,4 +53,36 @@ func (unwiredGateRules) ListWeightDiscrepancyGateRules(
 	cataloguepage.Query,
 ) (cataloguepage.Result[customsports.WeightDiscrepancyGateRuleEntry], error) {
 	return cataloguepage.Result[customsports.WeightDiscrepancyGateRuleEntry]{}, errOrchestrationNotWired
+}
+
+func (unwiredGateRules) ListPayerRequirements(
+	context.Context,
+	customsdomain.TenantID,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[customsports.PayerRequirementEntry], error) {
+	return cataloguepage.Result[customsports.PayerRequirementEntry]{}, errOrchestrationNotWired
+}
+
+// unwiredRestrictions 是两册限制列表读口的占位。
+type unwiredRestrictions struct{}
+
+func (unwiredRestrictions) ListRegulatoryRestrictions(
+	context.Context,
+	customsdomain.TenantID,
+	customerscope.Visibility,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[customsdomain.RegulatoryRestriction], error) {
+	return cataloguepage.Result[customsdomain.RegulatoryRestriction]{}, errOrchestrationNotWired
+}
+
+func (unwiredRestrictions) ListInternalRestrictions(
+	context.Context,
+	customsdomain.TenantID,
+	customerscope.Visibility,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[customsdomain.InternalRestriction], error) {
+	return cataloguepage.Result[customsdomain.InternalRestriction]{}, errOrchestrationNotWired
 }

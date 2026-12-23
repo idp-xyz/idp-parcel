@@ -1,53 +1,17 @@
-// 列表看法：清关各册登过的每一条，翻着页看，能选列、存视图。检索由服务端按整本册找。
-import { useMemo, type ReactNode } from 'react';
-import { Button } from '@idpxyz/ui-primitives';
-import { moduleInfoById } from '../../navigation';
-import { WorkbenchPageTemplate, type WorkbenchColumn, type WorkbenchHeadParts } from '../../templates';
-import { useTabViewState } from '../../templates/workspace-view-state';
+// 「清关设置」列表看法里的各册：每一册列哪几格、怎么写成人话。
 import { labelFor } from '../../vocabulary/status';
 import type { ApiResult } from '../catalogue-api';
-import { catalogueConditionsNarrow, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
-import { catalogueViewState } from '../catalogue-view';
+import type { CatalogueConditions, CataloguePage } from '../catalogue-query';
 import { momentText, rangeText } from '../network/network-fields';
 import { validityOf } from '../network/network-rows';
-import { placeLabel } from '../network/place-names';
-import { RecordDetailPanel, SectionTabs, techRows, type RowStatus } from '../network/route-workbench';
-import { usePlaceNames } from '../network/use-place-names';
-import type { OperatorNames } from '../operator-access/operator-names';
-import { useOperatorNames } from '../operator-access/use-operator-names';
+import type { RowStatus } from '../network/route-workbench';
 import { matchesSearch } from '../party/list-order';
 import { countryLabel } from '../refdata-names';
-import { operatorWords } from '../settlement/supplier-bills';
-import { useRefdataNames } from '../use-refdata-names';
-import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { codeStatus } from '../visibility/exception-list';
-import { RowStatusPill } from '../visibility/ExceptionDetailPanel';
 import { listComplianceRules, listGateConditions, listGateRules, listJurisdictionCoverages, listPortsPaths, registryConditions, type JurisdictionCoverageRecord } from './api';
+import { book } from './BookRegister';
 import { coverageStanding } from './coverage-rows';
 import { everyBatch, stepLabel } from './customs-book';
-import { customsAnswersDomain } from './use-customs-book';
-
-/** 各册的一条：几格字、在不在用。`subject` 是它说的那一个东西，改起来开哪张表单照它找。 */
-export interface BookRow {
-  key: string;
-  subject: string;
-  cells: Readonly<Record<string, string>>;
-  status?: RowStatus;
-  technical?: readonly { label: string; value: string | undefined }[];
-}
-interface Names {
-  place: (code: string) => string;
-  person: (by?: string) => string;
-}
-interface Book {
-  label: string;
-  /** 检索框里写什么。 */
-  keyword: string;
-  columns: readonly (readonly [key: string, header: string])[];
-  load: (conditions: CatalogueConditions, after: string | null) => Promise<ApiResult<{ page: CataloguePage }>>;
-  rowsOf: (body: unknown, names: Names) => BookRow[];
-}
-const book = <Body extends { page: CataloguePage }>(label: string, keyword: string, columns: Book['columns'], load: (conditions: CatalogueConditions, after: string | null) => Promise<ApiResult<Body>>, rowsOf: (body: Body, names: Names) => BookRow[]): Book => ({ label, keyword, columns, load, rowsOf: (body, names) => rowsOf(body as Body, names) });
 
 const dated = (from: string, until?: string): RowStatus | undefined => {
   const code = validityOf(from, until, new Date());
@@ -100,115 +64,8 @@ export const customsBooks = {
   weight: book('毛重规则', '报关批次或清关方式', [...gateColumns, ['rule', '毛重怎么比'], who, when], (c, after) => listGateRules(registryConditions('weight-discrepancy', c), after), (body, names) =>
     body.rules.map((r) => ({ key: `${r.scope}:${r.action}:${r.boundary}`, subject: r.boundary, cells: { ...gateCells(r), who: names.person(r.registeredBy), rule: r.notAPrecondition ? '不比毛重' : `最多差 ${r.maxDelta} ${r.unit}` } })),
   ),
+  payers: book('付款人要不要写明', '清关方式', [['procedure', '清关方式'], ['rule', '付税费的流水'], when], (c, after) => listGateRules(registryConditions('payer-requirement', c), after), (body) =>
+    body.rules.map((r) => ({ key: r.procedure, subject: r.procedure, cells: { procedure: r.procedure, rule: r.payerRequired ? '必须写明付款人' : '不用写明付款人', when: momentText(r.registeredAt) } })),
+  ),
 } as const;
 export type CustomsBookId = keyof typeof customsBooks;
-export const customsBookIds = Object.keys(customsBooks) as CustomsBookId[];
-
-const columnsOf = ({ columns }: Book, dates: boolean): WorkbenchColumn<BookRow>[] => [
-  ...columns.map(([key, header], i): WorkbenchColumn<BookRow> => ({
-    key,
-    header,
-    hideWhenDetailOpen: i > 2,
-    render: (row) => (
-      <span className={'block truncate ' + (i ? '' : 'font-medium text-[color:var(--ds-text-link-hover)]')} title={row.cells[key]}>
-        {row.cells[key]}
-      </span>
-    ),
-  })),
-  ...(dates ? [{ key: 'status', header: '现在', render: (row: BookRow) => (row.status ? <RowStatusPill status={row.status} /> : '') }] : []),
-];
-
-export function CustomsRegister({
-  id,
-  onBook,
-  search,
-  onSearch,
-  aside,
-  frame,
-  editOf,
-}: {
-  id: CustomsBookId;
-  onBook: (id: CustomsBookId) => void;
-  search: string;
-  onSearch: (search: string) => void;
-  /** 右边正摆着一张表单：本页自己的详情先让开。 */
-  aside: boolean;
-  frame: (parts: WorkbenchHeadParts, filters?: ReactNode) => ReactNode;
-  /** 这一条改起来开哪张表单；登了不能改的答空。 */
-  editOf: (id: CustomsBookId, row: BookRow) => { label: string; run: () => void } | undefined;
-}) {
-  const spec: Book = customsBooks[id];
-  const [selected, setSelected] = useTabViewState<string | null>('customs.register.selected', null, false);
-  const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(customsAnswersDomain, conditions, spec.load, `customs.${id}`);
-  const places = usePlaceNames();
-  const operators: OperatorNames = useOperatorNames();
-  useRefdataNames();
-  const rows = answer?.kind === 'outcome' ? spec.rowsOf(answer.body, { place: (code) => placeLabel(places, code), person: (by) => (by ? operatorWords(by, operators) : '没记') }) : [];
-  const dates = spec.columns.some(([key]) => key === 'period');
-  const columns = useMemo(() => columnsOf(spec, dates), [spec, dates]);
-  const tabs = (
-    <span role="group" aria-label="哪本册" className="flex flex-wrap gap-1">
-      <SectionTabs
-        sections={customsBookIds.map((each) => ({ id: each, label: customsBooks[each].label }))}
-        active={id}
-        onChange={(next) => {
-          setSelected(null);
-          onBook(next);
-        }}
-      />
-    </span>
-  );
-  return (
-    <WorkbenchPageTemplate<BookRow>
-      key={id}
-      title="清关设置"
-      viewStateKey={`customs-setup.${id}`}
-      head={(parts) => frame(parts, tabs)}
-      onRefresh={retry}
-      refreshing={answer === null}
-      search={{ value: search, onChange: onSearch, placeholder: spec.keyword }}
-      extraFilters={tabs}
-      pagination={id === 'coverages' ? undefined : pagination}
-      columns={columns}
-      rows={rows}
-      rowKey={(row) => row.key}
-      aside={aside}
-      selectedKey={aside ? null : selected}
-      onSelect={setSelected}
-      renderDetail={(key) => {
-        const row = rows.find((r) => r.key === key);
-        const edit = row && editOf(id, row);
-        const [first, ...rest] = spec.columns;
-        return row ? (
-          <RecordDetailPanel
-            title={row.cells[first[0]]}
-            status={row.status}
-            subtitle={spec.label}
-            facts={rest.map(([name, label]) => ({ label, value: row.cells[name] })).filter((fact) => fact.value)}
-            technical={techRows([...(row.technical ?? [])])}
-            actions={
-              edit ? (
-                <Button variant="outline" size="sm" onClick={edit.run}>
-                  {edit.label}
-                </Button>
-              ) : undefined
-            }
-            onClose={() => setSelected(null)}
-          >
-            {edit === undefined && ['rules', 'gates', 'duty', 'weight'].includes(id) ? <p>登过就不能改：之前放过、卡住的货都照着当时那一条。</p> : null}
-          </RecordDetailPanel>
-        ) : null;
-      }}
-      noMatchText="没有匹配的"
-      onClearFilters={() => onSearch('')}
-      viewState={catalogueViewState(answer, rows.length, retry, {
-        module: moduleInfoById['compliance-rules'],
-        endpoint: `清关设置 ${id}`,
-        emptyTitle: `「${spec.label}」还一条都没登`,
-        emptyDescription: '登记以后每一条列在这里。',
-        narrowed: catalogueConditionsNarrow(conditions),
-      })}
-    />
-  );
-}

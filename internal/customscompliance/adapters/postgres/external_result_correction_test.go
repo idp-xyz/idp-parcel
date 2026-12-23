@@ -95,6 +95,51 @@ func TestACorrectionRelationRoundTripsThroughBothReads(t *testing.T) {
 	}
 }
 
+// Covers: 一对同层冲突里两份都引不得；来源把其中一份更正成另一份的说法之后，更正出来的那一份引得了，被更正掉的仍引不得——改的是带
+// 标记的那份还是没带标记的那份，都一样。
+func TestAConflictSettledByACorrectionNoLongerContestsTheCorrection(t *testing.T) {
+	saying := func(record ports.ExternalResultRecord, words string) ports.ExternalResultRecord {
+		result := record.Result
+		rebuilt, err := domain.InterpretExternalResult(domain.ExternalResultSpec{
+			Layer: result.Layer(), SourceID: result.SourceID(), Role: result.Role(), RawSemantics: words, Rule: result.Rule(),
+			Version: result.Version(), Attempt: result.Attempt(), Scope: result.Scope(), OccurredAt: result.OccurredAt(), ReceivedAt: result.ReceivedAt(),
+		})
+		if err != nil {
+			t.Fatalf("构造结果：%v", err)
+		}
+		record.Result = rebuilt
+		return record
+	}
+	for name, settled := range map[string]struct{ corrected, words, agreed string }{
+		"更正没带标记的那份": {"resp-1", "SAID LATER", "resp-2"},
+		"更正带标记的那份":  {"resp-2", "SAID FIRST", "resp-1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repository, transactor := newExternalResults(t)
+			first := saying(attributedRecord(t, "tenant-a", "resp-1", "submission-1"), "SAID FIRST")
+			later := saying(attributedRecord(t, "tenant-a", "resp-2", "submission-1"), "SAID LATER")
+			later.LayerConflict = true
+			saveAll(t, repository, transactor, first, later)
+			contested := func(source string, superseded, inConflict bool) {
+				t.Helper()
+				contest, err := repository.Contest(t.Context(), ports.ExternalResultKey{TenantID: first.Key.TenantID, SourceID: source})
+				if err != nil || contest.Superseded != superseded || contest.InConflict != inConflict {
+					t.Fatalf("%s：err=%v %+v，应为 superseded=%v inConflict=%v", source, err, contest, superseded, inConflict)
+				}
+			}
+			contested("resp-1", false, true)
+
+			correction := correctingRecord(t, saying(attributedRecord(t, "tenant-a", "resp-3", "submission-1"), settled.words), settled.corrected, true)
+			saveAll(t, repository, transactor, correction)
+			contested("resp-3", false, false)
+			contest, err := repository.Contest(t.Context(), ports.ExternalResultKey{TenantID: first.Key.TenantID, SourceID: settled.corrected})
+			if err != nil || !contest.Superseded {
+				t.Fatalf("被更正掉的那份：err=%v %+v", err, contest)
+			}
+		})
+	}
+}
+
 // Covers: 库内守更正关系的形状，旁路写入用显式 SQL 绕开一切 Go 侧校验——指向不在册的那份进不来（外键）；同一份
 // 事实已被一份生效的更正取代，第二份生效的更正进不来（只许更正链尾）；记了冲突却生效、生效却无指向、归属不上
 // 的留存带指向、指向自己，都被 CHECK 挡住。

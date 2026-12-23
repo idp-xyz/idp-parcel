@@ -275,7 +275,7 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   COLLECTED: info('已归集'),
   HANDED_FOR_PAYMENT: good('已交付汇付'),
 
-  // —— 清关 · customs-compliance 的其余封闭集（清关单页、清关设置页、合规限制与税费页）——
+  // —— 清关 · customs-compliance 的其余封闭集（清关单页、清关设置页、税费与扣货页）——
   IMPORT: muted('进口'),
   EXPORT: muted('出口'),
   // 受放行检查约束的动作四值，词取 CONTEXT 硬句逐词。
@@ -766,8 +766,8 @@ export const scopedStatusVocabulary: Record<string, Record<string, StatusEntry>>
     RELEASED_IN_FULL: muted('海关已全部放行'),
     CUSTOMS_SCOPE_UNRESOLVED: muted('申报范围未定'),
     DECLARATION_UNIT_NOT_FORMED: muted('报关批次未形成'),
-    DUTY_VERIFICATION_ABSENT: muted('税费未核对'),
-    DUTY_VERIFICATION_PENDING: muted('税费核对中'),
+    DUTY_VERIFICATION_ABSENT: muted('税费没对上付款'),
+    DUTY_VERIFICATION_PENDING: muted('税费付款说不准'),
     RELEASE_PARTIAL_ONLY: muted('海关只部分放行'),
     RELEASE_CONDITIONAL_ONLY: muted('海关附条件放行'),
     GATE_RELEASE_DISCREPANCY: muted('检查结果与海关放行对不上'),

@@ -6,6 +6,7 @@ func init() {
 		gateCatalogRegistration:             unwiredGateCatalogRegistration{},
 		dutyPaymentGateRuleRegistration:     unwiredDutyPaymentGateRuleRegistration{},
 		weightGateRuleRegistration:          unwiredWeightDiscrepancyGateRuleRegistration{},
+		payerRequirementRegistration:        unwiredPayerRequirementRegistration{},
 		candidatePortRegistration:           unwiredCandidatePortRegistration{},
 		declarationPathRegistration:         unwiredDeclarationPathRegistration{},
 		caseRequirementRegistration:         unwiredCaseRequirementRegistration{},

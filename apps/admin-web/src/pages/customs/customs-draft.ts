@@ -1,5 +1,5 @@
 // 「清关设置」几张表单填的东西，和它们拆成的几步登记。键与形状照各登记口；租户那一格由服务端从登录身份取，不带。
-import { guardedSteps, resultLayers, shown, stepsOf, type CustomsBook, type Direction, type GuardedStep, type NodeEntry, type PathEntry, type PortEntry, type ResultLayer, type StepEntry, type Versions } from './customs-book';
+import { guardedSteps, resultLayers, shown, stepsOf, type CustomsBook, type CustomsRecords, type Direction, type GuardedStep, type NodeEntry, type PathEntry, type PortEntry, type ResultLayer, type StepEntry, type Versions } from './customs-book';
 import type { CustomsRegistrationKind } from './api';
 
 /** 要登的一条。`subject` 认得出是哪一个东西，`seen` 是打开表单时它最近一版的起点：登之前册上比这更新，就是别人刚改过。 */
@@ -142,6 +142,15 @@ export function gateSteps(procedure: string, step: GuardedStep, draft: StepDraft
   if (!held?.weight) steps.push({ kind: 'weight-discrepancy-gate-rule', what: `${word}的毛重规则`, payload: draft.weight === 'ignore' ? { ...key, notAPrecondition: true } : { ...key, maxDelta: draft.delta.trim(), unit: draft.unit } });
   return steps;
 }
+
+/** 等税费付清的，还得说清付款流水上要不要写明付款人，不然付了也核对不上。空串：先不定，核对第一笔付款时再问。 */
+export type PayerChoice = '' | 'yes' | 'no';
+export const paysDuty = (drafts: StepDrafts, steps: readonly GuardedStep[]) => steps.some((step) => drafts[step].wait === 'release' && drafts[step].duty === 'paid');
+/** 这种清关方式问不问付款人：等税费、册子读到了、又还没登过。 */
+export const asksPayer = (procedure: string, drafts: StepDrafts, steps: readonly GuardedStep[], records: Pick<CustomsRecords, 'payers'>) =>
+  paysDuty(drafts, steps) && !!records.payers && !records.payers.some((row) => row.procedure === procedure.trim());
+export const payerSteps = (procedure: string, choice: PayerChoice): CustomsStep[] =>
+  choice ? [{ kind: 'payer-requirement', what: '付款人要不要写明', payload: { procedureRef: procedure.trim(), payerRequired: choice === 'yes' } }] : [];
 
 // —— 要不要立清关单 ——
 

@@ -1294,6 +1294,15 @@ func (unwiredDutyPaymentGateRuleRegistration) Handle(
 	return customsapp.CaseConfigurationOutcomeInvalid, errOrchestrationNotWired
 }
 
+type unwiredPayerRequirementRegistration struct{}
+
+func (unwiredPayerRequirementRegistration) Handle(
+	context.Context,
+	customsapp.RegisterPayerRequirementCommand,
+) (customsapp.CaseConfigurationOutcome, error) {
+	return customsapp.CaseConfigurationOutcomeInvalid, errOrchestrationNotWired
+}
+
 type unwiredWeightDiscrepancyGateRuleRegistration struct{}
 
 func (unwiredWeightDiscrepancyGateRuleRegistration) Handle(

@@ -147,10 +147,10 @@ func (releaseGateDutyRules) LoadDutyPaymentGateRule(
 
 type releaseGateDutyVerifications struct{}
 
-func (releaseGateDutyVerifications) LoadCurrentDutyVerification(
+func (releaseGateDutyVerifications) LoadDutyPaymentStanding(
 	context.Context, domain.TenantID, domain.DecisionScopeReference,
-) (ports.DutyVerificationRecord, bool, error) {
-	return ports.DutyVerificationRecord{}, false, nil
+) (ports.DutyPaymentStanding, error) {
+	return ports.DutyPaymentStanding{}, nil
 }
 
 type releaseGateWeightRules struct {

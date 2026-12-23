@@ -117,6 +117,10 @@ func TestOnlineTranslationRefusesASelfReportedTenantOnEveryCustomsFace(t *testin
 			_, err := registrationjson.WeightDiscrepancyGateRuleFromJSONForTenant(raw, tenant)
 			return err
 		},
+		"payer requirement": func(raw []byte) error {
+			_, err := registrationjson.PayerRequirementFromJSONForTenant(raw, tenant)
+			return err
+		},
 		"readiness": func(raw []byte) error {
 			_, err := registrationjson.ReadinessRegisterFromJSONForTenant(raw, tenant)
 			return err
@@ -223,6 +227,10 @@ func TestOnlineTranslationRefusesEveryLetterCaseOfTheTenantKeyOnOperatorFaces(t 
 		},
 		"weight discrepancy gate rule": func(raw []byte) error {
 			_, err := registrationjson.WeightDiscrepancyGateRuleFromJSONForTenant(raw, tenant)
+			return err
+		},
+		"payer requirement": func(raw []byte) error {
+			_, err := registrationjson.PayerRequirementFromJSONForTenant(raw, tenant)
 			return err
 		},
 		"readiness": func(raw []byte) error {

@@ -114,7 +114,7 @@ func TestBothCollaborationKindsRoundTrip(t *testing.T) {
 	}
 
 	duty, _ := assessed.Duty()
-	loadedAssessed, found, err := store.FindCollaboration(t.Context(), tenantA(t), assessed.Scope(), duty)
+	loadedAssessed, found, err := store.FindCollaboration(t.Context(), tenantA(t), assessed.Scope(), duty, domain.ObligationFromAssessedDuty)
 	if err != nil || !found {
 		t.Fatalf("核定格读不回：err=%v found=%v", err, found)
 	}
@@ -125,7 +125,7 @@ func TestBothCollaborationKindsRoundTrip(t *testing.T) {
 		t.Fatalf("核定格走样：%+v", loadedAssessed)
 	}
 
-	loadedNotRequired, found, err := store.FindCollaboration(t.Context(), tenantA(t), notRequired.Scope(), domain.AssessedDutyReference{})
+	loadedNotRequired, found, err := store.FindCollaboration(t.Context(), tenantA(t), notRequired.Scope(), domain.AssessedDutyReference{}, domain.ObligationExplicitlyNotRequired)
 	if err != nil || !found {
 		t.Fatalf("无需付款格读不回：err=%v found=%v", err, found)
 	}
@@ -154,7 +154,7 @@ func TestSameCollaborationKeyNeverReplacesTheFirstVersion(t *testing.T) {
 		t.Fatalf("同键重登该交回`已登记`：err=%v outcome=%v", err, outcome)
 	}
 	duty, _ := first.Duty()
-	loaded, _, err := store.FindCollaboration(t.Context(), tenantA(t), first.Scope(), duty)
+	loaded, _, err := store.FindCollaboration(t.Context(), tenantA(t), first.Scope(), duty, domain.ObligationFromAssessedDuty)
 	if err != nil || loaded.Target().String() != "SYN-DUTY-DESK" {
 		t.Fatalf("首版被顶替：err=%v target=%v", err, loaded.Target())
 	}
@@ -502,10 +502,15 @@ func TestVerificationsRoundTripTheProcedureTheyWereJudgedUnder(t *testing.T) {
 				record.Key.Digest, err, found, loaded.Verification.Procedure())
 		}
 	}
-	current, found, err := store.LoadCurrentDutyVerification(t.Context(), tenantA(t), underExport.Key.Scope)
-	if err != nil || !found || current.Key.Digest != "digest-under-export" ||
-		current.Verification.Procedure() != underExport.Verification.Procedure() {
-		t.Fatalf("当前一版该是核对时刻更晚的出口那版并带程序：err=%v found=%v %+v", err, found, current)
+	if outcome, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
+		return store.SaveCollaboration(ctx, tenantA(t), synCollaboration(t, domain.ObligationFromAssessedDuty, "SYN-DESK-01"))
+	}); err != nil || outcome != ports.CaseConfigurationRegistered {
+		t.Fatalf("登记付款事项：err=%v outcome=%v", err, outcome)
+	}
+	standing, err := store.LoadDutyPaymentStanding(t.Context(), tenantA(t), underExport.Key.Scope)
+	if err != nil || len(standing.Duties) != 1 || standing.Duties[0].Current.Key.Digest != "digest-under-export" ||
+		standing.Duties[0].Current.Verification.Procedure() != underExport.Verification.Procedure() {
+		t.Fatalf("当前一版该是核对时刻更晚的出口那版并带程序：err=%v %+v", err, standing)
 	}
 	listed, err := rowsOf(catalogue.ListDutyVerifications(t.Context(), tenantA(t), customerscope.All(), 10, firstPage(t, ports.DutyVerificationPages)))
 	if err != nil || len(listed) != 2 {
@@ -620,8 +625,10 @@ func TestTheReconciliationTablesRejectWhatTheDomainRejects(t *testing.T) {
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
 	fixture.rejects(t, "核定格带无需付款依据", collaboration,
 		"tenant-a", "SYN-UNIT-X", "SYN-DUTY-X", "ASSESSED_DUTY", "basis", "o", "r", "t", dutyRegistryBaseAt)
-	fixture.rejects(t, "无需付款格带税费引用", collaboration,
-		"tenant-a", "SYN-UNIT-X", "SYN-DUTY-X", "EXPLICITLY_NOT_REQUIRED", "basis", "o", "r", "t", dutyRegistryBaseAt)
+	fixture.rejects(t, "只说一笔的无需付款没有依据", collaboration,
+		"tenant-a", "SYN-UNIT-X", "SYN-DUTY-X", "EXPLICITLY_NOT_REQUIRED", " ", "o", "r", "t", dutyRegistryBaseAt)
+	fixture.rejects(t, "无需付款格的税费引用只有空白", collaboration,
+		"tenant-a", "SYN-UNIT-X", "  ", "EXPLICITLY_NOT_REQUIRED", "basis", "o", "r", "t", dutyRegistryBaseAt)
 	fixture.rejects(t, "无需付款格无依据", collaboration,
 		"tenant-a", "SYN-UNIT-X", "", "EXPLICITLY_NOT_REQUIRED", "  ", "o", "r", "t", dutyRegistryBaseAt)
 	fixture.rejects(t, "种类集外", collaboration,

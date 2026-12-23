@@ -77,7 +77,7 @@ func TestCommandPayloadsRoundTripAsCCC1(t *testing.T) {
 			document: `{"canonicalization":"CCC-1","face":"VERIFY_DUTY_PAYMENT","coverage":"COVERED","delta":"NO_DELTA","validity":"VALID","basis":"BASIS","procedure":"PROC","funds_version":"FV-1"}`,
 			digest:   "CCC-1:4815c99da86ec41f7b6565fcad8fed149a748830fecc5d9cf7f74a897eb74de8",
 			call: func() ([]byte, string, error) {
-				return domain.CanonicalizeDutyVerificationPayload(domain.CoverageFull, domain.DeltaNone, domain.FundsFactValid, " BASIS ", " PROC ", " FV-1 ")
+				return domain.CanonicalizeDutyVerificationPayload(domain.CoverageFull, domain.DeltaNone, domain.FundsFactValid, " BASIS ", " PROC ", " FV-1 ", "")
 			},
 		},
 		{

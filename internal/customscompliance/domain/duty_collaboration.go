@@ -90,9 +90,9 @@ type DutyPaymentCollaboration struct {
 }
 
 // FormDutyCollaboration 形成协作事项。两格各有形状：核定税费格必带税费引用且不带
-// 无需付款依据；明确无需付款格必带真实程序依据且不带税费引用——「缺少税费结果」
-// 走不进任何一格（ErrCollaborationNotFundable 独立哨兵，编排据以保持未决，不形成
-// 支付指令也不解释为无需付款）。
+// 无需付款依据；明确无需付款格必带真实程序依据，带税费引用即只说那一笔（那一份作废、核成零或免掉），
+// 不带即说整个范围。「缺少税费结果」走不进任何一格（ErrCollaborationNotFundable 独立哨兵，编排据以
+// 保持未决，不形成支付指令也不解释为无需付款）。
 func FormDutyCollaboration(spec DutyCollaborationSpec) (DutyPaymentCollaboration, error) {
 	if !spec.Scope.valid() ||
 		!spec.Obligor.valid() ||
@@ -107,7 +107,7 @@ func FormDutyCollaboration(spec DutyCollaborationSpec) (DutyPaymentCollaboration
 			return DutyPaymentCollaboration{}, ErrInvalidDutyCollaboration
 		}
 	case ObligationExplicitlyNotRequired:
-		if spec.NoPayBasis == "" || spec.Duty.valid() {
+		if spec.NoPayBasis == "" {
 			return DutyPaymentCollaboration{}, ErrInvalidDutyCollaboration
 		}
 	default:
@@ -129,9 +129,9 @@ func (collaboration DutyPaymentCollaboration) Kind() DutyObligationKind {
 	return collaboration.kind
 }
 
-// Duty 只在核定税费格给出。
+// Duty 交回这份事项说的是哪一笔税费；第二值为 false 即无需付款格说的是整个范围。
 func (collaboration DutyPaymentCollaboration) Duty() (AssessedDutyReference, bool) {
-	return collaboration.duty, collaboration.kind == ObligationFromAssessedDuty
+	return collaboration.duty, collaboration.duty.valid()
 }
 
 // NoPayBasis 只在明确无需付款格给出。

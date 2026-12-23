@@ -33,7 +33,8 @@ import { customsPlainHash, customsShowOf } from './customs-setup-address';
 import { customsRows, customsTasks, homelessNodes, problemAt, rowKey, rowParts, taskCount, type CustomsRow, type CustomsShow, type CustomsTask } from './customs-tree';
 import { CaseForm, CoverageForm, PathForm, PortForm, ReadingForm, StepsForm, ZoneForm } from './CustomsForms';
 import { CustomsJsonPanel } from './CustomsJsonPanel';
-import { CustomsRegister, type BookRow, type CustomsBookId } from './CustomsRegister';
+import { BookRegister, type BookRow } from './BookRegister';
+import { customsBooks, type CustomsBookId } from './customs-books';
 import { AreaSheet, NodeSheet, PortSheet, ProcedureSheet, SideSheet, type SheetAction } from './CustomsSheets';
 import { CustomsTree } from './CustomsTree';
 import { useCustomsBook } from './use-customs-book';
@@ -432,6 +433,7 @@ export function CustomsSetupPage() {
           {...{ entry, batch, onClose }}
           names={operators}
           area={book.jurisdictions.get(entry.jurisdiction)}
+          payer={book.records.payers?.find((row) => row.procedure === entry.procedure)?.payerRequired}
           problems={side ? side.problems.filter((p) => p.at === (batch ? batchAt(id, batch) : 'procedure:' + id)) : []}
           fixOf={side ? fixOf(side) : () => null}
           actions={act(
@@ -575,8 +577,14 @@ export function CustomsSetupPage() {
   const body =
     show === 'list' ? (
       // 换一本册整个重摆：上一本的答复形状不同，不能拿来画这一本的行。
-      <CustomsRegister
+      <BookRegister<CustomsBookId>
         key={bookId}
+        books={customsBooks}
+        title="清关设置"
+        moduleId="compliance-rules"
+        viewKey="customs-setup"
+        whole={['coverages']}
+        undated={['rules', 'gates', 'duty', 'weight', 'payers']}
         id={bookId}
         onBook={(next) => leave(() => setBookId(next))}
         search={phrase}

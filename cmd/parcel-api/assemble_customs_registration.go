@@ -114,6 +114,23 @@ func (registration transactionalDutyPaymentGateRuleRegistration) Handle(
 		})
 }
 
+type transactionalPayerRequirementRegistration struct {
+	transactor bentoapp.Transactor
+	inner      *customsapp.RegisterCaseConfigurationHandler
+}
+
+var _ customshttp.PayerRequirementRegistrar = transactionalPayerRequirementRegistration{}
+
+func (registration transactionalPayerRequirementRegistration) Handle(
+	ctx context.Context,
+	command customsapp.RegisterPayerRequirementCommand,
+) (customsapp.CaseConfigurationOutcome, error) {
+	return caseConfigurationInTransaction(ctx, registration.transactor,
+		func(txCtx context.Context) (customsapp.CaseConfigurationOutcome, error) {
+			return registration.inner.RegisterPayerRequirement(txCtx, command)
+		})
+}
+
 type transactionalWeightDiscrepancyGateRuleRegistration struct {
 	transactor bentoapp.Transactor
 	inner      *customsapp.RegisterCaseConfigurationHandler
@@ -271,6 +288,7 @@ type customsRegistrationOrchestration struct {
 	gateCatalog             transactionalGateCatalogRegistration
 	dutyPaymentGateRule     transactionalDutyPaymentGateRuleRegistration
 	weightGateRule          transactionalWeightDiscrepancyGateRuleRegistration
+	payerRequirement        transactionalPayerRequirementRegistration
 	readiness               transactionalCaseFact[customsapp.RegisterReadinessCommand]
 	readinessRevocation     transactionalCaseFact[customsapp.RevokeReadinessCommand]
 	obligationCatalog       transactionalCaseFact[customsapp.RegisterObligationCatalogCommand]
@@ -393,8 +411,7 @@ func buildCustomsRegistrationOrchestration(db *bentopg.DB) (customsRegistrationO
 		DutyRuleView:   gateView,
 		WeightRules:    gates,
 		WeightRuleView: gateView,
-		// 「要不要求付款人」那一格规则的写读两半与核对同一对适配器（票 sa-cc/12）；同上一格，端点今天
-		// 没有收它的口。
+		// 「要不要求付款人」那一格规则的写读两半与核对同一对适配器（票 sa-cc/12）。
 		PayerRules:    dutyReconciliation,
 		PayerRuleView: dutyReconciliation,
 	})
@@ -440,6 +457,7 @@ func buildCustomsRegistrationOrchestration(db *bentopg.DB) (customsRegistrationO
 		gateCatalog:             transactionalGateCatalogRegistration{transactor: transactor, inner: configurations},
 		dutyPaymentGateRule:     transactionalDutyPaymentGateRuleRegistration{transactor: transactor, inner: configurations},
 		weightGateRule:          transactionalWeightDiscrepancyGateRuleRegistration{transactor: transactor, inner: configurations},
+		payerRequirement:        transactionalPayerRequirementRegistration{transactor: transactor, inner: configurations},
 		readiness:               transactionalCaseFact[customsapp.RegisterReadinessCommand]{transactor: transactor, handle: configurations.RegisterReadiness},
 		readinessRevocation:     transactionalCaseFact[customsapp.RevokeReadinessCommand]{transactor: transactor, handle: configurations.RevokeReadiness},
 		obligationCatalog:       transactionalCaseFact[customsapp.RegisterObligationCatalogCommand]{transactor: transactor, handle: configurations.RegisterObligationCatalog},

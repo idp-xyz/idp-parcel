@@ -266,7 +266,7 @@ func NewDutyPaymentReconciliationHandler(deps DutyPaymentReconciliationDeps) (*D
 }
 
 // FormCollaboration 形成协作事项（步 4–5）。领域两格的形状（核定格必带税费引用不带无需
-// 付款依据、无需付款格反之）由 FormDutyCollaboration 把门；「哪一格都不是」是它的独立哨兵
+// 付款依据、无需付款格必带依据）由 FormDutyCollaboration 把门；「哪一格都不是」是它的独立哨兵
 // ErrCollaborationNotFundable，翻成业务未决而不是未受理——矛盾输入与「税费结果还没到」是
 // 两回事，后者的续办是等 UC-CC-006 的核定税费或真实程序的无需付款依据。
 func (handler *DutyPaymentReconciliationHandler) FormCollaboration(
@@ -302,7 +302,7 @@ func (handler *DutyPaymentReconciliationHandler) FormCollaboration(
 	}
 
 	duty, _ := collaboration.Duty()
-	existing, found, err := handler.deps.Collaborations.FindCollaboration(ctx, command.TenantID, collaboration.Scope(), duty)
+	existing, found, err := handler.deps.Collaborations.FindCollaboration(ctx, command.TenantID, collaboration.Scope(), duty, collaboration.Kind())
 	if err != nil || !found {
 		return dutyUndecided(CollaborationStoreUnavailable), nil
 	}
@@ -408,9 +408,22 @@ func sameFundsFactVersion(existing, requested ports.ExternalFundsFactRegistratio
 // 一起中止，重跑仍走`形成`那一格并再铸同一封——重放时没有「版本在、信封不在」要补的那一格；
 // 而每一版核对各有自己的信封（ID 含指纹），重放`已存在`再交一次只会被 EnqueueOnce 吞掉，
 // 对下游是零信息。续办引用覆盖的是非库侧的交接失败（装配缺陷一类），那一格响亮而不是等重放。
+//
+// 「已存在」只答给现在算数的那一版：人把一笔从「付清」改成「没付够」、又改回「付清」，第三次的内容册上已经有了，可算数的是第二次，
+// 答`已存在`就是说办成了而门禁照旧拦着。这时另立一版，指纹里带上它接在哪一版之后；同一次重按接的还是那一版，仍撞在同一行上。
 func (handler *DutyPaymentReconciliationHandler) VerifyPayment(
 	ctx context.Context,
 	command VerifyDutyPaymentCommand,
+) (DutyReconciliationResult, error) {
+	return handler.verifyPayment(ctx, command, true)
+}
+
+// verifyPayment 的 restate 说这次的话要不要压过现在算数的那一版。资金事实新版本到达后的重新派生不压：同一封信封重投时，人可能已经照新
+// 版本核对过了，旧派生再立一版会把核对过的又打回待确认。
+func (handler *DutyPaymentReconciliationHandler) verifyPayment(
+	ctx context.Context,
+	command VerifyDutyPaymentCommand,
+	restate bool,
 ) (DutyReconciliationResult, error) {
 	if blankTenant(command.TenantID) ||
 		strings.TrimSpace(command.Duty.String()) == "" ||
@@ -437,7 +450,7 @@ func (handler *DutyPaymentReconciliationHandler) VerifyPayment(
 		return DutyReconciliationResult{outcome: FundsFactNotReceived}, nil
 	}
 	if _, found, err := handler.deps.Collaborations.FindCollaboration(
-		ctx, command.TenantID, command.Scope, command.Duty); err != nil {
+		ctx, command.TenantID, command.Scope, command.Duty, domain.ObligationFromAssessedDuty); err != nil {
 		return dutyUndecided(CollaborationStoreUnavailable), nil
 	} else if !found {
 		return DutyReconciliationResult{outcome: CollaborationNotFormed}, nil
@@ -463,8 +476,12 @@ func (handler *DutyPaymentReconciliationHandler) VerifyPayment(
 	if err != nil {
 		return DutyReconciliationResult{outcome: DutyReconciliationNotAccepted}, nil
 	}
-	_, verificationDigest, err := domain.CanonicalizeDutyVerificationPayload(
-		command.Coverage, command.Delta, command.Validity, command.Basis, command.Procedure.String(), command.FundsVersion.String())
+	digestAfter := func(after string) (string, error) {
+		_, digest, err := domain.CanonicalizeDutyVerificationPayload(
+			command.Coverage, command.Delta, command.Validity, command.Basis, command.Procedure.String(), command.FundsVersion.String(), after)
+		return digest, err
+	}
+	verificationDigest, err := digestAfter("")
 	if err != nil {
 		return DutyReconciliationResult{}, err
 	}
@@ -483,10 +500,26 @@ func (handler *DutyPaymentReconciliationHandler) VerifyPayment(
 	// 再铸一封信封（ADR-0014）。
 	unversionedKey := record.Key
 	unversionedKey.Digest = unversionedVerificationDigest(command)
-	if _, found, err := handler.deps.Verifications.FindVerification(ctx, unversionedKey); err != nil {
-		return dutyUndecided(DutyVerificationStoreUnavailable), nil
-	} else if found {
-		return DutyReconciliationResult{outcome: DutyVerificationExisting, verificationKey: unversionedKey}, nil
+	for _, said := range []ports.DutyVerificationKey{unversionedKey, record.Key} {
+		if _, found, err := handler.deps.Verifications.FindVerification(ctx, said); err != nil {
+			return dutyUndecided(DutyVerificationStoreUnavailable), nil
+		} else if !found {
+			continue
+		}
+		current, found, err := handler.deps.Verifications.LoadCurrentVerification(ctx, command.TenantID, command.Scope, command.Duty)
+		if err != nil || !found {
+			return dutyUndecided(DutyVerificationStoreUnavailable), nil
+		}
+		if sameVerification(current, record) {
+			return DutyReconciliationResult{outcome: DutyVerificationExisting, verificationKey: current.Key}, nil
+		}
+		if !restate {
+			return DutyReconciliationResult{outcome: DutyVerificationExisting, verificationKey: said}, nil
+		}
+		if record.Key.Digest, err = digestAfter(current.Key.Digest); err != nil {
+			return DutyReconciliationResult{}, err
+		}
+		break
 	}
 	saved, err := handler.deps.Verifications.SaveVerification(ctx, record)
 	if err != nil {
@@ -499,6 +532,15 @@ func (handler *DutyPaymentReconciliationHandler) VerifyPayment(
 	}
 	// 指纹里已含三轴、依据、程序与资金版本：撞键即同内容，不必再读回比。
 	return DutyReconciliationResult{outcome: DutyVerificationExisting, verificationKey: record.Key}, nil
+}
+
+// sameVerification 比两版核对说的是不是同一句话，核对时刻不比。
+func sameVerification(existing, requested ports.DutyVerificationRecord) bool {
+	said, now := existing.Verification, requested.Verification
+	return existing.Key.Funds == requested.Key.Funds && said.FundsVersion() == now.FundsVersion() &&
+		said.Procedure() == now.Procedure() &&
+		said.Coverage() == now.Coverage() && said.Delta() == now.Delta() && said.Validity() == now.Validity() &&
+		strings.TrimSpace(existing.Basis) == strings.TrimSpace(requested.Basis)
 }
 
 // handOffVerification 交结算意图。失败不翻核对，留续办引用指名哪一版没交出去，原始错误一并交出（HandoffError 头注）。

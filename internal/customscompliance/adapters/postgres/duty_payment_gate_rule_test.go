@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -137,49 +138,189 @@ func TestTheDutyPaymentGateRuleTableRejectsWhatTheDomainRejects(t *testing.T) {
 		`["MAYBE"]`, `["NO_DELTA"]`, `["VALID"]`, registryBaseAt)
 }
 
-// Covers: 付款核对「当前版」= 核对时刻最新那一版，不按到达顺序——先写晚核对的、后写早核对的，读口仍答
-// 晚的那版并带它的版本指纹；没有任何一版时 found=false；空范围是调用方编程错误。
-func TestTheCurrentDutyVerificationIsTheLatestByVerifiedAtNotByArrival(t *testing.T) {
-	store, fixture := newDutyReconciliation(t)
-	tenant, scope, _ := synGateKey(t)
+// dutyStandingDB 直接播付款协作事项、核定税费结果与核对，看清 LoadDutyPaymentStanding 读到的是库里的什么。时刻都以 at(n) 计。
+type dutyStandingDB struct {
+	t       *testing.T
+	store   *adapter.DutyPaymentReconciliation
+	fixture *viewFixture
+}
 
-	if _, found, err := store.LoadCurrentDutyVerification(t.Context(), tenant, scope); err != nil || found {
-		t.Fatalf("无核对该 found=false：err=%v found=%v", err, found)
+func (db dutyStandingDB) at(n int) time.Time {
+	return dutyRegistryBaseAt.Add(time.Duration(n) * time.Hour)
+}
+
+// collaboration 登一份付款事项；duty 空即明确整个范围无需付款。
+func (db dutyStandingDB) collaboration(duty string, n int) {
+	db.t.Helper()
+	if duty == "" {
+		db.waived("", n)
+		return
 	}
-	if _, _, err := store.LoadCurrentDutyVerification(t.Context(), tenant, domain.DecisionScopeReference{}); err == nil {
+	db.told(duty, "ASSESSED_DUTY", "", n)
+}
+
+// waived 登一份无需付款；duty 非空即只说那一笔。
+func (db dutyStandingDB) waived(duty string, n int) {
+	db.t.Helper()
+	db.told(duty, "EXPLICITLY_NOT_REQUIRED", "SYN-PROGRAM-01", n)
+}
+
+func (db dutyStandingDB) told(duty, kind, basis string, n int) {
+	db.t.Helper()
+	db.fixture.seed(db.t,
+		`INSERT INTO customs_compliance.duty_payment_collaboration
+			(tenant_id, scope_ref, duty_ref, kind, no_pay_basis, obligor_ref, requirement_ref, target_ref, formed_at)
+		 VALUES ('tenant-a', 'SYN-UNIT-01', $1, $2, $3, 'SYN-OBLIGOR-01', 'SYN-REQUIREMENT-01', 'SYN-DESK-01', $4)`,
+		duty, kind, basis, db.at(n))
+}
+
+// assessed 播一份核定税费结果；corrects 非空即生效的更正。
+func (db dutyStandingDB) assessed(source, corrects string, n int) {
+	db.t.Helper()
+	var cited *string
+	if corrects != "" {
+		cited = &corrects
+	}
+	db.fixture.seed(db.t,
+		`INSERT INTO customs_compliance.external_result
+			(tenant_id, source_id, content_digest, unattributable, layer_conflict, result, submission_version, recorded_at,
+			 corrects_source_id, correction_in_force)
+		 VALUES ('tenant-a', $1, 'SYN-DIGEST', false, false,
+		         jsonb_build_object('layer', 'ASSESSED_DUTY', 'sourceId', $1::text, 'role', 'CUSTOMS', 'rawSemantics', 'SYN', 'rule', 'SYN-RULE/v1',
+		           'version', 'SYN-VERSION-01', 'attempt', 1, 'scope', 'SYN-UNIT-01', 'occurredAt', '2026-08-14T09:30:00Z', 'receivedAt', '2026-08-14T09:31:00Z'),
+		         'SYN-VERSION-01', $2, $3::text, $3::text IS NOT NULL)`,
+		source, db.at(n), cited)
+}
+
+func (db dutyStandingDB) verified(duty, digest, coverage string, n int) {
+	db.t.Helper()
+	db.fixture.seed(db.t,
+		`INSERT INTO customs_compliance.duty_payment_verification
+			(tenant_id, duty_ref, funds_ref, scope_ref, version_digest, funds_version, procedure_ref, coverage, delta, validity, basis, verified_at)
+		 VALUES ('tenant-a', $1, 'SYN-FUNDS-01', 'SYN-UNIT-01', $2, 'SYN-FUNDS-01/v1', 'SYN-PROC-IMPORT', $3, 'NO_DELTA', 'VALID', 'SYN-BASIS', $4)`,
+		duty, digest, coverage, db.at(n))
+}
+
+// expect 核对各笔「税费=当前核对的指纹」（没核对过写成空）与 NotRequired。
+func (db dutyStandingDB) expect(label string, notRequired bool, want ...string) {
+	db.t.Helper()
+	tenant, scope, _ := synGateKey(db.t)
+	standing, err := db.store.LoadDutyPaymentStanding(db.t.Context(), tenant, scope)
+	if err != nil {
+		db.t.Fatalf("%s：%v", label, err)
+	}
+	got := []string{}
+	for _, duty := range standing.Duties {
+		if duty.Verified != (duty.Current.Key.Digest != "") || (duty.Verified && duty.Current.Key.Duty != duty.Duty) {
+			db.t.Fatalf("%s：一笔的核对对不上它自己：%+v", label, duty)
+		}
+		got = append(got, duty.Duty.String()+"="+duty.Current.Key.Digest)
+	}
+	if !slices.Equal(got, append([]string{}, want...)) || standing.NotRequired != notRequired {
+		db.t.Fatalf("%s：得 %v 无需付款=%v，应为 %v 无需付款=%v", label, got, standing.NotRequired, want, notRequired)
+	}
+}
+
+func newDutyStandingDB(t *testing.T) dutyStandingDB {
+	t.Helper()
+	store, fixture := newDutyReconciliation(t)
+	seedFundsFact(t, fixture, "tenant-a", "SYN-FUNDS-01")
+	return dutyStandingDB{t: t, store: store, fixture: fixture}
+}
+
+// Covers: 一个范围要付的税费逐笔答：每笔的当前一版＝核对时刻最新那版，不按到达顺序；没核对过的照列；别的范围的核对不串进来；
+// 什么都没登过答空且不是无需付款；空范围是调用方编程错误。
+func TestDutyPaymentStandingListsEachDutyWithItsLatestVerification(t *testing.T) {
+	db := newDutyStandingDB(t)
+	db.expect("什么都没登", false)
+	if _, err := db.store.LoadDutyPaymentStanding(t.Context(), tenantA(t), domain.DecisionScopeReference{}); err == nil {
 		t.Fatal("空范围被当成正常查询")
 	}
+	db.collaboration("SYN-DUTY-A", 0)
+	db.collaboration("SYN-DUTY-B", 0)
+	db.verified("SYN-DUTY-A", "SYN-LATER", "COVERED", 3)
+	db.verified("SYN-DUTY-A", "SYN-EARLIER", "PARTIAL", 2)
+	db.fixture.seed(t,
+		`INSERT INTO customs_compliance.duty_payment_verification
+			(tenant_id, duty_ref, funds_ref, scope_ref, version_digest, funds_version, procedure_ref, coverage, delta, validity, basis, verified_at)
+		 VALUES ('tenant-a', 'SYN-DUTY-B', 'SYN-FUNDS-01', 'SYN-UNIT-02', 'SYN-ELSEWHERE', 'SYN-FUNDS-01/v1', 'SYN-PROC-IMPORT', 'COVERED', 'NO_DELTA', 'VALID', 'SYN-BASIS', $1)`,
+		db.at(4))
+	db.expect("两笔，一笔没核对过", false, "SYN-DUTY-A=SYN-LATER", "SYN-DUTY-B=")
+}
 
-	if _, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
-		return store.RegisterFundsFact(ctx, tenant, synFundsFact(t, 1000))
-	}); err != nil {
-		t.Fatalf("登记资金事实：%v", err)
-	}
-	later := synVerificationRecord(t, domain.CoverageFull, "SYN-DIGEST-LATER")
-	earlier := synVerificationRecord(t, domain.CoveragePartial, "SYN-DIGEST-EARLIER")
-	earlierVerification, err := domain.VerifyDutyPayment(
-		earlier.Key.Duty, earlier.Key.Funds, earlier.Verification.FundsVersion(), earlier.Key.Scope, earlier.Verification.Procedure(),
-		domain.CoveragePartial, domain.DeltaShort, domain.FundsFactValid, dutyRegistryBaseAt.Add(-2*time.Hour))
-	if err != nil {
-		t.Fatalf("构造早一版核对：%v", err)
-	}
-	earlier.Verification = earlierVerification
-	for _, record := range []ports.DutyVerificationRecord{later, earlier} {
-		if _, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
-			return store.SaveVerification(ctx, record)
-		}); err != nil {
-			t.Fatalf("登记核对 %s：%v", record.Key.Digest, err)
-		}
-	}
+// Covers: 监管更正过的税费换成更正后的那一份——旧那份的核对不算到新数头上，更正过几次换到最新；不生效的更正不换。
+func TestACorrectedDutyIsOwedAtItsLatestCorrection(t *testing.T) {
+	db := newDutyStandingDB(t)
+	db.assessed("SYN-DUTY-A", "", 0)
+	db.collaboration("SYN-DUTY-A", 1)
+	db.verified("SYN-DUTY-A", "SYN-OLD", "COVERED", 2)
+	db.expect("更正之前", false, "SYN-DUTY-A=SYN-OLD")
+	db.assessed("SYN-DUTY-A2", "SYN-DUTY-A", 3)
+	db.assessed("SYN-DUTY-A3", "SYN-DUTY-A2", 4)
+	db.expect("更正两次之后要按新的再核对", false, "SYN-DUTY-A3=")
+	db.collaboration("SYN-DUTY-A3", 5)
+	db.verified("SYN-DUTY-A3", "SYN-NEW", "COVERED", 6)
+	db.expect("新的那份核对过了", false, "SYN-DUTY-A3=SYN-NEW")
+}
 
-	current, found, err := store.LoadCurrentDutyVerification(t.Context(), tenant, scope)
-	if err != nil || !found {
-		t.Fatalf("读当前版：err=%v found=%v", err, found)
-	}
-	if current.Key.Digest != "SYN-DIGEST-LATER" || current.Verification.Coverage() != domain.CoverageFull ||
-		current.Key.Duty != later.Key.Duty || current.Key.Funds != later.Key.Funds || current.Basis != later.Basis {
-		t.Fatalf("当前版该是核对时刻最新那版：%+v", current)
-	}
+// Covers: 明确无需付款依据只管在它之前登下的各笔；之后又登下的、或之后监管又更正过来的，照样要付。
+func TestANoPaymentBasisCoversOnlyWhatWasStatedBeforeIt(t *testing.T) {
+	db := newDutyStandingDB(t)
+	db.assessed("SYN-DUTY-A", "", 0)
+	db.collaboration("SYN-DUTY-A", 1)
+	db.collaboration("", 2)
+	db.expect("登过无需付款", true)
+	db.collaboration("SYN-DUTY-B", 3)
+	db.expect("之后又登一笔", false, "SYN-DUTY-B=")
+	db.verified("SYN-DUTY-B", "SYN-B", "COVERED", 4)
+	db.assessed("SYN-DUTY-A2", "SYN-DUTY-A", 5)
+	db.expect("之后监管又更正了头一笔", false, "SYN-DUTY-A2=", "SYN-DUTY-B=SYN-B")
+}
+
+// Covers: 只说其中一笔无需付款的，只免那一笔：别的几笔照旧要付，全免了才答无需付款；登过整批的之后，监管又核成零的那一笔也能单独免；
+// 免过之后监管又更正过来的照样要付。
+func TestANoPaymentBasisForOneDutyLeavesTheOthersOwed(t *testing.T) {
+	db := newDutyStandingDB(t)
+	db.assessed("SYN-DUTY-A", "", 0)
+	db.collaboration("SYN-DUTY-A", 1)
+	db.collaboration("SYN-DUTY-B", 1)
+	db.verified("SYN-DUTY-B", "SYN-B", "PARTIAL", 2)
+	db.waived("SYN-DUTY-A", 3)
+	db.expect("免了一笔", false, "SYN-DUTY-B=SYN-B")
+	db.waived("SYN-DUTY-B", 4)
+	db.expect("两笔都免了", true)
+	db.assessed("SYN-DUTY-A2", "SYN-DUTY-A", 5)
+	db.expect("免过的那笔又被更正", false, "SYN-DUTY-A2=")
+	db.waived("", 6)
+	db.expect("整批免", true)
+	db.collaboration("SYN-DUTY-C", 7)
+	db.expect("整批免之后又登一笔", false, "SYN-DUTY-C=")
+	db.waived("SYN-DUTY-C", 8)
+	db.expect("后来那笔单独免", true)
+}
+
+// Covers: 监管核定到这个范围上、还没人登付款事项的税费也算要付；核定到别的范围上的不算。登过无需付款之后监管才核下来的照样要付。
+func TestAnAssessedDutyNobodyHasTakenUpIsStillOwed(t *testing.T) {
+	db := newDutyStandingDB(t)
+	db.fixture.seed(t,
+		`INSERT INTO customs_compliance.declaration_submission
+			(tenant_id, unit_id, procedure_ref, version_id, content_digest, members, dossier_ref, roles_ref, readiness_basis, authority_ref, fixed_at, recorded_at, is_current)
+		 VALUES ('tenant-a', 'SYN-UNIT-01', 'SYN-PROC-IMPORT', 'SYN-VERSION-01', 'SYN-DIGEST', '["SYN-PCL-01"]', 'SYN-DOSSIER', 'SYN-ROLES', 'SYN-READY', 'SYN-AUTHORITY', $1, $1, true),
+		        ('tenant-a', 'SYN-UNIT-02', 'SYN-PROC-IMPORT', 'SYN-VERSION-02', 'SYN-DIGEST', '["SYN-PCL-02"]', 'SYN-DOSSIER', 'SYN-ROLES', 'SYN-READY', 'SYN-AUTHORITY', $1, $1, true)`,
+		db.at(0))
+	db.collaboration("SYN-DUTY-A", 1)
+	db.verified("SYN-DUTY-A", "SYN-PAID", "COVERED", 2)
+	db.assessed("SYN-DUTY-B", "", 3)
+	db.fixture.seed(t,
+		`INSERT INTO customs_compliance.external_result
+			(tenant_id, source_id, content_digest, unattributable, layer_conflict, result, submission_version, recorded_at)
+		 SELECT tenant_id, 'SYN-DUTY-ELSEWHERE', content_digest, false, false, jsonb_set(result, '{scope}', '"SYN-UNIT-02"'), 'SYN-VERSION-02', recorded_at
+		   FROM customs_compliance.external_result WHERE source_id = 'SYN-DUTY-B'`)
+	db.expect("付清一笔，另一笔没人认", false, "SYN-DUTY-A=SYN-PAID", "SYN-DUTY-B=")
+	db.collaboration("", 4)
+	db.expect("登过无需付款", true)
+	db.assessed("SYN-DUTY-C", "", 5)
+	db.expect("之后监管又核了一笔", false, "SYN-DUTY-C=")
 }
 
 func synGateWithReading(t *testing.T, version string) (domain.ReleaseGateVerification, ports.GateVerificationKey) {

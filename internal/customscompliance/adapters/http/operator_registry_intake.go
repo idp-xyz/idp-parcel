@@ -89,6 +89,10 @@ func (intake *OperatorRegistryIntake) IntakeWeightDiscrepancyGateRuleRegistratio
 	return command, err
 }
 
+func (intake *OperatorRegistryIntake) IntakePayerRequirementRegistration(ctx context.Context, request *http.Request) (application.RegisterPayerRequirementCommand, error) {
+	return translateOnline(ctx, intake, request, registrationjson.PayerRequirementFromJSONForTenant)
+}
+
 func (intake *OperatorRegistryIntake) IntakeCandidatePortRegistration(ctx context.Context, request *http.Request) (application.RegisterCandidatePortCommand, error) {
 	return translateOnline(ctx, intake, request, registrationjson.CandidatePortFromJSONForTenant)
 }

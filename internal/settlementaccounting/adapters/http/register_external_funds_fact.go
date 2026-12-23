@@ -32,7 +32,7 @@ type ExternalFundsFactRegistrationIntake interface {
 }
 
 // ExternalFundsFactCorrectionRegistrationIntake 同上，翻译一次外部更正的采用：同一事实回指当前链头的新版本，
-// 只有金额变；来源、付款人、种类、币种与发生时刻从链头照抄，命令上不接（application.CorrectFundsFactCommand 头注）。
+// 金额变，付款人只补原先没写的；来源、种类、币种与发生时刻从链头照抄，命令上不接（application.CorrectFundsFactCommand 头注）。
 type ExternalFundsFactCorrectionRegistrationIntake interface {
 	IntakeExternalFundsFactCorrectionRegistration(
 		ctx context.Context,

@@ -115,7 +115,8 @@ func (repository *ExternalResults) FindByKey(
 }
 
 // Contest 实现 ports.AcceptedRegulatoryResults：这条结果有没有被来源更正掉，以及它是不是一对同层冲突里没带标记的那
-// 一方。两问都只在本租户内看。
+// 一方。带标记的那份后来被更正掉了，或两份说的是同一句话，就不再是冲突：不然一对冲突更正过之后，更正出来的那一份也永远
+// 引不得。放行层按种类判，措辞相同也可能种类不同，不看措辞。两问都只在本租户内看。
 func (repository *ExternalResults) Contest(ctx context.Context, key ports.ExternalResultKey) (ports.ResultContest, error) {
 	querier, err := repository.db.ReadExecutor(ctx)
 	if err != nil {
@@ -139,6 +140,13 @@ func (repository *ExternalResults) Contest(ctx context.Context, key ports.Extern
 		           AND other.submission_version = cited.submission_version
 		           AND other.result->>'layer' = cited.result->>'layer'
 		           AND other.result->>'scope' = cited.result->>'scope'
+		           AND (other.result->>'layer' = 'RELEASE_RESULT'
+		                OR other.result->>'rawSemantics' <> cited.result->>'rawSemantics')
+		           AND NOT EXISTS (
+		                SELECT 1 FROM customs_compliance.external_result settled
+		                 WHERE settled.tenant_id = other.tenant_id
+		                   AND settled.corrects_source_id = other.source_id
+		                   AND settled.correction_in_force)
 		         WHERE cited.tenant_id = $1
 		           AND cited.source_id = $2)`,
 		key.TenantID.String(), key.SourceID,

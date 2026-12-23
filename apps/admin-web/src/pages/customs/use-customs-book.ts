@@ -28,12 +28,14 @@ async function everyCustomsSetup(): Promise<ApiResult<CustomsRecords>> {
     listJurisdictionCoverages(),
   ] as const);
   const [ports, paths, zones, rules, readings, gates, duty, weight, coverages] = answers;
+  // 只在补规则时用得着，读不到不挡整页。
+  const payers = await everyPage((after) => listGateRules(registryConditions('payer-requirement', whole), after), (body) => body.rules);
   for (const answer of answers) if (answer.kind !== 'outcome') return answer;
   const rowsOf = <Row>(answer: ApiResult<Row[]>): Row[] => (answer.kind === 'outcome' ? answer.body : []);
   return {
     kind: 'outcome',
     status: 200,
-    body: { ports: rowsOf(ports), paths: rowsOf(paths), zones: rowsOf(zones), rules: rowsOf(rules), readings: rowsOf(readings), gates: rowsOf(gates), duty: rowsOf(duty), weight: rowsOf(weight), coverages: coverages.kind === 'outcome' ? coverages.body.coverages : [] },
+    body: { ports: rowsOf(ports), paths: rowsOf(paths), zones: rowsOf(zones), rules: rowsOf(rules), readings: rowsOf(readings), gates: rowsOf(gates), duty: rowsOf(duty), weight: rowsOf(weight), coverages: coverages.kind === 'outcome' ? coverages.body.coverages : [], payers: payers.kind === 'outcome' ? payers.body : undefined },
   };
 }
 

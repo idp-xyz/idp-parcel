@@ -179,7 +179,7 @@ func CanonicalizeDeclarationPayload(procedure, dossier, roles string, members []
 
 // CanonicalizeDutyVerificationPayload 定形「核对税费付款」。三维身份不进摘要；依据、
 // 程序与资金版本去空白后进入。
-func CanonicalizeDutyVerificationPayload(coverage DutyCoverage, delta DutyDelta, validity DutyFactValidity, basis, procedure, fundsVersion string) ([]byte, string, error) {
+func CanonicalizeDutyVerificationPayload(coverage DutyCoverage, delta DutyDelta, validity DutyFactValidity, basis, procedure, fundsVersion, after string) ([]byte, string, error) {
 	return marshalPayload(struct {
 		Canonicalization string `json:"canonicalization"`
 		Face             string `json:"face"`
@@ -189,6 +189,7 @@ func CanonicalizeDutyVerificationPayload(coverage DutyCoverage, delta DutyDelta,
 		Basis            string `json:"basis"`
 		Procedure        string `json:"procedure"`
 		FundsVersion     string `json:"funds_version"`
+		After            string `json:"after,omitempty"`
 	}{
 		Canonicalization: payloadCanonicalizationVersion,
 		Face:             "VERIFY_DUTY_PAYMENT",
@@ -198,6 +199,7 @@ func CanonicalizeDutyVerificationPayload(coverage DutyCoverage, delta DutyDelta,
 		Basis:            strings.TrimSpace(basis),
 		Procedure:        strings.TrimSpace(procedure),
 		FundsVersion:     strings.TrimSpace(fundsVersion),
+		After:            after,
 	})
 }
 

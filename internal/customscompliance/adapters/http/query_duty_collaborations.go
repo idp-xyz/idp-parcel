@@ -36,9 +36,8 @@ const outcomeDutyCollaborationsListed = "DUTY_COLLABORATIONS_LISTED"
 // 但票 sa-cc/10 裁决「端点各立三个入口」——协作事项与核对是 UC-CC-009「七层对象必须分离」里的两层，
 // 各自一口让「一层的译装接到另一层的端点上」在装配处就对不上。
 //
-// 义务依据两格逐字段转写、互不串格：核定税费格带 duty 不带 noPayBasis，明确无需付款格
-// 反之——领域构造只放这两种形状（FormDutyCollaboration），第三种「没有结果所以不用付」
-// 在类型上没有格，传输层也不给它留。它不等于支付指令、付款交易、客户回收或监管放行
+// 义务依据两格逐字段转写、互不串格：核定税费格带 duty 不带 noPayBasis；明确无需付款格必带 noPayBasis，只说其中一笔时
+// 才带 duty——领域构造只放这几种形状（FormDutyCollaboration），第三种「没有结果所以不用付」在类型上没有格，传输层也不给它留。它不等于支付指令、付款交易、客户回收或监管放行
 // ——响应形里没有那些键。
 //
 // 查询参数按 ports.DutyCollaborationPages 解码，在 Intake 之后（ADR-0144 决定六；未配置的渠道对一切请求同答 403，ADR-0055 决定三）；答复带 page。
@@ -83,7 +82,7 @@ func NewQueryDutyCollaborationsEndpoint(
 				Target:      collaboration.Target().String(),
 				FormedAt:    collaboration.FormedAt().UTC().Format(time.RFC3339Nano),
 			}
-			if duty, assessed := collaboration.Duty(); assessed {
+			if duty, named := collaboration.Duty(); named {
 				body.Duty = duty.String()
 			}
 			if basis, notRequired := collaboration.NoPayBasis(); notRequired {
@@ -106,8 +105,7 @@ type dutyCollaborationListResponse struct {
 }
 
 // dutyCollaborationBody 逐字段透出一份协作事项。kind 封闭二值（ASSESSED_DUTY /
-// EXPLICITLY_NOT_REQUIRED）；duty 与 noPayBasis 按格只在一个上在场——两者同在或同缺都
-// 立不起领域对象，读口上就抛了，传输层不会遇到。法定义务人（obligor）、实际付款方与
+// EXPLICITLY_NOT_REQUIRED）；noPayBasis 只在无需付款格在场，那一格缺 duty 即说整个范围。法定义务人（obligor）、实际付款方与
 // 最终承担费用的客户可以不同、不能互相推导（CONTEXT「不能互相推导」）——这里只有法定义务人
 // 一列，另两个各归其所有者。
 type dutyCollaborationBody struct {

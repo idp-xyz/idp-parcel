@@ -11,7 +11,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 )
 
-// GateRuleCatalogueReader 是本端点消费的读口：「税费付款」与「毛重差异」两张规则表的列表读面。查阅不触发判断、决定或
+// GateRuleCatalogueReader 是本端点消费的读口：「税费付款」与「毛重差异」两张规则表，和税费付款核对要不要写明付款人那一张的列表读面。查阅不触发判断、决定或
 // 披露——接存储读面，不接应用编排（ADR-0077 Decision 一）。
 type GateRuleCatalogueReader interface {
 	ListDutyPaymentGateRules(
@@ -26,33 +26,42 @@ type GateRuleCatalogueReader interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.WeightDiscrepancyGateRuleEntry], error)
+	ListPayerRequirements(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[ports.PayerRequirementEntry], error)
 }
 
 // 编译期锁缝：读口形状与端口保持一致——本端点不新造查询语义。
 var _ GateRuleCatalogueReader = ports.GateRuleCatalogueRead(nil)
 
-// 业务结果的封闭集合：两本规则册各占一格。空册如实答空列表走 2xx 成格。
+// 业务结果的封闭集合：三本规则册各占一格。空册如实答空列表走 2xx 成格。
 const (
 	outcomeDutyPaymentGateRulesListed       = "DUTY_PAYMENT_GATE_RULES_LISTED"
 	outcomeWeightDiscrepancyGateRulesListed = "WEIGHT_DISCREPANCY_GATE_RULES_LISTED"
+	outcomePayerRequirementsListed          = "PAYER_REQUIREMENTS_LISTED"
 )
 
-// registry 查询参数的封闭集（未知值坏请求）：两本规则册，词取登记口的事物词去掉 gate-rule 尾巴。
+// registry 查询参数的封闭集（未知值坏请求）：三本规则册，词取登记口的事物词去掉 gate-rule 尾巴。
 const (
 	registryDutyPaymentGateRule       = "duty-payment"
 	registryWeightDiscrepancyGateRule = "weight-discrepancy"
+	registryPayerRequirement          = "payer-requirement"
 )
 
 var gateRulePages = map[string]*cataloguepage.Catalogue{
 	registryDutyPaymentGateRule:       ports.DutyPaymentGateRulePages,
 	registryWeightDiscrepancyGateRule: ports.WeightDiscrepancyGateRulePages,
+	registryPayerRequirement:          ports.PayerRequirementPages,
 }
 
-// NewQueryGateRulesEndpoint 交回两条门禁规则册查阅的 HTTP 入口（GET /customs-gate-rules）。
+// NewQueryGateRulesEndpoint 交回门禁规则册查阅的 HTTP 入口（GET /customs-gate-rules）。
 //
 // 不并进 /customs-gate-conditions：那一册只有一本、端点不设 registry 分派，规则两册各有各的行形状；也不在门禁目录的行上
-// 挂规则——规则要按自己的键翻页、按自己的登记时刻排，挂在目录行上就得跟着目录翻。两册是「合规限制与税费」一页的两签，共用
-// 本端点按 registry 分派，判据同 /customs-ports-paths。
+// 挂规则——规则要按自己的键翻页、按自己的登记时刻排，挂在目录行上就得跟着目录翻。三册共用本端点按 registry
+// 分派，判据同 /customs-ports-paths。
 //
 // 每把键至多一行、不分版本：同键换规则答内容冲突，读面不为它造版本列。规则原样上列，不做批次顶替程序的那道选择——
 // 哪一份管哪一批次是门禁编排的判断（GateConditionView 点读口）。
@@ -98,6 +107,8 @@ func NewQueryGateRulesEndpoint(
 			serveDutyPaymentGateRules(response, request, reader, tenant, query.Limit, pageQuery)
 		case registryWeightDiscrepancyGateRule:
 			serveWeightDiscrepancyGateRules(response, request, reader, tenant, query.Limit, pageQuery)
+		case registryPayerRequirement:
+			servePayerRequirements(response, request, reader, tenant, query.Limit, pageQuery)
 		}
 	})
 }
@@ -184,6 +195,46 @@ func serveWeightDiscrepancyGateRules(
 		Rules:   bodies,
 		Page:    page.Page(limit),
 	})
+}
+
+func servePayerRequirements(
+	response http.ResponseWriter,
+	request *http.Request,
+	reader GateRuleCatalogueReader,
+	tenant domain.TenantID,
+	limit int,
+	pageQuery cataloguepage.Query,
+) {
+	page, err := reader.ListPayerRequirements(request.Context(), tenant, limit, pageQuery)
+	if err != nil {
+		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+		return
+	}
+	bodies := make([]payerRequirementBody, 0, len(page.Rows))
+	for _, entry := range page.Rows {
+		bodies = append(bodies, payerRequirementBody{
+			Procedure:     entry.Procedure.String(),
+			PayerRequired: entry.Requirement == domain.PayerRequired,
+			RegisteredAt:  entry.RegisteredAt.UTC().Format(time.RFC3339Nano),
+		})
+	}
+	writeJSON(response, http.StatusOK, payerRequirementListResponse{
+		Outcome: outcomePayerRequirementsListed,
+		Rules:   bodies,
+		Page:    page.Page(limit),
+	})
+}
+
+type payerRequirementListResponse struct {
+	Outcome string                 `json:"outcome"`
+	Rules   []payerRequirementBody `json:"rules"`
+	Page    cataloguepage.Page     `json:"page"`
+}
+
+type payerRequirementBody struct {
+	Procedure     string `json:"procedure"`
+	PayerRequired bool   `json:"payerRequired"`
+	RegisteredAt  string `json:"registeredAt"`
 }
 
 // wordsOf 把一个接受集合写成它的封闭词，次序照领域交回的（已去重排序）。

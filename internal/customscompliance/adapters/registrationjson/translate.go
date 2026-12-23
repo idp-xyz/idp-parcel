@@ -516,6 +516,36 @@ func dutyPaymentGateRuleFromJSON(raw []byte, tenantSource tenantOf) (application
 	return command, nil
 }
 
+type payerRequirementDocument struct {
+	ProcedureRef  string `json:"procedureRef"`
+	PayerRequired *bool  `json:"payerRequired"`
+}
+
+// PayerRequirementFromJSONForTenant 译装「这个监管程序核对税费付款时要不要写明付款人」的登记：租户取操作者信封给的，批文带
+// tenantId 即拒。payerRequired 缺席即拒，不当作「不要」——没有默认是这条规则自己的约定（domain.PayerRequirement）。
+func PayerRequirementFromJSONForTenant(raw []byte, tenant domain.TenantID) (application.RegisterPayerRequirementCommand, error) {
+	none := application.RegisterPayerRequirementCommand{}
+	if err := refuseSelfReportedTenant(raw); err != nil {
+		return none, err
+	}
+	var document payerRequirementDocument
+	if err := decodeStrict(raw, &document); err != nil {
+		return none, fmt.Errorf("付款人要求登记输入不是本入口的形状：%w", err)
+	}
+	procedure, err := domain.NewCustomsProcedureReference(document.ProcedureRef)
+	if err != nil {
+		return none, fmt.Errorf("procedureRef: %w", err)
+	}
+	if document.PayerRequired == nil {
+		return none, fmt.Errorf("payerRequired 必须写明 true 或 false")
+	}
+	command := application.RegisterPayerRequirementCommand{TenantID: tenant, Procedure: procedure, Requirement: domain.PayerNotRequired}
+	if *document.PayerRequired {
+		command.Requirement = domain.PayerRequired
+	}
+	return command, nil
+}
+
 type weightDiscrepancyGateRuleDocument struct {
 	TenantID         string `json:"tenantId"`
 	ScopeRef         string `json:"scopeRef"`
@@ -938,7 +968,7 @@ type dutyCollaborationDocument struct {
 }
 
 // DutyCollaborationFromJSON 译装一次税费付款协作事项形成（票 sa-cc/07）。义务依据两格
-// 的形状（核定格带税费引用不带无需付款依据、无需付款格反之）由领域 FormDutyCollaboration
+// 的形状（核定格带税费引用不带无需付款依据、无需付款格必带依据）由领域 FormDutyCollaboration
 // 把门，这里不复述；形成时间不是输入，取编排的时钟。
 //
 // kind 缺席刻意放行而不当用法错误拒：两格都没有是「既无核定税费也无明确无需付款依据」
@@ -971,8 +1001,8 @@ func dutyCollaborationFromJSON(raw []byte, tenantSource tenantOf) (application.F
 	if err != nil {
 		return none, err
 	}
-	// 无需付款格的税费引用在键上就是空（0016 自注）：那一格要的是零值引用，不是一个
-	// 「空串」引用——后者构造期就拒，而空缺本身是这一格的正当形状。
+	// 说整个范围无需付款时没有税费引用：那一格要的是零值引用，不是一个「空串」引用——后者构造期就拒，而空缺
+	// 本身是这一格的正当形状。
 	var duty domain.AssessedDutyReference
 	if document.DutyRef != "" {
 		if duty, err = domain.NewAssessedDutyReference(document.DutyRef); err != nil {

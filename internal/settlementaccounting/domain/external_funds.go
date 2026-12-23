@@ -10,6 +10,8 @@ import (
 
 var (
 	ErrInvalidFundsFact = errors.New("settlement accounting: invalid external funds fact")
+	// ErrFundsPayerAlreadyProvided：来源已经写明付款人，更正补不进另一个（见 ExternalFundsFact.SupplyPayer）。
+	ErrFundsPayerAlreadyProvided = errors.New("settlement accounting: the funds fact already names its payer")
 	// ErrUnfundableFact：付款失败事实不形成收款或核销（AT-SA-111）——它是引用，不是钱。
 	ErrUnfundableFact      = errors.New("settlement accounting: the funds fact cannot fund a mapping")
 	ErrInvalidFundsMapping = errors.New("settlement accounting: invalid funds mapping")
@@ -231,6 +233,18 @@ func (fact ExternalFundsFact) CorrectAmount(
 	corrected.version = version
 	corrected.correctedAt = correctedAt.UTC()
 	return corrected, nil
+}
+
+// SupplyPayer 在更正出来的那一版上补来源原先没提供的付款人。来源已经写明付款人的不改：换了付款人是另一条资金事实，不是更正。
+func (fact ExternalFundsFact) SupplyPayer(payer FundsPayerReference) (ExternalFundsFact, error) {
+	if !fact.corrects.valid() || !payer.valid() {
+		return ExternalFundsFact{}, ErrInvalidFundsFact
+	}
+	if fact.payer.valid() && fact.payer != payer {
+		return ExternalFundsFact{}, ErrFundsPayerAlreadyProvided
+	}
+	fact.payer = payer
+	return fact, nil
 }
 
 // SettlementTargetKind 是资金可映射目标的封闭集：客户对账单、供应商审核应付、供应商费用贷项、应收结算账户，

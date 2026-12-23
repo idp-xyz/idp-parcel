@@ -54,11 +54,13 @@ func (double *dutyRuleViewDouble) LoadDutyPaymentGateRule(
 	return double.rule, double.found, nil
 }
 
-// currentDutyVerificationDouble 是付款核对册「当前版」读替身：found=false 即该范围没有任何一版核对。
-type currentDutyVerificationDouble struct {
-	record ports.DutyVerificationRecord
-	found  bool
-	err    error
+// dutyPaymentStandingDouble 是「这个范围要付的税费各站在哪」的读替身：found 为真即只有一笔、当前一版是 record；要几笔或登过
+// 无需付款的用例自己给 standing。两样都没有就是还没人说过要不要付。
+type dutyPaymentStandingDouble struct {
+	record   ports.DutyVerificationRecord
+	found    bool
+	standing ports.DutyPaymentStanding
+	err      error
 }
 
 type weightRuleViewDouble struct {
@@ -113,15 +115,20 @@ func (double *memberWeightViewDouble) LoadMemberMeasuredWeight(
 	return reading, nil
 }
 
-func (double *currentDutyVerificationDouble) LoadCurrentDutyVerification(
+func (double *dutyPaymentStandingDouble) LoadDutyPaymentStanding(
 	_ context.Context,
 	_ domain.TenantID,
 	_ domain.DecisionScopeReference,
-) (ports.DutyVerificationRecord, bool, error) {
+) (ports.DutyPaymentStanding, error) {
 	if double.err != nil {
-		return ports.DutyVerificationRecord{}, false, double.err
+		return ports.DutyPaymentStanding{}, double.err
 	}
-	return double.record, double.found, nil
+	if double.found {
+		return ports.DutyPaymentStanding{Duties: []ports.AssessedDutyStanding{
+			{Duty: double.record.Key.Duty, Current: double.record, Verified: true},
+		}}, nil
+	}
+	return double.standing, nil
 }
 
 type gateStoreDouble struct {
@@ -173,7 +180,7 @@ type gateFixture struct {
 	weightRules   *weightRuleViewDouble
 	submissions   *submissionViewDouble
 	memberWeights *memberWeightViewDouble
-	verifications *currentDutyVerificationDouble
+	verifications *dutyPaymentStandingDouble
 	store         *gateStoreDouble
 	downstream    *gateDownstreamDouble
 }
@@ -202,7 +209,7 @@ func newGateFixture(t *testing.T) *gateFixture {
 		weightRules:   &weightRuleViewDouble{rule: domain.WeightDiscrepancyNotAPrecondition(), found: true},
 		submissions:   &submissionViewDouble{},
 		memberWeights: &memberWeightViewDouble{},
-		verifications: &currentDutyVerificationDouble{},
+		verifications: &dutyPaymentStandingDouble{},
 		store:         &gateStoreDouble{byKey: map[ports.GateVerificationKey]domain.ReleaseGateVerification{}},
 		downstream:    &gateDownstreamDouble{},
 	}
@@ -523,6 +530,103 @@ func TestTheDutyPaymentGateStopsHonestlyInsteadOfAnsweringUnmet(t *testing.T) {
 	}
 }
 
+// dutyStanding 造一笔税费的当前核对：digest 空即还没核对过。
+func dutyStanding(t *testing.T, name string, coverage domain.DutyCoverage, delta domain.DutyDelta, digest string, at time.Time) ports.AssessedDutyStanding {
+	t.Helper()
+	duty := mustValue(t, domain.NewAssessedDutyReference, name)
+	if digest == "" {
+		return ports.AssessedDutyStanding{Duty: duty}
+	}
+	record := synVerificationRecord(t, coverage, delta, domain.FundsFactValid, digest)
+	verification, err := domain.VerifyDutyPayment(duty, record.Key.Funds, record.Verification.FundsVersion(), record.Key.Scope,
+		record.Verification.Procedure(), coverage, delta, domain.FundsFactValid, at)
+	if err != nil {
+		t.Fatalf("构造合成核对：%v", err)
+	}
+	record.Key.Duty, record.Verification = duty, verification
+	return ports.AssessedDutyStanding{Duty: duty, Current: record, Verified: true}
+}
+
+// Covers: UC-CC-009「部分付款不得覆盖全部税费」——一个范围几笔税费逐笔判：付清一笔不替另一笔作答；还有没核对过的停在没核对，
+// 有待确认的停在待确认；都判得出时一笔不满足就是未满足，记录上留起决定作用的那一笔；都满足留核对最晚的那一笔。
+func TestEveryDutyInTheScopeMustBePaidBeforeTheDutyGateIsMet(t *testing.T) {
+	early, late := gateAt.Add(-3*time.Hour), gateAt.Add(-time.Hour)
+	paid := func(name, digest string, at time.Time) ports.AssessedDutyStanding {
+		return dutyStanding(t, name, domain.CoverageFull, domain.DeltaNone, digest, at)
+	}
+	for _, testCase := range []struct {
+		name    string
+		duties  []ports.AssessedDutyStanding
+		reason  application.VerifyGateUndecidedReason
+		state   domain.PreconditionState
+		decided string
+	}{
+		{name: "都付清了", duties: []ports.AssessedDutyStanding{paid("SYN-DUTY-A", "SYN-A", late), paid("SYN-DUTY-B", "SYN-B", early)},
+			state: domain.PreconditionMet, decided: "SYN-A"},
+		{name: "后核对的那一笔付清了，先核对的没付够", duties: []ports.AssessedDutyStanding{
+			dutyStanding(t, "SYN-DUTY-A", domain.CoveragePartial, domain.DeltaShort, "SYN-A", early), paid("SYN-DUTY-B", "SYN-B", late)},
+			state: domain.PreconditionUnmet, decided: "SYN-A"},
+		{name: "先核对的付清了，后核对的没付够", duties: []ports.AssessedDutyStanding{
+			paid("SYN-DUTY-A", "SYN-A", early), dutyStanding(t, "SYN-DUTY-B", domain.CoverageNone, domain.DeltaShort, "SYN-B", late)},
+			state: domain.PreconditionUnmet, decided: "SYN-B"},
+		{name: "还有一笔没核对过", duties: []ports.AssessedDutyStanding{
+			paid("SYN-DUTY-A", "SYN-A", late), dutyStanding(t, "SYN-DUTY-B", 0, 0, "", late)},
+			reason: application.DutyVerificationAbsent},
+		{name: "还有一笔差额待确认", duties: []ports.AssessedDutyStanding{
+			paid("SYN-DUTY-A", "SYN-A", late), dutyStanding(t, "SYN-DUTY-B", domain.CoverageFull, domain.DeltaPending, "SYN-B", early)},
+			reason: application.DutyVerificationPending},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newGateFixture(t)
+			fixture.dutyRules.rule = acceptFullNoDeltaValid(t)
+			fixture.verifications.standing = ports.DutyPaymentStanding{Duties: testCase.duties}
+			result, err := fixture.handler.Handle(context.Background(), gateCommand(t))
+			if err != nil {
+				t.Fatalf("handle: %v", err)
+			}
+			if testCase.reason != application.VerifyGateUndecidedReasonNone {
+				if result.Outcome() != application.GateVerificationUndecided || result.UndecidedReason() != testCase.reason {
+					t.Fatalf("outcome=%q reason=%q，要停在 %q", result.Outcome(), result.UndecidedReason(), testCase.reason)
+				}
+				return
+			}
+			gate, _ := result.Gate()
+			reading, applied := gate.DutyPayment()
+			if !applied || reading.State != testCase.state || reading.Verification.Version != testCase.decided {
+				t.Fatalf("applied=%v reading=%+v，要 %v 且留 %s", applied, reading, testCase.state, testCase.decided)
+			}
+		})
+	}
+}
+
+// Covers: AT-CC-259、AT-CC-295——登过明确无需付款依据、此外没有要付的，这一道跳过，其余前提照判：不挂税费读数，别的前提没满足
+// 仍是没满足。没有那份依据只是还没人说过要不要付，停在没核对，不读成无需付款。
+func TestAnExplicitNoPaymentBasisSkipsOnlyTheDutyStep(t *testing.T) {
+	for _, state := range []domain.PreconditionState{domain.PreconditionMet, domain.PreconditionUnmet} {
+		fixture := newGateFixture(t)
+		fixture.dutyRules.rule = acceptFullNoDeltaValid(t)
+		fixture.verifications.standing = ports.DutyPaymentStanding{NotRequired: true}
+		fixture.conditions.findings = []domain.PreconditionFinding{finding(t, "RESTRICTION/released", state)}
+		result, err := fixture.handler.Handle(context.Background(), gateCommand(t))
+		if err != nil || result.Outcome() != application.GateVerificationRecorded {
+			t.Fatalf("err=%v outcome=%q reason=%q", err, result.Outcome(), result.UndecidedReason())
+		}
+		gate, _ := result.Gate()
+		if _, applied := gate.DutyPayment(); applied || len(gate.Preconditions()) != 1 {
+			t.Fatalf("跳过的这一道不该留下读数或前提：%v", gate.Preconditions())
+		}
+		if met := gate.Conclusion() == domain.GateMet; met != (state == domain.PreconditionMet) {
+			t.Fatalf("其余前提是 %v 时结论 = %q", state, gate.Conclusion())
+		}
+	}
+	silent := newGateFixture(t)
+	silent.dutyRules.rule = acceptFullNoDeltaValid(t)
+	result, err := silent.handler.Handle(context.Background(), gateCommand(t))
+	if err != nil || result.UndecidedReason() != application.DutyVerificationAbsent {
+		t.Fatalf("没人说过要不要付：err=%v reason=%q，要停在没核对", err, result.UndecidedReason())
+	}
+}
+
 // 构造门：VerifyReleaseGateDeps 每一口各缺一次，构造期就以具名错误停下（形照
 // NewDutyPaymentReconciliationHandler）。表里的口要与 Deps 的字段一一对上——加口不加表，这里不会红。
 func TestTheGateHandlerNamesWhichDependencyIsMissing(t *testing.T) {
@@ -532,7 +636,7 @@ func TestTheGateHandlerNamesWhichDependencyIsMissing(t *testing.T) {
 	}{
 		{"gate condition view", func(deps *application.VerifyReleaseGateDeps) { deps.Conditions = nil }},
 		{"duty payment gate rule view", func(deps *application.VerifyReleaseGateDeps) { deps.DutyRules = nil }},
-		{"current duty verification view", func(deps *application.VerifyReleaseGateDeps) { deps.DutyVerifications = nil }},
+		{"duty payment standing view", func(deps *application.VerifyReleaseGateDeps) { deps.DutyVerifications = nil }},
 		{"weight discrepancy gate rule view", func(deps *application.VerifyReleaseGateDeps) { deps.WeightRules = nil }},
 		{"current declaration submission view", func(deps *application.VerifyReleaseGateDeps) { deps.Submissions = nil }},
 		{"member measured weight view", func(deps *application.VerifyReleaseGateDeps) { deps.MemberWeights = nil }},

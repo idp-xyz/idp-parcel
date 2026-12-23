@@ -286,6 +286,39 @@ func gateRulePages(name string) *cataloguepage.Catalogue {
 	})
 }
 
+// PayerRequirementPages 是付款人要求册（GET /customs-gate-rules?registry=payer-requirement）的声明：一个监管程序至多一条，行标识就是
+// 程序。
+var PayerRequirementPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
+	Name: "customs-gate-rules/payer-requirement",
+	Sorts: []cataloguepage.SortDimension{
+		{Name: "procedure", Kind: cataloguepage.Text},
+		{Name: "registeredAt", Kind: cataloguepage.Instant},
+	},
+	DefaultSort: cataloguepage.Sort{Field: "procedure"},
+	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
+	Selectors:   []string{"registry"},
+})
+
+// RegulatoryRestrictionPages 是监管限制册（GET /customs-restrictions?registry=regulatory）的声明。inForce 说还没解除。
+var RegulatoryRestrictionPages = restrictionPages("customs-restrictions/regulatory")
+
+// InternalRestrictionPages 是内部合规限制册（GET /customs-restrictions?registry=internal）的声明。inForce 说还有覆盖项没解除：
+// 限制头上没有状态列，这一维由决定条目推出。
+var InternalRestrictionPages = restrictionPages("customs-restrictions/internal")
+
+func restrictionPages(name string) *cataloguepage.Catalogue {
+	return cataloguepage.MustCatalogue(cataloguepage.Spec{
+		Name: name,
+		Sorts: []cataloguepage.SortDimension{
+			{Name: "startedAt", Kind: cataloguepage.Instant},
+		},
+		DefaultSort: cataloguepage.Sort{Field: "startedAt", Descending: true},
+		Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
+		Filters:     []cataloguepage.FilterDimension{{Name: "inForce", Vocabulary: cataloguepage.BooleanVocabulary()}},
+		Selectors:   []string{"registry"},
+	})
+}
+
 // CredentialPages 是监管凭证册（GET /customs-credentials）的声明。
 //
 // 缺省序是凭证标识升序，行标识是凭证（主键）。凭证是不可变版本、没有状态一格，有效期是读者判读的事，不放筛选维。
@@ -301,8 +334,8 @@ var CredentialPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 
 // DutyCollaborationPages 是税费付款协作事项册（GET /customs-duty-collaborations）的声明。
 //
-// 缺省序是决定范围升序，行标识是登记册键（范围、税费引用）；明确无需付款的那一格税费引用是空串，照样是键的一段。kind 是
-// 义务依据的封闭词表。
+// 缺省序是决定范围升序，行标识是登记册键（范围、税费引用、义务依据）；说整个范围无需付款的那一行税费引用是空串，照样是键的一段。
+// kind 是义务依据的封闭词表。
 var DutyCollaborationPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "customs-duty-collaborations",
 	Sorts: []cataloguepage.SortDimension{
@@ -310,7 +343,7 @@ var DutyCollaborationPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 		{Name: "formedAt", Kind: cataloguepage.Instant},
 	},
 	DefaultSort: cataloguepage.Sort{Field: "scope"},
-	Identity:    []cataloguepage.ValueKind{cataloguepage.Text, cataloguepage.Text},
+	Identity:    []cataloguepage.ValueKind{cataloguepage.Text, cataloguepage.Text, cataloguepage.Text},
 	Filters: []cataloguepage.FilterDimension{
 		{Name: "kind", Vocabulary: cataloguepage.Words[domain.DutyObligationKind]()},
 	},

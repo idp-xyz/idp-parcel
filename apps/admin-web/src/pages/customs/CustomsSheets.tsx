@@ -24,12 +24,12 @@ export interface SheetAction {
   main?: boolean;
   run: () => void;
 }
-interface SheetProps {
+export interface SheetProps {
   actions: readonly SheetAction[];
   onClose: () => void;
 }
 
-function Frame({ icon, title, intro, actions, onClose, children }: SheetProps & { icon: LucideIcon; title: string; intro: ReactNode; children: ReactNode }) {
+export function Frame({ icon, title, intro, actions, onClose, children }: SheetProps & { icon: LucideIcon; title: string; intro: ReactNode; children: ReactNode }) {
   return (
     <>
       <Sheet {...{ icon, title, intro, onClose }}>
@@ -47,7 +47,7 @@ function Frame({ icon, title, intro, actions, onClose, children }: SheetProps & 
     </>
   );
 }
-const Part = ({ title, children }: { title: string; children: ReactNode }) => (
+export const Part = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="space-y-2">
     <h3 className="type-value font-semibold text-idpxyz-textBright">{title}</h3>
     {children}
@@ -202,7 +202,7 @@ const recordsOf = (steps: readonly StepEntry[], direction: Direction, names: Ope
     const who = (duty ?? weight)?.registeredBy;
     return gate ? [{ label: [batch, stepLabel(step, direction)].filter(Boolean).join(' '), value: [momentText(gate.registeredAt), who ? operatorWords(who, names) : ''].filter(Boolean).join('，') }] : [];
   });
-export function ProcedureSheet({ entry, batch, area, names, problems, fixOf, ...rest }: SheetProps & { entry: ProcedureEntry; batch?: string; area?: JurisdictionEntry; names: OperatorNames; problems: readonly Problem[]; fixOf: (problem: Problem) => { label: string; run: () => void } | null }) {
+export function ProcedureSheet({ entry, batch, area, payer, names, problems, fixOf, ...rest }: SheetProps & { entry: ProcedureEntry; batch?: string; area?: JurisdictionEntry; payer?: boolean; names: OperatorNames; problems: readonly Problem[]; fixOf: (problem: Problem) => { label: string; run: () => void } | null }) {
   const own = batch ? entry.batches.filter((b) => b.batch === batch) : entry.batches;
   const steps = entry.steps.filter((step) => step.due || step.gate);
   return (
@@ -213,6 +213,7 @@ export function ProcedureSheet({ entry, batch, area, names, problems, fixOf, ...
           <DetailRow label="归哪个海关管">{entry.jurisdiction}</DetailRow>
           <DetailRow label="用在哪些国家">{area?.countries.length ? area.countries.map((code) => countryLabel(code)).join('、') : '没写，每一国都会列出来让人核对'}</DetailRow>
           <DetailRow label="依据">{entry.basis}</DetailRow>
+          {payer === undefined ? null : <DetailRow label="付税费的流水">{payer ? '必须写明是谁付的' : '不用写明是谁付的'}</DetailRow>}
         </dl>
       )}
       {entry.required && !batch ? (

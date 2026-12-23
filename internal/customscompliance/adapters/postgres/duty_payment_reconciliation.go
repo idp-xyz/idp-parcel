@@ -39,12 +39,13 @@ var (
 	_ ports.DutyVerificationStore     = (*DutyPaymentReconciliation)(nil)
 )
 
-// FindCollaboration 按（租户，范围，税费引用）取回协作事项；无需付款格以空税费引用查。
+// FindCollaboration 按（租户，范围，税费引用，义务依据）取回协作事项；说整个范围无需付款的那一份以空税费引用查。
 func (store *DutyPaymentReconciliation) FindCollaboration(
 	ctx context.Context,
 	tenant domain.TenantID,
 	scope domain.DecisionScopeReference,
 	duty domain.AssessedDutyReference,
+	kind domain.DutyObligationKind,
 ) (domain.DutyPaymentCollaboration, bool, error) {
 	none := domain.DutyPaymentCollaboration{}
 	if strings.TrimSpace(scope.String()) == "" {
@@ -56,15 +57,15 @@ func (store *DutyPaymentReconciliation) FindCollaboration(
 	}
 
 	var (
-		kind, noPayBasis, obligor, requirement, target string
-		formedAt                                       time.Time
+		noPayBasis, obligor, requirement, target string
+		formedAt                                 time.Time
 	)
 	err = querier.QueryRow(ctx,
-		`SELECT kind, no_pay_basis, obligor_ref, requirement_ref, target_ref, formed_at
+		`SELECT no_pay_basis, obligor_ref, requirement_ref, target_ref, formed_at
 		   FROM customs_compliance.duty_payment_collaboration
-		  WHERE tenant_id = $1 AND scope_ref = $2 AND duty_ref = $3`,
-		tenant.String(), scope.String(), duty.String(),
-	).Scan(&kind, &noPayBasis, &obligor, &requirement, &target, &formedAt)
+		  WHERE tenant_id = $1 AND scope_ref = $2 AND duty_ref = $3 AND kind = $4`,
+		tenant.String(), scope.String(), duty.String(), kind.String(),
+	).Scan(&noPayBasis, &obligor, &requirement, &target, &formedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, false, nil
 	}
@@ -72,15 +73,14 @@ func (store *DutyPaymentReconciliation) FindCollaboration(
 		return none, false, fmt.Errorf("find duty collaboration: %w", err)
 	}
 
-	collaboration, err := rebuildCollaboration(kind, duty, noPayBasis, scope, obligor, requirement, target, formedAt)
+	collaboration, err := rebuildCollaboration(kind.String(), duty, noPayBasis, scope, obligor, requirement, target, formedAt)
 	if err != nil {
 		return none, false, fmt.Errorf("rebuild duty collaboration: %w", err)
 	}
 	return collaboration, true, nil
 }
 
-// SaveCollaboration 登记一份协作事项。无需付款格的税费引用为空串入键——两格在同一范围上
-// 各占一行（0016 自注）。
+// SaveCollaboration 登记一份协作事项。说整个范围无需付款的那一份税费引用为空串入键；义务依据也在键上，两格各占一行。
 func (store *DutyPaymentReconciliation) SaveCollaboration(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -346,8 +346,42 @@ func (store *DutyPaymentReconciliation) FindVerification(
 	return ports.DutyVerificationRecord{Key: key, Verification: verification, Basis: basis}, true, nil
 }
 
+// LoadCurrentVerification 实现 ports.DutyVerificationStore 的同名读口：取序与 dutyPaymentStandingQuery 逐笔取「当前」那一句相同。
+func (store *DutyPaymentReconciliation) LoadCurrentVerification(
+	ctx context.Context,
+	tenant domain.TenantID,
+	scope domain.DecisionScopeReference,
+	duty domain.AssessedDutyReference,
+) (ports.DutyVerificationRecord, bool, error) {
+	none := ports.DutyVerificationRecord{}
+	querier, err := store.db.ReadExecutor(ctx)
+	if err != nil {
+		return none, false, fmt.Errorf("load current duty verification: %w", err)
+	}
+	var funds, digest string
+	err = querier.QueryRow(ctx,
+		`SELECT funds_ref, version_digest
+		   FROM customs_compliance.duty_payment_verification
+		  WHERE tenant_id = $1 AND scope_ref = $2 AND duty_ref = $3
+		  ORDER BY verified_at DESC, version_digest ASC
+		  LIMIT 1`,
+		tenant.String(), scope.String(), duty.String(),
+	).Scan(&funds, &digest)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return none, false, nil
+	}
+	if err != nil {
+		return none, false, fmt.Errorf("load current duty verification: %w", err)
+	}
+	fact, err := domain.NewExternalFundsFactReference(funds)
+	if err != nil {
+		return none, false, fmt.Errorf("load current duty verification: %w", err)
+	}
+	return store.FindVerification(ctx, ports.DutyVerificationKey{TenantID: tenant, Duty: duty, Funds: fact, Scope: scope, Digest: digest})
+}
+
 // ListVerificationsByFundsFact 按（租户、资金事实）列全部核对版本，核对时刻升序、同一时刻按指纹字典序（端口
-// 头注的口径；与 LoadCurrentDutyVerification 取「当前」的序同一把尺，编排按它取各谱系最近一版时两口答案一致）。
+// 头注的口径；与 LoadDutyPaymentStanding 取「当前」的序同一把尺，编排按它取各谱系最近一版时两口答案一致）。
 // 读回经 rebuildVerification 整门重验。
 func (store *DutyPaymentReconciliation) ListVerificationsByFundsFact(
 	ctx context.Context,

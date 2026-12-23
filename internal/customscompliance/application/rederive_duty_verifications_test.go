@@ -43,6 +43,32 @@ func rederiveCommand(t *testing.T, received application.ReceiveExternalFundsFact
 	}
 }
 
+// Covers: 资金事实新版本的信封重投时，人已经照新版本核对过了——重派认出这一版派生过，不再压一版上去把核对过的打回待确认。
+func TestARedeliveredFundsVersionDoesNotOverrideWhatWasVerifiedSince(t *testing.T) {
+	store := newDutyStore()
+	_, first, _ := verifiedLineage(t, store)
+	second := correctionOf(t, first, "SYN-FUNDS-01/v2", 9000)
+	if _, err := newDutyHandler(t, store).ReceiveFundsFact(t.Context(), second); err != nil {
+		t.Fatalf("资金事实 v2：%v", err)
+	}
+	if _, err := dutyHandlerAt(t, store, 1).RederiveDutyVerificationsOnFundsFactVersion(t.Context(), rederiveCommand(t, second)); err != nil {
+		t.Fatalf("重派：%v", err)
+	}
+	onSecond := verifyDutyCommand(t)
+	onSecond.FundsVersion = second.Registration.Version
+	if result, err := dutyHandlerAt(t, store, 2).VerifyPayment(t.Context(), onSecond); err != nil || result.Outcome() != application.DutyVerificationFormed {
+		t.Fatalf("照 v2 核对：err=%v outcome=%v", err, result.Outcome())
+	}
+	again, err := dutyHandlerAt(t, store, 3).RederiveDutyVerificationsOnFundsFactVersion(t.Context(), rederiveCommand(t, second))
+	if err != nil || len(again.Lineages()) != 1 || again.Lineages()[0].Result.Outcome() != application.DutyVerificationExisting {
+		t.Fatalf("重投：err=%v %+v", err, again.Lineages())
+	}
+	current, _, err := store.LoadCurrentVerification(t.Context(), onSecond.TenantID, onSecond.Scope, onSecond.Duty)
+	if err != nil || current.Verification.Validity() != domain.FundsFactValid || len(store.verifications) != 3 {
+		t.Fatalf("重投压过了人核对的那一版：err=%v validity=%v 共 %d 版", err, current.Verification.Validity(), len(store.verifications))
+	}
+}
+
 // Covers: 完成判据 (1) 第一句——v1 已核对（谱系 A），v2 到达 → 谱系 A 形成新版本：覆盖承前、差额 / 有效性 PENDING、
 // 依据 / 程序承前、资金版本 = v2、核对时刻取时钟；前版内容零 diff、`FindVerification(前版键)` 仍命中；新版本走 05 的
 // 交接一版一封，意图认领的正是新落册那一版。

@@ -65,6 +65,15 @@ type WeightDiscrepancyGateRuleRegistrationIntake interface {
 	) (application.RegisterWeightDiscrepancyGateRuleCommand, error)
 }
 
+// PayerRequirementRegistrationIntake 翻译「这个监管程序核对税费付款时要不要写明付款人」的登记。没登这一条，税费付款核对不进行，
+// 要看税费才放行的步骤就一直停着，所以它与税费付款那一道的规则同走登记写面。
+type PayerRequirementRegistrationIntake interface {
+	IntakePayerRequirementRegistration(
+		ctx context.Context,
+		request *http.Request,
+	) (application.RegisterPayerRequirementCommand, error)
+}
+
 // CandidatePortRegistrationIntake 同上，翻译口岸合规候选版本登记。
 type CandidatePortRegistrationIntake interface {
 	IntakeCandidatePortRegistration(
@@ -196,6 +205,23 @@ func NewRegisterWeightDiscrepancyGateRuleEndpoint(
 ) http.Handler {
 	return newConfigurationRegistrationEndpoint(
 		intake.IntakeWeightDiscrepancyGateRuleRegistration, registrar.Handle)
+}
+
+// PayerRequirementRegistrar 转交付款人要求的登记编排。
+type PayerRequirementRegistrar interface {
+	Handle(
+		ctx context.Context,
+		command application.RegisterPayerRequirementCommand,
+	) (application.CaseConfigurationOutcome, error)
+}
+
+// NewRegisterPayerRequirementEndpoint 交回付款人要求登记的 HTTP 入口。
+func NewRegisterPayerRequirementEndpoint(
+	intake PayerRequirementRegistrationIntake,
+	registrar PayerRequirementRegistrar,
+) http.Handler {
+	return newConfigurationRegistrationEndpoint(
+		intake.IntakePayerRequirementRegistration, registrar.Handle)
 }
 
 // NewRegisterCandidatePortEndpoint 交回口岸合规候选版本登记的 HTTP 入口。它登的是

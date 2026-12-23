@@ -67,7 +67,7 @@ test('登记一笔：金额按主单位填、送最小单位，首次登记的�
   throws(() => fundsFactPayload({ currency: 'JPY', amount: '3.5' }, names), FundsAmountError);
 });
 
-test('更正金额：回指与新版本由那笔钱当前的版本算出，人只填正确的金额与时间', () => {
+test('更正：回指与新版本由那笔钱当前的版本算出；金额没错的只补付款人，照现在的金额交', () => {
   const facts = [fact({ version: 'bank/v9' })];
   equal(fundsCorrectionForm(facts).fields[0].options?.[0].value, 'SYN-FUNDS-01');
   deepEqual(fundsCorrectionPayload({ factRef: 'SYN-FUNDS-01', amount: '180', correctedAt: '2026-12-10T10:00:00+08:00' }, facts, names), {
@@ -78,6 +78,9 @@ test('更正金额：回指与新版本由那笔钱当前的版本算出，人�
     correctedAt: '2026-12-10T10:00:00+08:00',
   });
   throws(() => fundsCorrectionPayload({ factRef: 'SYN-FUNDS-99', amount: '1' }, facts, names), FundsAmountError);
+  const payer = fundsCorrectionPayload({ factRef: 'SYN-FUNDS-01', amount: '', payerRef: ' SYN-PAYER ', correctedAt: '2026-12-10T10:00:00+08:00' }, facts, names);
+  deepEqual([payer.amountMinor, payer.payerRef], [18200, 'SYN-PAYER']);
+  throws(() => fundsCorrectionPayload({ factRef: 'SYN-FUNDS-01', amount: '', payerRef: '' }, facts, names), FundsAmountError);
   equal(fundsFactVersionAfter('first'), 'first-2');
   deepEqual(fundsCorrectionPrefill(facts[0]), { 'external-funds-fact-correction': { factRef: 'SYN-FUNDS-01' } });
   deepEqual(fundsCorrectionPrefill(undefined), {});
