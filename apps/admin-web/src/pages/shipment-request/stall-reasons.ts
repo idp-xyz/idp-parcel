@@ -65,6 +65,7 @@ const settlementStallWords: Record<string, StallWords> = {
 // 小包托运自己的未决原因。说的是停在哪一步、哪样东西没到；等运营登记的那一族照 Go 侧的续办路径点明，因为那是唯一要人去做的。
 const shipmentStallWords: Record<string, StallWords> = {
   COMMERCIAL_BASIS_NOT_APPLICABLE: { text: '商务依据不适用这票运单' },
+  COMMERCIAL_BASIS_PRODUCT_OUTSIDE_CONTRACT: { text: '客户的合同里没有这票运单要的服务产品：换成合同里有的产品；要给合同加上它，新版本得从提交那天或更早起生效' },
   COMMERCIAL_BASIS_UNDETERMINED: { text: '商务依据适不适用判不出' },
   // 与用语词典里同一个码同一句。
   COMMERCIAL_BASIS_UNAVAILABLE: { text: '商务依据暂不可用' },

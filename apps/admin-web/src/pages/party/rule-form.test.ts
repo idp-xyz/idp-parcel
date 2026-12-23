@@ -8,6 +8,8 @@ import { emptyAcceptanceRulePackageDraft } from './acceptance-rule-package-form'
 import { emptyServiceRuleDraft } from './customer-service-rule-form';
 import { authorizationBook, controlBook, creditBook, packageBook, serviceBook } from './rule-books';
 import { emptyControlPolicyDraft } from './pre-acceptance-financial-control-policy-form';
+import { contractBook, contractDraftOfPayload, newContract } from './contract-book';
+import { payloadOf as contractPayload } from './customer-contract-form';
 import { payloadOfDraft, placed, REFERENCE, rivalsOf, ruleProblems, shownPaths, twinsOf, yieldIssues } from './rule-form';
 
 const zone = 'Asia/Shanghai';
@@ -124,4 +126,20 @@ test('审批稿还原成载荷：正文键照提交时的来，引用收成一�
   // 结算政策存的合同是一串，提交时分两格：不分开，核对的人看到的合同是空的。
   const settled = payloadOfDraft({ ...record, kind: 'SETTLEMENT_POLICY', content: { settlementPolicy: { method: 'TERMS', contract: 'SYN/CC-1/v2' } } } as unknown as PublicationDraftRecord);
   deepEqual(settled.settlementPolicy, { method: 'TERMS', contract: { objectId: 'SYN/CC-1', version: 'v2' } });
+});
+
+test('同一客户的两份合同：都写明了可用产品又没有相同的才不撞；有一份不限就照样撞', () => {
+  const signed = (objectId: string, ...products: string[]) =>
+    newContract({ objectId, scope: 'SYN-SC', customerAccount: 'SYN-AC', effectiveStartsAt: '2026-03-01T00:00', productsLimited: products.length > 0, serviceProducts: products });
+  const clash = (mine: string[], theirs: string[]) => twinsOf(contractBook, [{ version: version({ objectId: 'SYN-CC-2' }), draft: signed('SYN-CC-2', ...theirs) }], signed('SYN-CC-1', ...mine), zone).length > 0;
+  equal(clash(['SYN-A'], ['SYN-B']), false);
+  equal(clash(['SYN-A', 'SYN-C'], ['SYN-B', 'SYN-C']), true);
+  equal(clash(['SYN-A'], []), true);
+  equal(clash([], []), true);
+});
+
+test('待批的合同按送出去的载荷还原，可用产品不丢', () => {
+  const draft = newContract({ objectId: 'SYN-CC-1', version: 'v1', scope: 'SYN-SC', customerAccount: 'SYN-AC', effectiveStartsAt: '2026-03-01T00:00', controlRequirement: 'REQUIRED', productsLimited: true, serviceProducts: ['SYN-A', 'SYN-B'] });
+  const back = contractDraftOfPayload(contractPayload(draft), zone);
+  deepEqual([back?.productsLimited, back?.serviceProducts], [true, ['SYN-A', 'SYN-B']]);
 });

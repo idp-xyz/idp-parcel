@@ -31,6 +31,8 @@ type JudgmentPendingReason uint8
 const (
 	PendingReasonNone JudgmentPendingReason = iota
 	CommercialBasisNotApplicable
+	// CommercialBasisProductOutsideContract 是`不适用`里说得出缘故的一种：合同写明了可用产品，委托要的不在其中。
+	CommercialBasisProductOutsideContract
 	CommercialBasisUndetermined
 	CommercialBasisUnavailable
 	AdoptedCommercialBasisNotRecorded
@@ -264,6 +266,8 @@ func (reason JudgmentPendingReason) String() string {
 	switch reason {
 	case CommercialBasisNotApplicable:
 		return "COMMERCIAL_BASIS_NOT_APPLICABLE"
+	case CommercialBasisProductOutsideContract:
+		return "COMMERCIAL_BASIS_PRODUCT_OUTSIDE_CONTRACT"
 	case CommercialBasisUndetermined:
 		return "COMMERCIAL_BASIS_UNDETERMINED"
 	case CommercialBasisUnavailable:
@@ -458,8 +462,11 @@ func saveStallReason(outcome ports.ShipmentRequestSaveOutcome) (JudgmentPendingR
 //
 // 非法取值落在`解析未决`一侧。它不该出现——端口交回的适用性译不出时 CommercialBasisChecksFor
 // 会先失败——而落错这个方向只会多停一轮，不会放行任何东西。
-func commercialBasisPendingReason(applicability domain.CommercialApplicability) JudgmentPendingReason {
-	if applicability == domain.CommerciallyNotApplicable {
+func commercialBasisPendingReason(resolution ports.CommercialBasisResolution) JudgmentPendingReason {
+	if resolution.Applicability == domain.CommerciallyNotApplicable {
+		if resolution.ProductOutsideContract {
+			return CommercialBasisProductOutsideContract
+		}
 		return CommercialBasisNotApplicable
 	}
 	return CommercialBasisUndetermined
@@ -554,7 +561,7 @@ func formAdoptedBasis(
 		// 原因引用参与续办派生：`输入未受理`与`权威读不到`都落在`解析未决`，但两者要办的事
 		// 不同，共用一个引用会让调用方按引用查回来的是另一种缺口。
 		return adoptedBasis{}, basisStall{
-			reason: commercialBasisPendingReason(resolution.Applicability),
+			reason: commercialBasisPendingReason(resolution),
 			scope:  []string{resolution.Reason.String()},
 		}, nil
 	}

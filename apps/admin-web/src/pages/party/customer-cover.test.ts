@@ -139,3 +139,34 @@ test('合同写明接单前不做财务控制：整份写不做，或各项费�
   ok(!waivesControl({ ...required, ...bound({ inapplicabilityBasis: 'SYN-月结' }, { policy: {} }) }));
   ok(!waivesControl({ ...required, ...bound() }));
 });
+
+test('合同写明了可用产品时，没列的产品不算差什么；列了的一个都没在用才算接不了', () => {
+  const outside = result({ resolution: 'NO_APPLICABLE_BASIS', reason: 'CONTRACT_EXCLUDES_SERVICE_PRODUCT', missing: ['CUSTOMER_CONTRACT'], awaitingContract: ['ACCEPTANCE_RULE_PACKAGE'] });
+  const some = cover({}, [check('SYN-AC1', { ...result(), serviceProduct: 'SYN-A' }, { ...outside, serviceProduct: 'SYN-B' }, { ...outside, serviceProduct: 'SYN-C' })]);
+  deepEqual(stateOf(some), ['ready', '1 个产品']);
+  deepEqual(some.accounts.get('SYN-AC1')!.unlisted, ['SYN-B', 'SYN-C']);
+  equal(some.accounts.get('SYN-AC1')!.groups.length, 1);
+  const none = cover({}, [check('SYN-AC1', { ...outside, serviceProduct: 'SYN-B' })]);
+  deepEqual(stateOf(none), ['gap', '合同列的产品都没在用']);
+  equal(foundOf(outside, ['CUSTOMER_CONTRACT'], 'CUSTOMER_CONTRACT').state, 'unlisted', '合同有，只是没列这个产品，不说缺合同');
+  equal(gapText(checkGroups(check('x', outside))[0]), '合同里没有');
+});
+
+test('两份合同各管各的产品，不说撞上；有一份不限、或有相同的产品，照样说选不出', () => {
+  const two = (one?: string[], other?: string[]) => {
+    const shown = cover({ contracts: [contract('SYN-CC1', 'v1', 'SYN-AC1', { serviceProductIds: one }), contract('SYN-CC2', 'v1', 'SYN-AC1', { serviceProductIds: other })] });
+    return [lineOf(shown).state, lineOf(shown, 'SYN-CC2').state];
+  };
+  deepEqual(two(['SYN-A'], ['SYN-B']), ['using', 'using']);
+  deepEqual(two(['SYN-A'], undefined), ['twin', 'twin']);
+  deepEqual(two(['SYN-A', 'SYN-B'], ['SYN-B']), ['twin', 'twin']);
+});
+
+test('别的依据同时冲突，合同没列的产品照样不算这一户差什么；接单依据没要服务产品时说清是这个缘故', () => {
+  const both = result({ resolution: 'APPLICABILITY_CONFLICT', reason: 'CONTRACT_EXCLUDES_SERVICE_PRODUCT', missing: ['CUSTOMER_CONTRACT'], conflicting: ['AUTHORIZATION_RULE'] });
+  const shown = cover({}, [check('SYN-AC1', { ...result(), serviceProduct: 'SYN-A' }, { ...both, serviceProduct: 'SYN-B' })]);
+  deepEqual(stateOf(shown), ['ready', '1 个产品']);
+  deepEqual(shown.accounts.get('SYN-AC1')!.unlisted, ['SYN-B']);
+  const blind = cover({}, [check('SYN-AC1', result({ resolution: 'NO_APPLICABLE_BASIS', reason: 'SERVICE_PRODUCT_BASIS_REQUIRED', missing: ['SERVICE_PRODUCT'] }))]);
+  deepEqual(stateOf(blind), ['gap', '合同限了产品，接单依据还没要服务产品']);
+});

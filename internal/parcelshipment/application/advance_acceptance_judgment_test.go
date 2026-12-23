@@ -151,6 +151,26 @@ func TestNoReachabilityRequestWithoutAUniqueCommercialBasis(t *testing.T) {
 	}
 }
 
+// Covers: 合同写明的可用产品里没有委托要的那个时，停因说得出是产品不在合同里，不与「这一户没有适用依据」共用一格，续办引用也
+// 各是各的。
+func TestAProductOutsideTheContractHasItsOwnPendingReason(t *testing.T) {
+	outside := newJudgmentFixture(t)
+	outside.commercial.applicability = domain.CommerciallyNotApplicable
+	outside.commercial.productOutsideContract = true
+	named, err := outside.handler.Handle(context.Background(), outside.command(t))
+	if err != nil || named.Outcome() != application.AcceptanceJudgmentUndecided ||
+		named.PendingReason() != application.CommercialBasisProductOutsideContract ||
+		named.PendingReason().String() != "COMMERCIAL_BASIS_PRODUCT_OUTSIDE_CONTRACT" {
+		t.Fatalf("outcome = %q reason = %q err = %v", named.Outcome(), named.PendingReason(), err)
+	}
+	plain := newJudgmentFixture(t)
+	plain.commercial.applicability = domain.CommerciallyNotApplicable
+	unnamed, err := plain.handler.Handle(context.Background(), plain.command(t))
+	if err != nil || unnamed.ContinuationReference() == named.ContinuationReference() {
+		t.Fatalf("两种停因共用了续办引用：%v", err)
+	}
+}
+
 // undeclaredReachabilityAsOfContinuation 取「规则包未声明可达性时点」那条路径的续办引用，
 // 供别的未决路径与之比对。
 func undeclaredReachabilityAsOfContinuation(t *testing.T) string {
@@ -441,6 +461,7 @@ func (value *judgmentFixture) command(t *testing.T) application.AdvanceAcceptanc
 type commercialBasisDouble struct {
 	t                            *testing.T
 	applicability                domain.CommercialApplicability
+	productOutsideContract       bool
 	declaresReachabilityAsOf     bool
 	declaresFinancialControlAsOf bool
 	manualReview                 domain.ManualReviewPolicy
@@ -479,6 +500,8 @@ func (double *commercialBasisDouble) ResolveCommercialBasis(
 		return ports.CommercialBasisResolution{
 			Applicability: double.applicability,
 			Reason:        mustValue(double.t, domain.NewCheckReason, "PC-"+double.applicability.String()),
+
+			ProductOutsideContract: double.productOutsideContract,
 		}, nil
 	}
 	policies := []domain.DeclaredAsOf{}

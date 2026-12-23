@@ -63,6 +63,9 @@ export interface CustomerContractDraft {
    */
   rulePackage: string;
   bindings: ControlBindingDraft[];
+  /** 合同限不限产品。不限时下面那一组不进载荷，人勾过的留着，改回来不用重勾。 */
+  productsLimited: boolean;
+  serviceProducts: string[];
   controlRequirement: ControlRequirementDraft;
   controlNotApplicableBasis: string;
   /** 合同层交付条件一节（票 25）；一格都没填即整节不进载荷。 */
@@ -91,6 +94,8 @@ export function emptyCustomerContractDraft(): CustomerContractDraft {
     customerAccount: '',
     rulePackage: '',
     bindings: [emptyBindingDraft()],
+    productsLimited: false,
+    serviceProducts: [],
     controlRequirement: '',
     controlNotApplicableBasis: '',
     deliveryConditions: emptyDeliveryConditionDraft(),
@@ -141,6 +146,8 @@ export function customerContractDraftFromRecord(
     customerAccount: record.customerAccountId ?? '',
     rulePackage: record.rulePackageId ?? '',
     bindings: record.bindings.map(bindingDraftFromRecord),
+    productsLimited: (record.serviceProductIds?.length ?? 0) > 0,
+    serviceProducts: record.serviceProductIds ?? [],
   };
 }
 
@@ -211,6 +218,7 @@ export function payloadOf(
   if (controlBindingsApply(draft) && draft.bindings.length > 0) {
     payload.customerContract!.contractContent.bindings = draft.bindings.map(bindingPayloadOf);
   }
+  if (draft.productsLimited) payload.customerContract!.contractContent.serviceProducts = draft.serviceProducts;
   if (deliveryConditionDeclared(draft.deliveryConditions, 'contract')) {
     payload.customerContract!.deliveryConditions = deliveryConditionPayloadOf(draft.deliveryConditions, 'contract');
   }
@@ -245,6 +253,11 @@ function bindingPaths(draft: CustomerContractDraft): string[] {
   });
 }
 
+export const contractProductsPath = 'customerContract.contractContent.serviceProducts';
+
+/** 可用产品是一组勾选，服务端点名其中某一个时也显在这一组下面。 */
+const productPaths = (draft: CustomerContractDraft): string[] => [contractProductsPath, ...(draft.productsLimited ? draft.serviceProducts.map((_, index) => `${contractProductsPath}[${index}]`) : [])];
+
 const shellPaths = ['objectId', 'version', 'scope', 'effectiveStartsAt', 'effectiveEndsAt'] as const;
 
 /**
@@ -260,6 +273,7 @@ export function customerContractFieldPaths(draft: CustomerContractDraft): string
     'customerContract.contractContent.rulePackage',
     'customerContract.preAcceptanceControl.requirement',
     'customerContract.preAcceptanceControl.notApplicableBasis',
+    ...productPaths(draft),
   ];
   if (controlBindingsApply(draft)) paths.push(...bindingPaths(draft));
   paths.push(...deliveryConditionFieldPaths(customerContractDeliveryConditionsPath, draft.deliveryConditions, 'contract'));
@@ -283,11 +297,17 @@ export function customerContractRenderedPaths(draft: CustomerContractDraft): str
     'customerContract.contractContent',
     'customerContract.preAcceptanceControl.requirement',
     'customerContract.preAcceptanceControl.notApplicableBasis',
+    ...productPaths(draft),
   ];
   if (controlBindingsApply(draft)) paths.push(...bindingPaths(draft));
   paths.push(...deliveryConditionRenderedPaths(customerContractDeliveryConditionsPath, draft.deliveryConditions, 'contract'));
   paths.push(...sellPriceRenderedPaths(draft));
   return paths;
+}
+
+/** 合同能用哪些产品的一句。没写就是不限，不写成空白，免得读成漏登。 */
+export function contractProductsText(products: readonly string[] | undefined, nameOf: (id: string) => string): string {
+  return products?.length ? products.map(nameOf).join('、') : '不限产品';
 }
 
 export const noSellPriceArrangementNote = '合同上没写，按结算账户上登记的计价范围取价';

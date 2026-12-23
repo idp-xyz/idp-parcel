@@ -36,6 +36,7 @@ import { supplementOutcomeViews, type OutcomeView } from './presentation';
 import { parcelNoOf } from './ref-no';
 import { ParcelNo } from './refs';
 import { ResultPanel } from './ResultPanel';
+import { ServiceProductField } from './ServiceProductField';
 import { shipmentRefText } from './shipment-ref';
 import { supplementGapLinesOf } from './supplement-gaps';
 
@@ -327,9 +328,13 @@ export function OnBehalfSupplementPanel({ view, onClose, onDone }: { view: Shipm
           {section(
             'service',
             <>
-              <Field label="服务产品" hint={nowWord(view.requestedServiceProduct)}>
-                <input {...bindText('requestedServiceProduct')} />
-              </Field>
+              <ServiceProductField
+                customerAccountId={view.customerAccountId}
+                value={form.requestedServiceProduct}
+                onChange={(requestedServiceProduct) => update(() => ({ requestedServiceProduct }))}
+                hint={`${nowWord(view.requestedServiceProduct)}。`}
+                blank="不改"
+              />
               <div className="grid grid-cols-2 gap-x-3 gap-y-2">
                 <Field label="销售平台" error={problems.platform} hint={nowWord(view.platformShipment?.platform)}>
                   <input {...bindText('platform')} />

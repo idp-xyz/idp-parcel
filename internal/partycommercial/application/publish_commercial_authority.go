@@ -174,6 +174,8 @@ type ContractContentDeclaration struct {
 	CustomerAccount domain.CustomerAccountID
 	RulePackage     domain.CommercialObjectID
 	Bindings        []domain.FinancialControlBinding
+	// ServiceProducts 是合同写明的可用产品；nil 即不限产品，写了却一个都没列由领域拒。
+	ServiceProducts []domain.CommercialObjectID
 }
 
 // IntakeQualificationDeclaration 是接单规则包的收寄资格声明输入（PAR-COM-16）。
@@ -827,6 +829,7 @@ func publicationContentOf(
 			CustomerAccount: declarations.ContractContent.CustomerAccount,
 			RulePackage:     declarations.ContractContent.RulePackage,
 			Bindings:        declarations.ContractContent.Bindings,
+			ServiceProducts: declarations.ContractContent.ServiceProducts,
 		}
 		if declarations.PreAcceptanceControl != nil {
 			content.CustomerContract.Control = &domain.PreAcceptanceControlBody{
@@ -1032,6 +1035,9 @@ func declarationWrites(
 		}
 		content, err := domain.NewCustomerContract(version, declarations.ContractContent.CustomerAccount,
 			declarations.ContractContent.RulePackage, declarations.ContractContent.Bindings)
+		if err == nil {
+			content, err = content.WithServiceProducts(declarations.ContractContent.ServiceProducts)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("customer contract content: %w", err)
 		}

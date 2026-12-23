@@ -343,6 +343,8 @@ export interface CustomerContractRecord extends VersionClosureEcho {
   rulePackageId?: string;
   /** 合同指名的货主客户账户（正文一格）；正文未登记或 0037 之前写下的旧行缺席。 */
   customerAccountId?: string;
+  /** 合同写明的可用产品。键缺席即这一版没写，不限产品；写了就至少一个，按标识排。 */
+  serviceProductIds?: string[];
   declaredAt?: string;
   bindings: ControlBindingRecord[];
   /** 合同层交付条件（第三层，票 25），与 0012 正文各自可缺：键缺席即这一版没有合同层声明，不由 contentRegistered 推。 */
@@ -1428,6 +1430,11 @@ export interface AcceptanceCheckListResponseBody {
 /** 每个登了接单依据的账户，此刻提交的委托找不找得齐依据；和接单时用的是同一套判法。只读。 */
 export function listAcceptanceChecks(): Promise<ApiResult<AcceptanceCheckListResponseBody>> {
   return exchangeMasterData<AcceptanceCheckListResponseBody>('/commercial-acceptance-checks');
+}
+
+/** 只核一个账户：录单选产品时问的就是这一户此刻哪些产品接得了、其余差什么。没登接单依据的账户，checks 是空的。 */
+export function checkAcceptanceOf(customerAccountId: string): Promise<ApiResult<AcceptanceCheckListResponseBody>> {
+  return exchangeMasterData<AcceptanceCheckListResponseBody>(`/commercial-acceptance-checks?${new URLSearchParams({ customerAccountId })}`);
 }
 
 export const resolutionKeyRegistrationEndpoint = '/commercial-resolution-key-registrations';

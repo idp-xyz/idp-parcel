@@ -376,7 +376,25 @@ func TestEveryFirstPhaseAnswerLandsOnItsOwnApplicability(t *testing.T) {
 		arrange           func(*testing.T) *basisFixture
 		wantApplicability psdomain.CommercialApplicability
 		wantReason        string
+		wantOutside       bool
 	}{
+		"a product outside the contract says so": {
+			arrange: func(t *testing.T) *basisFixture {
+				fixture := newBasisFixture(t, false)
+				contract := effectiveIn(t, fixture.registry, pcdomain.CustomerContractObject, "contract-1", "v1", "sha256:c1", "scope-a")
+				named, err := pcdomain.NewCommercialObjectID("SYN-PROD-OTHER")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := fixture.registry.RegisterCustomerContractServiceProducts(contract, []pcdomain.CommercialObjectID{named}); err != nil {
+					t.Fatal(err)
+				}
+				return fixture
+			},
+			wantApplicability: psdomain.CommerciallyNotApplicable,
+			wantReason:        "PC-CONTRACT_EXCLUDES_SERVICE_PRODUCT",
+			wantOutside:       true,
+		},
 		"no applicable basis rejects": {
 			arrange: func(t *testing.T) *basisFixture {
 				return newBasisFixture(t, false)
@@ -388,6 +406,25 @@ func TestEveryFirstPhaseAnswerLandsOnItsOwnApplicability(t *testing.T) {
 			arrange: func(t *testing.T) *basisFixture {
 				fixture := newBasisFixture(t, true)
 				effectiveIn(t, fixture.registry, pcdomain.CustomerContractObject, "contract-2", "v1", "sha256:c2", "scope-a")
+				return fixture
+			},
+			wantApplicability: psdomain.CommercialApplicabilityUndetermined,
+			wantReason:        "PC-APPLICABILITY_CONFLICT",
+		},
+		"conflict is named over the product the contract omits": {
+			arrange: func(t *testing.T) *basisFixture {
+				fixture := newBasisFixture(t, false)
+				contract := effectiveIn(t, fixture.registry, pcdomain.CustomerContractObject, "contract-1", "v1", "sha256:c1", "scope-a")
+				named, err := pcdomain.NewCommercialObjectID("SYN-PROD-OTHER")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := fixture.registry.RegisterCustomerContractServiceProducts(contract, []pcdomain.CommercialObjectID{named}); err != nil {
+					t.Fatal(err)
+				}
+				effectiveIn(t, fixture.registry, pcdomain.AuthorizationRuleObject, "auth-1", "v1", "sha256:a1", "scope-a")
+				effectiveIn(t, fixture.registry, pcdomain.AuthorizationRuleObject, "auth-2", "v1", "sha256:a2", "scope-a")
+				fixture.keys.key.RequiredBases = append(fixture.keys.key.RequiredBases, pcdomain.AuthorizationRuleObject)
 				return fixture
 			},
 			wantApplicability: psdomain.CommercialApplicabilityUndetermined,
@@ -427,6 +464,9 @@ func TestEveryFirstPhaseAnswerLandsOnItsOwnApplicability(t *testing.T) {
 			}
 			if resolution.Reason.String() != testCase.wantReason {
 				t.Fatalf("reason = %q, want %q", resolution.Reason, testCase.wantReason)
+			}
+			if resolution.ProductOutsideContract != testCase.wantOutside {
+				t.Fatalf("product outside contract = %v, want %v", resolution.ProductOutsideContract, testCase.wantOutside)
 			}
 			if resolution.Snapshot.ResolutionID().String() != "" {
 				t.Fatal("非唯一解析携带了快照")

@@ -64,6 +64,8 @@ type ContractContentPayload struct {
 	CustomerAccount string                  `json:"customerAccount"`
 	RulePackage     string                  `json:"rulePackage"`
 	Bindings        []ControlBindingPayload `json:"bindings,omitempty"`
+	// ServiceProducts 是合同写明的可用产品：缺键即不限产品；写了键就至少列一个。
+	ServiceProducts []string `json:"serviceProducts,omitempty"`
 }
 
 // ControlBindingPayload 是一行约定：费用范围 × 「指名策略 / 显式不适用依据」二选一。恰一由解码判并点名这一行；
@@ -100,6 +102,9 @@ func (payload CustomerContractBodyPayload) body(problems *PublicationPayloadProb
 			body.Bindings = append(body.Bindings, row.binding(problems, fmt.Sprintf("customerContract.contractContent.bindings[%d]", index)))
 		}
 	}
+	if payload.ContractContent != nil {
+		body.ServiceProducts = payload.ContractContent.serviceProducts(problems)
+	}
 	if payload.PreAcceptanceControl != nil {
 		control := payload.PreAcceptanceControl.body(problems)
 		body.Control = &control
@@ -113,6 +118,28 @@ func (payload CustomerContractBodyPayload) body(problems *PublicationPayloadProb
 		body.SellPriceArrangement = &arrangement
 	}
 	return body
+}
+
+// serviceProducts 逐个过构造门。写了键却一个都没列、同一个写两遍，各点名那一格：前者不读成不限产品。
+func (payload ContractContentPayload) serviceProducts(problems *PublicationPayloadProblems) []domain.CommercialObjectID {
+	const field = "customerContract.contractContent.serviceProducts"
+	if payload.ServiceProducts == nil {
+		return nil
+	}
+	if len(payload.ServiceProducts) == 0 {
+		problems.add(field, requiredCell("可用产品", "可用产品至少列一个；不限产品就不要写这一项"))
+	}
+	products := make([]domain.CommercialObjectID, 0, len(payload.ServiceProducts))
+	seen := make(map[string]struct{}, len(payload.ServiceProducts))
+	for index, name := range payload.ServiceProducts {
+		at := fmt.Sprintf("%s[%d]", field, index)
+		if _, repeated := seen[name]; repeated && name != "" {
+			problems.add(at, coded(ProblemCodeListEmptyOrDuplicate, nil, domain.ErrInvalidContractServiceProducts))
+		}
+		seen[name] = struct{}{}
+		products = append(products, requireField(problems, at, domain.NewCommercialObjectID, name))
+	}
+	return products
 }
 
 // binding 把一行约定折成领域值对象。两格恰一：两空与两满都是这一行的问题，不由这里挑一个；范围与被选的那一格各自

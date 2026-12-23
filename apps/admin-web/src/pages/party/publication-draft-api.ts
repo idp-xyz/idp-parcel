@@ -416,6 +416,8 @@ export interface ContractContentPayload {
   /** 可缺（ADR-0376 决定三）：多产品合同不指名，规则包随服务产品选。 */
   rulePackage?: string;
   bindings?: ControlBindingPayload[];
+  /** 合同写明的可用产品。缺键即不限产品；写了键就至少一个、每个一次，由服务端裁。 */
+  serviceProducts?: string[];
 }
 
 export interface ControlBindingPayload {

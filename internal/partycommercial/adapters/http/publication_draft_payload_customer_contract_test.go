@@ -224,3 +224,29 @@ func TestCustomerContractPayloadMayNameNoRulePackage(t *testing.T) {
 		t.Fatalf("body = %#v, want 规则包没指名", content.CustomerContract)
 	}
 }
+
+// Covers: 可用产品逐个折成领域标识；写了键却空着、同一个写两遍、有一项空白，各点名那一格，不读成不限产品。
+func TestCustomerContractPayloadCarriesTheServiceProducts(t *testing.T) {
+	tenant := pcNew(t, domain.NewTenantID, pcTenant)
+	with := func(products string) string {
+		return strings.Replace(customerContractPayload, `"rulePackage": "rules-1",`, `"rulePackage": "rules-1", "serviceProducts": `+products+`,`, 1)
+	}
+	_, content, err := decodePublication(t, with(`["SYN-PROD-B", "SYN-PROD-A"]`)).Publication(tenant)
+	if err != nil || len(content.CustomerContract.ServiceProducts) != 2 {
+		t.Fatalf("publication: %v %#v", err, content.CustomerContract)
+	}
+	if _, content, err = decodePublication(t, customerContractPayload).Publication(tenant); err != nil || content.CustomerContract.ServiceProducts != nil {
+		t.Fatalf("没写可用产品：%v %v", err, content.CustomerContract.ServiceProducts)
+	}
+	for products, field := range map[string]string{
+		`[]`:                           "customerContract.contractContent.serviceProducts",
+		`["SYN-PROD-A", "SYN-PROD-A"]`: "customerContract.contractContent.serviceProducts[1]",
+		`["SYN-PROD-A", "  "]`:         "customerContract.contractContent.serviceProducts[1]",
+	} {
+		_, _, err := decodePublication(t, with(products)).Publication(tenant)
+		var problems *commercialhttp.PublicationPayloadProblems
+		if !errors.As(err, &problems) || len(problems.Problems) != 1 || problems.Problems[0].Field != field {
+			t.Errorf("%s：err = %v", products, err)
+		}
+	}
+}

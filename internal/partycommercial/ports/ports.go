@@ -2088,7 +2088,9 @@ type CustomerContractCatalogueRow struct {
 	RulePackageID     string
 	// CustomerAccountID 是这份合同指名的货主客户账户(正文一格,0037;ADR-0177 决定一)。空串即这一版没有这一格——
 	// 要么正文未登记,要么是 0037 之前写下、没法补的旧行;目录如实交回空,不猜一个账户。
-	CustomerAccountID  string
+	CustomerAccountID string
+	// ServiceProductIDs 是合同写明的可用产品，按标识排；nil 即这一版没写，不限产品。
+	ServiceProductIDs  []string
 	DeclaredAt         time.Time
 	HasContent         bool
 	Bindings           []ControlBindingRow

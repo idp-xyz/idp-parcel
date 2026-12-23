@@ -857,6 +857,9 @@ type CommercialBasisResolution struct {
 	Snapshot      domain.CommercialBasisSnapshot
 	Applicability domain.CommercialApplicability
 	Reason        domain.CheckReason
+	// ProductOutsideContract 只随`不适用`为真：这一户有合同，合同写明的可用产品里没有委托要的那个。它与「没有合同」要办的事
+	// 不同，所以由适配器译成一格，不让编排去认提供方的原因串。
+	ProductOutsideContract bool
 }
 
 // JudgmentAsOfQuery 请 party-commercial 为某一类判断校验并回显一个时点值。

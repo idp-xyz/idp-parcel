@@ -796,7 +796,7 @@ export interface PlatformShipmentDraft {
 export interface ShipmentRequestDraft {
   /** 客户委托参考。 */
   customerShipmentReference: string;
-  /** 请求的服务产品或服务要求(真实产品目录未登记,只收客户话语,不做下拉)。 */
+  /** 请求的服务产品。代录页从这个客户接得了的产品里选(ServiceProductField);没有得选时照客户的说法填,在不在册由商业解析答。 */
   requestedServiceProduct: string;
   /**
    * 客户请求生效时间(requestEffectiveAt)。缺失与显式存在本身进入内容摘要,

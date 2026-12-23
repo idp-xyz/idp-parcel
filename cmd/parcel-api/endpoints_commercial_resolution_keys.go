@@ -138,6 +138,7 @@ var _ commercialhttp.AcceptanceCheckReader = acceptanceChecks{}
 func (checks acceptanceChecks) CheckAcceptance(
 	ctx context.Context,
 	tenant commercialdomain.TenantID,
+	only string,
 	at time.Time,
 ) ([]commercialhttp.AcceptanceCheckRecord, error) {
 	listings, err := checks.store.ListResolutionKeys(ctx, tenant.String())
@@ -148,6 +149,9 @@ func (checks acceptanceChecks) CheckAcceptance(
 	keys := []commercialdomain.ClosureResolutionKey{}
 	for _, listing := range listings {
 		account := listing.Row.CustomerAccountID
+		if only != "" && account != only {
+			continue
+		}
 		if !listing.Started || (len(records) > 0 && records[len(records)-1].CustomerAccountID == account) {
 			continue
 		}

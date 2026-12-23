@@ -28,6 +28,8 @@ type CustomerContractBody struct {
 	DeliveryConditions *DeliveryConditionBody
 	// SellPriceArrangement 是销售价格约定一层（ADR-0380 决定一），可缺：缺席即这一版合同没有销售价格约定，文档仍是 PCC-1。
 	SellPriceArrangement *SellPriceArrangementBody
+	// ServiceProducts 是合同写明的可用产品，可缺：nil 即不限产品。
+	ServiceProducts []CommercialObjectID
 }
 
 // PreAcceptanceControlBody 是合同级声明的输入面：要求二值，加只在`不适用`时在场的依据。
@@ -44,6 +46,9 @@ func (body CustomerContractBody) validate() error {
 		return ErrInvalidCustomerContract
 	}
 	if _, err := declaredBindingsByScope(body.Bindings); err != nil {
+		return err
+	}
+	if _, err := contractServiceProductsDeclared(body.ServiceProducts); err != nil {
 		return err
 	}
 	if body.Control != nil {
@@ -81,6 +86,8 @@ type canonicalContractContent struct {
 	CustomerAccount string                    `json:"customerAccount"`
 	RulePackage     string                    `json:"rulePackage,omitempty"`
 	Bindings        []canonicalControlBinding `json:"bindings,omitempty"`
+	// 可用产品只在 PCC-8 的文档里出现（见 publication_canonicalization_customer_contract_products.go）。
+	ServiceProducts []string `json:"serviceProducts,omitempty"`
 }
 
 // canonicalControlBinding 一行只带在场的那一格：指名策略行只有 policy，显式不适用行只有 inapplicabilityBasis
@@ -117,6 +124,7 @@ func canonicalCustomerContractBodyOf(body CustomerContractBody) *canonicalCustom
 		}
 		document.ContractContent.Bindings = append(document.ContractContent.Bindings, row)
 	}
+	document.ContractContent.ServiceProducts = canonicalContractServiceProductsOf(body.ServiceProducts)
 	if body.Control != nil {
 		document.PreAcceptanceControl = &canonicalPreAcceptanceControl{Requirement: body.Control.Requirement.String()}
 		if body.Control.Requirement == PreAcceptanceControlNotApplicable {
@@ -151,6 +159,9 @@ func (document canonicalCustomerContractBody) body() (CustomerContractBody, erro
 			return CustomerContractBody{}, fmt.Errorf("contractContent.bindings: %w", err)
 		}
 		body.Bindings = append(body.Bindings, binding)
+	}
+	if body.ServiceProducts, err = contractServiceProductsOf(document.ContractContent.ServiceProducts); err != nil {
+		return CustomerContractBody{}, err
 	}
 	if document.PreAcceptanceControl != nil {
 		requirement, known := PreAcceptanceControlRequirementNamed(document.PreAcceptanceControl.Requirement)

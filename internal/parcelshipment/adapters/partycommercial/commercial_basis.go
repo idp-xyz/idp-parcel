@@ -249,8 +249,9 @@ func (adapter *CommercialBasisAdapter) resolutionOf(
 			return psports.CommercialBasisResolution{}, err
 		}
 		return psports.CommercialBasisResolution{
-			Applicability: psdomain.CommerciallyNotApplicable,
-			Reason:        reason,
+			Applicability:          psdomain.CommerciallyNotApplicable,
+			Reason:                 reason,
+			ProductOutsideContract: closure.Reason() == pcdomain.ContractExcludesServiceProduct,
 		}, nil
 	case pcdomain.ApplicabilityConflict, pcdomain.ResolutionPending, pcdomain.InputNotAccepted:
 		reason, err := checkReasonFor(closure)
@@ -571,7 +572,8 @@ func declaredAsOfFor(policies []pcdomain.AsOfPolicy) ([]psdomain.DeclaredAsOf, e
 // 名。前缀 PC- 标明出处，本上下文原样记录、不重新解释（端口注释）。
 func checkReasonFor(closure pcdomain.CommercialClosure) (psdomain.CheckReason, error) {
 	label := closure.Reason().String()
-	if label == "" {
+	// 冲突时闭包可能还带着「合同没列这个产品」那一句。要先办的是冲突，原因写它。
+	if label == "" || closure.Outcome() == pcdomain.ApplicabilityConflict {
 		label = closure.Outcome().String()
 	}
 	reason, err := psdomain.NewCheckReason("PC-" + label)

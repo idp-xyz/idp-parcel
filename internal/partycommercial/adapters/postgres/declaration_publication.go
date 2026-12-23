@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -287,12 +288,13 @@ func (repository *CommercialPublications) SaveCustomerContractContent(
 
 	var existingRulePackage *string
 	var existingAccount *string
+	var existingProducts []string
 	present := true
 	err = executor.QueryRow(ctx,
-		`SELECT rule_package_id, customer_account_id
+		`SELECT rule_package_id, customer_account_id, service_product_ids
 		   FROM party_commercial.customer_contract_content
 		  WHERE tenant_id = $1 AND object_kind = $2 AND object_id = $3 AND version_label = $4`,
-		tenant, kind, objectID, label).Scan(&existingRulePackage, &existingAccount)
+		tenant, kind, objectID, label).Scan(&existingRulePackage, &existingAccount, &existingProducts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		present, err = false, nil
 	}
@@ -308,7 +310,8 @@ func (repository *CommercialPublications) SaveCustomerContractContent(
 		// 迁移 0037 之前写下的行没有账户：同一版本再登一份带账户的正文不是重放，是内容不同。规则包可缺（0048）：
 		// 一边指名、一边没指名同样是内容不同。
 		if existingAccount == nil || *existingAccount != contract.CustomerAccount().String() ||
-			!sameOptionalText(existingRulePackage, rulePackageColumn(contract)) || len(existing) != len(incoming) {
+			!sameOptionalText(existingRulePackage, rulePackageColumn(contract)) || len(existing) != len(incoming) ||
+			!slices.Equal(existingProducts, contractProductsColumn(contract)) {
 			return ports.DeclarationContentConflict, nil
 		}
 		for _, binding := range incoming {
@@ -324,9 +327,10 @@ func (repository *CommercialPublications) SaveCustomerContractContent(
 	// 「账户在不在册由写入用例把门」不成立，迁移按字节校验改不得，以 ADR-0178 为准。
 	if _, err := executor.Exec(ctx,
 		`INSERT INTO party_commercial.customer_contract_content
-			(tenant_id, object_kind, object_id, version_label, rule_package_id, customer_account_id)
-		 VALUES ($1, $2, $3, $4, $5, $6)`,
+			(tenant_id, object_kind, object_id, version_label, rule_package_id, customer_account_id, service_product_ids)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		tenant, kind, objectID, label, rulePackageColumn(contract), contract.CustomerAccount().String(),
+		contractProductsColumn(contract),
 	); err != nil {
 		return ports.DeclarationSaveOutcomeInvalid, fmt.Errorf("save customer contract content: %w", err)
 	}
@@ -349,6 +353,15 @@ func (repository *CommercialPublications) SaveCustomerContractContent(
 		}
 	}
 	return ports.DeclarationSaved, nil
+}
+
+// contractProductsColumn 是可用产品那一列：没写是 nil，落成 NULL，不落成空数组。
+func contractProductsColumn(contract domain.CustomerContract) []string {
+	var names []string
+	for _, product := range contract.ServiceProducts() {
+		names = append(names, product.String())
+	}
+	return names
 }
 
 type contractBindingRow struct {

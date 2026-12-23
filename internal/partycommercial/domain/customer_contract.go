@@ -84,6 +84,8 @@ type CustomerContract struct {
 	customerAccount CustomerAccountID
 	rulePackage     CommercialObjectID
 	bindings        map[ChargeScopeReference]FinancialControlBinding
+	// serviceProducts 是合同写明的可用产品，按标识排；nil 即没写，这份合同不限产品。
+	serviceProducts []CommercialObjectID
 }
 
 // NewCustomerContract 要求在构造时就给出货主客户账户。缺了客户账户，闭包就答不出这份合同是不是键上那一户的

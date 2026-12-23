@@ -5,16 +5,18 @@ import { commercialPolicyLoaders } from './api';
 import { controlPolicyTexts, describedOptions, rulePackageTexts, sellPriceScopeOptions } from './contract-candidates';
 import { CONTENT, CONTROL, PRICING } from './contract-book';
 import type { CustomerCover } from './customer-cover';
-import { controlBindingsApply, customerContractDeliveryConditionsPath, emptyBindingDraft, moveSellPriceSource, type ControlBindingDraft, type CustomerContractDraft, type SellPriceMode } from './customer-contract-form';
+import { contractProductsPath, controlBindingsApply, customerContractDeliveryConditionsPath, emptyBindingDraft, moveSellPriceSource, type ControlBindingDraft, type CustomerContractDraft, type SellPriceMode } from './customer-contract-form';
 import { DeliveryConditionFields } from './DeliveryConditionFields';
 import { inputClass, linkClass } from './party-workspace-parts';
 import { controlRequirementLabels, labelOf } from './presentation';
 import { Field, ReferencePickerFor, RowFrame, SearchableSelect, useLoaded, type PickerOption } from './PublicationFormFields';
 import { Hint, Slot, Wrong } from './PublicationRun';
 import { ChargeScopeInput } from './ReferenceSuggestions';
-import type { NameDirectory } from './ref-links';
+import { nameWithId, type NameDirectory } from './ref-links';
 import { SuggestedInput } from './reference-inputs';
 import type { RuleFieldsProps } from './RuleSheet';
+import { contractProductChoices } from './contract-products';
+import { everyServiceProduct } from './whole-register';
 
 /** 几选一的一排钮；选中的按着。 */
 export function Choice<Value extends string>({
@@ -66,11 +68,12 @@ export function ContractParty({ cover, draft, patch, problems, locked }: RuleFie
 const sectionTitle = 'type-value font-medium text-idpxyz-text';
 const loadPriceCards = () => listPriceCards({ pageSize: 200 });
 
-/** 合同自己的几段：接单前要不要先冻结或查额度、向客户按什么价收、指不指名规则包、交付条件要不要收紧。 */
+/** 合同自己的几段：能用哪些产品、接单前要不要先冻结或查额度、向客户按什么价收、指不指名规则包、交付条件要不要收紧。 */
 export function ContractFields({ draft, patch, problems, locked, names }: RuleFieldsProps<CustomerContractDraft> & { names: NameDirectory }) {
   const form = { problems, locked };
   return (
     <>
+      <ProductSection {...{ draft, patch, problems, locked, names }} />
       <ControlSection {...{ draft, patch, problems, locked }} />
       <PriceSection {...{ draft, patch, problems, locked, names }} />
       <PackageSection {...{ draft, patch, problems, locked, names }} />
@@ -82,6 +85,56 @@ export function ContractFields({ draft, patch, problems, locked, names }: RuleFi
         onPatch={(change) => patch((now) => ({ deliveryConditions: { ...now.deliveryConditions, ...change } }))}
       />
     </>
+  );
+}
+
+/** 合同谈了哪些产品。写明了，接单时别的产品选不上；不写就由产品、规则包和价卡去定。 */
+function ProductSection({ draft, patch, problems, locked, names }: RuleFieldsProps<CustomerContractDraft> & { names: NameDirectory }) {
+  const products = useLoaded(everyServiceProduct);
+  const choices = products?.kind === 'outcome' ? contractProductChoices(products.body, draft.scope, draft.serviceProducts) : [];
+  const issue = Object.entries(problems).find(([path]) => path.startsWith(contractProductsPath))?.[1][0];
+  const toggle = (id: string) => patch((now) => ({ serviceProducts: now.serviceProducts.includes(id) ? now.serviceProducts.filter((p) => p !== id) : [...now.serviceProducts, id].sort() }));
+  return (
+    <section className="space-y-2">
+      <h3 className={sectionTitle}>这份合同能用哪些产品</h3>
+      <Choice
+        label="这份合同能用哪些产品"
+        value={draft.productsLimited ? 'named' : 'any'}
+        options={[
+          { value: 'any', label: '不限' },
+          { value: 'named', label: '只限这几个' },
+        ]}
+        locked={locked}
+        issue={issue}
+        onChange={(mode) => patch({ productsLimited: mode === 'named' })}
+      />
+      {!draft.productsLimited ? (
+        <Hint>不限时，业务范围里依据齐的产品都能下单。</Hint>
+      ) : products === null ? (
+        <Hint>正在读服务产品…</Hint>
+      ) : products.kind !== 'outcome' ? (
+        <Hint>服务产品这次没读到，刷新后再勾。</Hint>
+      ) : (
+        <>
+          <Hint>没勾的产品，接单时这个客户用不了。产品以后有新的，要给合同发新版本才用得上。</Hint>
+          {choices.length ? (
+            <ul className="max-h-64 overflow-y-auto rounded border border-idpxyz-border">
+              {choices.map(({ id, inUse }) => (
+                <li key={id}>
+                  <label className="flex items-center gap-2 px-3 py-1.5 type-value text-idpxyz-text">
+                    <input type="checkbox" checked={draft.serviceProducts.includes(id)} disabled={locked} onChange={() => toggle(id)} />
+                    <span className="min-w-0 flex-1 truncate">{nameWithId(names.serviceProducts, id)}</span>
+                    {inUse ? null : <span className="shrink-0 type-body text-idpxyz-breadcrumb">这个业务范围里没有在用的版本</span>}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Hint>{draft.scope ? '这个业务范围里还没有在用的产品。' : '先选业务范围，再勾产品。'}</Hint>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 

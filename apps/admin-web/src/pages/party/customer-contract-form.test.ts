@@ -4,6 +4,8 @@ import type { CustomerContractRecord, PreAcceptanceControlRecord } from './api';
 import { emptyDeliveryConditionDraft } from './delivery-condition-section';
 import { payloadKey } from './publication-draft-flow';
 import {
+  contractProductsPath,
+  contractProductsText,
   customerContractDraftFromRecord,
   customerContractFieldPaths,
   customerContractLocalProblems,
@@ -399,3 +401,19 @@ test('旧合同没有这一格：详情写取自采用登记，不写成空列�
   deepEqual(moveSellPriceSource(['SYN-SCOPE-M', 'SYN-SCOPE-Z'], 1, -1), ['SYN-SCOPE-Z', 'SYN-SCOPE-M']);
 });
 
+test('可用产品：不限时不进载荷，勾过的留在草稿里；限定时按勾的送，服务端点名某一个的路径也认得', () => {
+  equal('serviceProducts' in payloadOf(filled({ serviceProducts: ['SYN-PRD-A'] })).customerContract!.contractContent, false);
+  const limited = filled({ productsLimited: true, serviceProducts: ['SYN-PRD-A', 'SYN-PRD-B'] });
+  deepEqual(payloadOf(limited).customerContract!.contractContent.serviceProducts, ['SYN-PRD-A', 'SYN-PRD-B']);
+  ok(customerContractFieldPaths(limited).includes(`${contractProductsPath}[1]`));
+  equal(customerContractFieldPaths(filled()).includes(`${contractProductsPath}[0]`), false);
+});
+
+test('可用产品从上一版照抄；上一版没写就是不限', () => {
+  const copied = customerContractDraftFromRecord(contractRecord({ serviceProductIds: ['SYN-PRD-A'] }));
+  deepEqual([copied.productsLimited, copied.serviceProducts], [true, ['SYN-PRD-A']]);
+  const open = customerContractDraftFromRecord(contractRecord());
+  deepEqual([open.productsLimited, open.serviceProducts], [false, []]);
+  equal(contractProductsText(undefined, (id) => id), '不限产品');
+  equal(contractProductsText(['SYN-PRD-A', 'SYN-PRD-B'], (id) => `产品 ${id}`), '产品 SYN-PRD-A、产品 SYN-PRD-B');
+});

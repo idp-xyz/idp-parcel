@@ -70,6 +70,9 @@ type CommercialRegistry struct {
 	// contractAccounts 是客户合同正文指名的货主客户账户，按合同版本键存（ADR-0177 决定二）。只进选法、不进
 	// ViewRevision：账户是合同规范化正文的一格，变了合同的内容摘要就变，修订已随版本那一段跟着变。
 	contractAccounts map[commercialVersionKey]CustomerAccountID
+	// contractProducts 是客户合同正文写明的可用产品，按合同版本键存；没写的不在表里，那份合同不限产品。只进选法、不进
+	// ViewRevision，理由与 contractAccounts 相同。
+	contractProducts map[commercialVersionKey][]CommercialObjectID
 	// rulePackageContracts 是接单规则包正文适用性绑定的客户合同，按规则包版本键存；没绑的不在表里，那一份是产品
 	// 默认。contractControls 是客户合同对接受前财务控制的约定，按合同版本键存。两者都只进选法、不进 ViewRevision，
 	// 理由与 contractAccounts 相同：它们折在各自那一版的内容摘要里，变了摘要就变。
@@ -91,6 +94,7 @@ func NewCommercialRegistry() *CommercialRegistry {
 		corrections:      make(map[commercialVersionKey][]ValidityCorrection),
 		retirements:      make(map[commercialVersionKey]VersionRetirement),
 		contractAccounts: make(map[commercialVersionKey]CustomerAccountID),
+		contractProducts: make(map[commercialVersionKey][]CommercialObjectID),
 
 		rulePackageContracts: make(map[commercialVersionKey]CommercialObjectID),
 		contractControls:     make(map[commercialVersionKey]contractControl),

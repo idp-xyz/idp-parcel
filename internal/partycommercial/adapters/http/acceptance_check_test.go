@@ -15,13 +15,17 @@ import (
 
 type acceptanceCheckReaderDouble struct {
 	at      *time.Time
+	account *string
 	records []commercialhttp.AcceptanceCheckRecord
 	err     error
 }
 
-func (double acceptanceCheckReaderDouble) CheckAcceptance(_ context.Context, _ domain.TenantID, at time.Time) ([]commercialhttp.AcceptanceCheckRecord, error) {
+func (double acceptanceCheckReaderDouble) CheckAcceptance(_ context.Context, _ domain.TenantID, account string, at time.Time) ([]commercialhttp.AcceptanceCheckRecord, error) {
 	if double.at != nil {
 		*double.at = at
+	}
+	if double.account != nil {
+		*double.account = account
 	}
 	return double.records, double.err
 }
@@ -61,6 +65,12 @@ func TestAcceptanceChecksNameWhatIsMissing(t *testing.T) {
 		`"resolution":"NO_APPLICABLE_BASIS","serviceProduct":"SYN-PRODUCT-A"}]}],"outcome":"ACCEPTANCE_CHECKS_LISTED"}`
 	if got, _ := json.Marshal(body); string(got) != want || !asked.Equal(at) {
 		t.Fatalf("body = %s asked at %s", got, asked)
+	}
+	var account string
+	commercialhttp.NewQueryAcceptanceChecksEndpoint(intakeDouble{query: catalogueQuery(t)}, acceptanceCheckReaderDouble{account: &account}, func() time.Time { return at }).
+		ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/commercial-acceptance-checks?customerAccountId=SYN-ACCT-01", nil))
+	if account != "SYN-ACCT-01" {
+		t.Fatalf("点名一个账户时只核它，读口收到 %q", account)
 	}
 	if broken := get(acceptanceCheckReaderDouble{err: errors.New("db down")}, http.MethodGet); broken.Code != http.StatusInternalServerError {
 		t.Fatalf("broken = %d", broken.Code)

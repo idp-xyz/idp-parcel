@@ -71,7 +71,7 @@ func (repository *CommercialPublications) LoadForScope(
 		        credit.legal_entity_ref, credit.authority_level_ref, credit.charge_type_ref,
 		        credit.limit_minor, credit.limit_ratio_bps, credit.ratio_base,
 		        credit.effective_starts_at, credit.effective_ends_at,
-		        contract.customer_account_id,
+		        contract.customer_account_id, contract.service_product_ids,
 		        rule_package.contract_id, control.bindings,
 		        COALESCE(control_declaration.requirement = 'NOT_APPLICABLE', false),
 		        `+retirementColumns+`
@@ -172,6 +172,7 @@ func (repository *CommercialPublications) LoadForScope(
 		var settlement scannedSettlementPolicy
 		var credit joinedCreditPolicy
 		var contractAccount *string
+		var contractProducts []string
 		var rulePackageContract *string
 		var controlBindings []byte
 		var controlNotRequired bool
@@ -186,7 +187,7 @@ func (repository *CommercialPublications) LoadForScope(
 			&settlement.startsAt, &settlement.endsAt,
 			&credit.legalEntity, &credit.level, &credit.chargeType,
 			&credit.limitMinor, &credit.limitBps, &credit.ratioBase, &credit.startsAt, &credit.endsAt,
-			&contractAccount,
+			&contractAccount, &contractProducts,
 			&rulePackageContract, &controlBindings, &controlNotRequired,
 		}, retirement.targets()...)...); err != nil {
 			return nil, fmt.Errorf("load publication registry: %w", err)
@@ -243,6 +244,15 @@ func (repository *CommercialPublications) LoadForScope(
 				return nil, fmt.Errorf("load publication registry: %w", err)
 			}
 			if err := registry.RegisterCustomerContractAccount(version, account); err != nil {
+				return nil, fmt.Errorf("load publication registry: %w", err)
+			}
+		}
+		if contractProducts != nil {
+			products, err := contractProductsFrom(contractProducts)
+			if err != nil {
+				return nil, fmt.Errorf("load publication registry: %w", err)
+			}
+			if err := registry.RegisterCustomerContractServiceProducts(version, products); err != nil {
 				return nil, fmt.Errorf("load publication registry: %w", err)
 			}
 		}

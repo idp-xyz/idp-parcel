@@ -282,6 +282,11 @@ const (
 	// 前缀 Bound 避免与 PricingPlanStanding 的同名常量撞车。
 	BoundPlanNotConfirmed
 	BoundPlanWithdrawn
+	// ContractExcludesServiceProduct 说的是这一户有合同，只是没有一份写着委托要的服务产品。它不是未决：权威读到了，合同就是
+	// 没谈这个产品。别的依据同时冲突时结局是冲突，这一句照样留着——少了它，点名的缺合同会被读成这一户没签合同。
+	ContractExcludesServiceProduct
+	// ServiceProductBasisRequired 说的是采用的合同写明了可用产品，闭包却没要服务产品这一项：没有产品可对照。随`无适用依据`给出。
+	ServiceProductBasisRequired
 )
 
 func (reason ResolutionReason) String() string {
@@ -298,6 +303,10 @@ func (reason ResolutionReason) String() string {
 		return "BOUND_PLAN_NOT_CONFIRMED"
 	case BoundPlanWithdrawn:
 		return "BOUND_PLAN_WITHDRAWN"
+	case ContractExcludesServiceProduct:
+		return "CONTRACT_EXCLUDES_SERVICE_PRODUCT"
+	case ServiceProductBasisRequired:
+		return "SERVICE_PRODUCT_BASIS_REQUIRED"
 	default:
 		return ""
 	}
@@ -828,6 +837,10 @@ func (registry *CommercialRegistry) applicable(key ResolutionKey) []CommercialVe
 			continue
 		}
 		if version.kind == CustomerContractObject && !registry.admitsCustomerAccount(version, key.CustomerAccountID) {
+			continue
+		}
+		if version.kind == CustomerContractObject && key.ServiceProduct.valid() &&
+			!registry.contractAdmitsServiceProduct(version, key.ServiceProduct) {
 			continue
 		}
 		// 选用区间问登记册：有效性更正不改版本值对象上的原区间（ADR-0038）。

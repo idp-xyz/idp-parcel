@@ -16,13 +16,14 @@ import { commercialPolicyLoaders, listCustomerContracts, type CustomerContractRe
 import { commercialVersionReadbackEndpointNote, readCommercialVersion, readVersionOf } from './commercial-version-api';
 import { contractVersionKey, controlPolicyTexts, declaredControls, rulePackageTexts } from './contract-candidates';
 import { detailColumnsOf, sellPriceListColumn } from './contract-sell-price-columns';
+import { contractProductsText } from './customer-contract-form';
 import { DeliveryConditionsCell } from './DeliveryConditionsCell';
 import { contractKnownVersions } from './known-versions';
 import { partyAnswersDomain } from './party-writes';
 import { labelOf } from './presentation';
 import { useLoaded } from './PublicationFormFields';
 import { loadCustomerAccountSuggestions } from './reference-inputs';
-import type { NameDirectory } from './ref-links';
+import { nameWithId, type NameDirectory } from './ref-links';
 import { RefLink, useCommercialNameDirectory } from './RefLink';
 import { useRegisterList } from './register-list';
 import { signingEvidenceColumnText } from './signing-evidence';
@@ -96,6 +97,17 @@ const contractColumnsOf = ({ names, controls, controlPolicies, rulePackages }: C
     key: 'signing-evidence',
     header: '签署证据',
     render: (row) => signingEvidenceColumnText(row.signingEvidenceRegistered),
+  },
+  {
+    key: 'service-products',
+    header: '可用产品',
+    hideWhenDetailOpen: true,
+    render: (row) =>
+      row.contentRegistered ? (
+        <span className="type-body leading-4">{contractProductsText(row.serviceProductIds, (id) => nameWithId(names.serviceProducts, id))}</span>
+      ) : (
+        <span className="font-sans text-idpxyz-textMuted">正文未登记</span>
+      ),
   },
   {
     key: 'rule-package',

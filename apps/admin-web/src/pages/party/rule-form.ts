@@ -17,6 +17,8 @@ export interface RuleBook<D extends RuleShell> {
   payload: (draft: D, zone: string) => CommercialPublicationPayload;
   /** 管的是哪一格。两条不同编号的规则同时管着同一格，用的时候选不出是哪一条；还没填全或本来就不会撞的答空。 */
   slot: (draft: D) => string;
+  /** 管着同一格的两条，凭别的格仍分得开时答真；没有这种格的册不写。 */
+  apart?: (one: D, other: D) => boolean;
   /** 编不进载荷的格，按 JSON 路径归组。 */
   local: (draft: D, zone: string) => Record<string, string[]>;
   /** 自己这几格里空着的必填格：路径 → 说什么。 */
@@ -65,7 +67,8 @@ export function twinsOf<D extends RuleShell>(book: RuleBook<D>, others: readonly
   const from = at(draft.effectiveStartsAt, zone);
   const to = draft.effectiveEndsAt ? at(draft.effectiveEndsAt, zone) : Infinity;
   if (!slot || Number.isNaN(from)) return [];
-  return others.filter(({ version: v, draft: d }) => v.objectId !== draft.objectId && v.status === 'EFFECTIVE' && startOf(v) < to && endOf(v) > from && book.slot(full(d)) === slot).map(({ version }) => version);
+  const collides = (d: D) => book.slot(full(d)) === slot && !book.apart?.(draft, d);
+  return others.filter(({ version: v, draft: d }) => v.objectId !== draft.objectId && v.status === 'EFFECTIVE' && startOf(v) < to && endOf(v) > from && collides(d)).map(({ version }) => version);
 }
 
 export function ruleProblems<D extends RuleShell>(

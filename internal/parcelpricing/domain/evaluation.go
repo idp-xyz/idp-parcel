@@ -405,9 +405,9 @@ func EvaluatePricing(request EvaluationRequest) PricingEvaluation {
 		return evaluation.withOutcome(EvaluationFailed, newEvaluationIssue("PLAN_STRUCTURES_NOT_EXECUTABLE", fmt.Sprintf("%s: %s", ErrPlanStructuresNotExecutable.Error(), reason)))
 	}
 
-	// 按哪个产品选的卡写在解释最前：读评价的人先看到这张卡为什么是它（ADR-0382 决定三）。不进语义摘要，理由同快照那一格。
-	if product, declared := request.input.ServiceProduct(); declared {
-		evaluation.explanation = append(evaluation.explanation, fmt.Sprintf("按申报的服务产品 %s 选中这张价卡", product.String()))
+	// 这张卡为什么是它写在解释最前（ADR-0382 决定三）。不进语义摘要，理由同快照那一格。
+	if line := request.plan.explainSelection(request.input); line != "" {
+		evaluation.explanation = append(evaluation.explanation, line)
 	}
 	// 票级聚合用的是哪一种写在解释里。未声明记按旧版读法；这一行不进语义摘要，旧卡的摘要与金额不动。
 	if line := request.plan.explainShipmentWeightAggregation(); line != "" {

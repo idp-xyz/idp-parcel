@@ -229,3 +229,33 @@ func TestTheInputSnapshotRecordsTheServiceProductOutsideTheSemanticDigest(t *tes
 		t.Fatalf("没按产品选的评价快照带了 serviceProduct 键：%s", plainRaw)
 	}
 }
+
+// 解释里那句照卡写的说：卡写明了申报的产品才说按产品选中；卡不限产品时说按计价范围选中，不让人以为这个产品有自己的价；卡写明的是
+// 别的产品时也照实说。
+func TestTheExplanationSaysHowTheCardCameToBeChosen(t *testing.T) {
+	input, err := syntheticInput(t, "3", "Z1").WithServiceProduct(product(t, "SYN-PROD-FBA"))
+	if err != nil {
+		t.Fatalf("记产品：%v", err)
+	}
+	unnamed := sellUnnamedPlan(t)
+	naming := func(products ...domain.ServiceProductReference) domain.PricingPlanVersion {
+		plan, err := sellUnnamedPlan(t).WithServiceProducts(products...)
+		if err != nil {
+			t.Fatalf("声明产品：%v", err)
+		}
+		return plan
+	}
+	for name, tc := range map[string]struct {
+		plan domain.PricingPlanVersion
+		want string
+	}{
+		"卡不限产品":   {unnamed, "申报的服务产品是 SYN-PROD-FBA；这张价卡不限产品，按计价范围 " + unnamed.Scope().String() + " 选中"},
+		"卡写明了它":   {naming(product(t, "SYN-PROD-FBA"), product(t, "SYN-PROD-ECO")), "这张价卡写明用于服务产品 SYN-PROD-FBA，按申报的产品选中"},
+		"卡写明的是别的": {naming(product(t, "SYN-PROD-ECO")), "申报的服务产品是 SYN-PROD-FBA；这张价卡写明只用于 SYN-PROD-ECO"},
+	} {
+		explanation := evaluate(t, "eval-explained", tc.plan, input).Explanation()
+		if len(explanation) == 0 || explanation[0] != tc.want {
+			t.Errorf("%s：解释 = %v，要 %q", name, explanation, tc.want)
+		}
+	}
+}

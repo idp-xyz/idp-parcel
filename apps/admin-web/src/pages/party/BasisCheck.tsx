@@ -26,6 +26,7 @@ function spotOf(node: AccountNode, group: CheckGroup, kind: string): Spot {
 const looks: Record<FoundState, { text: string; tone: string; icon: typeof Check | null }> = {
   found: { text: '找到了', tone: 'text-[color:var(--ds-status-success-fg)]', icon: Check },
   missing: { text: '缺', tone: 'text-idpxyz-danger', icon: TriangleAlert },
+  unlisted: { text: '没列这些产品', tone: 'text-idpxyz-danger', icon: TriangleAlert },
   conflict: { text: '两份同时在用', tone: 'text-idpxyz-danger', icon: Copy },
   waiting: { text: '等合同', tone: 'text-idpxyz-breadcrumb', icon: Hourglass },
   waived: { text: '合同写明不做', tone: 'text-idpxyz-breadcrumb', icon: CircleSlash },
@@ -54,9 +55,10 @@ export function CheckList({ node, productName, onSign }: { node: AccountNode; pr
               <CheckLine key={kind} {...{ kind, contract, onSign }} spot={spotOf(node, group, kind)} />
             ))}
           </ul>
-          {!group.ready && !group.results[0].missing.length && !group.results[0].conflicting.length ? <p className="mt-1 type-body text-[color:var(--ds-status-warning-fg)]">{gapText(group)}</p> : null}
+          {!group.ready && !group.results[0].missing.some((kind) => required.includes(kind)) && !group.results[0].conflicting.length ? <p className="mt-1 type-body text-[color:var(--ds-status-warning-fg)]">{gapText(group)}</p> : null}
         </div>
       ))}
+      {node.unlisted.length ? <p className="type-body text-idpxyz-breadcrumb">合同里没有、不用核的：{node.unlisted.map(productName).join('、')}</p> : null}
     </div>
   );
 }

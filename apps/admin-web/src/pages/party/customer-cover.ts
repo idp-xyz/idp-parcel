@@ -5,6 +5,7 @@
 // 的不一样。
 import type { AcceptanceCheckRecord, AcceptanceCheckResultRecord, CustomerAccountRecord, CustomerContractRecord, PreAcceptanceControlRecord, ResolutionKeyRecord, ResolutionKeyVersionRecord } from './api';
 import { contractVersionKey } from './contract-candidates';
+import { productsApart } from './contract-products';
 import { buysFromUs, byName, openAccountsOf, rolesOf, shorten, unitOf, untilText, type Book, type Unit } from './party-network';
 import { labelOf } from './presentation';
 import type { PublicationDraftRecord } from './publication-draft-api';
@@ -60,14 +61,19 @@ export interface Basis {
 }
 
 /** 接单要的一种依据找得怎么样。`waived`：合同写明不做。`unsure`：互相指的对不上，说不准是哪一样。 */
-export type FoundState = 'found' | 'missing' | 'conflict' | 'waiting' | 'waived' | 'unsure' | 'unneeded';
+/** `unlisted`：合同有，只是写明的可用产品里没有这一个。 */
+export type FoundState = 'found' | 'missing' | 'unlisted' | 'conflict' | 'waiting' | 'waived' | 'unsure' | 'unneeded';
 export interface Found {
   state: FoundState;
   objectId?: string;
   version?: string;
 }
+/** 合同写明了可用产品，这一个不在里面：是合同没谈它，不是缺了依据要去补。 */
+export const outsideContract = (result: AcceptanceCheckResultRecord) => result.reason === 'CONTRACT_EXCLUDES_SERVICE_PRODUCT';
+
 export function foundOf(result: AcceptanceCheckResultRecord, required: readonly string[], kind: string): Found {
   if (!required.includes(kind)) return { state: 'unneeded' };
+  if (kind === 'CUSTOMER_CONTRACT' && outsideContract(result)) return { state: 'unlisted' };
   if (result.missing.includes(kind)) return { state: 'missing' };
   if (result.conflicting.includes(kind)) return { state: 'conflict' };
   if (result.awaitingContract.includes(kind)) return { state: 'waiting' };
@@ -109,6 +115,8 @@ export const basisName = (kind: string) => labelOf(publicationKindLabels, kind);
 /** 一组产品差什么。 */
 export function gapText(group: CheckGroup): string {
   const { missing, conflicting, reason } = group.results[0];
+  if (outsideContract(group.results[0])) return '合同里没有';
+  if (reason === 'SERVICE_PRODUCT_BASIS_REQUIRED') return '合同限了产品，接单依据还没要服务产品';
   const names = (kinds: readonly string[]) => kinds.map(basisName).join('、');
   const said = [missing.length ? '缺' + names(missing) : '', conflicting.length ? names(conflicting) + '同时有两份在用' : ''].filter(Boolean);
   if (said.length) return said.join('，');
@@ -127,7 +135,10 @@ export interface AccountNode {
   /** null 是没登；undefined 是那一册没读到。 */
   basis: Basis | null | undefined;
   check?: AcceptanceCheckRecord;
+  /** 合同列了的那些产品；一个都没核到合同里的，才把合同外的摆出来。 */
   groups: CheckGroup[];
+  /** 合同没列、因此不算差什么的产品。 */
+  unlisted: string[];
   state: AccountState;
   why: string;
 }
@@ -197,11 +208,11 @@ export function customerCoverOf(
     const line = lineOf(key, versionsOf.get(key) ?? [], waiting.map((d) => d.record), '', controls, now);
     contracts.set(key, { ...line, accountId: line.record?.customerAccountId ?? waiting[0]?.accountId ?? '' });
   }
-  // 同一账户、同一范围里两份合同同时在用，接单时选不出是哪一份。
+  // 同一账户、同一范围里两份合同同时在用，接单时选不出是哪一份；各管各的产品的不算。
   const begun = (l: ContractLine) => !!l.record && ['using', 'ending', 'clash', 'twin'].includes(l.state);
   for (const line of contracts.values()) {
     if (!begun(line)) continue;
-    const others = [...contracts.values()].filter((o) => o !== line && begun(o) && line.accountId && o.accountId === line.accountId && o.record!.scope === line.record!.scope);
+    const others = [...contracts.values()].filter((o) => o !== line && begun(o) && line.accountId && o.accountId === line.accountId && o.record!.scope === line.record!.scope && !productsApart(o.record!.serviceProductIds, line.record!.serviceProductIds));
     if (others.length) contracts.set(line.key, { ...line, state: 'twin', why: `和 ${others.map((o) => o.key).join('、')} 同时在用，接单时选不出用哪份` });
   }
 
@@ -215,8 +226,11 @@ export function customerCoverOf(
     const version = key && (currentResolutionKey(key) ?? latestResolutionKey(key));
     const basis = !records.keys ? undefined : key && version ? { record: key, version, next: pendingResolutionKey(key) } : null;
     const check = checked.get(account.accountId);
-    const groups = check ? checkGroups(check) : [];
-    const node = { key: account.accountId, account, customerId: account.customerPartyId, contracts: own, basis, check, groups };
+    const every = check ? checkGroups(check) : [];
+    const inside = every.filter((g) => !outsideContract(g.results[0]));
+    const groups = inside.length ? inside : every;
+    const unlisted = inside.length ? every.filter((g) => outsideContract(g.results[0])).flatMap((g) => g.products) : [];
+    const node = { key: account.accountId, account, customerId: account.customerPartyId, contracts: own, basis, check, groups, unlisted };
     const say = (state: AccountState, why = ''): AccountNode => ({ ...node, state, why });
     if (account.status === 'DEACTIVATED') return say('stopped');
     if (Date.parse(account.effectiveFrom) > now) return say('waiting');
@@ -227,7 +241,8 @@ export function customerCoverOf(
     if (basis === null) return say('basis', '还没登接单依据');
     if (!check || !groups.length) return say('unknown');
     const lacking = groups.filter((g) => !g.ready);
-    const total = check.results.length;
+    if (!inside.length) return say('gap', '合同列的产品都没在用');
+    const total = check.results.length - unlisted.length;
     if (!lacking.length) return say('ready', check.results.some((r) => r.serviceProduct) ? `${total} 个产品` : '');
     const words = lacking.map((g) => (g.results.length < total ? `${g.results.length} 个产品` : '') + gapText(g));
     return say('gap', (lacking.length < groups.length || lacking.length > 1 ? `共 ${total} 个产品，` : '') + words.join('；'));

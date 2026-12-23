@@ -25,6 +25,7 @@ import { GoodsLinesEditor } from './GoodsLinesEditor';
 import { PackingMatrixEditor } from './PackingMatrixEditor';
 import { SubmitOutcomeCard } from './SubmitOutcomeCard';
 import { ResultPanel } from './ResultPanel';
+import { ServiceProductField } from './ServiceProductField';
 
 // 新建运单(UC-PS-001 提交表单页)。这一页是运单代录(dox/decisions.md「运单代录」):运营照客户的指令原件替客户录。
 // 运单内容只覆盖输入语义契约里「客户可声明」的各组;此外只多两格——替哪个客户录、凭的是哪一份原件
@@ -259,6 +260,12 @@ export function SubmitShipmentRequestPage() {
   const setParcelField = (index: number, field: keyof ParcelFormState) => (value: string) =>
     setParcels((current) => current.map((parcel, at) => (at === index ? { ...parcel, [field]: value } : parcel)));
 
+  // 各家客户能用的产品不同：换了客户，选好的产品跟着清掉重选。
+  const changeEnvelope = (next: OnBehalfEnvelope) => {
+    if (next.customerAccountId !== envelope.customerAccountId) setHeadField('requestedServiceProduct')('');
+    setEnvelope(next);
+  };
+
   const removeParcel = (index: number) => {
     setParcels((current) => current.filter((_, at) => at !== index));
     setGoods((current) => ({ ...current, packing: withoutPackingBox(current.packing, index) }));
@@ -304,7 +311,7 @@ export function SubmitShipmentRequestPage() {
           <p className="type-body leading-5 text-idpxyz-textMuted mt-1">{pagePurpose}</p>
         </header>
 
-        <OnBehalfEnvelopeSection envelope={envelope} errors={errors} onChange={setEnvelope} />
+        <OnBehalfEnvelopeSection envelope={envelope} errors={errors} onChange={changeEnvelope} />
 
         <Section title="运单信息">
           <div className="grid grid-cols-2 gap-3">
@@ -315,13 +322,13 @@ export function SubmitShipmentRequestPage() {
                 onChange={(event) => setHeadField('customerShipmentReference')(event.target.value)}
               />
             </Field>
-            <Field label="服务产品" required error={errors.requestedServiceProduct} hint="客户要的服务,照客户的说法填。">
-              <input
-                className={inputClass}
-                value={head.requestedServiceProduct}
-                onChange={(event) => setHeadField('requestedServiceProduct')(event.target.value)}
-              />
-            </Field>
+            <ServiceProductField
+              customerAccountId={envelope.customerAccountId}
+              value={head.requestedServiceProduct}
+              onChange={setHeadField('requestedServiceProduct')}
+              required
+              error={errors.requestedServiceProduct}
+            />
             <Field
               label="客户要求的开始时间"
               error={errors.requestEffectiveAt}

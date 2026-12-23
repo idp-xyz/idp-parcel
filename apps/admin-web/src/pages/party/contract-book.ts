@@ -2,7 +2,9 @@
 // customer-contract-form.ts，表单骨架在 rule-form.ts。
 import { localClock } from './agreement-period';
 import type { CustomerContractRecord, PreAcceptanceControlRecord } from './api';
+import { productsApart } from './contract-products';
 import {
+  contractProductsPath,
   controlBindingsApply,
   customerContractDraftFromRecord,
   customerContractFieldPaths,
@@ -23,6 +25,7 @@ export const contractBook: RuleBook<CustomerContractDraft> = {
   kind: 'CUSTOMER_CONTRACT',
   // 接单时按范围与客户账户找合同，同时有两份就选不出来。
   slot: (d) => keyOf(d.scope, d.customerAccount),
+  apart: (a, b) => a.productsLimited && b.productsLimited && productsApart(a.serviceProducts, b.serviceProducts),
   payload: payloadOf,
   local: customerContractLocalProblems,
   paths: customerContractFieldPaths,
@@ -35,6 +38,7 @@ export const contractBook: RuleBook<CustomerContractDraft> = {
       ...need(d.customerAccount, `${CONTENT}.customerAccount`, '选和哪个客户账户签'),
       ...need(d.controlRequirement, `${CONTROL}.requirement`, '选要不要做'),
       ...(d.controlRequirement === 'NOT_APPLICABLE' ? need(d.controlNotApplicableBasis, `${CONTROL}.notApplicableBasis`, '写明凭什么不用做') : {}),
+      ...(d.productsLimited && !d.serviceProducts.length ? { [contractProductsPath]: '至少勾一个产品；不限产品就选「不限」' } : {}),
       ...repeated(rows.map((r) => keyOf(r.chargeScope)), row, '行'),
       ...Object.assign(
         {},
@@ -74,6 +78,7 @@ export function contractDraftOfPayload(payload: CommercialPublicationPayload, zo
     contentRegistered: true,
     customerAccountId: content.customerAccount,
     rulePackageId: content.rulePackage,
+    serviceProductIds: content.serviceProducts,
     bindings: (content.bindings ?? []).map((b) => ({ chargeScope: b.chargeScope, policyId: b.policy, inapplicabilityBasis: b.inapplicabilityBasis })),
     deliveryConditions,
     sellPriceArrangement: sellPriceArrangement && { sources: sellPriceArrangement.sources ?? [], noSellPriceBasis: sellPriceArrangement.noSellPriceBasis },

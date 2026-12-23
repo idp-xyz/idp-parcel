@@ -89,7 +89,7 @@
 | `STALE` 已失效 | 回指的解析与当前视图不再相容 | 回第一阶段重新解析 |
 | `BASIS_NOT_RESOLVED` 依据未解析 | 回指的标识不指向调用方可用的解析 | 回第一阶段重新解析；不分「从未签发」与「属于别的客户账户」 |
 
-未成功时的原因码：`ANCHOR_POLICY_NOT_CONFIGURED` `AUTHORITY_UNREADABLE` `CURRENT_RESOLUTION_CHANGED` `NAMED_REFERENCE_NOT_CONFIRMED` `BOUND_PLAN_NOT_CONFIRMED` `BOUND_PLAN_WITHDRAWN`。
+未成功时的原因码：`CONTRACT_EXCLUDES_SERVICE_PRODUCT`（无适用依据的一种：这个客户此刻有合同，只是写明的可用产品里没有委托要的那个；别的依据同时冲突时也带着它）`SERVICE_PRODUCT_BASIS_REQUIRED`（合同写明了可用产品，接单依据没要服务产品）`ANCHOR_POLICY_NOT_CONFIGURED` `AUTHORITY_UNREADABLE` `CURRENT_RESOLUTION_CHANGED` `NAMED_REFERENCE_NOT_CONFIRMED` `BOUND_PLAN_NOT_CONFIRMED` `BOUND_PLAN_WITHDRAWN`。
 
 其他结果码：
 
@@ -141,7 +141,7 @@
 
 - 服务产品、渠道产品、产品—渠道映射、客户合同、供应商协议是不同对象，各自版本化，互不自动修改。
 - 渠道产品按修订登记，带名称、服务方与依据，可带标称承运商；服务方与承运商须是在册、没停用的业务参与方。停用是登一笔带结束时间的新修订。产品—渠道映射按修订登记，带依据并指向已发布的服务产品版本。渠道绑定可以显式登记为「未配置」，不提供任何候选。映射与渠道账号使用授权的新修订，所指的每个渠道产品都要在册，且这一笔的起点落在它的有效区间里，否则未受理；已在册的修订重放不经这道门。
-- 合同版本必须关联货主客户账户。接单规则包分两层选：绑了这份合同的先用，没有才用不绑合同的本产品默认；绑别家合同的永远不选，同一层多于一份仍是适用冲突。合同可以不指名规则包；指名了，版本壳与正文要一致。
+- 合同版本必须关联货主客户账户。接单规则包分两层选：绑了这份合同的先用，没有才用不绑合同的本产品默认；绑别家合同的永远不选，同一层多于一份仍是适用冲突。合同可以不指名规则包；指名了，版本壳与正文要一致。合同可以写明可用产品（至少一个，不重复，不核在不在册），没写就是不限产品。接单按委托报的产品选合同，写明了却没有它的那份不进候选，所以同一账户两份合同各管各的产品不算冲突；委托没报产品时，拿解出的产品回头核采用的那份合同；接单依据没要服务产品的，没有产品可核，不放行。带可用产品的正文按规范化版本 `PCC-8` 算摘要。
 - 合同按费用范围约定接受前财务控制：要么指名一份策略，要么显式不适用并留依据。接单用的策略是采用的合同为接单依据上那个结算费用范围指名的一份，不在同范围里另挑；指名的不在有效期内、或合同约定了别的费用范围却没写这一个，答没有适用依据，不回落，不读作允许通过。合同一行都没约定时才按范围选。整份合同声明不做、或写明这个费用范围不做的，不去选策略，同范围里有几份都不算冲突；凭什么不做由结算从合同上读。
 - 合同版本可以带一份销售价格约定：一份有序的销售价格来源（每项指名一个计价范围，同一范围只出现一次，名字不带首尾空白），或显式不计销售价并留依据；两者恰一。来源的顺序是正文的一部分，换了顺序就是另一份内容。带这一层的合同正文按规范化版本 `PCC-3` 算摘要，不带的仍按 `PCC-1`、逐字节不变。本上下文不核这些范围在计价一侧有没有卡。约定按合同版本点读：没有这一层的版本答没有，不补默认；已固定的解析采用了哪一版合同，读到的就是那一版的约定，合同之后发新版不改它。
 - 接受前财务控制策略由控制行组成，每行有种类、范围、判断顺序与失败处置；不是三选一枚举。
@@ -176,7 +176,7 @@
 | 身份登记与停用 | `/commercial-business-party-previews`（新建前预检，只核对编码与身份资料，不占号） `/commercial-business-party-registrations` `/commercial-legal-entity-registrations` `/commercial-customer-account-registrations` `/commercial-party-identity-deactivations`；客户账户的接单依据 `/commercial-resolution-key-registrations`（存在 `parcel-shipment`，按版本登：改是在最新一版上登新的一版，说从什么时候提交的委托起用，可以早于现在也可以晚于现在，旧版留着；别人先登过一版的答内容冲突；与 `register-resolution-key` 同一道校验） |
 | 资料登记 | `/commercial-business-party-profile-registrations` `/commercial-legal-entity-profile-registrations` |
 | 关系登记与结束 | `/commercial-party-relationship-registrations` `/commercial-party-relationship-expirations` `/commercial-party-relationship-revocations` `/commercial-party-relationship-supersessions` |
-| 身份与关系读口 | `/commercial-business-parties`（及 `/{partyId}/revisions` `/{partyId}/profile-revisions`） `/commercial-group-legal-entities`（及 `/{legalEntityId}/revisions` `/profile-revisions` `/profile-resolution`） `/commercial-business-party-contacts`（通讯录：外部单位此刻生效资料上的全部联系人，跨单位一次读回，不带开票与收款；没有生效资料的与我方公司的单位不在列） `/commercial-customer-accounts` `/commercial-resolution-keys` `/commercial-acceptance-checks`（照每个账户的接单依据，用接单时同一套解析找一遍此刻的合同与规则，逐种答找到了哪一份、缺、还是同时有两份；要找服务产品的，对范围内在用的产品逐个核。只读，不留记录，接单仍以提交那一刻的解析为准） `/commercial-party-relationships` |
+| 身份与关系读口 | `/commercial-business-parties`（及 `/{partyId}/revisions` `/{partyId}/profile-revisions`） `/commercial-group-legal-entities`（及 `/{legalEntityId}/revisions` `/profile-revisions` `/profile-resolution`） `/commercial-business-party-contacts`（通讯录：外部单位此刻生效资料上的全部联系人，跨单位一次读回，不带开票与收款；没有生效资料的与我方公司的单位不在列） `/commercial-customer-accounts` `/commercial-resolution-keys` `/commercial-acceptance-checks`（照每个账户的接单依据，用接单时同一套解析找一遍此刻的合同与规则，逐种答找到了哪一份、缺、还是同时有两份；要找服务产品的，对范围内在用的产品逐个核。`customerAccountId` 收窄到一个账户，没登接单依据的答空。只读，不留记录，接单仍以提交那一刻的解析为准） `/commercial-party-relationships` |
 | 注册号类型目录 | `/commercial-registration-number-types` `/commercial-registration-number-type-registrations` `/commercial-registration-number-type-deactivations`；随产品发布的参考配置（可采用的候选）`/commercial-registration-number-type-references` |
 | 启用范围 | `/reference-data/enablement` `/reference-data/enablement-registrations` `/reference-data/country-usage` `/reference-data/currency-usage`（按租户汇总国家或币种关联，资料与商品取最新登记，价卡、政策及金额序列统计版本，仓按仓范围、商品与代收分户账按客户范围收窄。汇率提示以实际换算关系和当前可选价卡绑定为准，不改变准入） |
 | 产品与渠道 | `/commercial-service-products` `/commercial-service-product-form-registrations` `/commercial-channel-products`（及 `/{channelProductId}/revisions`） `/commercial-channel-product-registrations` `/commercial-product-channel-mappings`（及 `/{mappingId}/revisions`） `/commercial-product-channel-mapping-registrations` `/commercial-channel-account-uses` `/commercial-channel-account-use-registrations` `/commercial-channel-account-use-revocations` |

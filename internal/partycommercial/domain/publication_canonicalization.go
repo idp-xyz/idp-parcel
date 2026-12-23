@@ -58,7 +58,8 @@ func supportedPublicationCanonicalization(version string) bool {
 		version == contractSellPriceArrangementCanonicalizationVersion ||
 		version == supplierAdditionalPurchasePlanCanonicalizationVersion ||
 		version == supplierLiabilityCanonicalizationVersion || version == supplierProfileCanonicalizationVersion ||
-		version == serviceProductIdentityCanonicalizationVersion
+		version == serviceProductIdentityCanonicalizationVersion ||
+		version == contractServiceProductsCanonicalizationVersion
 }
 
 // canonicalizationOfContent 答一份正文面按哪一版形状写。一份正文只有一种字节：折回的文档若声称的版本不是它的
@@ -440,7 +441,8 @@ func IsRegisterCanonicalized(kind CommercialObjectKind) bool {
 }
 
 // canonicalPublicationDocument 是 PCC-1 的文档形状，PCC-2 只在供应商协议一节里多一键（见 canonicalSupplierAgreementBody），
-// PCC-3 只在客户合同一节里多一键（见 canonicalCustomerContractBody），PCC-7 只在服务产品一节里多名称与形态两键。字段顺序由结构体钉死——json.Marshal 按声明顺序
+// PCC-3 只在客户合同一节里多一键（见 canonicalCustomerContractBody），PCC-7 只在服务产品一节里多名称与形态两键，
+// PCC-8 只在客户合同一节里多可用产品一键。字段顺序由结构体钉死——json.Marshal 按声明顺序
 // 输出，这就是「规范化」的全部：同一份正文只有一种字节。各册一格、缺席省略，让文档的字节只由
 // 在场的那一册决定。
 type canonicalPublicationDocument struct {

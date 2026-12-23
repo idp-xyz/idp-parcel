@@ -64,8 +64,9 @@ func (repository *CustomerContractContents) LoadCustomerContract(
 	var rulePackageID *string
 	var accountID *string
 	var bindingsJSON []byte
+	var productIDs []string
 	err = querier.QueryRow(ctx,
-		`SELECT parent.rule_package_id, parent.customer_account_id,
+		`SELECT parent.rule_package_id, parent.customer_account_id, parent.service_product_ids,
 		        COALESCE(
 		            json_agg(
 		                json_build_object(
@@ -88,12 +89,12 @@ func (repository *CustomerContractContents) LoadCustomerContract(
 		    AND parent.object_id     = $3
 		    AND parent.version_label = $4
 		  GROUP BY parent.tenant_id, parent.object_kind, parent.object_id,
-		           parent.version_label, parent.rule_package_id, parent.customer_account_id`,
+		           parent.version_label, parent.rule_package_id, parent.customer_account_id, parent.service_product_ids`,
 		tenant.String(),
 		uint8(domain.CustomerContractObject),
 		contract.ObjectID().String(),
 		contract.Version().String(),
-	).Scan(&rulePackageID, &accountID, &bindingsJSON)
+	).Scan(&rulePackageID, &accountID, &productIDs, &bindingsJSON)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, false, nil
 	}
@@ -129,7 +130,30 @@ func (repository *CustomerContractContents) LoadCustomerContract(
 	if err != nil {
 		return none, false, fmt.Errorf("load customer contract: %w", err)
 	}
+	products, err := contractProductsFrom(productIDs)
+	if err != nil {
+		return none, false, fmt.Errorf("load customer contract: %w", err)
+	}
+	if content, err = content.WithServiceProducts(products); err != nil {
+		return none, false, fmt.Errorf("load customer contract: %w", err)
+	}
 	return content, true, nil
+}
+
+// contractProductsFrom 把可用产品那一列折回领域标识：NULL 读回 nil，即这份合同不限产品。
+func contractProductsFrom(names []string) ([]domain.CommercialObjectID, error) {
+	if names == nil {
+		return nil, nil
+	}
+	products := make([]domain.CommercialObjectID, 0, len(names))
+	for _, name := range names {
+		product, err := domain.NewCommercialObjectID(name)
+		if err != nil {
+			return nil, err
+		}
+		products = append(products, product)
+	}
+	return products, nil
 }
 
 type contractBindingDocument struct {

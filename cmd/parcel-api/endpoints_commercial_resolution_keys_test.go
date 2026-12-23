@@ -50,6 +50,6 @@ func (unwiredResolutionKeys) ListResolutionKeys(context.Context, commercialdomai
 	return nil, errOrchestrationNotWired
 }
 
-func (unwiredResolutionKeys) CheckAcceptance(context.Context, commercialdomain.TenantID, time.Time) ([]commercialhttp.AcceptanceCheckRecord, error) {
+func (unwiredResolutionKeys) CheckAcceptance(context.Context, commercialdomain.TenantID, string, time.Time) ([]commercialhttp.AcceptanceCheckRecord, error) {
 	return nil, errOrchestrationNotWired
 }

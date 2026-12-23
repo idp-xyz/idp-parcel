@@ -21,10 +21,13 @@ type AcceptanceCheckResult struct {
 	Closure        domain.CommercialClosure
 }
 
-// AcceptanceCheckReader 按 at 这一刻核对一个租户的全部账户。
+// AcceptanceCheckReader 按 at 这一刻核对。account 点名一个账户就只核它，空串核这个租户的全部账户。
 type AcceptanceCheckReader interface {
-	CheckAcceptance(ctx context.Context, tenant domain.TenantID, at time.Time) ([]AcceptanceCheckRecord, error)
+	CheckAcceptance(ctx context.Context, tenant domain.TenantID, account string, at time.Time) ([]AcceptanceCheckRecord, error)
 }
+
+// acceptanceCheckAccountParam 把核对收窄到一个账户：录单时只问选中的那一户，不必把别人的一起算一遍。
+const acceptanceCheckAccountParam = "customerAccountId"
 
 const outcomeAcceptanceChecksListed = "ACCEPTANCE_CHECKS_LISTED"
 
@@ -71,7 +74,8 @@ func NewQueryAcceptanceChecksEndpoint(intake CommercialCatalogueIntake, reader A
 			return
 		}
 		at := now()
-		records, err := reader.CheckAcceptance(request.Context(), query.Scope.Tenant(), at)
+		records, err := reader.CheckAcceptance(request.Context(), query.Scope.Tenant(),
+			request.URL.Query().Get(acceptanceCheckAccountParam), at)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

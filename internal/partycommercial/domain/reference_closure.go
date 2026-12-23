@@ -433,11 +433,25 @@ func ResolveCommercialClosure(
 			closure.conflicting = append(closure.conflicting, kind)
 		case NoApplicableBasis:
 			closure.unresolved = append(closure.unresolved, kind)
+			if kind == CustomerContractObject && registry.contractOmitsServiceProduct(key.singleBasisKey(kind)) {
+				closure.reason = ContractExcludesServiceProduct
+			}
 		default:
 			// 成员自己已经指名了停在哪一步，闭包照搬而不另起一个原因：整体未决的根据
 			// 就是那一项未决。
 			return closurePending(key, result.Reason(), key.Anchor, closure.viewRevision)
 		}
+	}
+
+	// 委托没说要哪个产品时，合同是先于产品选出来的，这里拿解出的产品回头核一遍合同；说了产品的在选合同时已经收窄过。
+	if excluded(registry, adopted) {
+		closure.unresolved = append(closure.unresolved, CustomerContractObject)
+		closure.reason = ContractExcludesServiceProduct
+	}
+	// 闭包没要服务产品，合同写明的可用产品就没有东西可对照；放行等于这份合同没写。缺的点名服务产品，要补的是接单依据。
+	if contract, found := adoptedContractVersion(adopted); found && !key.requires(ServiceProductObject) && registry.contractLimitsServiceProducts(contract) {
+		closure.unresolved = append(closure.unresolved, ServiceProductObject)
+		closure.reason = ServiceProductBasisRequired
 	}
 
 	switch {
@@ -467,6 +481,20 @@ func ResolveCommercialClosure(
 		closure.resolutionID = closureIdentity(key, closure.viewRevision, closure.adopted)
 	}
 	return closure
+}
+
+// excluded 答解出的那份合同是不是写明了可用产品、而解出的服务产品不在其中。缺哪一样都答 false：没有可对照的一对。
+func excluded(registry *CommercialRegistry, adopted []AdoptedBasis) bool {
+	contract, found := adoptedContractVersion(adopted)
+	if !found {
+		return false
+	}
+	for _, basis := range adopted {
+		if basis.kind == ServiceProductObject {
+			return !registry.contractAdmitsServiceProduct(contract, basis.version.objectID)
+		}
+	}
+	return false
 }
 
 // without 交回去掉一类之后的必需依据，不动调用方那一份。

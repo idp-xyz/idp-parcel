@@ -788,7 +788,8 @@ var customerContractListed = `WITH listed AS (
         SELECT version.object_id, version.version_label, version.scope_ref,
                version.effective_starts_at, version.effective_ends_at, version.published_at,
                ` + catalogueClosureColumns + `,
-               content.rule_package_id, content.customer_account_id, content.declared_at AS content_declared_at,
+               content.rule_package_id, content.customer_account_id, content.service_product_ids,
+               content.declared_at AS content_declared_at,
                COALESCE(
                    json_agg(
                        json_build_object(
@@ -819,7 +820,7 @@ var customerContractListed = `WITH listed AS (
          GROUP BY version.tenant_id, version.object_kind,
                   version.object_id, version.version_label, version.scope_ref, version.status,
                   version.effective_starts_at, version.effective_ends_at, version.published_at,
-                  content.rule_package_id, content.customer_account_id, content.declared_at,
+                  content.rule_package_id, content.customer_account_id, content.service_product_ids, content.declared_at,
                   latest_correction.corrected_ends_at, retirement.successor_label, retirement.retired_at,
                   delivery.tenant_id, delivery.object_kind, delivery.object_id, delivery.version_label,
                   delivery.recipient_scope_rule_ref, delivery.proof_of_delivery_rule_ref,
@@ -841,7 +842,7 @@ const signingEvidenceRegisteredColumn = `EXISTS (
 var customerContractRead = catalogueRead[ports.CustomerContractCatalogueRow]{
 	binding: ports.CustomerContractPages.MustBind(versionShellColumns("rule_package_id", "customer_account_id")),
 	listed:  customerContractListed,
-	selection: versionShellSelection + `, rule_package_id, customer_account_id, content_declared_at, bindings, ` +
+	selection: versionShellSelection + `, rule_package_id, customer_account_id, service_product_ids, content_declared_at, bindings, ` +
 		deliveryConditionSelection + `, ` + sellPriceArrangementSelection + `, signing_evidence_registered`,
 	scan: scanCustomerContract,
 	position: func(row ports.CustomerContractCatalogueRow, sortField string) cataloguepage.Position {
@@ -863,7 +864,7 @@ func scanCustomerContract(rows pgx.Rows) (ports.CustomerContractCatalogueRow, er
 	targets := append([]any{
 		&row.ObjectID, &row.VersionLabel, &row.Scope, &status,
 		&row.EffectiveStartsAt, &endsAt, &row.PublishedAt}, closure.targets()...)
-	targets = append(targets, &rulePackage, &customerAccount, &declaredAt, &bindingsJSON)
+	targets = append(targets, &rulePackage, &customerAccount, &row.ServiceProductIDs, &declaredAt, &bindingsJSON)
 	targets = append(targets, delivery.targets()...)
 	targets = append(targets, sellPrice.targets()...)
 	targets = append(targets, &row.SigningEvidenceRegistered)

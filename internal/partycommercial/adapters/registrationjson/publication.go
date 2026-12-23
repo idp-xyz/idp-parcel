@@ -160,6 +160,8 @@ type contractContentDocument struct {
 	CustomerAccount string                   `json:"customerAccount"`
 	RulePackage     string                   `json:"rulePackage,omitempty"`
 	Bindings        []controlBindingDocument `json:"bindings,omitempty"`
+	// ServiceProducts 是合同写明的可用产品：缺键即不限产品；写了键就至少列一个，空列表由领域拒。
+	ServiceProducts []string `json:"serviceProducts,omitempty"`
 }
 
 type controlBindingDocument struct {
@@ -622,10 +624,22 @@ func declarationsFrom(document *declarationsDocument) (pcapplication.CommercialD
 			}
 			bindings = append(bindings, declared)
 		}
+		var products []pcdomain.CommercialObjectID
+		if document.ContractContent.ServiceProducts != nil {
+			products = make([]pcdomain.CommercialObjectID, 0, len(document.ContractContent.ServiceProducts))
+		}
+		for index, name := range document.ContractContent.ServiceProducts {
+			product, err := pcdomain.NewCommercialObjectID(name)
+			if err != nil {
+				return declarations, fmt.Errorf("contractContent.serviceProducts[%d]: %w", index, err)
+			}
+			products = append(products, product)
+		}
 		declarations.ContractContent = &pcapplication.ContractContentDeclaration{
 			CustomerAccount: account,
 			RulePackage:     rulePackage,
 			Bindings:        bindings,
+			ServiceProducts: products,
 		}
 	}
 

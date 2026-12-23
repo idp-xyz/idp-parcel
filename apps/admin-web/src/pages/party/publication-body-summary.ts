@@ -33,7 +33,7 @@ import {
 import { claimCompensationText } from './claim-compensation-terms';
 import { supplierLiabilityLines } from './supplier-liability-terms';
 import { claimDeadlineText, inClaimOrder, minimumMaterialsText } from './claim-deadline-terms';
-import { sellPriceArrangementText } from './customer-contract-form';
+import { contractProductsText, sellPriceArrangementText } from './customer-contract-form';
 import {
   amendmentAllowanceLabels,
   amendmentIntentLabels,
@@ -136,6 +136,7 @@ function contractFacts(body: CustomerContractBodyPayload | undefined, names: Nam
   );
   const facts: PublicationFact[] = [
     { label: '客户账户', value: names.accounts ? nameWithId(names.accounts, contractContent.customerAccount) : contractContent.customerAccount },
+    { label: '可用产品', value: contractProductsText(contractContent.serviceProducts, (id) => nameWithId(names.serviceProducts, id)) },
     { label: '接单规则包', value: contractContent.rulePackage ?? '没有指定，按服务产品选' },
   ];
   if (preAcceptanceControl) {

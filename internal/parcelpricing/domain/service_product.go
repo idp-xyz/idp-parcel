@@ -73,6 +73,25 @@ func (plan PricingPlanVersion) WithServiceProducts(products ...ServiceProductRef
 	return plan, nil
 }
 
+// explainSelection 说申报的服务产品与这张卡是什么关系；没申报产品时不说。卡写明了这个产品，才能说是按产品选中的；卡不限产品
+// 时只是计价范围对上了，说成按产品选中，读的人会以为这个产品有自己的价。卡写明的产品里没有申报的这个，照实说出来——那是调用方
+// 直接指定了这张卡。
+func (plan PricingPlanVersion) explainSelection(input PricingInputSnapshot) string {
+	product, declared := input.ServiceProduct()
+	if !declared {
+		return ""
+	}
+	if len(plan.serviceProducts) == 0 {
+		return fmt.Sprintf("申报的服务产品是 %s；这张价卡不限产品，按计价范围 %s 选中", product.String(), plan.scope.String())
+	}
+	for _, named := range plan.serviceProducts {
+		if named == product {
+			return fmt.Sprintf("这张价卡写明用于服务产品 %s，按申报的产品选中", product.String())
+		}
+	}
+	return fmt.Sprintf("申报的服务产品是 %s；这张价卡写明只用于 %s", product.String(), strings.Join(serviceProductTexts(plan.serviceProducts), "、"))
+}
+
 // serviceProductsHold 是读回门上的那一道：声明只在 SELL·客户费用的卡上，至少一个，按标识严格升序（升序即已去重）。读回不替
 // 快照排序：摘要按保存的次序算，次序不对说明快照不是本构建写的，与规则次序不对同一个处置。写了键却一个都没列（非 nil 的空
 // 切片，见 serviceProductsFrom）同样拒：缺键才是不声明，空列表是写的人以为声明了什么，读成「接其余产品」就替他改了意思。

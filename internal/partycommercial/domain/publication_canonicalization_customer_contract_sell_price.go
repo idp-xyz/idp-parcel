@@ -3,7 +3,7 @@ package domain
 import "fmt"
 
 // 本文件是客户合同正文里销售价格约定那一层的规范化（ADR-0380 决定一、七）。它是在已接规范化的客户合同一册里加键，
-// 照 ADR-0267 决定一换号：带这一层的合同文档写成 PCC-3，不带的仍写 PCC-1、逐字节不变。受控批文把它写成
+// 照 ADR-0267 决定一换号：带这一层的合同文档写成 PCC-3，不带的仍写 PCC-1、逐字节不变；另写明可用产品的写 PCC-8。受控批文把它写成
 // declarations 下的 sellPriceArrangement，与 contractContent / preAcceptanceControl / deliveryConditions 并列；
 // 文档里的键名镜像批文。
 
@@ -63,12 +63,4 @@ func (document canonicalSellPriceArrangement) body() (SellPriceArrangementBody, 
 		body.NoSellPriceBasis = basis
 	}
 	return body, nil
-}
-
-// canonicalizationOfCustomerContract 答一份合同正文按哪一版形状写：带销售价格约定的写 PCC-3，其余仍是 PCC-1。
-func canonicalizationOfCustomerContract(body CustomerContractBody) string {
-	if body.SellPriceArrangement != nil {
-		return contractSellPriceArrangementCanonicalizationVersion
-	}
-	return publicationCanonicalizationVersion
 }

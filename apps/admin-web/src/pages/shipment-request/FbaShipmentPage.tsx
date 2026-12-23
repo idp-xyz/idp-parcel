@@ -26,6 +26,7 @@ import { GoodsLinesEditor } from './GoodsLinesEditor';
 import { PackingMatrixEditor } from './PackingMatrixEditor';
 import { SubmitOutcomeCard } from './SubmitOutcomeCard';
 import { ResultPanel } from './ResultPanel';
+import { ServiceProductField } from './ServiceProductField';
 import { objectNouns } from '../../vocabulary/objects';
 import { currentDisplayTimeZone, zoneLabel } from '../moment';
 
@@ -79,6 +80,13 @@ export function FbaShipmentPage() {
     },
   });
 
+  const setProduct = (requestedServiceProduct: string) => update((current) => ({ head: { ...current.head, requestedServiceProduct } }));
+  // 各家客户能用的产品不同：换了客户，选好的产品跟着清掉重选。
+  const changeEnvelope = (next: OnBehalfEnvelope) => {
+    if (next.customerAccountId !== envelope.customerAccountId) setProduct('');
+    setEnvelope(next);
+  };
+
   async function handleSubmit() {
     // 先收掉空行:服务端的行号只数非空行,收掉之后屏上的「第几行」与答复里的才是同一行。
     const compacted = withoutBlankGoodsLines(form.lines, form.packing);
@@ -112,16 +120,20 @@ export function FbaShipmentPage() {
           <p className="type-body leading-5 text-idpxyz-textMuted mt-1">{pagePurpose}</p>
         </header>
 
-        <OnBehalfEnvelopeSection envelope={envelope} errors={errors} onChange={setEnvelope} />
+        <OnBehalfEnvelopeSection envelope={envelope} errors={errors} onChange={changeEnvelope} />
 
         <Section title="运单信息">
           <div className="grid grid-cols-3 gap-3">
             <Field label={objectNouns.customerReference} required error={errors.customerShipmentReference}>
               <input {...headInput('customerShipmentReference')} />
             </Field>
-            <Field label="服务产品" required error={errors.requestedServiceProduct} hint="照客户的说法填。">
-              <input {...headInput('requestedServiceProduct')} />
-            </Field>
+            <ServiceProductField
+              customerAccountId={envelope.customerAccountId}
+              value={form.head.requestedServiceProduct}
+              onChange={setProduct}
+              required
+              error={errors.requestedServiceProduct}
+            />
             <Field label="客户要求的开始时间" error={errors.requestEffectiveAt} hint={`客户没说就留空;按 ${zone} 读。`}>
               <input type="datetime-local" {...headInput('requestEffectiveAt')} />
             </Field>

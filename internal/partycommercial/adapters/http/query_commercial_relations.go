@@ -171,16 +171,18 @@ type customerContractListResponse struct {
 // deliveryConditions 是合同层交付条件那一节(0030;票 admin-write-faces/25),与正文是两层各自可缺:
 // 缺席即这一版没有合同层声明,不由 contentRegistered 推,也不反过来推它。
 type customerContractBody struct {
-	ObjectID           string                 `json:"objectId"`
-	Version            string                 `json:"version"`
-	Scope              string                 `json:"scope"`
-	Status             string                 `json:"status"`
-	EffectiveStartsAt  string                 `json:"effectiveStartsAt"`
-	EffectiveEndsAt    string                 `json:"effectiveEndsAt,omitempty"`
-	PublishedAt        string                 `json:"publishedAt"`
-	ContentRegistered  bool                   `json:"contentRegistered"`
-	RulePackageID      string                 `json:"rulePackageId,omitempty"`
-	CustomerAccountID  string                 `json:"customerAccountId,omitempty"`
+	ObjectID          string `json:"objectId"`
+	Version           string `json:"version"`
+	Scope             string `json:"scope"`
+	Status            string `json:"status"`
+	EffectiveStartsAt string `json:"effectiveStartsAt"`
+	EffectiveEndsAt   string `json:"effectiveEndsAt,omitempty"`
+	PublishedAt       string `json:"publishedAt"`
+	ContentRegistered bool   `json:"contentRegistered"`
+	RulePackageID     string `json:"rulePackageId,omitempty"`
+	CustomerAccountID string `json:"customerAccountId,omitempty"`
+	// ServiceProductIDs 是合同写明的可用产品；缺键即不限产品。
+	ServiceProductIDs  []string               `json:"serviceProductIds,omitempty"`
 	DeclaredAt         string                 `json:"declaredAt,omitempty"`
 	Bindings           []controlBindingBody   `json:"bindings"`
 	DeliveryConditions *deliveryConditionBody `json:"deliveryConditions,omitempty"`
@@ -249,6 +251,7 @@ func customerContractBodyOf(row ports.CustomerContractCatalogueRow) customerCont
 	if row.HasContent {
 		body.RulePackageID = row.RulePackageID
 		body.CustomerAccountID = row.CustomerAccountID
+		body.ServiceProductIDs = row.ServiceProductIDs
 		body.DeclaredAt = rfc3339(row.DeclaredAt)
 	}
 	for _, binding := range row.Bindings {
