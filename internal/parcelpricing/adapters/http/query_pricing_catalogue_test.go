@@ -375,6 +375,8 @@ func TestReferenceSeriesEndpointTranscribesReviewFactsAndPeriods(t *testing.T) {
 				ApprovedReviewCount: 1,
 				LastReviewedAt:      pricingBaseAt.Add(48 * time.Hour),
 				LastReviewDecision:  "APPROVED",
+				LastReviewer:        "SYN-PRC-SERIES-REVIEWER",
+				LastReviewBasis:     "SYN-REVIEW/逐期对过",
 				HasReview:           true,
 				Periods: []ports.ReferenceSeriesPeriodRow{
 					{StartsAt: pricingBaseAt, EndsAt: pricingBaseAt.Add(7 * 24 * time.Hour), HasEndsAt: true,
@@ -417,7 +419,8 @@ func TestReferenceSeriesEndpointTranscribesReviewFactsAndPeriods(t *testing.T) {
 		t.Fatalf("复核计数变形:%v", reviewed)
 	}
 	if reviewed["lastReviewedAt"] != pricingBaseAt.Add(48*time.Hour).UTC().Format(time.RFC3339Nano) ||
-		reviewed["lastReviewDecision"] != "APPROVED" {
+		reviewed["lastReviewDecision"] != "APPROVED" ||
+		reviewed["lastReviewer"] != "SYN-PRC-SERIES-REVIEWER" || reviewed["lastReviewBasis"] != "SYN-REVIEW/逐期对过" {
 		t.Fatalf("最近一次复核变形:%v", reviewed)
 	}
 	for _, forbidden := range []string{"inForce", "inForceVersion", "status"} {

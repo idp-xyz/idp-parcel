@@ -120,7 +120,10 @@ type ReferenceSeriesCatalogueRow struct {
 	ApprovedReviewCount int
 	LastReviewedAt      time.Time
 	LastReviewDecision  string
-	HasReview           bool
+	// LastReviewer 与 LastReviewBasis 是最近一次复核的人和理由：退回的要照理由更正，登记人得看得到。
+	LastReviewer    string
+	LastReviewBasis string
+	HasReview       bool
 
 	Periods []ReferenceSeriesPeriodRow
 

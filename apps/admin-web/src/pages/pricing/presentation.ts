@@ -6,46 +6,16 @@ import { chargeCodeLabel } from '../../vocabulary/status';
 // 这里转出给本目录沿用旧名的几页，不另抄一份——此前这里另有一套「买价 / 卖价」，与价格表页的「成本 / 售价」打架。
 export { priceDirectionLabels as directionLabels, priceCardPurposeLabels as purposeLabels } from '../../vocabulary/price-card';
 
-export const seriesKindLabels: Record<string, string> = {
-  FUEL_RATE: '燃油费率',
-  EXCHANGE_RATE: '汇率',
-  PUBLISHED_AMOUNT: '按期公布金额',
-};
-
-// 键取 domain.SeriesEvidenceGrade 原词（库上 CHECK 同一组）。此前这里写的是 ASSERTION，与服务端
-// 的 ASSERTED 对不上，断言强度那一格一直原样显示英文——票 08 顺手改正。
+// 键取 domain.SeriesEvidenceGrade 原词（库上 CHECK 同一组）。
 export const evidenceGradeLabels: Record<string, string> = {
-  VERIFIABLE: '有凭证可查',
-  ASSERTED: '仅声明、无凭证',
+  VERIFIABLE: '每期都附了公告编号',
+  ASSERTED: '没附齐公告编号',
 };
 
 // 复核结论封闭两格（domain.SeriesReviewDecision 原词）。
 export const reviewDecisionLabels: Record<string, string> = {
   APPROVED: '通过',
   RETURNED: '退回',
-};
-
-// ---- 登记前预览（票 pricing-reference-series-operations/08）----
-
-export const previewOutcomeLabels: Record<string, string> = {
-  PREVIEWED: '预览通过，还没登记；核对下面的内容后再点「登记」',
-  NOT_ACCEPTED: '内容有误，没法登记；按提示改好后重新预览',
-  UNDECIDED: '这次没查完（对照版本没取回来），稍后重新预览',
-};
-
-// 对照那一格的四种下场：三种「没比出来」按续办动作分格，不折成一句「无差异」。
-export const comparisonOutcomeLabels: Record<string, string> = {
-  NOT_REQUESTED: '没有指定对照版本，不做比对',
-  COMPARED: '已和对照版本逐期比对',
-  BASE_UNKNOWN: '找不到对照版本，检查版本号是否填对',
-  BASE_INCOMPARABLE: '对照版本属于另一种数值（种类不同），检查是不是填错了哪一条',
-};
-
-export const periodChangeKindLabels: Record<string, string> = {
-  UNCHANGED: '未变',
-  CHANGED: '有改动',
-  ADDED: '新增',
-  REMOVED: '移除',
 };
 
 // 评价状态封闭五格(migrations/parcel_pricing/0001 CHECK 原词)。四种非完成结果

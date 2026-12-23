@@ -1,10 +1,10 @@
-// 现行数值表上方「挂起评价数」那一句的判读（ADR-0105 Decision 五；票 pricing-reference-series-operations/05 第 2 项）。
+// 「汇率与燃油费率」页头「有计费在等数值」那一句的判读（ADR-0105 Decision 五；票 pricing-reference-series-operations/05 第 2 项）。
 //
 // 与现行数值的判读（series-values）同一条理由放进纯函数：要钉的是**「没问到」与「真零」不得折成同一个 0**——
 // 那一句里一个 0 会被读成「今天没有评价被挂起」，而 403 / 传输故障 / 还没回来时它其实是「今天没问到」。
 // 组件只负责摆。
 
-import { accessRefusalHeadline, isOperatorRefusal, type AccessRefusalKind } from '../../auth/access-refusal';
+import { isOperatorRefusal, type AccessRefusalKind } from '../../auth/access-refusal';
 import type { ApiResult } from '../catalogue-api';
 import type { PendingSeriesEvaluationsResponseBody } from './api';
 
@@ -47,22 +47,3 @@ export function pendingEvaluationsCellOf(
     byKind,
   };
 }
-
-/** 三种答案三句话；只有 `counted` 且真零那一句允许说「没有」。 */
-export function pendingEvaluationsNote(cell: PendingEvaluationsCell): string {
-  switch (cell.state) {
-    case 'unasked':
-      return `${PENDING_LEAD}：正在查。`;
-    case 'unavailable':
-      if (cell.reason === 'unconfigured') {
-        return `${PENDING_LEAD}：没查到，访问通道尚未配置（403）。这是今天没问到，不是零条。`;
-      }
-      if (cell.reason === 'failed') return `${PENDING_LEAD}：没查到，稍后刷新再看。这是今天没问到，不是零条。`;
-      return `${PENDING_LEAD}：没查到，${accessRefusalHeadline(cell.reason)}。这是今天没问到，不是零条。`;
-    case 'counted':
-      return cell.total === 0 ? `${PENDING_LEAD}：没有。` : `${PENDING_LEAD}：${cell.total} 条，按种类：`;
-  }
-}
-
-// 一线叫法：评价 → 计费，「因序列未解析而挂起」→ 缺数值暂未算出。
-const PENDING_LEAD = '因缺汇率或费率而暂未算出的计费';

@@ -461,7 +461,7 @@ export interface SeriesPeriodRecord {
  *
  * - 复核事实：两计数总在场（无复核是 0 条不是缺键），`lastReviewedAt` 与 `lastReviewDecision`
  *   成对在场或成对缺席。**这里没有「在用」**——在用是相对评价形成时刻派生的结论，目录页没有
- *   那个时刻，它归现行数值那一签（票 04 的 owner 裁决）。
+ *   那个时刻，它归覆盖读口。
  * - `periods`：该版全部期次，供「更正此版本」预填——不给就得让人重敲一遍，那正好制造更正要
  *   防的那类错误。
  *
@@ -491,6 +491,9 @@ export interface ReferenceSeriesRecord {
   approvedReviewCount: number;
   lastReviewedAt?: string;
   lastReviewDecision?: string;
+  /** 最近一次复核的人和理由；没升级的服务端不给。 */
+  lastReviewer?: string;
+  lastReviewBasis?: string;
   /** 只对按期公布的金额在场：每期取值都是这个币种的金额。 */
   currency?: string;
   /** 同一条序列在这一版之后登记过的最新一版；缺席即这一版就是最新的。 */
@@ -548,42 +551,6 @@ export interface SeriesRegistrationPayload {
   currency?: string;
   periods: SeriesPeriodPayload[];
   correction?: SeriesCorrectionPayload;
-  /** 只对预览有意义：指名对照版本。登记忽略它。 */
-  compareWithVersion?: string;
-}
-
-/** 一期的比对结果：两侧按在场与否给键，三个细项布尔总在场（只在 CHANGED 上为真）。 */
-export interface SeriesPeriodChangeRecord {
-  startsAt: string;
-  kind: string;
-  valueChanged: boolean;
-  endChanged: boolean;
-  evidenceChanged: boolean;
-  base?: SeriesPeriodRecord;
-  proposed?: SeriesPeriodRecord;
-}
-
-/**
- * 预览答复。`outcome` 为 `PREVIEWED` 时其余键在场；`NOT_ACCEPTED` 只有 `outcome`——没有摘要可透，
- * 服务端不给空串装样子。`comparison` 总在场：没要求比也要说「没要求」，读的人才分得开「没比」
- * 与「比了没差异」。
- */
-export interface SeriesPreviewResponseBody {
-  outcome: string;
-  evidenceGrade?: string;
-  canonicalization?: string;
-  contentDigest?: string;
-  comparison?: {
-    outcome: string;
-    baseVersion?: string;
-    changes: SeriesPeriodChangeRecord[];
-  };
-}
-
-export function previewReferenceSeries(
-  payload: SeriesRegistrationPayload,
-): Promise<ApiResult<SeriesPreviewResponseBody>> {
-  return postMasterData<SeriesPreviewResponseBody>('/pricing-reference-series-previews', payload);
 }
 
 /**

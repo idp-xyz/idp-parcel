@@ -300,10 +300,10 @@ export function initialRouteTieTally(body: PageOf & { ties: { settledAt?: string
   return { total: totalOf(body, body.ties), since: body.ties.map((row) => row.settledAt), oldestInHand: true };
 }
 
-/** 汇率与费率等复核的版本：一条序列可能有几版，时刻是其中最早登的那一版的。 */
+/** 汇率与费率等复核的：一项算一件，几版在等也是核对最近登的那一版，通过以后前面的不用再看。时刻是其中最早登的那一版的。 */
 export function seriesReviewTally(body: SeriesPage<{ unreviewedVersionCount: number; waitingReviewSince?: string }>): QueueTally {
   const waiting = body.series.filter((row) => row.unreviewedVersionCount > 0);
-  return seriesTally(body, waiting.reduce((sum, row) => sum + row.unreviewedVersionCount, 0), waiting.map((row) => row.waitingReviewSince));
+  return seriesTally(body, waiting.length, waiting.map((row) => row.waitingReviewSince));
 }
 
 /** 该登新一期的汇率与费率：来源按公布周期该有新一期、已经过了时间，或退回的版本还没重登。一条序列算一件。 */

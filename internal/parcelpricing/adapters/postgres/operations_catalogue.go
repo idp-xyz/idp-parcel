@@ -325,7 +325,7 @@ func foldSeriesReviews(
 	index map[[2]string]int,
 ) error {
 	rows, err := querier.Query(ctx,
-		`SELECT series_id, series_version, reviewed_at, decision
+		`SELECT series_id, series_version, reviewed_at, decision, reviewer, basis
 		   FROM parcel_pricing.reference_series_review
 		  WHERE tenant_id = $1
 		    AND (series_id, series_version) IN (SELECT * FROM unnest($2::text[], $3::text[]))
@@ -337,9 +337,9 @@ func foldSeriesReviews(
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var seriesID, seriesVersion, decision string
+		var seriesID, seriesVersion, decision, reviewer, basis string
 		var reviewedAt time.Time
-		if err := rows.Scan(&seriesID, &seriesVersion, &reviewedAt, &decision); err != nil {
+		if err := rows.Scan(&seriesID, &seriesVersion, &reviewedAt, &decision, &reviewer, &basis); err != nil {
 			return err
 		}
 		position, listed := index[[2]string{seriesID, seriesVersion}]
@@ -353,7 +353,7 @@ func foldSeriesReviews(
 		}
 		if !version.HasReview || !reviewedAt.Before(version.LastReviewedAt) {
 			version.LastReviewedAt = reviewedAt
-			version.LastReviewDecision = decision
+			version.LastReviewDecision, version.LastReviewer, version.LastReviewBasis = decision, reviewer, basis
 			version.HasReview = true
 		}
 	}

@@ -15,12 +15,15 @@ export function EnabledCurrencyPicker({
   value,
   disabled,
   ariaLabel,
+  bare = false,
   onChange,
 }: {
   value: string;
   disabled?: boolean;
   /** 退回手填时那只输入框的名字；选单由外面的标签命名。 */
   ariaLabel: string;
+  /** 一排摆两枚时由外面统一说一遍「只列已启用的」。 */
+  bare?: boolean;
   onChange: (currency: string) => void;
 }) {
   const names = useRefdataNames();
@@ -49,9 +52,11 @@ export function EnabledCurrencyPicker({
         onChange={onChange}
         unknownNote={notEnabledNote}
       />
-      <span className="mt-1 block type-body text-idpxyz-breadcrumb">
-        {enabled.length === 0 ? `本公司还没有启用任何币种：${enableCurrenciesHint}。` : `只列已启用的；要用别的，${enableCurrenciesHint}。`}
-      </span>
+      {bare && enabled.length ? null : (
+        <span className="mt-1 block type-body text-idpxyz-breadcrumb">
+          {enabled.length === 0 ? `本公司还没有启用任何币种：${enableCurrenciesHint}。` : `只列已启用的；要用别的，${enableCurrenciesHint}。`}
+        </span>
+      )}
     </>
   );
 }

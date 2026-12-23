@@ -111,6 +111,8 @@ type referenceSeriesBody struct {
 	ApprovedReviewCount int    `json:"approvedReviewCount"`
 	LastReviewedAt      string `json:"lastReviewedAt,omitempty"`
 	LastReviewDecision  string `json:"lastReviewDecision,omitempty"`
+	LastReviewer        string `json:"lastReviewer,omitempty"`
+	LastReviewBasis     string `json:"lastReviewBasis,omitempty"`
 
 	Periods []referenceSeriesPeriodBody `json:"periods"`
 
@@ -163,6 +165,8 @@ func referenceSeriesBodyOf(row ports.ReferenceSeriesCatalogueRow) referenceSerie
 	if row.HasReview {
 		body.LastReviewedAt = rfc3339(row.LastReviewedAt)
 		body.LastReviewDecision = row.LastReviewDecision
+		body.LastReviewer = row.LastReviewer
+		body.LastReviewBasis = row.LastReviewBasis
 	}
 	for _, period := range row.Periods {
 		body.Periods = append(body.Periods, referenceSeriesPeriodBodyOf(period))

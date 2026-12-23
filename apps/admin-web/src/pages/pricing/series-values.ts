@@ -1,10 +1,11 @@
 // 汇率与费率的数值怎么写给人看：带单位的数值、与上一期差多少、此刻够不够用、一版里每期与对照版本差在哪。
 //
 // 判断「旧不旧、该不该登」的规则只在服务端（domain.AssessSeriesValue），这里只把它的答案说成话。复核的人与登记的人看的是同一套写法，
-// 所以现行数值、各版本、复核面板与登记表单都从这里取。
+// 所以层级、右栏与登记表单都从这里取。
 
 import { currentDisplayTimeZone, formatInstant, wallTimeOf, wallTimeToRfc3339 } from '../moment';
 import type { StatusTone } from '../../vocabulary/status';
+import { untilText } from '../party/party-network';
 import type {
   ReferenceSeriesCoverageRecord,
   ReferenceSeriesRecord,
@@ -89,10 +90,6 @@ export function periodMomentText(value: string): string {
   return formatInstant(value, { precision: midnight ? 'day' : 'minute' });
 }
 
-export function periodRangeText(period: { startsAt: string; endsAt?: string }): string {
-  return `${periodMomentText(period.startsAt)} 起${period.endsAt ? `，到 ${periodMomentText(period.endsAt)}` : ''}`;
-}
-
 const DAY = 86_400_000;
 
 function elapsedText(since: string, asOf: string): string {
@@ -121,7 +118,7 @@ function outOfPeriod(record: ReferenceSeriesCoverageRecord): ValueStanding {
   if (before === undefined) {
     return { label: '还没开始', tone: 'info', detail: after ? `第一期从 ${periodMomentText(after.startsAt)} 起` : '' };
   }
-  const ended = before.endsAt ? `上一期到 ${periodMomentText(before.endsAt)} 为止` : '';
+  const ended = before.endsAt ? `上一期用${untilText(before.endsAt)}` : '';
   return after
     ? { label: '中间断档', tone: 'bad', detail: `${ended}，下一期 ${periodMomentText(after.startsAt)} 才开始，中间的计费算不出来` }
     : { label: '已过期', tone: 'bad', detail: `${ended}，之后的计费算不出来` };
@@ -132,17 +129,21 @@ function meanwhile(record: ReferenceSeriesCoverageRecord): string {
   return record.currentPeriod === undefined ? '现在没有可用的数值' : '计价还在用旧数值';
 }
 
+/** 有新登的在等复核、或被退回了，先说它：旧的还新鲜也轮不到再登，得先把这一步办了。 */
 export function valueStandingOf(record: ReferenceSeriesCoverageRecord, asOf: string): ValueStanding {
+  const using = record.currentPeriod !== undefined;
+  if (record.unreviewedVersionCount > 0) {
+    return using ? { label: '新数值等复核', tone: 'warn', detail: `${meanwhile(record)}，复核通过后换成新的` } : { label: '等复核', tone: 'warn', detail: '复核通过后才参与计价' };
+  }
+  if (record.returnedVersionCount > 0) {
+    return using ? { label: '新登的被退回', tone: 'warn', detail: `${meanwhile(record)}，更正后另登一版` } : { label: '已退回', tone: 'bad', detail: '更正后另登一版，再请人复核' };
+  }
   switch (record.standing) {
     case 'NOT_IN_FORCE':
-      if (record.unreviewedVersionCount > 0) return { label: '等复核', tone: 'warn', detail: '复核通过后才参与计价' };
-      if (record.returnedVersionCount > 0) return { label: '已退回', tone: 'bad', detail: '更正后另登一版，再请人复核' };
       return { label: '没有可用的数值', tone: 'bad', detail: '' };
     case 'OUT_OF_PERIOD':
       return outOfPeriod(record);
     case 'OVERDUE':
-      // 新一期已经登了、只差复核：再说「该登」会让人重复登一遍。
-      if (record.unreviewedVersionCount > 0) return { label: '新数值等复核', tone: 'warn', detail: `${meanwhile(record)}，复核通过后换成新的` };
       return {
         label: '该登新一期',
         tone: 'warn',
@@ -156,20 +157,11 @@ export function valueStandingOf(record: ReferenceSeriesCoverageRecord, asOf: str
       return {
         label: '没定公布周期',
         tone: 'muted',
-        detail: record.nextDueAt ? `在用，到 ${periodMomentText(record.nextDueAt)} 为止` : '在用，但旧了系统看不出来，也不会提醒',
+        detail: record.nextDueAt ? `在用，用${untilText(record.nextDueAt)}` : '在用，但旧了系统看不出来，也不会提醒',
       };
     default:
       return { label: '—', tone: 'muted', detail: '' };
   }
-}
-
-/** 在用的数值之外还欠着什么：有版本等复核、有版本被退回没重登。没有在用数值时，这两样已经写在状态里。 */
-export function pendingNotesOf(record: ReferenceSeriesCoverageRecord): string[] {
-  if (record.standing === 'NOT_IN_FORCE') return [];
-  const notes: string[] = [];
-  if (record.unreviewedVersionCount > 0 && record.standing !== 'OVERDUE') notes.push(`新登的 ${record.unreviewedVersionCount} 个版本在等复核`);
-  if (record.returnedVersionCount > 0) notes.push(`${record.returnedVersionCount} 个版本被退回，还没重登`);
-  return notes;
 }
 
 // ---- 公布周期 ----
@@ -291,30 +283,48 @@ function byRegistration(left: ReferenceSeriesRecord, right: ReferenceSeriesRecor
   return Date.parse(right.registeredAt) - Date.parse(left.registeredAt);
 }
 
-/** 点「去复核」时该看哪一版：等复核的里面最新的那一版；它带着全部期次，先前几版通过了也会马上被它替代。 */
+/**
+ * 点「去复核」时该看哪一版：等复核的里面最新的那一版；它带着全部期次，先前几版通过了也会马上被它替代。登记的人已经另登一版更正掉的
+ * 不算，那是他自己说错了的。
+ */
 export function versionToReview(versions: readonly ReferenceSeriesRecord[]): ReferenceSeriesRecord | undefined {
-  return [...versions].sort(byRegistration).find((row) => row.reviewCount === 0 && !row.laterApprovedVersion);
+  const corrected = new Set(versions.map((row) => row.priorVersion));
+  return [...versions].sort(byRegistration).find((row) => row.reviewCount === 0 && !row.laterApprovedVersion && !corrected.has(row.seriesVersion));
 }
 
-/** 复核时拿什么对照：更正的对着被更正的那一版，其余对着它之前最近通过的那一版。 */
+/** 在用的那一版：通过过、之后登的又没有一版通过。 */
+export const versionInForce = (versions: readonly ReferenceSeriesRecord[]) => versions.find((row) => row.approvedReviewCount > 0 && !row.laterApprovedVersion);
+
+/**
+ * 复核时拿什么对照：它之前最近通过的那一版。更正的若是没通过过的一版，也不拿那一版对照：那一版里新加的数没有人点过头，
+ * 照它说「一样」就把没人核对过的数放过去了。
+ */
 export function versionToCompare(
   target: ReferenceSeriesRecord,
   versions: readonly ReferenceSeriesRecord[],
 ): ReferenceSeriesRecord | undefined {
-  const others = versions.filter((row) => row.seriesVersion !== target.seriesVersion);
-  return (
-    others.find((row) => row.seriesVersion === target.priorVersion) ??
-    others
-      .filter((row) => row.approvedReviewCount > 0 && Date.parse(row.registeredAt) <= Date.parse(target.registeredAt))
-      .sort(byRegistration)[0]
-  );
+  return versions
+    .filter((row) => row.seriesVersion !== target.seriesVersion && row.approvedReviewCount > 0 && Date.parse(row.registeredAt) <= Date.parse(target.registeredAt))
+    .sort(byRegistration)[0];
+}
+
+/** 期次以外改了什么：来源、币种、汇率口径换了，每期数值一样也不是同一回事。 */
+export function headChanges(target: ReferenceSeriesRecord, base: ReferenceSeriesRecord | undefined): string[] {
+  if (!base) return [];
+  const basisOf = (row: ReferenceSeriesRecord) => [row.quoteBasisId, row.quoteBasisVersion].filter(Boolean).join(' ');
+  const pairs: [string, string, string][] = [
+    ['来源', base.sourceIdentifier, target.sourceIdentifier],
+    ['币种', base.currency ?? '', target.currency ?? ''],
+    ['汇率口径', basisOf(base), basisOf(target)],
+  ];
+  return pairs.flatMap(([what, was, now]) => (was === now ? [] : [`${what}从「${was || '没写'}」改成「${now || '没写'}」`]));
 }
 
 /** 一期与对照版本比：新加的、改了什么、没变。没有对照版本时不说。 */
 export interface PeriodReading extends SeriesPeriodRecord {
   /** 同一版里它前面那一期。 */
   previousValue?: string;
-  against?: { kind: 'NEW' } | { kind: 'SAME' } | { kind: 'CHANGED'; was: SeriesPeriodRecord; valueChanged: boolean; endChanged: boolean };
+  against?: { kind: 'NEW' } | { kind: 'SAME' } | { kind: 'CHANGED'; was: SeriesPeriodRecord; valueChanged: boolean; endChanged: boolean; evidenceChanged: boolean };
 }
 
 const sameInstant = (left: string | undefined, right: string | undefined) =>
@@ -330,8 +340,11 @@ export function readPeriods(
     const was = base.find((other) => sameInstant(other.startsAt, period.startsAt));
     if (was === undefined) return { ...reading, against: { kind: 'NEW' } };
     const valueChanged = decimalDifference(period.value, was.value) !== '0';
-    const endChanged = !sameInstant(period.endsAt, was.endsAt);
-    return { ...reading, against: valueChanged || endChanged ? { kind: 'CHANGED', was, valueChanged, endChanged } : { kind: 'SAME' } };
+    // 原来一直用着的末期，接上新的一期自然收在它开始那天，不算改过。
+    const follows = was.endsAt === undefined && sameInstant(period.endsAt, periods[index + 1]?.startsAt);
+    const endChanged = !follows && !sameInstant(period.endsAt, was.endsAt);
+    const evidenceChanged = (period.evidenceRef ?? '') !== (was.evidenceRef ?? '');
+    return { ...reading, against: valueChanged || endChanged || evidenceChanged ? { kind: 'CHANGED', was, valueChanged, endChanged, evidenceChanged } : { kind: 'SAME' } };
   });
   const removed = (base ?? []).filter((was) => !periods.some((period) => sameInstant(period.startsAt, was.startsAt)));
   return { rows, removed };
@@ -344,10 +357,11 @@ export function againstText(reading: PeriodReading, kind: string, currency?: str
     case 'SAME':
       return '没变';
     case 'CHANGED': {
-      const { was, valueChanged, endChanged } = reading.against;
+      const { was, valueChanged, endChanged, evidenceChanged } = reading.against;
       const parts: string[] = [];
       if (valueChanged) parts.push(`数值原来是 ${seriesValueText(kind, was.value, currency)}`);
-      if (endChanged) parts.push(was.endsAt ? `止点原来是 ${periodMomentText(was.endsAt)}` : '原来没有止点');
+      if (endChanged) parts.push(was.endsAt ? `原来用${untilText(was.endsAt)}` : '原来没写到哪天');
+      if (evidenceChanged) parts.push(was.evidenceRef ? `公告编号原来是 ${was.evidenceRef}` : '原来没有公告编号');
       return parts.join('；');
     }
     default:

@@ -94,6 +94,9 @@ func TestReferenceSeriesCatalogueCarriesReviewFactsAndPeriods(t *testing.T) {
 		t.Fatalf("v1 最近一次复核 = %v/%q/%v，想要 %v/APPROVED/true",
 			reviewed.LastReviewedAt, reviewed.LastReviewDecision, reviewed.HasReview, reviewAtTwo)
 	}
+	if reviewed.LastReviewer != "SYN-PRC-SERIES-REVIEWER-2" || reviewed.LastReviewBasis != "SYN-REVIEW/逐期核对公布记录" {
+		t.Fatalf("v1 最近一次复核的人和理由 = %q/%q", reviewed.LastReviewer, reviewed.LastReviewBasis)
+	}
 	if reviewed.ReferenceDigest != first.Reference().Digest() {
 		t.Fatalf("v1 引用 digest = %q，想要登记时声明的 %q", reviewed.ReferenceDigest, first.Reference().Digest())
 	}

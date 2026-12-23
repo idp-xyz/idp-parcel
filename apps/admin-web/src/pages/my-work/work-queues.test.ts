@@ -343,14 +343,14 @@ test('分组与页头那一句', () => {
   equal(standingSentence(groupedQueues([{ spec: 'a', reading: counted(2, [1]) }, { spec: 'l', reading: { kind: 'loading' } }], now), now), '正在看有什么在等你处理…');
 });
 
-// Covers: 等复核按版本数、该登的按序列数；读口不给总数，一页没装下时只说「至少」。
+// Covers: 一项算一件，几版在等也只算一件；读口不给总数，一页没装下时只说「至少」。
 test('汇率与费率的两支队列', () => {
   const series = [
     { unreviewedVersionCount: 2, waitingReviewSince: ago(5), needsRegistration: false },
     { unreviewedVersionCount: 0, needsRegistration: true, needsRegistrationSince: ago(48) },
     { unreviewedVersionCount: 0 },
   ];
-  deepEqual(seriesReviewTally({ series, page: { next: null } }), { total: 2, since: [ago(5)], oldestInHand: true });
+  deepEqual(seriesReviewTally({ series, page: { next: null } }), { total: 1, since: [ago(5)], oldestInHand: true });
   deepEqual(seriesRegistrationTally({ series, page: { next: null } }), { total: 1, since: [ago(48)], oldestInHand: true });
   deepEqual(seriesRegistrationTally({ series, page: { next: 'cursor' } }), { total: 1, since: [ago(48)], atLeast: true });
 });
