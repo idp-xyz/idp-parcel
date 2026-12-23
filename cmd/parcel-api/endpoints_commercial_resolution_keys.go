@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"time"
 
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 
@@ -11,6 +12,8 @@ import (
 	pspostgres "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
 	psdomain "go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 	commercialhttp "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/http"
+	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
+	pcapplication "go.idp.xyz/idp-parcel/internal/partycommercial/application"
 	commercialdomain "go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 )
@@ -18,6 +21,7 @@ import (
 type commercialResolutionKeyWiring struct {
 	registrar commercialhttp.ResolutionKeyRegistrar
 	reader    commercialhttp.ResolutionKeyReader
+	checks    commercialhttp.AcceptanceCheckReader
 }
 
 // resolutionKeyRegistry 把在线口译出的一版交给 parcel-shipment 的解析键登记面，与受控 CLI `register-resolution-key` 是同一个
@@ -123,11 +127,56 @@ func (registry resolutionKeyRegistry) ListResolutionKeys(
 	return records, nil
 }
 
+// acceptanceChecks 拿每个账户此刻作数的那一版口径，按接单时的同一套判法核对依据找不找得齐。
+type acceptanceChecks struct {
+	store   *pspostgres.CommercialResolutionKeyStore
+	checker *pcapplication.CheckCommercialBasisHandler
+}
+
+var _ commercialhttp.AcceptanceCheckReader = acceptanceChecks{}
+
+func (checks acceptanceChecks) CheckAcceptance(
+	ctx context.Context,
+	tenant commercialdomain.TenantID,
+	at time.Time,
+) ([]commercialhttp.AcceptanceCheckRecord, error) {
+	listings, err := checks.store.ListResolutionKeys(ctx, tenant.String())
+	if err != nil {
+		return nil, err
+	}
+	records := []commercialhttp.AcceptanceCheckRecord{}
+	keys := []commercialdomain.ClosureResolutionKey{}
+	for _, listing := range listings {
+		account := listing.Row.CustomerAccountID
+		if !listing.Started || (len(records) > 0 && records[len(records)-1].CustomerAccountID == account) {
+			continue
+		}
+		key, err := pspartycommercial.ClosureKeyOfRow(listing.Row, at)
+		if err != nil {
+			return nil, fmt.Errorf("check acceptance: %w", err)
+		}
+		records = append(records, commercialhttp.AcceptanceCheckRecord{CustomerAccountID: account, KeyVersion: listing.Version})
+		keys = append(keys, key)
+	}
+	results, err := checks.checker.Handle(ctx, keys)
+	if err != nil {
+		return nil, err
+	}
+	for index, products := range results {
+		for _, product := range products {
+			records[index].Results = append(records[index].Results,
+				commercialhttp.AcceptanceCheckResult{ServiceProduct: product.ServiceProduct.String(), Closure: product.Closure})
+		}
+	}
+	return records, nil
+}
+
 func init() {
 	registerEndpoints(endpointFeature[commercialResolutionKeyWiring]{
 		lines: map[string]endpointLine{
 			"/commercial-resolution-keys":              {method: http.MethodGet, face: operationsReadFace()},
 			"/commercial-resolution-key-registrations": {method: http.MethodPost, face: registryWriteFace()},
+			"/commercial-acceptance-checks":            {method: http.MethodGet, face: operationsReadFace()},
 		},
 		build: func(sources endpointSources) (commercialResolutionKeyWiring, error) {
 			none := commercialResolutionKeyWiring{}
@@ -140,7 +189,19 @@ func init() {
 				return none, err
 			}
 			registry := resolutionKeyRegistry{transactor: sources.db.Transactor(), store: store, keys: keys}
-			return commercialResolutionKeyWiring{registrar: registry, reader: registry}, nil
+			publications, err := pcpostgres.NewCommercialPublications(sources.db)
+			if err != nil {
+				return none, err
+			}
+			authority, err := pcpostgres.NewCommercialAuthority(publications)
+			if err != nil {
+				return none, err
+			}
+			checker, err := pcapplication.NewCheckCommercialBasisHandler(authority)
+			if err != nil {
+				return none, err
+			}
+			return commercialResolutionKeyWiring{registrar: registry, reader: registry, checks: acceptanceChecks{store: store, checker: checker}}, nil
 		},
 		mount: func(channels endpointChannels, wiring commercialResolutionKeyWiring) []httpapi.BusinessEndpoint {
 			return []httpapi.BusinessEndpoint{
@@ -148,6 +209,7 @@ func init() {
 				// 受控 CLI 也在 parcel-commercial 下。登记挂登记册配置写，列表挂主数据与运营查阅读。
 				{Pattern: "/commercial-resolution-keys", Handler: commercialhttp.NewQueryResolutionKeysEndpoint(channels.commercialCatalogue(), wiring.reader)},
 				{Pattern: "/commercial-resolution-key-registrations", Handler: commercialhttp.NewRegisterResolutionKeyEndpoint(channels.operatorRegistries.commercial, wiring.registrar)},
+				{Pattern: "/commercial-acceptance-checks", Handler: commercialhttp.NewQueryAcceptanceChecksEndpoint(channels.commercialCatalogue(), wiring.checks, time.Now)},
 			}
 		},
 	})

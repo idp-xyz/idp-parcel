@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
-import type { PublicationFormContext } from './PublicationDraftFlow';
 import { Field, Problems, useLoaded } from './PublicationFormFields';
 import { linesOf, splitPicked } from './picked-lines';
 import { PickedItemProblems, PickMany, PickOrWrite } from './ReferenceChoices';
@@ -21,6 +20,11 @@ import {
   type DeliveryConditionDraft,
   type DeliveryConditionLayer,
 } from './delivery-condition-section';
+
+interface FormContext {
+  problems: Record<string, string[]>;
+  locked: boolean;
+}
 
 const note = 'block type-body text-idpxyz-breadcrumb mt-1';
 const ownMethodWords = { button: '写别的方式', label: '别的交付方式，一行一种' };
@@ -46,7 +50,7 @@ export function DeliveryConditionFields({
   root: string;
   layer: DeliveryConditionLayer;
   draft: DeliveryConditionDraft;
-  form: PublicationFormContext;
+  form: FormContext;
   onPatch: (change: Partial<DeliveryConditionDraft>) => void;
 }) {
   // 整节还空着时不标星号：星号一打开就在，选填会被读成必填。填了一格之后整节都交，这时没填的格才是必填。
@@ -116,7 +120,7 @@ function ConditionTerms({
   root: string;
   layer: DeliveryConditionLayer;
   draft: DeliveryConditionDraft;
-  form: PublicationFormContext;
+  form: FormContext;
   star: string;
   onPatch: (change: Partial<DeliveryConditionDraft>) => void;
 }) {

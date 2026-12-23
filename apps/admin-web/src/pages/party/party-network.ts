@@ -382,7 +382,7 @@ export function readyText(book: Book, unit: Unit): { text: string; missing: bool
   const roles = rolesOf(book, unit.id);
   // 我方公司的账户与协议登在别家名下，这里说不出份数。
   if (unit.ours) return { text: '已建立合作', missing: false };
-  if (buysFromUs(roles)) return { text: '可以接单', missing: false };
+  if (buysFromUs(roles)) return { text: '开户办齐了', missing: false };
   if (!sellsToUs(roles)) return { text: steps.find((s) => s.key === 'cooperation')?.text.startsWith('只替') ? '可以代送' : '已建立合作', missing: false };
   const own = agreementsOf(book, unit.id);
   const due = own.filter((a) => agreementDue(a, book.now)).length;

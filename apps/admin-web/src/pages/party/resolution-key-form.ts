@@ -97,20 +97,6 @@ export function resolutionKeyDraftOf(record: ResolutionKeyRecord): ResolutionKey
   };
 }
 
-/**
- * 换了客户账户之后的草稿。新选的账户登过就换成它最新一版的内容；没登过时，自己填的内容留着（给几个账户登一样的常见），从别的
- * 账户带出来的不留。
- */
-export function resolutionKeyDraftForAccount(
-  draft: ResolutionKeyDraft,
-  customerAccountId: string,
-  records: readonly ResolutionKeyRecord[],
-): ResolutionKeyDraft {
-  const record = records.find((candidate) => candidate.customerAccountId === customerAccountId);
-  if (record) return resolutionKeyDraftOf(record);
-  return { ...(draft.baseVersion > 0 ? emptyResolutionKeyDraft() : draft), customerAccountId };
-}
-
 /** 勾选或取消一种依据，结果按候选的次序排，与载荷、列表里的次序一致。 */
 export function withRequiredBase(draft: ResolutionKeyDraft, base: RequiredBase, checked: boolean): ResolutionKeyDraft {
   const chosen = new Set(draft.requiredBases);
@@ -189,13 +175,6 @@ export function resolutionKeyPayload(draft: ResolutionKeyDraft, timeZone: string
       : {}),
     ...(draft.baseVersion > 0 ? { baseVersion: draft.baseVersion, ...(effectiveFrom === null ? {} : { effectiveFrom }) } : {}),
   };
-}
-
-/** 表单里有没有还没保存的输入：离开前要不要问一句。从已登的一版带出来、或打开时就填好的（`opened`），一格没改的不算。 */
-export function resolutionKeyDirty(draft: ResolutionKeyDraft, records: readonly ResolutionKeyRecord[] = [], opened = emptyResolutionKeyDraft()): boolean {
-  const record = draft.baseVersion > 0 ? records.find((candidate) => candidate.customerAccountId === draft.customerAccountId) : undefined;
-  const untouched = record ? resolutionKeyDraftOf(record) : opened;
-  return JSON.stringify({ ...draft, baseVersion: 0 }) !== JSON.stringify({ ...untouched, baseVersion: 0 });
 }
 
 /** 「接单依据」签上依据那一格：按登记的次序逐种中文名。 */

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import type { MasterRule } from '../document-numbering/master-codes';
 import { newItem } from './settle-form';
-import { runJobs, settleJob, submitJob, waitsForStart, type Coding } from './publication-run';
+import { doneWords, finished, runJobs, settleJob, stageWords, submitJob, waitsForStart, type Coding } from './publication-run';
 import { newJob, type SettleJob } from './settle-run';
 import type { Term } from './settlement-cover';
 
@@ -147,4 +147,12 @@ test('中途停下：正在办的那一步做完就停，后面的不再办；�
   };
   deepEqual(await stopAfter('/commercial-publication-draft-approvals'), [['approved', 'submitted'], ['commercial-publication-draft-approvals']]);
   deepEqual(await stopAfter('/commercial-publication-draft-publications'), [['settled', 'submitted'], ['commercial-publication-draft-approvals', 'commercial-publication-draft-publications', 'commercial-version-successor-cuts']]);
+});
+
+test('发布以前还有事要先办的，批准以后停下说清是什么事，不去撞一次发布', async () => {
+  const sent = serve({ '/commercial-publication-draft-approvals': { body: { outcome: 'DRAFT_APPROVED' } } });
+  const paused = await settleJob({ ...job({ stage: 'submitted', digests: { content: 'c', shell: 's' } }), before: '登了证据再发布' }, now, () => {});
+  deepEqual([paused.stage, paused.issue, sent.length, finished(paused, true, now)], ['approved', '', 1, true]);
+  equal(stageWords(paused, now), '已批准，登了证据再发布');
+  equal(doneWords([paused], { unit: '份', live: '' }).next, '登了证据再发布，点这一行的「发布」');
 });

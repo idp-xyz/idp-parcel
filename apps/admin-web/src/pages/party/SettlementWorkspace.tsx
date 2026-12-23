@@ -194,7 +194,7 @@ export function SettlementWorkspace({
     }
     return null;
   };
-  const basisHash = (c: CoverContract) => resolutionKeyForAccountHash(c.accountId, c.fees.find((f) => f.legalEntity)?.legalEntity);
+  const basisHash = (c: CoverContract) => resolutionKeyForAccountHash(c.accountId, c.fees.find((f) => f.legalEntity)?.legalEntity, 'commercial-policies');
   const feeNext = (contract: CoverContract, fee: Fee): NextStep | null => {
     const { draft } = fee;
     if (draft && draft.status !== 'APPROVED') return mayApprove ? { label: '去审批', title: `${draft.objectId} ${draft.version}，批准并发布以后才算数`, run: () => leave(() => go(pendingPublicationsHash(draft.objectId))) } : null;
@@ -215,7 +215,7 @@ export function SettlementWorkspace({
     if (row.kind === 'customer') {
       const { step, id, accounts } = row.customer;
       if (step === 'account') return { label: '开账户', title: '到往来单位给它开客户账户', run: () => leave(() => go(relationshipsOfPartyHash(id))) };
-      if (step === 'contract') return { label: '签合同', title: '到客户与合同给它签一份', run: () => leave(() => go(contractForAccountHash(accounts[0].accountId))) };
+      if (step === 'contract') return { label: '签合同', title: '到客户与合同给它签一份', run: () => leave(() => go(contractForAccountHash(accounts[0].accountId, 'commercial-policies'))) };
       return null;
     }
     const { contract } = row;

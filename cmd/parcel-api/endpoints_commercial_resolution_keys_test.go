@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	commercialhttp "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/http"
 	commercialdomain "go.idp.xyz/idp-parcel/internal/partycommercial/domain"
@@ -36,7 +37,7 @@ func TestResolutionKeyRegistryRefusesBeforeTheTransaction(t *testing.T) {
 }
 
 func init() {
-	registerUnwired(commercialResolutionKeyWiring{registrar: unwiredResolutionKeys{}, reader: unwiredResolutionKeys{}})
+	registerUnwired(commercialResolutionKeyWiring{registrar: unwiredResolutionKeys{}, reader: unwiredResolutionKeys{}, checks: unwiredResolutionKeys{}})
 }
 
 type unwiredResolutionKeys struct{}
@@ -46,5 +47,9 @@ func (unwiredResolutionKeys) RegisterResolutionKey(context.Context, commercialht
 }
 
 func (unwiredResolutionKeys) ListResolutionKeys(context.Context, commercialdomain.TenantID) ([]commercialhttp.ResolutionKeyRecord, error) {
+	return nil, errOrchestrationNotWired
+}
+
+func (unwiredResolutionKeys) CheckAcceptance(context.Context, commercialdomain.TenantID, time.Time) ([]commercialhttp.AcceptanceCheckRecord, error) {
 	return nil, errOrchestrationNotWired
 }

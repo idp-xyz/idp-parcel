@@ -1,5 +1,5 @@
 // 客户合同发布表单的纯逻辑（票 admin-write-faces/10）：草稿形状、草稿 → 载荷、表单认领的 JSON 路径。
-// 全部是纯函数，node:test 钉着；组件 CustomerContractPublicationForm.tsx 只负责摆。写法照
+// 全部是纯函数，node:test 钉着；组件 ContractFields.tsx 只负责摆。写法照
 // pricing/series-form.ts 与 publication-draft-flow.ts。
 //
 // **本文件不算摘要、不裁任何门、不判领域规则**（伞票 07 硬句；票 10「恰一与『不适用必带依据』由服务端裁」）。
@@ -268,10 +268,10 @@ export function customerContractFieldPaths(draft: CustomerContractDraft): string
 }
 
 /**
- * 组件里显 Problems 的路径表（票 22 判据 3），按 CustomerContractPublicationForm 的 JSX 逐处抄：壳五格各一 Field；规则包
- * 一格连带壳上引用与正文根（alsoPaths）；合同级声明的「要不要做」一格，依据格隐着时由它代显依据格的问题（alsoPaths）；约定表
- * 只在用得上时摆（controlBindingsApply），每条约定行 RowFrame 显行本身，费用范围一格，「控制策略 / 为什么不做」两格只显一格、隐着的那格的问题由显着的代显
- * （alsoPaths）——所以隐显都不影响这张表；交付条件一节照 DeliveryConditionFields 的 JSX。与上面的认领表由
+ * 组件里显 Problems 的路径表（票 22 判据 3），按 RuleSheet 与 ContractFields 的 JSX 逐处抄：外面五格在 RuleSheet；规则包
+ * 一格连带壳上引用与正文根（contractBook.alias）；合同级声明的「要不要做」一格；约定表只在用得上时摆（controlBindingsApply），每条
+ * 约定行显行本身，费用一格，「控制策略 / 为什么不做」两格只显一格——没摆出来的那几格，问题由表单底部代显；交付条件一节照
+ * DeliveryConditionFields 的 JSX。与上面的认领表由
  * publication-form-rendered-paths.test.ts 比对。
  */
 export function customerContractRenderedPaths(draft: CustomerContractDraft): string[] {

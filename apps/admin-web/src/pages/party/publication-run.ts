@@ -45,6 +45,8 @@ export interface Job<Item = unknown> {
   revises: string;
   /** 新起的一条，编号册上有了就不收：自己填的要换一个，系统取的再取一个。空着是接着原来那条出新版。 */
   fresh: '' | 'typed' | 'assigned';
+  /** 批准以后先停下，等人把这件事办了再来发布；空着就接着发。 */
+  before?: string;
   /** 提交时定下：发布一落列表就重读，不能跟着变。 */
   after: readonly AfterStep[];
   startedAt: string;
@@ -59,7 +61,7 @@ export interface Job<Item = unknown> {
   /** 卡住以后得去「待批准发布」接着办。 */
   elsewhere: boolean;
 }
-type NewJob<Item> = Pick<Job<Item>, 'id' | 'item' | 'kind' | 'payload' | 'startsAt' | 'objectId' | 'revises' | 'fresh' | 'after'>;
+type NewJob<Item> = Pick<Job<Item>, 'id' | 'item' | 'kind' | 'payload' | 'startsAt' | 'objectId' | 'revises' | 'fresh' | 'before' | 'after'>;
 /** `prior` 是回去改之前的那一次：已经取到的编号、可能已经存上的那一版接着用，不另起一份。 */
 export function newPublication<Item>(of: NewJob<Item>, prior?: Job<Item>): Job<Item> {
   return {
@@ -203,6 +205,7 @@ async function followUp<Item>(before: Job<Item>, now: number): Promise<Job<Item>
 
 /** 起点还没到的，批准以后先停在那里，到那天再发布。 */
 export const waitsForStart = (job: Pick<Job, 'startsAt'>, now: number) => Date.parse(job.startsAt) > now;
+const waits = (job: Pick<Job, 'startsAt' | 'before'>, now: number) => !!job.before || waitsForStart(job, now);
 /**
  * 从眼下这一步接着走到底：批准、发布、发布以后的几件，哪一步没成就停在哪一步。`going` 答不要接着办了，就停在做完的那一步；发布了的
  * 一定接着往下办，停在那里新旧两版会同时算数。
@@ -216,13 +219,13 @@ export async function settleJob<Item>(before: Job<Item>, now: number, report: (j
     return !job.issue;
   };
   if (job.stage === 'submitted' && !(going() && (await step(approveJob)))) return job;
-  if (job.stage === 'approved' && !(!waitsForStart(job, now) && going() && (await step(publishJob)))) return job;
+  if (job.stage === 'approved' && !(!waits(job, now) && going() && (await step(publishJob)))) return job;
   if (job.stage === 'published') await step((j) => followUp(j, now));
   return job;
 }
 
 /** 这一份还有没有要在这里接着办的：只提交的到提交为止；接着发布的，起点没到的停在批准。 */
-export const finished = (job: Pick<Job, 'stage' | 'startsAt'>, publish: boolean, now: number) => job.stage === 'settled' || (publish ? job.stage === 'approved' && waitsForStart(job, now) : job.stage !== 'ready');
+export const finished = (job: Pick<Job, 'stage' | 'startsAt' | 'before'>, publish: boolean, now: number) => job.stage === 'settled' || (publish ? job.stage === 'approved' && waits(job, now) : job.stage !== 'ready');
 /** 几份各从眼下的那一步接着走；一份没成不耽误别的几份。 */
 export async function runJobs<Item>(jobs: readonly Job<Item>[], publish: boolean, coding: Coding, report: (job: Job<Item>) => void, going: () => boolean = () => true): Promise<Job<Item>[]> {
   let { rule } = coding;
@@ -248,16 +251,16 @@ export async function runJobs<Item>(jobs: readonly Job<Item>[], publish: boolean
 export function stageWords(job: Job, now: number): string {
   if (job.stage === 'ready') return job.busy ? '正在提交…' : '等着提交';
   if (job.stage === 'submitted') return job.busy ? '正在批准…' : '已提交，等批准';
-  if (job.stage === 'approved') return job.busy ? '正在发布…' : waitsForStart(job, now) ? `已批准，${dayText(job.startsAt)} 才能发布` : '已批准，还没发布';
+  if (job.stage === 'approved') return job.busy ? '正在发布…' : waitsForStart(job, now) ? `已批准，${dayText(job.startsAt)} 才能发布` : job.before ? `已批准，${job.before}` : '已批准，还没发布';
   const [next] = job.stage === 'published' ? job.after : [];
   return next ? '已发布，' + (job.busy ? next.doing : next.left) : '已发布';
 }
 /** 几份都办到头了，说给人听：办成了几份、接下来等什么。 */
-export function doneWords(jobs: readonly Pick<Job, 'stage' | 'startsAt'>[], { unit, live }: { unit: string; live: string }): { said: string; next: string } {
+export function doneWords(jobs: readonly Pick<Job, 'stage' | 'startsAt' | 'before'>[], { unit, live }: { unit: string; live: string }): { said: string; next: string } {
   const at = (stage: JobStage) => jobs.filter((j) => j.stage === stage);
   const [submitted, approved, settled] = [at('submitted'), at('approved'), at('settled')];
   return {
     said: [settled.length && `发布了 ${settled.length} ${unit}`, approved.length && `批准了 ${approved.length} ${unit}`, submitted.length && `提交了 ${submitted.length} ${unit}审批`].filter(Boolean).join('，'),
-    next: submitted.length ? '批准以后回到这里发布，才算数' : approved.length ? `批准的到 ${dayText(approved[0].startsAt)} 再回来发布` : live,
+    next: submitted.length ? '批准以后回到这里发布，才算数' : approved[0]?.before ? `${approved[0].before}，点这一行的「发布」` : approved.length ? `批准的到 ${dayText(approved[0].startsAt)} 再回来发布` : live,
   };
 }

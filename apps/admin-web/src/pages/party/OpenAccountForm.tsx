@@ -25,7 +25,7 @@ const holderOf = async (accountId: string) => {
 };
 /**
  * 给一家或几家开客户账户：接口一次只收一家，这里逐家送。有一家没成不影响别家，写明原因，改了再送没成的那几家。已经有账户的
- * 那家也能再开一个。更正已有的账户在「客户与合同」里办（CustomerAccountRegistrationForm）。
+ * 那家也能再开一个。更正已有的账户在「客户与合同」里办（AccountFixForm）。
  */
 export function OpenAccountForm({
   book,
@@ -42,9 +42,10 @@ export function OpenAccountForm({
   refresh: () => void;
   onDirty: (dirty: boolean) => void;
   onClose: () => void;
-  onSaved: (done: readonly string[]) => void;
+  /** 报出开成了的那几家单位，和各自的账户编号。 */
+  onSaved: (done: readonly string[], accounts: readonly string[]) => void;
   /** 几家里开成了一部分：报出已经开成的那几家，关掉时外面还要认得它们。 */
-  onMade?: (done: readonly string[]) => void;
+  onMade?: (done: readonly string[], accounts: readonly string[]) => void;
 }) {
   // 单位在打开时定下来：开成一家列表就重读，名单不能跟着变短。
   const [units] = useState(asked);
@@ -99,12 +100,17 @@ export function OpenAccountForm({
     const put = (id: string, result: Result) => setResults((before) => ({ ...before, [id]: result }));
     for (const u of left) put(u.id, { state: 'waiting' });
     const made = [...done];
+    const accounts = done.flatMap((id) => {
+      const r = results[id];
+      return r?.state === 'done' ? r.code : [];
+    });
     for (const u of left) {
       put(u.id, { state: 'sending' });
       // 上一次没等到答复、其实已经开成的，或同事刚替它开好的：册上读得到就不再开第二个。
       const held = madeFor(u.id);
       if (held) {
         made.push(u.id);
+        accounts.push(held);
         put(u.id, { state: 'done', code: held });
         continue;
       }
@@ -123,6 +129,7 @@ export function OpenAccountForm({
       const holder = outcome === 'CONTENT_CONFLICT' ? await holderOf(accountId) : undefined;
       if (['REGISTERED', 'ALREADY_REGISTERED'].includes(outcome) || (holder === u.id && !before.has(accountId))) {
         made.push(u.id);
+        accounts.push(accountId);
         put(u.id, { state: 'done', code: accountId });
         continue;
       }
@@ -130,8 +137,8 @@ export function OpenAccountForm({
       if (holder) keys.set(u.id, crypto.randomUUID());
       put(u.id, { state: 'failed', why: why(answer, !!own) });
     }
-    if (made.length === units.length) return onSaved(made);
-    onMade?.(made);
+    if (made.length === units.length) return onSaved(made, accounts);
+    onMade?.(made, accounts);
     refresh();
   };
   return (

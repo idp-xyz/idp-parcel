@@ -3,7 +3,7 @@ import type { TemplateViewState } from '../../templates/state-slot';
 import type { ApiResult } from '../catalogue-api';
 import { catalogueViewState } from '../catalogue-view';
 import type { CustomerAccountListResponseBody } from '../party/api';
-import { partyContractsViewHash } from '../party/party-contracts-address';
+import { partyContractsListHash } from '../party/party-contracts-address';
 
 export type OwnerAnswer = ApiResult<CustomerAccountListResponseBody> | null;
 
@@ -23,7 +23,7 @@ export function ownerAccountState(subject: string, answer: OwnerAnswer, reload: 
     emptyDescription: `${subject}按货主归属。请先在「客户与合同」登记货主的客户账户。`,
     emptyAction: {
       label: '查看客户账户',
-      onClick: () => { window.location.hash = partyContractsViewHash('#/party-contracts', 'accounts'); },
+      onClick: () => { window.location.hash = partyContractsListHash('accounts'); },
     },
   });
 }

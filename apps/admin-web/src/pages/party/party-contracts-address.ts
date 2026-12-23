@@ -1,59 +1,53 @@
-// 客户与合同页「地址 → 视图」的判读（票 commercial-registers-edit-containers/02）。纯函数、只引零依赖的 address-query，node:test 直接跑。
+// 「客户与合同」的地址。平时带检索词，看列表时另带是哪一本册；别的页（往来单位、结算政策、报价）带着要办的一件过来，认下以后地址就
+// 恢复成平时的样子。纯函数，node:test 直接跑。
 //
-// 视图由 hash 的 `?tab=` 定：`contracts`（缺省，合同目录工作台）、`accounts`（客户账户册）、`keys`（接单依据）三本是列表；
-// `publish-contract`（签订合同）、`register`（新增客户账户）、`register-key`（登记接单依据）是整页登记视图。键值沿用此前页签的值。
-// 列表之间换签只替换地址，进登记视图压一条历史、出来后退或替换。
+// `?tab=` 的取值沿用改版前的：三本列表 `contracts`、`accounts`、`keys`，三件要办的 `publish-contract`、`register`、`register-key`，
+// 收藏过、发给同事过的地址照样认。
 
-import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
+import { hashQueryValue, hashWithQueryValue, SAVED_VIEW_PARAM } from '../../templates/address-query';
 
-export const PARTY_CONTRACTS_VIEW_PARAM = 'tab';
-
-export type PartyContractsList = 'contracts' | 'accounts' | 'keys';
-export type PartyContractsRegisterView = 'publish-contract' | 'register' | 'register-key';
-export type PartyContractsView = PartyContractsList | PartyContractsRegisterView;
-const views: readonly PartyContractsView[] = ['contracts', 'accounts', 'keys', 'publish-contract', 'register', 'register-key'];
-
-export function partyContractsViewOf(hash: string): PartyContractsView {
-  const tab = hashQueryValue(hash, PARTY_CONTRACTS_VIEW_PARAM);
-  return (views as readonly string[]).includes(tab) ? (tab as PartyContractsView) : 'contracts';
-}
-
-/** 登记视图离开时回的是哪本列表：签订合同回合同，新增账户回账户，登记接单依据回接单依据。 */
-export function partyContractsListOf(view: PartyContractsView): PartyContractsList {
-  if (view === 'register' || view === 'accounts') return 'accounts';
-  if (view === 'register-key' || view === 'keys') return 'keys';
-  return 'contracts';
-}
-
-export function isPartyContractsRegisterView(view: PartyContractsView): view is PartyContractsRegisterView {
-  return view === 'publish-contract' || view === 'register' || view === 'register-key';
-}
-
+const tabParam = 'tab';
 const accountParam = 'account';
 const companyParam = 'company';
+const fromParam = 'from';
+const origins: readonly string[] = ['business-parties', 'commercial-policies'];
 
-/** 写回地址：路径与检索词等别的键原样；缺省的合同目录不写，地址保持最短。带过来的那一户只跟着它那一张登记视图，换视图就不带了。 */
-export function partyContractsViewHash(hash: string, view: PartyContractsView): string {
-  const bare = [accountParam, companyParam].reduce((next, key) => hashWithQueryValue(next, key, ''), hash);
-  return hashWithQueryValue(bare, PARTY_CONTRACTS_VIEW_PARAM, view === 'contracts' ? '' : view);
+export type PartyContractsList = 'contracts' | 'accounts' | 'keys';
+const lists: readonly string[] = ['contracts', 'accounts', 'keys'];
+
+/** 过来就要打开的表单。`from` 是办完、不办了回哪一页，空着就留在这里。 */
+export type CustomerAsk = { open: 'contract'; account: string; from: string } | { open: 'account'; from: string } | { open: 'basis'; account: string; company: string; from: string };
+
+const base = '#/party-contracts';
+const withAll = (hash: string, values: Readonly<Record<string, string>>) => Object.entries(values).reduce((next, [key, value]) => hashWithQueryValue(next, key, value), hash);
+
+export const partyContractsListHash = (list: PartyContractsList) => withAll(base, { [tabParam]: list });
+export const newContractHash = (account = '', from = '') => withAll(base, { [tabParam]: 'publish-contract', [accountParam]: account, [fromParam]: from });
+export const contractForAccountHash = (account: string, from = '') => newContractHash(account, from);
+export const resolutionKeyForAccountHash = (account: string, companyId = '', from = '') => withAll(base, { [tabParam]: 'register-key', [accountParam]: account, [companyParam]: companyId, [fromParam]: from });
+
+export function customerAskOf(hash: string): CustomerAsk | null {
+  const at = (key: string) => hashQueryValue(hash, key).trim();
+  const from = origins.includes(at(fromParam)) ? at(fromParam) : '';
+  switch (at(tabParam)) {
+    case 'publish-contract':
+      return { open: 'contract', account: at(accountParam), from };
+    case 'register':
+      return { open: 'account', from };
+    case 'register-key':
+      return { open: 'basis', account: at(accountParam), company: at(companyParam), from };
+    default:
+      return null;
+  }
 }
-
-/** 从往来单位带过来办的那一户：给它签合同，或登它的接单依据；后者还可带着由哪家公司主体接。 */
-export interface PartyContractsStart {
-  account: string;
-  company: string;
+/** 地址点名要看的那本列表；没点名是 null。保存的视图存的是一本册的筛选，打开它就是看那本册。 */
+export function customerListOf(hash: string): PartyContractsList | null {
+  const tab = hashQueryValue(hash, tabParam);
+  if (lists.includes(tab)) return tab as PartyContractsList;
+  return hashQueryValue(hash, SAVED_VIEW_PARAM) ? 'contracts' : null;
 }
-
-export function contractForAccountHash(account: string): string {
-  return hashWithQueryValue(partyContractsViewHash('#/party-contracts', 'publish-contract'), accountParam, account);
-}
-
-export function resolutionKeyForAccountHash(account: string, companyId = ''): string {
-  return hashWithQueryValue(hashWithQueryValue(partyContractsViewHash('#/party-contracts', 'register-key'), accountParam, account), companyParam, companyId);
-}
-
-export function partyContractsStartOf(hash: string): PartyContractsStart | null {
-  const view = partyContractsViewOf(hash);
-  const account = hashQueryValue(hash, accountParam);
-  return account !== '' && (view === 'publish-contract' || view === 'register-key') ? { account, company: hashQueryValue(hash, companyParam) } : null;
+/** 认下以后的地址。`list` 是正看着的那本列表，不在看列表是 null，那时也不再算在用哪份保存的视图。 */
+export function customerPlainHash(hash: string, list: PartyContractsList | null): string {
+  const bare = withAll(hash, { [accountParam]: '', [companyParam]: '', [fromParam]: '', ...(list ? {} : { [SAVED_VIEW_PARAM]: '' }) });
+  return hashWithQueryValue(bare, tabParam, list ?? '');
 }

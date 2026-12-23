@@ -367,7 +367,7 @@ export function ProductForm({
       ) : null}
       {carry}
       <div data-wrong={conditionsWrong ? '' : undefined}>
-        <DeliveryConditionFields root={conditionsRoot} layer="product" draft={draft.conditions} form={{ problems, locked: busy, versionNote: null }} onPatch={(change) => patch({ conditions: { ...draft.conditions, ...change } })} />
+        <DeliveryConditionFields root={conditionsRoot} layer="product" draft={draft.conditions} form={{ problems, locked: busy }} onPatch={(change) => patch({ conditions: { ...draft.conditions, ...change } })} />
       </div>
       <References rows={draft.references} issue={issue} onChange={(references) => patch({ references })} />
       {basis}

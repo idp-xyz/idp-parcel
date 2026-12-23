@@ -10,8 +10,6 @@ import {
   requiredBaseOptions,
   requiredBasesText,
   resolutionKeyCreditText,
-  resolutionKeyDirty,
-  resolutionKeyDraftForAccount,
   resolutionKeyDraftOf,
   resolutionKeyGaps,
   resolutionKeyHistory,
@@ -120,28 +118,6 @@ test('改的时候带出最新一版的内容，载荷说在哪一版上改；�
     ['startsAt'],
   );
   equal(resolutionKeyPayload({ ...draft, starts: 'at', startsAt: '2027-01-04T00:00:00' }, zone)?.effectiveFrom, '2027-01-03T16:00:00Z');
-});
-
-test('换账户：登过的带出它的最新一版；没登过的留着自己填的，从别的账户带出来的不留', () => {
-  equal(resolutionKeyDraftForAccount(filled(), 'SYN-ACCT-01', [record]).scope, 'SYN-SCOPE-3');
-  const typed = resolutionKeyDraftForAccount(filled(), 'SYN-ACCT-02', [record]);
-  equal(typed.customerAccountId, 'SYN-ACCT-02');
-  equal(typed.scope, 'SYN-SCOPE');
-  deepEqual(resolutionKeyDraftForAccount(resolutionKeyDraftOf(record), 'SYN-ACCT-02', [record]), {
-    ...emptyResolutionKeyDraft(),
-    customerAccountId: 'SYN-ACCT-02',
-  });
-});
-
-test('空表单、从已登的一版带出来没改的都不算有输入', () => {
-  equal(resolutionKeyDirty(emptyResolutionKeyDraft()), false);
-  // 从往来单位带着账户与公司打开的，一格没动也不算；动了才算。
-  const carried = { ...emptyResolutionKeyDraft(), customerAccountId: 'SYN-ACCT-02', legalEntity: 'SYN-LE-01' };
-  equal(resolutionKeyDirty(carried, [], carried), false);
-  equal(resolutionKeyDirty({ ...carried, scope: 'SYN-SCOPE-1' }, [], carried), true);
-  equal(resolutionKeyDirty(filled()), true);
-  equal(resolutionKeyDirty(resolutionKeyDraftOf(record), [record]), false);
-  equal(resolutionKeyDirty({ ...resolutionKeyDraftOf(record), scope: 'SYN-OTHER' }, [record]), true);
 });
 
 // Covers: 同一时刻起用了几版取版本号最大的，所以一版管到后面任何一版起用为止；起用得不比后面早的一版没有用上过。

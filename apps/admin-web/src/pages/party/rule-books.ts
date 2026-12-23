@@ -13,10 +13,10 @@ import { deadlineRowNamesClaimKind, serviceRuleFieldPaths, serviceRuleLocalProbl
 import { linesOf } from './picked-lines';
 import type { RuleBook, RuleShell } from './rule-form';
 
-const need = (value: string, path: string, text: string): Record<string, string> => (value.trim() ? {} : { [path]: text });
+export const need = (value: string, path: string, text: string): Record<string, string> => (value.trim() ? {} : { [path]: text });
 
 /** 同一张表里撞上的后一行：两行说同一件事，服务端整份不收。键空着的行还没填完，不算。 */
-function repeated(keys: readonly string[], path: (i: number) => string, word: string): Record<string, string> {
+export function repeated(keys: readonly string[], path: (i: number) => string, word: string): Record<string, string> {
   const found: Record<string, string> = {};
   keys.forEach((key, i) => {
     const first = keys.indexOf(key);
@@ -25,7 +25,7 @@ function repeated(keys: readonly string[], path: (i: number) => string, word: st
   return found;
 }
 /** 几样都填了才成键。 */
-const keyOf = (...parts: readonly string[]) => (parts.every((part) => part.trim()) ? JSON.stringify(parts.map((part) => part.trim())) : '');
+export const keyOf = (...parts: readonly string[]) => (parts.every((part) => part.trim()) ? JSON.stringify(parts.map((part) => part.trim())) : '');
 
 export const creditBook: RuleBook<CreditPolicyDraft> = {
   kind: 'CREDIT_POLICY',

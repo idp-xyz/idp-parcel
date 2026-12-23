@@ -1391,19 +1391,51 @@ export function listResolutionKeys(): Promise<ApiResult<ResolutionKeyListRespons
   return exchangeMasterData<ResolutionKeyListResponseBody>('/commercial-resolution-keys');
 }
 
+/** 依据里找到的一份：哪一类的哪一版。 */
+export interface AcceptanceBasisRecord {
+  kind: string;
+  objectId: string;
+  version: string;
+}
+
+/** 一个服务产品的依据找得齐找不齐。产品缺席是接单依据不要服务产品，或范围里没有在用的产品。 */
+export interface AcceptanceCheckResultRecord {
+  serviceProduct?: string;
+  /** 解析结局的原词（Go `ResolutionOutcome`）。 */
+  resolution: string;
+  reason?: string;
+  /** 全找齐了才有：服务端不交出找了一半的结果。 */
+  adopted: AcceptanceBasisRecord[];
+  missing: string[];
+  conflicting: string[];
+  /** 要先找到合同才能去找的那几种，合同没找到时还没有问过。 */
+  awaitingContract: string[];
+}
+
+export interface AcceptanceCheckRecord {
+  customerAccountId: string;
+  /** 按接单依据的哪一版核的。 */
+  keyVersion: number;
+  results: AcceptanceCheckResultRecord[];
+}
+
+export interface AcceptanceCheckListResponseBody {
+  outcome: 'ACCEPTANCE_CHECKS_LISTED';
+  checkedAt: string;
+  checks: AcceptanceCheckRecord[];
+}
+
+/** 每个登了接单依据的账户，此刻提交的委托找不找得齐依据；和接单时用的是同一套判法。只读。 */
+export function listAcceptanceChecks(): Promise<ApiResult<AcceptanceCheckListResponseBody>> {
+  return exchangeMasterData<AcceptanceCheckListResponseBody>('/commercial-acceptance-checks');
+}
+
 export const resolutionKeyRegistrationEndpoint = '/commercial-resolution-key-registrations';
 
 /** 载荷是受控 CLI `register-resolution-key` 那一份去掉 tenantId；租户取登录身份。 */
 export function registerResolutionKey(payload: unknown): Promise<ApiResult<RegistrationResponseBody>> {
   return postMasterData<RegistrationResponseBody>(resolutionKeyRegistrationEndpoint, payload);
 }
-
-/** 接单依据登记的三格落点（登记面 `ResolutionKeySaveOutcome` 原名）。内容冲突是改的那一版已经不是最新的：没有写入，要在最新一版上重改。 */
-export const resolutionKeyOutcomeLabels: Record<string, string> = {
-  SAVED: '已保存，回到列表就能看到这一版。',
-  ALREADY_REGISTERED: '内容和最新一版一样，没有新增版本。',
-  CONTENT_CONFLICT: '没有保存：这个账户的接单依据刚被别人登过或改过。请在最新一版上重新改。',
-};
 
 // 映射目录不并进 /commercial-service-products：那边上列版本壳（自票 25 起外加一节可缺的产品层交付条件），
 // 这边上列登记册信封（产品×渠道×区间的修订），行形状与修订轴不同（后端读口注释同一条裁决）。

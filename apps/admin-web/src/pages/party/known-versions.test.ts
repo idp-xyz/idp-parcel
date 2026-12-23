@@ -11,7 +11,6 @@ import {
   contractKnownVersions,
   policyKnownVersions,
   productKnownVersions,
-  versionHintLines,
   versionHintOf,
   type KnownVersion,
 } from './known-versions';
@@ -28,24 +27,14 @@ const known: KnownVersion[] = [
 
 const base = { objectId: 'SYN-TRUNK', version: '', startsAt: null, endsAt: null };
 
-test('标识对上已有对象：列出各版，新的在前，在用的那版标出来', () => {
+test('标识对上已有对象：列出各版，新的在前', () => {
   const hint = versionHintOf(known, base)!;
   deepEqual(hint.versions.map((row) => row.version), ['v3', 'v2', 'v1']);
-  deepEqual(versionHintLines(hint, 'SYN-TRUNK'), [
-    { tone: 'info', text: '「SYN-TRUNK」已有版本：v3（在用）、v2（已退役）、v1（已退役）。' },
-  ]);
 });
 
-test('标识对不上任何对象：说这会是第一版，请核对标识', () => {
-  const lines = versionHintLines(versionHintOf(known, { ...base, objectId: 'SYN-TRUNK-X' })!, 'SYN-TRUNK-X');
-  equal(lines.length, 1);
-  equal(lines[0].text.includes('第一版'), true);
-});
-
-test('正在敲的标识是已有标识的前缀，不报第一版，免得敲一个字闪一下', () => {
+test('正在敲的标识是已有标识的前缀时认得出来', () => {
   const hint = versionHintOf(known, { ...base, objectId: 'SYN-TR' })!;
   equal(hint.typingKnownPrefix, true);
-  deepEqual(versionHintLines(hint, 'SYN-TR'), []);
 });
 
 test('标识空着不提示', () => {
@@ -53,16 +42,14 @@ test('标识空着不提示', () => {
 });
 
 test('版本号与已有的某一版相同：报撞号', () => {
-  const lines = versionHintLines(versionHintOf(known, { ...base, version: ' v2 ' })!, 'SYN-TRUNK');
-  equal(lines.some((line) => line.tone === 'warn' && line.text.startsWith('版本号 v2 已经发布过')), true);
-  equal(versionHintLines(versionHintOf(known, { ...base, version: 'v4' })!, 'SYN-TRUNK').some((line) => line.tone === 'warn'), false);
+  equal(versionHintOf(known, { ...base, version: ' v2 ' })!.sameVersion?.version, 'v2');
+  equal(versionHintOf(known, { ...base, version: 'v4' })!.sameVersion, null);
 });
 
 test('区间与在用旧版重叠：报；旧版已退役的不报；同号那一版由撞号说、不再报重叠', () => {
   // v3 在用、持续有效；新版从 2026-09-01 起，重叠。
   const overlapped = versionHintOf(known, { ...base, version: 'v4', startsAt: '2026-09-01T00:00:00Z' })!;
   deepEqual(overlapped.overlaps.map((row) => row.version), ['v3']);
-  equal(versionHintLines(overlapped, 'SYN-TRUNK').some((line) => line.text.includes('适用冲突')), true);
   // 同号：v3 不再算旧版。
   deepEqual(versionHintOf(known, { ...base, version: 'v3', startsAt: '2026-09-01T00:00:00Z' })!.overlaps, []);
 });
@@ -101,7 +88,6 @@ test('读面没有状态的册只列版本、查撞号，不报重叠（判不�
   const noStatus: KnownVersion[] = [{ objectId: 'C', version: 'v1', effectiveStartsAt: '2026-01-01T00:00:00Z' }];
   const hint = versionHintOf(noStatus, { objectId: 'C', version: 'v2', startsAt: '2026-09-01T00:00:00Z', endsAt: null })!;
   deepEqual(hint.overlaps, []);
-  deepEqual(versionHintLines(hint, 'C'), [{ tone: 'info', text: '「C」已有版本：v1。' }]);
 });
 
 test('政策册响应按册判别：带状态的给状态，没有状态的不给，随所属版本发布的两本给空', () => {

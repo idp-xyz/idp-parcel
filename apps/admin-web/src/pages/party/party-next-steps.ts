@@ -28,8 +28,8 @@ export function awayHash(book: Book, unitId: string, task: AwayTask, companyId =
   const company = companyOf(book, (own.find((r) => r.companyId === companyId) ?? own[0])?.companyId ?? companyId);
   const account = openAccountsOf(book, unitId)[0]?.accountId ?? '';
   const entityId = company?.entityIds[0] ?? '';
-  if (task === 'contract') return contractForAccountHash(account);
-  if (task === 'basis') return resolutionKeyForAccountHash(account, entityId);
+  if (task === 'contract') return contractForAccountHash(account, 'business-parties');
+  if (task === 'basis') return resolutionKeyForAccountHash(account, entityId, 'business-parties');
   if (task === 'agreement') return supplierAgreementDraftHash({ supplierId: unitId, companyId: entityId });
   return channelAskHash({ open: 'account', holder: unitId, company: company?.id ?? '', from: 'business-parties' });
 }

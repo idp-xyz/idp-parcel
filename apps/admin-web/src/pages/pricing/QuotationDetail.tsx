@@ -12,7 +12,7 @@ import type { ApiResult } from '../catalogue-api';
 import { catalogueViewState } from '../catalogue-view';
 import { operatorLabel } from '../operator-access/operator-names';
 import { useOperatorNames } from '../operator-access/use-operator-names';
-import { partyContractsViewHash } from '../party/party-contracts-address';
+import { newContractHash } from '../party/party-contracts-address';
 import { technicalRows } from '../settlement/ops-ui';
 import { useMayWriteRegistry } from '../use-operator-grants';
 import { publishPriceCardDraft, type PriceCardDraftProgressBody } from './api';
@@ -184,7 +184,7 @@ function NextStep({ detail, send, onChanged }: { detail: QuotationSendDetailBody
       </Button>
     );
   } else if (next.action === 'contract' && mayWrite) {
-    action = <StepLink href={partyContractsViewHash('#/party-contracts', 'publish-contract')}>去签订合同</StepLink>;
+    action = <StepLink href={newContractHash()}>去签订合同</StepLink>;
   } else if (next.action === 'price-card') {
     action = <StepLink href={priceCardHash(detail, send)}>去看这张价格表</StepLink>;
   }

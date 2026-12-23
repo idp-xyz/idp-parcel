@@ -16,7 +16,7 @@ import {
   nothingLeftBehind,
   type DeactivationLeftoverGroup,
 } from './party-deactivation-leftovers';
-import { partyContractsViewHash } from './party-contracts-address';
+import { partyContractsListHash } from './party-contracts-address';
 import { partyAnswersDomain } from './party-writes';
 import { usePartyRelationships } from './use-party-relationships';
 
@@ -108,7 +108,7 @@ function DeactivationLeftoversNote({
     return <p className="mb-4 type-body leading-5 text-idpxyz-breadcrumb">未发现需单独处理的客户账户、合作关系或代送授权。</p>;
   }
   // 落到「客户账户」那一签并按这家单位检索（账户册的检索认所属单位的编码），不落缺省的合同签。
-  const accountsHash = hashWithQueryValue(partyContractsViewHash('#/party-contracts', 'accounts'), ADDRESS_KEYWORD_PARAM, partyId);
+  const accountsHash = hashWithQueryValue(partyContractsListHash('accounts'), ADDRESS_KEYWORD_PARAM, partyId);
   return (
     <div className={`mb-4 rounded border px-3 py-2.5 type-body leading-5 ${statusToneBanner.warning}`}>
       <p className="flex items-center gap-2 font-medium text-idpxyz-text">

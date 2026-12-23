@@ -150,7 +150,7 @@ test('每家单位走到哪一步', () => {
   const says = Object.fromEntries(['CU1', 'CU2', 'SU1', 'SU2', 'HO1', 'NO1', 'DE1', 'EX1', 'OFF', 'GH1', 'P2'].map((id) => [id, readyText(book, unit(id)).text]));
   deepEqual(says, {
     CU1: '还没开客户账户',
-    CU2: '可以接单',
+    CU2: '开户办齐了',
     SU1: '协议 1 份快到期',
     SU2: '还没签供应商协议',
     HO1: '还没登账号使用授权',

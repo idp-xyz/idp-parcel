@@ -4,7 +4,7 @@ import type { BusinessPartyRecord, CustomerAccountRecord, GroupLegalEntityRecord
 import { channelAskOf } from './channel-workspace-address';
 import { bookOf, type Records } from './party-network';
 import { awayHash, isAway, leadsNextStep } from './party-next-steps';
-import { partyContractsStartOf, partyContractsViewOf } from './party-contracts-address';
+import { customerAskOf } from './party-contracts-address';
 import { supplierAgreementsEntityOf, supplierAgreementsSupplierOf } from './supplier-agreements-address';
 
 const now = Date.parse('2026-03-01T00:00:00Z');
@@ -34,10 +34,10 @@ const book = bookOf(records, now);
 // 角色的那家。接单依据与协议认公司主体编号，账号使用授权认往来单位编码。
 test('要到别的页办的几样带着谁过去', () => {
   const contract = awayHash(book, 'CU', 'contract', 'P2');
-  deepEqual([partyContractsViewOf(contract), partyContractsStartOf(contract)], ['publish-contract', { account: 'SYN-ACC-1', company: '' }]);
+  deepEqual(customerAskOf(contract), { open: 'contract', account: 'SYN-ACC-1', from: 'business-parties' });
   const basis = awayHash(book, 'CU', 'basis', 'P2');
-  deepEqual([partyContractsViewOf(basis), partyContractsStartOf(basis)], ['register-key', { account: 'SYN-ACC-1', company: 'LE2' }]);
-  equal(partyContractsStartOf(awayHash(book, 'CU', 'basis'))?.company, 'LE1');
+  deepEqual(customerAskOf(basis), { open: 'basis', account: 'SYN-ACC-1', company: 'LE2', from: 'business-parties' });
+  deepEqual(customerAskOf(awayHash(book, 'CU', 'basis')), { open: 'basis', account: 'SYN-ACC-1', company: 'LE1', from: 'business-parties' });
   const agreement = awayHash(book, 'SU', 'agreement', 'P1');
   deepEqual([supplierAgreementsSupplierOf(agreement), supplierAgreementsEntityOf(agreement)], ['SU', 'LE2']);
   deepEqual(channelAskOf(awayHash(book, 'SU', 'authorised', 'P2')), { open: 'account', holder: 'SU', company: 'P1', from: 'business-parties' });

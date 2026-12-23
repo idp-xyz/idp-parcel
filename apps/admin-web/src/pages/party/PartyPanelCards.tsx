@@ -101,7 +101,7 @@ function Steps({ book, row, onUpdateProfile, onRegisterRelationship, onConfirmRe
   const lacking: ProfileEditSectionId = issues.includes('EXPIRED') || issues.includes('SOON') ? 'invoicing' : row.contactCount ? 'names-addresses' : 'contacts';
   return (
     <div className="mb-3">
-      <PanelCard icon={Waypoints} title={buys && !sells ? '从建档到接单' : sells && !buys ? '从建档到采购' : '走到哪一步'} extra={left ? `还差 ${left} 步` : steps.some((s) => s.state === 'unread') ? '有几步暂时读不到' : buys ? '可以接单' : '都办齐了'}>
+      <PanelCard icon={Waypoints} title={buys && !sells ? '从建档到接单' : sells && !buys ? '从建档到采购' : '走到哪一步'} extra={left ? `还差 ${left} 步` : steps.some((s) => s.state === 'unread') ? '有几步暂时读不到' : buys ? '开户办齐了' : '都办齐了'}>
         <div className="bp-chain-box">
           <ol className="sw-chain bp-chain">
             {steps.map((s) => {

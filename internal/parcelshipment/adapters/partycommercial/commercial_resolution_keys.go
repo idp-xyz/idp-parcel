@@ -321,25 +321,37 @@ func (adapter *CommercialResolutionKeys) FormResolutionKey(
 		return none, false, nil
 	}
 
-	key := pcdomain.ClosureResolutionKey{Purpose: pcdomain.AcceptanceControlPurpose}
-	if key.TenantID, err = pcdomain.NewTenantID(row.TenantID); err != nil {
-		return none, false, fmt.Errorf("form resolution key: %w", err)
-	}
-	if key.CustomerAccountID, err = pcdomain.NewCustomerAccountID(row.CustomerAccountID); err != nil {
-		return none, false, fmt.Errorf("form resolution key: %w", err)
-	}
-	if key.Scope, err = pcdomain.NewCommercialScopeReference(row.Scope); err != nil {
-		return none, false, fmt.Errorf("form resolution key: %w", err)
-	}
-	if key.LegalEntityCandidate, err = pcdomain.NewLegalEntityReference(row.LegalEntity); err != nil {
-		return none, false, fmt.Errorf("form resolution key: %w", err)
-	}
-	anchorPolicy, err := pcdomain.NewAnchorPolicyVersion(row.AnchorPolicy)
+	key, err := ClosureKeyOfRow(row, submittedAt)
 	if err != nil {
 		return none, false, fmt.Errorf("form resolution key: %w", err)
 	}
+	return key, true, nil
+}
+
+// ClosureKeyOfRow 把一版登记折成在 submittedAt 提交的委托所用的闭包解析键。接受流与登记面上的核对都走这一处：各折各的，页面上说
+// 齐了的依据，接单时可能按另一套键去找。
+func ClosureKeyOfRow(row ResolutionKeyRow, submittedAt time.Time) (pcdomain.ClosureResolutionKey, error) {
+	none := pcdomain.ClosureResolutionKey{}
+	var err error
+	key := pcdomain.ClosureResolutionKey{Purpose: pcdomain.AcceptanceControlPurpose}
+	if key.TenantID, err = pcdomain.NewTenantID(row.TenantID); err != nil {
+		return none, err
+	}
+	if key.CustomerAccountID, err = pcdomain.NewCustomerAccountID(row.CustomerAccountID); err != nil {
+		return none, err
+	}
+	if key.Scope, err = pcdomain.NewCommercialScopeReference(row.Scope); err != nil {
+		return none, err
+	}
+	if key.LegalEntityCandidate, err = pcdomain.NewLegalEntityReference(row.LegalEntity); err != nil {
+		return none, err
+	}
+	anchorPolicy, err := pcdomain.NewAnchorPolicyVersion(row.AnchorPolicy)
+	if err != nil {
+		return none, err
+	}
 	if key.Anchor, err = pcdomain.NewSelectionAnchor(submittedAt, anchorPolicy); err != nil {
-		return none, false, fmt.Errorf("form resolution key: %w", err)
+		return none, err
 	}
 	key.RequiredBases = make([]pcdomain.CommercialObjectKind, 0, len(row.RequiredBases))
 	for _, name := range row.RequiredBases {
@@ -347,17 +359,17 @@ func (adapter *CommercialResolutionKeys) FormResolutionKey(
 		if err != nil {
 			// 库内 CHECK 放行的名字都在领域封闭集里（它只比封闭集少 PRICE_RULE，见 commercialKindFrom
 			// 头注），读到一个译不回去的名字说明库与领域已经分叉，那要人来看，不能就地当成没登记。
-			return none, false, fmt.Errorf("form resolution key: %w", err)
+			return none, err
 		}
 		key.RequiredBases = append(key.RequiredBases, kind)
 	}
 	if key.Settlement, err = settlementSelectorFromRow(row); err != nil {
-		return none, false, fmt.Errorf("form resolution key: %w", err)
+		return none, err
 	}
 	if key.Credit, err = creditSelectorFromRow(row); err != nil {
-		return none, false, fmt.Errorf("form resolution key: %w", err)
+		return none, err
 	}
-	return key, true, nil
+	return key, nil
 }
 
 // settlementSelectorFromRow 把登记行上的三维折成闭包键上的选择器。三维全缺时交回零值，

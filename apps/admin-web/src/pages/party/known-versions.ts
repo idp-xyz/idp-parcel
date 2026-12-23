@@ -1,27 +1,19 @@
-// 发布表单里「这个对象已有哪些版本」的提示（票 party-commercial-uiux/15）。
-//
-// 改动靠发新版本。版本号由系统排（version-numbering.ts），不由人起；人仍该看得见这个对象已有什么：已有 v1、v2、v3（v3 在用）。
-// 提示三层：
-//   - 已有版本：标识对上了某个对象，列出它的各版与在用的那版；标识对不上任何对象、也不是某个对象标识的前缀，说「这会是第一版」
-//     ——给已有对象发新版本时多敲或少敲一个字符，会悄悄成了另一个对象；正在敲的标识（是已有标识的前缀）不提示，免得闪。
-//   - 撞号：版本号与该对象某一版相同。同一个商业对象版本只能发布一次（PC CONTEXT）。号由系统排之后表单不再撞得上，这一条留给
-//     带着号进来的调用方。
+// 一个对象已有哪些版本，和新的一版撞没撞上（票 party-commercial-uiux/15）：
+//   - 撞号：版本号与该对象某一版相同。同一个商业对象版本只能发布一次（PC CONTEXT）。
 //   - 区间重叠：新版的生效区间与该对象一个在用或已计划生效的版本重叠。新版发布本身不收尾旧版，重叠不阻发布，但重叠的部分在
 //     旧版收尾（截止在新版生效时点，或同起点退役）之前，解析答「适用冲突」（PC CONTEXT、ADR-0233）。
 //
 // 重叠只对读面带状态的行判：状态是判「旧版已退役 / 到期 / 被替代」的唯一依据，读不到状态就看不出旧版是否已经收尾，报了可能是
-// 错报，只列版本与查撞号。区间是哪一层的也要同层相比：带状态的册读面上的区间是版本壳的，表单里取壳的那一对。
+// 错报，只查撞号。区间是哪一层的也要同层相比：带状态的册读面上的区间是版本壳的，表单里取壳的那一对。
 //
 // 纯函数，node:test 直接跑。
 
-import { formatRange } from '../catalogue-view';
 import type {
   CommercialPolicyListResponseBody,
   CustomerContractListResponseBody,
   ServiceProductListResponseBody,
   SupplierAgreementListResponseBody,
 } from './api';
-import { commercialStatusLabels, labelOf } from './presentation';
 import { versionScopeOf, versionStanding } from './version-period';
 
 export interface KnownVersion {
@@ -92,48 +84,9 @@ function overlapsOf(versions: readonly KnownVersion[], input: HintInput): KnownV
   });
 }
 
-export interface HintLine {
-  tone: 'info' | 'warn';
-  text: string;
-}
-
-function versionLabel(row: KnownVersion): string {
-  if (row.status === undefined) return row.version;
-  return `${row.version}（${row.status === 'EFFECTIVE' ? '在用' : labelOf(commercialStatusLabels, row.status)}）`;
-}
-
-/** 提示的几句话；没有可说的就是空数组。 */
-export function versionHintLines(hint: VersionHint, objectId: string): HintLine[] {
-  const id = objectId.trim();
-  const lines: HintLine[] = [];
-  if (hint.versions.length > 0) {
-    lines.push({ tone: 'info', text: `「${id}」已有版本：${hint.versions.map(versionLabel).join('、')}。` });
-  } else if (!hint.typingKnownPrefix) {
-    lines.push({
-      tone: 'info',
-      text: `还没有叫「${id}」的对象，这会是它的第一版。如果想给已有对象发新版本，请核对标识。`,
-    });
-  }
-  if (hint.sameVersion) {
-    lines.push({ tone: 'warn', text: `版本号 ${hint.sameVersion.version} 已经发布过；同一个版本号只能发布一次，请换一个。` });
-  }
-  if (hint.overlaps.length > 0) {
-    const items = hint.overlaps
-      .map((row) => `${row.version}（${formatRange(row.effectiveStartsAt, row.effectiveEndsAt)}）`)
-      .join('；');
-    lines.push({
-      tone: 'warn',
-      text:
-        `新版本的生效区间与 ${items} 重叠。两版都能发布，但重叠的部分在旧版收尾（把它截止在新版生效时点，或同起点退役）之前，` +
-        '解析会答「适用冲突」。',
-    });
-  }
-  return lines;
-}
-
 // ——读口响应 → 已知版本。行上带状态的给状态，不带的不给，见文件头。
 
-export function contractKnownVersions(body: CustomerContractListResponseBody): KnownVersion[] {
+export function contractKnownVersions(body: Pick<CustomerContractListResponseBody, 'contracts'>): KnownVersion[] {
   return body.contracts.map((row) => ({
     objectId: row.objectId,
     version: row.version,

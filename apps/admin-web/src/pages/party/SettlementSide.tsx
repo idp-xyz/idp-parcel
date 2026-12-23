@@ -123,7 +123,7 @@ export function ContractPanel({
                 <>
                   还没登，接单时不知道按哪份合同
                   {mayWrite && contract.accountId ? (
-                    <a className={linkClass + ' ml-2'} href={resolutionKeyForAccountHash(contract.accountId, contract.fees.find((f) => f.legalEntity)?.legalEntity)}>
+                    <a className={linkClass + ' ml-2'} href={resolutionKeyForAccountHash(contract.accountId, contract.fees.find((f) => f.legalEntity)?.legalEntity, 'commercial-policies')}>
                       去登记
                     </a>
                   ) : null}

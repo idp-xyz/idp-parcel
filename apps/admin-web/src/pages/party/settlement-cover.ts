@@ -97,7 +97,7 @@ export interface Cover {
 
 const soon = 30 * 86400000;
 const time = (at: string | undefined) => (at ? Date.parse(at) : Infinity);
-const contractKeyOf = (c: { objectId: string; version: string }) => JSON.stringify([c.objectId, c.version]);
+export const contractKeyOf = (c: { objectId: string; version: string }) => JSON.stringify([c.objectId, c.version]);
 export const termKeyOf = (r: { objectId: string; version: string }) => r.objectId + '@' + r.version;
 export const methodName = (method: string) => labelOf(settlementMethodLabels, method);
 export const companyOfEntity = (book: Book, legalEntity: string) => book.companies.find((c) => c.entityIds.includes(legalEntity));

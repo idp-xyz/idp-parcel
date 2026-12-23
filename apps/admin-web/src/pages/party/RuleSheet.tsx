@@ -79,6 +79,9 @@ export function RuleSheet<D extends RuleShell>({
   unread = false,
   names,
   codeAs,
+  title: asked,
+  before,
+  lead,
   children,
   onDirty,
   onClose,
@@ -102,6 +105,12 @@ export function RuleSheet<D extends RuleShell>({
   names: NameDirectory;
   /** 编号规则里的类别；和发布类别不同名的册才给。 */
   codeAs?: string;
+  /** 不叫「新增…」「出新版」的册自己给标题。 */
+  title?: string;
+  /** 批准以后、发布以前还得先办的事，例「先登签署证据再发布」；空着就一口气发出去。 */
+  before?: string;
+  /** 摆在业务范围前面的几格：先答了它，后面的才好填。 */
+  lead?: (form: RuleFieldsProps<D>) => ReactNode;
   children: (form: RuleFieldsProps<D>) => ReactNode;
 }) {
   const zone = currentDisplayTimeZone();
@@ -128,7 +137,8 @@ export function RuleSheet<D extends RuleShell>({
 
   const later = Date.parse(book.payload(draft, zone).effectiveStartsAt) > Date.now();
   /** 这一趟就会发布出去：旧版让位跟着办，要当场写明凭什么改。 */
-  const lands = closes && !later;
+  const pauses = later || !!before;
+  const lands = closes && !pauses;
   const rivals = fresh ? [] : rivalsOf(known ?? [], draft, zone);
   // 不拦：把那一条收掉以后这一条就是唯一的，先后由人定。
   const twins = [...new Set(twinsOf(book, others, draft, zone).map((v) => v.objectId))];
@@ -157,6 +167,7 @@ export function RuleSheet<D extends RuleShell>({
         payload: payloadOf,
         startsAt,
         objectId,
+        before,
         revises: revising ?? '',
         fresh: !fresh ? '' : draft.objectId.trim() ? 'typed' : 'assigned',
         after: rivals.map((old) => yieldStep({ version: old.version, scope: old.scope ?? draft.scope, startsAt: old.effectiveStartsAt }, { kind: book.kind, startsAt, reference })),
@@ -213,7 +224,7 @@ export function RuleSheet<D extends RuleShell>({
     setPhase('review');
   };
 
-  const title = revising ? '改审批稿' : from ? '出新版' : `新增${word}`;
+  const title = revising ? '改审批稿' : (asked ?? (from ? '出新版' : `新增${word}`));
   const intro = revising ? `${first.objectId} ${revising}` : from ? `${first.objectId} · 照 ${from} 改` : '发布以后不能改，要改就再出一版';
   const shell = (children: ReactNode) => (
     <Sheet icon={fresh ? icon : PencilLine} title={title} intro={intro} onClose={onClose}>
@@ -230,7 +241,7 @@ export function RuleSheet<D extends RuleShell>({
         {caution ? <p className="type-body text-[color:var(--ds-status-warning-fg)]">{caution}</p> : null}
         {clash ? <p role="status" className="type-body text-[color:var(--ds-status-warning-fg)]">{clash}</p> : null}
         <p className="type-body text-idpxyz-text">
-          {!closes ? waiting : later ? '还没到开始的那天：先提交并批准，到那天再发布。' : '发布以后新接的单就按它算，不能撤回；要改就再出一版。'}
+          {!closes ? waiting : later ? '还没到开始的那天：先提交并批准，到那天再发布。' : before ? `先提交并批准，${before}。` : '发布以后新接的单就按它算，不能撤回；要改就再出一版。'}
           {!lands && rivals.length ? ` 发布时 ${rivals.map((v) => v.version).join('、')} 让位。` : ''}
         </p>
         <Footer>
@@ -242,7 +253,7 @@ export function RuleSheet<D extends RuleShell>({
           </Button>
           {closes ? (
             <Button type="button" variant="default" className={primaryActionClass + ' type-body'} onClick={() => void run(true, job)}>
-              {later ? '提交并批准' : '提交并发布'}
+              {pauses ? '提交并批准' : '提交并发布'}
             </Button>
           ) : null}
         </Footer>
@@ -254,6 +265,7 @@ export function RuleSheet<D extends RuleShell>({
       {caution ? <p className="type-body text-[color:var(--ds-status-warning-fg)]">{caution}</p> : null}
       {/* 核对的时候格子都锁上：核的是按下那一刻的内容，接着提交的也是它。 */}
       <fieldset disabled={busy} className="m-0 min-w-0 space-y-5 border-0 p-0">
+        {lead?.({ draft, patch, problems, locked: busy })}
         <div data-wrong={issue('scope') ? '' : undefined}>
           <ScopePicker
             automatic={rules.answer !== null && ruleIn(rules.answer, 'COMMERCIAL_SCOPE') !== null}
@@ -299,7 +311,7 @@ export function RuleSheet<D extends RuleShell>({
         {children({ draft, patch, problems, locked: busy })}
         {clash ? <p role="status" className="type-body text-[color:var(--ds-status-warning-fg)]">{clash}</p> : null}
         {lands && rivals.length ? (
-          <Reference value={reference} issue={issue(REFERENCE)} placeholder="如规则调整单编号" onChange={setReference}>
+          <Reference value={reference} issue={issue(REFERENCE)} placeholder="如补充协议、调整单编号" onChange={setReference}>
             旧版让位的凭据，留在记录里。
           </Reference>
         ) : null}
@@ -343,7 +355,26 @@ const OneRun = ({ job, busy, toPublish, word, code, onRun, onBack, onClose }: { 
 );
 
 /** 批过了的那一份：核对以后发布，旧版跟着让位。 */
-export function RulePublishSheet({ record, word, known, names, onDirty, onClose, onDone }: Finish & { record: PublicationDraftRecord; word: string; known: readonly KnownVersion[]; names: NameDirectory }) {
+export function RulePublishSheet({
+  record,
+  word,
+  known,
+  names,
+  extra,
+  hold,
+  onDirty,
+  onClose,
+  onDone,
+}: Finish & {
+  record: PublicationDraftRecord;
+  word: string;
+  known: readonly KnownVersion[];
+  names: NameDirectory;
+  /** 发布前要先办好的别的事，摆在正文要点下面。 */
+  extra?: ReactNode;
+  /** 那件事还没办好：点了发布就停在这里说明，不送出去。 */
+  hold?: string;
+}) {
   const zone = currentDisplayTimeZone();
   // 发布一落列表就重读：让位给谁照打开时看到的定，不能跟着变。
   const [{ payload, rivals }] = useState(() => {
@@ -380,7 +411,7 @@ export function RulePublishSheet({ record, word, known, names, onDirty, onClose,
   const publish = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (rivals.length && !reference.trim()) return point();
+    if (hold || (rivals.length && !reference.trim())) return point();
     const startsAt = payload.effectiveStartsAt;
     const of = newPublication<null>({
       id: 'rule',
@@ -403,8 +434,9 @@ export function RulePublishSheet({ record, word, known, names, onDirty, onClose,
       ) : (
         <form ref={form} className="space-y-4" noValidate onSubmit={publish}>
           <RuleFacts yields={stuck ? [] : rivals} {...{ payload, code, names }} />
+          {extra}
           {rivals.length && !stuck ? (
-            <Reference value={reference} issue={wrong ? '写明凭什么改' : undefined} placeholder="如规则调整单编号" onChange={setReference}>
+            <Reference value={reference} issue={wrong ? '写明凭什么改' : undefined} placeholder="如补充协议、调整单编号" onChange={setReference}>
               旧版让位的凭据，留在记录里。
             </Reference>
           ) : null}
@@ -413,7 +445,9 @@ export function RulePublishSheet({ record, word, known, names, onDirty, onClose,
               这一份发布不了：{stuck}。去列表上照在用的那一版重新出一版。
             </p>
           ) : (
-            <p className="type-body text-idpxyz-text">{early ? `${dayText(payload.effectiveStartsAt)} 才开始，到那天再来发布。` : '发布以后新接的单就按它算，不能撤回；要改就再出一版。'}</p>
+            <p role={tried && hold ? 'alert' : undefined} className={`type-body ${tried && hold ? 'text-idpxyz-danger' : 'text-idpxyz-text'}`}>
+              {tried && hold ? hold : early ? `${dayText(payload.effectiveStartsAt)} 才开始，到那天再来发布。` : '发布以后新接的单就按它算，不能撤回；要改就再出一版。'}
+            </p>
           )}
           <Footer>
             <Button type="button" variant="outline" className={outline} onClick={onClose}>
