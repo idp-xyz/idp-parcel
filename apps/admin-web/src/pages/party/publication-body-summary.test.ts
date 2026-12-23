@@ -109,8 +109,10 @@ test('引用别的对象的写「名称（标识）」，目录里没有的只�
     tz,
     names,
   );
-  equal(valueOf(grant, '授给'), '合成公司甲（LE） 名下的 运营决定');
-  equal(valueOf(grant, '授予范围'), '跨境小包（SC）');
+  deepEqual([valueOf(grant, '授权办哪件事'), valueOf(grant, '由哪一级办'), valueOf(grant, '哪家公司的单')], ['主动拒绝', '运营决定', '合成公司甲（LE）']);
+  equal(valueOf(grant, '正文写的范围'), '跨境小包（SC）', '和业务范围不一样才单列');
+  equal(valueOf(grant, '正文写的有效期'), undefined);
+  equal(valueOf(grant, '谁能取消'), undefined, '授权办一件事的那一版不提取消');
   const rule = publicationBodySummary(
     payload('CUSTOMER_SERVICE_RULE', {
       customerServiceRule: { serviceProduct: 'PROD', responsible: 'CP', scope: 'OTHER', claimDeadlines: [], minimumMaterials: [] },
@@ -118,9 +120,9 @@ test('引用别的对象的写「名称（标识）」，目录里没有的只�
     tz,
     names,
   );
-  equal(valueOf(rule, '适用对象'), '服务产品 合成快递（PROD）');
-  equal(valueOf(rule, '责任方'), '合成客户乙（CP）');
-  equal(valueOf(rule, '规则适用范围'), 'OTHER');
+  equal(valueOf(rule, '给谁定'), '服务产品 合成快递（PROD）');
+  equal(valueOf(rule, '由谁负责'), '合成客户乙（CP）');
+  equal(valueOf(rule, '正文写的范围'), 'OTHER');
 });
 
 test('供应商协议、结算政策、信用政策：关键格与区间（显示时区加持续有效）', () => {
@@ -150,11 +152,12 @@ test('供应商协议、结算政策、信用政策：关键格与区间（显�
   );
   equal(valueOf(settlement, '结算方式'), '预付');
   equal(valueOf(settlement, '客户合同'), 'CC v2');
+  equal(valueOf(settlement, '正文写的有效期'), undefined, '和外面一样的起止不再说一遍');
   const amount = publicationBodySummary(
     payload('CREDIT_POLICY', { creditPolicy: { legalEntity: 'LE', authorityLevel: 'L1', chargeType: 'T', limitMinor: 0, effectiveStartsAt: '2026-01-01T00:00:00Z' } }),
     tz,
   );
-  equal(valueOf(amount, '额度'), '0（最小货币单位）');
+  equal(valueOf(amount, '额度'), '0，不给信用');
   const ratio = publicationBodySummary(
     payload('CREDIT_POLICY', {
       creditPolicy: {
@@ -168,35 +171,57 @@ test('供应商协议、结算政策、信用政策：关键格与区间（显�
     }),
     tz,
   );
-  equal(valueOf(ratio, '额度'), '12.5%（基数：入账余额）');
+  equal(valueOf(ratio, '额度'), '入账余额的 12.5%');
 });
 
-test('接单规则包：规则按分类计数（分类写中文，词表外的原样），已声明与未声明的节分开列，并提醒留空不是「无」', () => {
+test('接单规则包：逐条写规则和写了的几段，没写的几段点名；六段都写了就不提', () => {
+  const main = {
+    serviceProduct: 'P',
+    contract: 'C',
+    legalEntity: 'LE',
+    scope: 'S',
+    effectiveStartsAt: '2026-01-01T00:00:00Z',
+    rules: [
+      { category: 'ROUTE', reference: 'r1' },
+      { category: 'CROSS_FIELD_CONDITION', reference: 'r3' },
+    ],
+  };
+  const names = { ...emptyNameDirectory, references: new Map([['S', '提交接收']]) };
   const facts = publicationBodySummary(
     payload('ACCEPTANCE_RULE_PACKAGE', {
       acceptanceRulePackage: {
-        rulePackageBody: {
-          serviceProduct: 'P',
-          contract: 'C',
-          legalEntity: 'LE',
-          scope: 'S',
-          effectiveStartsAt: '2026-01-01T00:00:00Z',
-          rules: [
-            { category: 'ROUTE', reference: 'r1' },
-            { category: 'ROUTE', reference: 'r2' },
-            { category: 'CROSS_FIELD_CONDITION', reference: 'r3' },
-          ],
-        },
-        asOfPolicies: [{ judgment: 'J', semantics: 'S', policyVersion: 'V' }],
-        finalRules: [{ outcome: 'EFFECTIVE_DELIVERY', finalKind: 'K' }],
+        rulePackageBody: main,
+        asOfPolicies: [{ judgment: 'NETWORK_REACHABILITY', semantics: 'S', policyVersion: 'V' }],
+        finalRules: [{ outcome: 'EFFECTIVE_DELIVERY', finalKind: '签收' }],
       },
     }),
     tz,
+    names,
   );
-  equal(valueOf(facts, '规则引用'), '共 3 条：ROUTE 2 条、跨字段条件 1 条');
-  equal(valueOf(facts, '已声明的内容'), '接受判断时点策略、终局规则');
-  equal(valueOf(facts, '未声明的内容')?.includes('面单有效期'), true);
-  equal(valueOf(facts, '未声明的内容')?.includes('不是「无」'), true);
+  equal(valueOf(facts, '要满足的规则'), 'ROUTE：r1；跨字段条件：r3', '分类写中文，词表外的原样');
+  equal(valueOf(facts, '各项判断按哪个时点算'), '网络可达性按「提交接收」（V）');
+  equal(valueOf(facts, '什么结果算完结'), '有效送达算签收');
+  equal(valueOf(facts, '没写的几段'), '接单时查、收件条件、面单多久失效、接单后改资料');
+  const whole = publicationBodySummary(
+    payload('ACCEPTANCE_RULE_PACKAGE', {
+      acceptanceRulePackage: {
+        rulePackageBody: main,
+        asOfPolicies: [{ judgment: 'NETWORK_REACHABILITY', semantics: 'S', policyVersion: 'V' }],
+        acceptanceContent: { applicableGroups: ['REQUIRED_DOCUMENT'], manualReview: 'NOT_REQUIRED' },
+        intakeQualification: { sources: ['NODE_INTAKE'], qualifications: [] },
+        finalRules: [{ outcome: 'EFFECTIVE_DELIVERY', finalKind: '签收' }],
+        finalRuleValidity: { anchor: 'CHANNEL_RESULT_OBSERVED', duration: 'P7DT12H' },
+        sourceDataAmendment: { closed: true, rules: [] },
+      },
+    }),
+    tz,
+    names,
+  );
+  equal(valueOf(whole, '接单时查'), '必要单证；不要求人工复核');
+  equal(valueOf(whole, '收件条件'), '节点收寄；没有别的条件');
+  equal(valueOf(whole, '面单多久失效'), '渠道结果业务时间起 7 天 12 小时');
+  equal(valueOf(whole, '接单后改资料'), '没写到的一律不让改');
+  equal(valueOf(whole, '没写的几段'), undefined);
 });
 
 test('接受前财务控制策略、授权规则、客户服务规则：逐行复述，编码换成中文', () => {
@@ -209,20 +234,20 @@ test('接受前财务控制策略、授权规则、客户服务规则：逐行�
     }),
     tz,
   );
-  equal(valueOf(control, '共同通过条件'), '全部控制通过');
-  equal(valueOf(control, '控制项 1'), '第 1 位：信用校验 × 费用范围 COD；不通过则拒绝；责任 RESP');
+  equal(valueOf(control, '怎样算通过'), '全部控制通过');
+  equal(valueOf(control, '第 1 项'), 'COD 做信用校验；不通过就拒绝，RESP负责');
   const auth = publicationBodySummary(
     payload('AUTHORIZATION_RULE', { authorizationRule: { cancellationAuthority: [{ party: 'CUSTOMER', rule: 'RULE-1' }, { party: 'OPERATIONS', rule: 'RULE-2' }] } }),
     tz,
   );
-  equal(valueOf(auth, '取消授权'), '客户：RULE-1；运营：RULE-2');
-  equal(valueOf(auth, '价格政策'), '不指名');
+  equal(valueOf(auth, '谁能取消'), '客户：RULE-1；运营：RULE-2');
+  equal(valueOf(auth, '给哪条价格政策授权'), undefined);
   const direction = publicationBodySummary(
     payload('AUTHORIZATION_RULE', { references: { PRICE_RULE: 'IDP-PRICE-RULE-CN-SG-SELL' } }),
     tz,
   );
-  equal(valueOf(direction, '价格政策'), 'IDP-PRICE-RULE-CN-SG-SELL');
-  equal(valueOf(direction, '取消授权'), '未声明');
+  equal(valueOf(direction, '给哪条价格政策授权'), 'IDP-PRICE-RULE-CN-SG-SELL');
+  equal(valueOf(direction, '谁能取消'), '没有写');
   const rule = publicationBodySummary(
     payload('CUSTOMER_SERVICE_RULE', {
       customerServiceRule: {
@@ -235,13 +260,14 @@ test('接受前财务控制策略、授权规则、客户服务规则：逐行�
     }),
     tz,
   );
-  equal(valueOf(rule, '适用对象'), '服务产品 PROD');
-  equal(valueOf(rule, '索赔期限'), '客户首次索赔期限：DELIVERED 后 14 天，日历 CAL（系统算不出截止日）');
-  equal(valueOf(rule, '最低材料'), '丢失：POD、INVOICE');
-  equal(valueOf(rule, '赔付规则'), '无');
+  equal(valueOf(rule, '给谁定'), '服务产品 PROD');
+  equal(valueOf(rule, '几天内要提'), '客户首次索赔期限：DELIVERED 后 14 天，日历 CAL（系统算不出截止日）');
+  equal(valueOf(rule, '至少要交什么'), '丢失：POD、INVOICE');
+  equal(valueOf(rule, '赔多少'), '没有写');
+  equal(valueOf(rule, '正文写的范围'), undefined);
 });
 
-test('价格政策：方向与转换翻成中文；没有口径节说「未声明」，有则列含税口径', () => {
+test('价格政策：方向与换算翻成中文，方向一样就不提换算；没写含不含税照说，写了就列', () => {
   const base = {
     direction: 'SELL',
     pricingPlan: 'PLAN@1',
@@ -251,16 +277,20 @@ test('价格政策：方向与转换翻成中文；没有口径节说「未声�
     effectiveStartsAt: '2026-01-01T00:00:00Z',
   };
   const without = publicationBodySummary(payload('PRICE_RULE', { pricePolicy: base }), tz);
-  equal(valueOf(without, '政策方向'), '售价');
-  equal(valueOf(without, '价格口径'), '未声明');
+  equal(valueOf(without, '定的是哪种价'), '售价');
+  equal(valueOf(without, '用哪份价格表'), 'PLAN@1（成本）');
+  ok(valueOf(without, '怎么换算'));
+  equal(valueOf(without, '含不含税'), '没有写');
+  const same = publicationBodySummary(payload('PRICE_RULE', { pricePolicy: { ...base, planDirection: 'SELL', conversion: 'NONE' } }), tz);
+  equal(valueOf(same, '怎么换算'), undefined);
   const withCaliber = publicationBodySummary(
     payload('PRICE_RULE', { pricePolicy: { ...base, caliber: { taxDisposition: 'TAX_INCLUSIVE', taxClassification: 'VAT6' } } }),
     tz,
   );
-  deepEqual(valueOf(withCaliber, '价格口径'), '含税（VAT6）');
+  deepEqual(valueOf(withCaliber, '含不含税'), '含税（VAT6）');
 });
 
-test('接单规则包不绑合同：客户合同一格写本产品默认，不显空', () => {
+test('接单规则包不绑合同：说清哪些合同用它，不显空', () => {
   const facts = publicationBodySummary(
     payload('ACCEPTANCE_RULE_PACKAGE', {
       acceptanceRulePackage: {
@@ -275,5 +305,5 @@ test('接单规则包不绑合同：客户合同一格写本产品默认，不�
     }),
     tz,
   );
-  equal(valueOf(facts, '客户合同'), '不绑（本产品默认）');
+  equal(valueOf(facts, '只给哪份合同用'), '不限，这个产品没有专门规则包的合同都用它');
 });

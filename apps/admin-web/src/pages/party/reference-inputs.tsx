@@ -145,7 +145,8 @@ export function SuggestedInput({
           ))}
         </datalist>
       ) : null}
-      <span className={note}>{chosen ? chosen.label : hint}</span>
+      {/* 候选的名字就是填的那个值时不再念一遍，留着原来的说明。 */}
+      <span className={note}>{chosen && chosen.label !== chosen.value ? chosen.label : hint}</span>
     </Field>
   );
 }

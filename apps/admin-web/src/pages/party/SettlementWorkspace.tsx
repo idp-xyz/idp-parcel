@@ -582,6 +582,7 @@ export function SettlementWorkspace({
           ) : view === 'list' ? (
             active ? (
               <PolicyRegisters
+                openLabel="定怎么结"
                 kind="SETTLEMENT_POLICY"
                 {...{ reloadKey, directory }}
                 search={phrase}

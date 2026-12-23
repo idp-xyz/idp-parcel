@@ -360,10 +360,11 @@ export function acceptanceRulePackageFieldPaths(draft: AcceptanceRulePackageDraf
 }
 
 /**
- * 组件里显 Problems 的路径表（票 22 判据 3），按 AcceptanceRulePackagePublicationForm 的 JSX 逐处抄：壳五格各一 Field；
+ * 组件里显 Problems 的路径表，按 RuleSheet 与 RulePackageFields 的 JSX 逐处抄：编号、业务范围、起止由 RuleSheet 摆，正文的范围
+ * 与起止不单摆、问题显在外面那几格上；
  * 正文、接受内容、收寄资格、面单有效期、资料修订五个节根各一 Problems 挂在节标题下（时点锚与终局规则两节没有节根路径，
  * 认领表也没认领）；各行 RowFrame 显行本身，行里各格一 Field；校验组与来源两组勾选是一 Field 以 alsoPaths 带全组各项；
- * 硬资格一项即一行，行框显它。与上面的认领表由 publication-form-rendered-paths.test.ts 比对——改 JSX 里的 path 要同步改这里。
+ * 硬资格一项即一行，行框显它。右栏真摆着的格（shownPaths）由 publication-form-rendered-paths.test.ts 与它比对——改 JSX 里的 path 要同步改这里。
  */
 export function acceptanceRulePackageRenderedPaths(draft: AcceptanceRulePackageDraft): string[] {
   const bodyPath = `${root}.rulePackageBody`;
@@ -533,3 +534,19 @@ const vocabularyLabels: Record<VocabularySetName, Record<string, string>> = {
   intent: amendmentIntentLabels,
   allowance: amendmentAllowanceLabels,
 };
+
+/** 有效期拆成几天几小时；带着分、秒的或写得不认识的答 null，照原文改。 */
+export function durationParts(raw: string): { days: string; hours: string } | null {
+  if (!raw.trim()) return { days: '', hours: '' };
+  const found = /^P(?:(\d+)D)?(?:T(\d+)H)?$/.exec(raw.trim());
+  return found && (found[1] || found[2]) ? { days: found[1] ?? '', hours: found[2] ?? '' } : null;
+}
+/** 几天几小时合成有效期；写的不是整数就原样留着，让本地问题点出来。 */
+export function durationOf(days: string, hours: string): string {
+  const [d, h] = [days.trim(), hours.trim()];
+  return d || h ? `P${d ? `${d}D` : ''}${h ? `T${h}H` : ''}` : '';
+}
+export function durationText(raw: string): string {
+  const parts = durationParts(raw);
+  return parts ? [parts.days && `${Number(parts.days)} 天`, parts.hours && `${Number(parts.hours)} 小时`].filter(Boolean).join(' ') : raw;
+}

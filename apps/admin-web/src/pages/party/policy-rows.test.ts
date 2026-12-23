@@ -46,12 +46,12 @@ const creditPolicies: CommercialPolicyListResponseBody = {
   ],
 };
 
-test('信用政策是第七本册：chip 词表与列集都有它', () => {
+test('信用政策册：chip 词表与列集都有它，列名和表单同词', () => {
   ok(commercialPolicyKinds.includes('CREDIT_POLICY'));
   equal(policyKindLabels.CREDIT_POLICY, '信用政策');
   deepEqual(
     kindColumns.CREDIT_POLICY.map((column) => column.header),
-    ['政策', '状态', '公司主体', '授权层级', '费用类型', '额度', '有效期', '登记时间'],
+    ['政策', '状态', '公司主体', '额度等级', '管哪类费用', '额度', '有效期', '登记时间'],
   );
 });
 
@@ -89,27 +89,14 @@ test('发布签的提示句列出十个类别码，并说明它们与册名不�
   ok(!hint.includes('PAR-INT-01'));
 });
 
-// 票 admin-write-faces/06（ADR-0115）：接受前财务控制策略版本从此有册可看。钉三件：chip 词表与列集都有它；
-// 「谁喂它」那一句把两本近名的册互相点名（策略册 ← PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY 版本，声明册 ←
-// 挂 CUSTOMER_CONTRACT 版本的声明），且票 03 那句「今天没有册可看」从提示句与声明册那一句里都退场了。
-test('接受前财务控制策略册：chip 词表、列集与「谁喂它」都有它，「没有册可看」退场', () => {
+// 两本名字相近的册：策略册自己有版本，合同那本随合同发布；提示句点名策略册，不再说「没有册可看」。
+test('接受前财务控制策略册：chip 词表与列集都有它，「没有册可看」退场', () => {
   ok(commercialPolicyKinds.includes('PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY'));
   equal(policyKindLabels.PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY, '接受前财务控制策略');
   deepEqual(
     kindColumns.PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY.map((column) => column.header),
-    [
-      '策略',
-      '适用范围',
-      '状态',
-      '正文',
-      '共同通过条件',
-      '控制项',
-      '有效期',
-      '发布时间',
-    ],
+    ['策略', '状态', '做哪几项', '怎样算通过', '业务范围', '有效期', '发布时间'],
   );
-  ok(policyKindSources.PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY.includes('接受前财务控制」册'));
-  ok(policyKindSources.PRE_ACCEPTANCE_CONTROL.includes('接受前财务控制策略」册'));
   ok(!policyKindSources.PRE_ACCEPTANCE_CONTROL.includes('没有册可看'));
   ok(!registrationSnapshotHints.publication.includes('没有册可看'));
   ok(registrationSnapshotHints.publication.includes('接受前财务控制策略册'));
@@ -152,26 +139,24 @@ const controlPolicies: CommercialPolicyListResponseBody = {
   ],
 };
 
-test('只有壳的策略版本照列为「未登记」，不从目录上消失', () => {
+test('只有编号和起止的策略版本照列，写明还没有内容，不从目录上消失', () => {
   const [bare] = rowsOf(controlPolicies);
 
   equal(bare.key, 'control-policy:fcp-bare@v1');
   equal(bare.values.identity, 'fcp-bare@v1');
   equal(bare.values.status, '已生效');
-  equal(bare.values.contentRegistered, '未登记');
   equal(bare.values.jointPassCondition, '—');
-  equal(bare.values.controls, '未登记正文');
+  equal(bare.values.controls, '还没有内容');
   equal(bare.values.effective, '2026-01-01 起，长期有效');
 });
 
 test('登了正文的策略按判断顺序逐项列出控制项，共同通过条件配中文', () => {
   const [, full] = rowsOf(controlPolicies);
 
-  equal(full.values.contentRegistered, '已登记(2026-01-01 00:01:00 UTC)');
   equal(full.values.jointPassCondition, '全部控制通过');
   equal(
     full.values.controls,
-    '1. 预付冻结（费用范围 charge-scope-a），不通过就拒绝，customer-1负责；2. 信用校验（费用范围 charge-scope-a），不通过就进入授权处置，operator-legal-1负责',
+    '1. charge-scope-a 做预付冻结，不通过就拒绝，customer-1负责；2. charge-scope-a 做信用校验，不通过就进入授权处置，operator-legal-1负责',
   );
   equal(full.values.effective, '2026-01-01 至 2026-01-01 01:00:00 前');
 });
@@ -182,32 +167,16 @@ test('布尔说已登记而正文节缺了是响应不合契约，如实点名�
     policies: [{ ...controlPolicies.policies[0], objectId: 'fcp-odd', contentRegistered: true }],
   } as CommercialPolicyListResponseBody);
 
-  equal(odd.values.contentRegistered, '数据异常：缺正文');
-  equal(odd.values.controls, '数据异常：缺正文');
+  equal(odd.values.controls, '数据异常：缺内容');
 });
 
-// 票 admin-write-faces/21（后端第八册 0023，ADR-0104）：客户服务规则版本从此有册可看。钉三件：chip 词表与列集
-// 都有它；「谁喂它」那一句点名了发布口对象类别 CUSTOMER_SERVICE_RULE 与正文通道；发布签的提示句把第十类对象
-// 类别词与它落在哪一册都说出来。
-test('客户服务规则册：chip 词表、列集与「谁喂它」都有它，发布签提示句点名第十类', () => {
+// 发布签的提示句要说出第十类对象类别与它落在哪一册，否则走 JSON 发布的人找不到它。
+test('客户服务规则册：chip 词表与列集都有它，发布签提示句点名第十类', () => {
   ok(commercialPolicyKinds.includes('CUSTOMER_SERVICE_RULE'));
   equal(policyKindLabels.CUSTOMER_SERVICE_RULE, '客户服务规则');
   deepEqual(
     kindColumns.CUSTOMER_SERVICE_RULE.map((column) => column.header),
-    [
-      '规则',
-      '适用范围',
-      '状态',
-      '正文',
-      '适用对象',
-      '责任方',
-      '规则范围',
-      '索赔期限',
-      '最低材料',
-      '赔付规则',
-      '有效期',
-      '发布时间',
-    ],
+    ['规则', '状态', '给谁定', '几天内要提', '至少要交什么', '赔多少', '由谁负责', '业务范围', '有效期', '发布时间'],
   );
   ok(registrationSnapshotHints.publication.includes('CUSTOMER_SERVICE_RULE'));
   ok(registrationSnapshotHints.publication.includes('客户服务规则册'));
@@ -274,28 +243,26 @@ const customerServiceRules: CommercialPolicyListResponseBody = {
   ],
 };
 
-test('只有壳的客户服务规则版本照列为「未登记」，不从目录上消失', () => {
+test('只有编号和起止的客户服务规则版本照列，写明还没有内容，不从目录上消失', () => {
   const [bare] = rowsOf(customerServiceRules);
 
   equal(bare.key, 'service-rule:csr-bare@v1');
   equal(bare.values.identity, 'csr-bare@v1');
   equal(bare.values.status, '已生效');
-  equal(bare.values.contentRegistered, '未登记');
   equal(bare.values.appliesTo, '—');
   equal(bare.values.responsibleParty, '—');
-  equal(bare.values.ruleScope, '—');
-  equal(bare.values.claimDeadlines, '未登记正文');
-  equal(bare.values.minimumMaterials, '未登记正文');
+  equal(bare.values.scope, 'scope-1');
+  equal(bare.values.claimDeadlines, '还没有内容');
+  equal(bare.values.minimumMaterials, '还没有内容');
   equal(bare.values.effective, '2026-01-01 起，长期有效');
 });
 
 test('登了正文的客户服务规则按后端顺序逐项列出期限与材料，适用对象显哪个就是哪个', () => {
   const [, full, product] = rowsOf(customerServiceRules);
 
-  equal(full.values.contentRegistered, '已登记(2026-01-01 00:01:00 UTC)');
-  equal(full.values.appliesTo, '客户合同:contract-1');
+  equal(full.values.appliesTo, '合同 contract-1');
   equal(full.values.responsibleParty, 'operator-1');
-  equal(full.values.ruleScope, 'scope-1');
+  equal(full.values.scope, 'scope-1', '正文范围和业务范围一样就不再说一遍');
   // 早先手写的起算事件与日历照原样显，并点明系统算不出截止日：要给这条规则发新版的人得看得见。
   equal(
     full.values.claimDeadlines,
@@ -304,24 +271,30 @@ test('登了正文的客户服务规则按后端顺序逐项列出期限与材�
   equal(full.values.minimumMaterials, 'claim-loss：material-invoice、material-photo');
   equal(full.values.effective, '2026-01-01 至 2026-01-01 01:00:00 前');
 
-  equal(product.values.appliesTo, '服务产品:product-1');
-  // 空数组是正文说出的真话，不是坏数据，也不是「未登记正文」；挂产品的那一版无行，索赔那一维答未登记（ADR-0176 决定二）。
-  equal(product.values.claimDeadlines, '未登记');
+  equal(product.values.appliesTo, '产品 product-1');
+  // 空数组是正文说出的真话，不是坏数据，也不是「还没有内容」；挂产品的那一版无行就是没有写（ADR-0176 决定二）。
+  equal(product.values.claimDeadlines, '没有写');
   equal(product.values.minimumMaterials, 'claim-damage：material-photo');
   equal(product.values.claimCompensations, '丢失：按凭据证明的货值赔 50%；不退运费');
 });
 
 // ADR-0176 决定二：挂客户合同的那一版无行即继承同范围产品版那一行——与挂产品的那一版同一个空数组，读法相反。
-test('挂合同的客户服务规则版本子表为空读作继承产品版，不读作未登记', () => {
+test('挂合同的客户服务规则版本子表为空读作沿用产品上的规定，不读作没有写；正文范围和业务范围不同时并进那一格说', () => {
   const [, full] = customerServiceRules.policies;
   const [contractTier] = rowsOf({
     ...customerServiceRules,
     policies: [{ ...full, objectId: 'csr-contract-tier', content: { ...full.content!, minimumMaterials: [] } }],
   } as CommercialPolicyListResponseBody);
 
-  equal(contractTier.values.appliesTo, '客户合同:contract-1');
+  equal(contractTier.values.appliesTo, '合同 contract-1');
   equal(contractTier.values.minimumMaterials, '沿用产品上的规定');
   equal(contractTier.values.claimCompensations, '沿用产品上的规定');
+
+  const [apart] = rowsOf({
+    ...customerServiceRules,
+    policies: [{ ...full, content: { ...full.content!, scope: 'scope-2' } }],
+  } as CommercialPolicyListResponseBody);
+  equal(apart.values.scope, 'scope-1；正文写的是 scope-2');
 });
 
 test('客户服务规则布尔说已登记而正文节缺了是响应不合契约，如实点名而不是显示成空', () => {
@@ -330,10 +303,9 @@ test('客户服务规则布尔说已登记而正文节缺了是响应不合契�
     policies: [{ ...customerServiceRules.policies[0], objectId: 'csr-odd', contentRegistered: true }],
   } as CommercialPolicyListResponseBody);
 
-  equal(odd.values.contentRegistered, '数据异常：缺正文');
-  equal(odd.values.appliesTo, '数据异常：缺正文');
-  equal(odd.values.claimDeadlines, '数据异常：缺正文');
-  equal(odd.values.minimumMaterials, '数据异常：缺正文');
+  equal(odd.values.appliesTo, '数据异常：缺内容');
+  equal(odd.values.claimDeadlines, '数据异常：缺内容');
+  equal(odd.values.minimumMaterials, '数据异常：缺内容');
 });
 
 test('客户服务规则正文两键皆无或皆有的适用对象是响应不合契约，如实点名', () => {
@@ -351,7 +323,7 @@ test('客户服务规则正文两键皆无或皆有的适用对象是响应不�
   equal(both.values.appliesTo, '数据异常：适用对象同时填了两项');
 });
 
-test('零金额额度上列为金额 0，不是「未声明」也不是缺席', () => {
+test('零金额额度上列为 0、不给信用，不是缺席', () => {
   const [zero] = rowsOf(creditPolicies);
 
   equal(zero.key, 'credit:credit-zero@v1');
@@ -359,15 +331,17 @@ test('零金额额度上列为金额 0，不是「未声明」也不是缺席', 
   equal(zero.values.legalEntity, 'legal-1');
   equal(zero.values.authorityLevel, 'level-commercial');
   equal(zero.values.chargeType, 'charge-freight');
-  equal(zero.values.limit, '金额 0（最小货币单位）');
+  equal(zero.values.limit, '0，不给信用');
+  const [some] = rowsOf({ ...creditPolicies, policies: [{ ...creditPolicies.policies[0], limitMinor: 5000000 }] });
+  equal(some.values.limit, '50,000.00（日元等没有小数的币种是 5,000,000）');
   equal(zero.values.effective, '2026-01-01 起，长期有效');
 });
 
-// ADR-0129：比例与它相对的基数同显一格；存量比例行没有基数如实示「基数未声明」，词表没收录的码原样示出。
+// ADR-0129：比例与它相对的基数同显一格；存量比例行没有基数如实说没写按什么算，词表没收录的码原样示出。
 test('比例额度按基点换算成百分比、带上基数，并带上结束时点', () => {
   const [, ratio] = rowsOf(creditPolicies);
 
-  equal(ratio.values.limit, '比例 15% · 基数 入账余额');
+  equal(ratio.values.limit, '入账余额的 15%');
   equal(ratio.values.effective, '2026-01-01 至 2026-01-01 01:00:00 前');
   equal(ratio.values.registeredAt, '2026-01-01 00:00:00 UTC');
 
@@ -375,13 +349,13 @@ test('比例额度按基点换算成百分比、带上基数，并带上结束�
     ...creditPolicies,
     policies: [creditPolicies.policies[0], { ...creditPolicies.policies[1], ratioBase: undefined }],
   });
-  equal(legacy.values.limit, '比例 15% · 基数未声明');
+  equal(legacy.values.limit, '15%，没写按什么算');
 
   const [, unknown] = rowsOf({
     ...creditPolicies,
     policies: [creditPolicies.policies[0], { ...creditPolicies.policies[1], ratioBase: 'NEW_BASE' }],
   });
-  equal(unknown.values.limit, '比例 15% · 基数 NEW_BASE');
+  equal(unknown.values.limit, 'NEW_BASE的 15%');
 });
 
 test('额度两键都缺是响应不合契约，如实点名而不是显示成零或空', () => {
@@ -449,10 +423,10 @@ const pricePolicies: CommercialPolicyListResponseBody = {
 
 // 体积系数是价卡内容（ADR-0260 决定二），口径列只有税务与汇率两段；0041 之前销售行登下的系数以 historicalVolumetricFactor
 // 透出，页面如实列出并标「不参与计价」，不抹掉也不显成现行口径的一段。
-test('商业价格政策册多一列口径：两段各显自己的真话，历史体积系数标不参与计价，没口径的行列为「未登记」而不是空', () => {
+test('商业价格政策册多一列口径：两段各显自己的真话，历史体积系数标不参与计价，没口径的行列为「没有写」而不是空', () => {
   deepEqual(
     kindColumns.PRICE_POLICY.map((column) => column.header),
-    ['政策', '状态', '方向', '价格表', '价格表方向', '绑定转换', '适用范围', '计价口径', '有效期', '登记时间'],
+    ['政策', '状态', '定的是', '用哪份价格表', '价格表是', '怎么换算', '税和外币', '业务范围', '有效期', '登记时间'],
   );
   const [withFx, plain, bare] = rowsOf(pricePolicies);
   equal(withFx.key, 'price:price-fx@v1');
@@ -460,11 +434,11 @@ test('商业价格政策册多一列口径：两段各显自己的真话，历�
   equal(withFx.values.planDirection, '成本');
   equal(
     withFx.values.caliber,
-    '未税@vat-standard；汇率：用牌价 boc-cash-selling，按「AT_ORDER_DATE」的时点取（规则版本 asof-policy/v3）；历史体积系数 5000（不参与计价）',
+    '未税（vat-standard）；外币用牌价 boc-cash-selling，按「AT_ORDER_DATE」的时点取（规则版本 asof-policy/v3）；历史体积系数 5000（不参与计价）',
   );
-  equal(plain.values.caliber, '税务不适用；汇率：未声明');
-  equal(bare.values.caliber, '未登记');
-  equal(pricePolicyCaliberCell({ ...pricePolicies.policies[0], caliber: undefined }), '数据异常：缺计价口径');
+  equal(plain.values.caliber, '税务不适用；不涉及外币');
+  equal(bare.values.caliber, '没有写');
+  equal(pricePolicyCaliberCell({ ...pricePolicies.policies[0], caliber: undefined }), '数据异常：缺内容');
 });
 
 test('授权规则的行写出给哪份价格政策的价卡授权，授予里的公司、等级与范围用名称', () => {
@@ -507,9 +481,10 @@ test('授权规则的行写出给哪份价格政策的价卡授权，授予里�
   equal(pricing.values.pricePolicy, 'SYN-PRICE-01');
   deepEqual(pricing.refs, { pricePolicy: { kind: 'price-policy', id: 'SYN-PRICE-01' } });
   equal(pricing.values.scope, '跨境小包（SYN-SCOPE）');
-  equal(granting.values.pricePolicy, '不授权');
+  equal(granting.values.pricePolicy, '—');
   equal(granting.refs, undefined);
-  ok(granting.values.grant.startsWith('主动拒绝 · 合成公司甲 / 运营决定 · 跨境小包（SYN-SCOPE）'), granting.values.grant);
+  equal(granting.values.grant, '主动拒绝 · 合成公司甲 · 运营决定', '范围和起止与这一版一样时不再说一遍');
+  equal(granting.values.customerCancellation, '—', '授权办一件事的那一版本来就不带取消目录');
 });
 
 test('客户服务规则的责任方按认得它的那本册链过去，都不认得就只显标识', () => {
@@ -526,7 +501,7 @@ test('客户服务规则的责任方按认得它的那本册链过去，都不�
 });
 
 // 抽出行转写时顺带钉住取消授权的三态：这三句是页面替目录说的话，抽出来之后不能变。
-test('取消授权按请求方三态作答：未声明 / 允许 / 不许取消', () => {
+test('取消授权按请求方三态作答：没有写 / 可以 / 不能取消', () => {
   const declared = {
     objectId: 'authz-1',
     version: 'v1',
@@ -538,11 +513,11 @@ test('取消授权按请求方三态作答：未声明 / 允许 / 不许取消',
     cancellationAuthorities: [{ party: 'CUSTOMER', ruleReference: 'rule-c1' }],
   };
 
-  equal(cancellationCell(declared, 'CUSTOMER'), '允许:rule-c1');
-  equal(cancellationCell(declared, 'OPERATIONS'), '不许取消');
+  equal(cancellationCell(declared, 'CUSTOMER'), '可以：rule-c1');
+  equal(cancellationCell(declared, 'OPERATIONS'), '不能取消');
   equal(
     cancellationCell({ ...declared, cancellationAuthorityDeclared: false, cancellationAuthorities: [] }, 'CUSTOMER'),
-    '未声明',
+    '没有写',
   );
 });
 
@@ -624,7 +599,7 @@ test('读面带状态就有状态列、能按状态筛，让位的旧版写到�
   deepEqual([false, true].map((has) => policyListConditions('SETTLEMENT_POLICY', '', 'in-use', has).filters?.status?.length ?? 0), [0, 1]);
 });
 
-test('接单规则包不绑合同的那一行：合同格写本产品默认，不画合同链接', () => {
+test('接单规则包不绑合同的那一行：合同格写不限合同，不画合同链接；没写的几格说没有写', () => {
   const packages: CommercialPolicyListResponseBody = {
     outcome: 'COMMERCIAL_POLICIES_LISTED',
     page: firstPage,
@@ -649,7 +624,8 @@ test('接单规则包不绑合同的那一行：合同格写本产品默认，�
     ],
   };
   const [row] = rowsOf(packages);
-  equal(row.values.contract, '本产品默认');
+  equal(row.values.contract, '不限合同');
+  deepEqual([row.values.allowedIntakeSources, row.values.intakeQualifications, row.values.finalRules], ['没有写', '没有写', '没有写']);
   equal(row.refs?.contract, undefined);
   ok(row.refs?.serviceProduct !== undefined);
 });

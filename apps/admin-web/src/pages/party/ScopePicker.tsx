@@ -167,7 +167,7 @@ export function ScopePicker({
             />
           </div>
           {locked || registering ? null : (
-            <Button variant="ghost" size="sm" className="shrink-0 type-body text-idpxyz-breadcrumb" onClick={() => setRegistering(true)}>
+            <Button type="button" variant="ghost" size="sm" className="shrink-0 type-body text-idpxyz-breadcrumb" onClick={() => setRegistering(true)}>
               登记新范围
             </Button>
           )}
@@ -191,13 +191,14 @@ export function ScopePicker({
             placeholder="范围名称，如 跨境小包"
             onChange={(event) => setDraft({ ...draft, name: event.target.value })}
           />
-          <Button variant="outline" disabled={busy || (automatic && !rule)} onClick={register}>
+          <Button type="button" variant="outline" disabled={busy || (automatic && !rule)} onClick={register}>
             {busy ? '登记中…' : '登记并选中'}
           </Button>
           {options.length === 0 ? (
             <span />
           ) : (
             <Button
+            type="button"
               variant="ghost"
               disabled={busy}
               onClick={() => {

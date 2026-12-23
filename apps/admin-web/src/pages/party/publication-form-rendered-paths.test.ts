@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import { deepEqual } from 'node:assert/strict';
 import { unrenderedClaimedPaths } from './publication-form-shared';
 import {
-  acceptanceRulePackageFieldPaths,
   acceptanceRulePackageRenderedPaths,
   emptyAcceptanceRulePackageDraft,
   emptyAmendmentRuleDraft,
@@ -12,12 +11,11 @@ import {
   type AcceptanceRulePackageDraft,
 } from './acceptance-rule-package-form';
 import {
-  authorizationRuleFieldPaths,
   authorizationRuleRenderedPaths,
   emptyAuthorizationRuleDraft,
   emptyCancellationRowDraft,
 } from './authorization-rule-form';
-import { creditPolicyFieldPaths, creditPolicyRenderedPaths } from './credit-policy-form';
+import { creditPolicyRenderedPaths, emptyCreditPolicyDraft } from './credit-policy-form';
 import {
   customerContractFieldPaths,
   customerContractRenderedPaths,
@@ -27,7 +25,6 @@ import {
 } from './customer-contract-form';
 import {
   emptyServiceRuleDraft,
-  serviceRuleFieldPaths,
   serviceRuleRenderedPaths,
   withClaimDeadlineRowAdded,
   withClaimCompensationRowAdded,
@@ -37,17 +34,17 @@ import {
   type ServiceRuleDraft,
 } from './customer-service-rule-form';
 import {
-  controlPolicyFieldPaths,
   controlPolicyRenderedPaths,
   emptyControlPolicyDraft,
-  withControlRowAdded,
+  emptyControlItemDraft,
 } from './pre-acceptance-financial-control-policy-form';
-import { pricePolicyFieldPaths, pricePolicyRenderedPaths } from './price-policy-form';
+import { emptyPricePolicyDraft, pricePolicyRenderedPaths } from './price-policy-form';
+import { authorizationBook, controlBook, creditBook, packageBook, priceBook, serviceBook } from './rule-books';
+import { shownPaths } from './rule-form';
 import { supplierAgreementFieldPaths, supplierAgreementRenderedPaths } from './supplier-agreement-form';
 
-// 本文件钉的是票 admin-write-faces/22 判据 3：每张发布表单交给 PublicationDraftFlow 的认领表（*FieldPaths）里的每一条路径，
-// 组件都有一处显它的 Problems（*RenderedPaths）。认领了却没处显，服务端点到那一格的话会被静默吞掉——公共半边按「已认领」
-// 不单列，表单又没地方显（票 17 评审点名的 'authorizationRule' 节根就是这样漏的）。
+// 每张发布表单认领的每一条路径，组件都有一处显它的 Problems（*RenderedPaths）。认领了却没处显，服务端点到那一格的话会被静默
+// 吞掉——公共半边按「已认领」不单列，表单又没地方显。商业规则各册认领的是右栏真摆着的格（shownPaths），没摆的由它落到表单底部说。
 //
 // 为什么「渲染了哪些路径」是各 *-form.ts 里手抄 JSX 的一份纯声明，而不是从组件渲染结果取证：本包的测试只编 *.test.ts 与
 // 它们引到的 .ts（tsconfig.test.json），.tsx 会连带拖进 react 与 @idpxyz/ui-primitives，node --test 下跑不起来；而认领表本来
@@ -85,18 +82,18 @@ test('customer contract：合同级声明、约定行两格无论显隐、第三
 
 test('authorization rule：正文根、目录根与每行都有处显', () => {
   const empty = emptyAuthorizationRuleDraft();
-  assertEveryClaimedPathRendered('AUTHORIZATION_RULE 空草稿', authorizationRuleFieldPaths(empty), authorizationRuleRenderedPaths(empty));
+  assertEveryClaimedPathRendered('AUTHORIZATION_RULE 空草稿', shownPaths(authorizationBook, empty, true), authorizationRuleRenderedPaths(empty));
   const withRows = { ...empty, rows: [emptyCancellationRowDraft(), { party: 'CUSTOMER', rule: 'SYN-RULE-01' }] };
-  assertEveryClaimedPathRendered('AUTHORIZATION_RULE 带行', authorizationRuleFieldPaths(withRows), authorizationRuleRenderedPaths(withRows));
+  assertEveryClaimedPathRendered('AUTHORIZATION_RULE 带行', shownPaths(authorizationBook, withRows, true), authorizationRuleRenderedPaths(withRows));
   const granted = { ...withRows, body: 'grant' as const };
-  assertEveryClaimedPathRendered('AUTHORIZATION_RULE 授予', authorizationRuleFieldPaths(granted), authorizationRuleRenderedPaths(granted));
+  assertEveryClaimedPathRendered('AUTHORIZATION_RULE 授予', shownPaths(authorizationBook, granted, true), authorizationRuleRenderedPaths(granted));
 });
 
 test('acceptance rule package：五个节根、各行、勾选组每项都有处显', () => {
   const empty = emptyAcceptanceRulePackageDraft();
   assertEveryClaimedPathRendered(
     'ACCEPTANCE_RULE_PACKAGE 空草稿',
-    acceptanceRulePackageFieldPaths(empty),
+    shownPaths(packageBook, empty, true),
     acceptanceRulePackageRenderedPaths(empty),
   );
   const filled: AcceptanceRulePackageDraft = {
@@ -111,14 +108,14 @@ test('acceptance rule package：五个节根、各行、勾选组每项都有处
   };
   assertEveryClaimedPathRendered(
     'ACCEPTANCE_RULE_PACKAGE 六节都有内容',
-    acceptanceRulePackageFieldPaths(filled),
+    shownPaths(packageBook, filled, true),
     acceptanceRulePackageRenderedPaths(filled),
   );
 });
 
 test('customer service rule：适用对象两种选法、期限行、材料行与清单每项都有处显', () => {
   const empty = emptyServiceRuleDraft();
-  assertEveryClaimedPathRendered('CUSTOMER_SERVICE_RULE 空草稿', serviceRuleFieldPaths(empty), serviceRuleRenderedPaths(empty));
+  assertEveryClaimedPathRendered('CUSTOMER_SERVICE_RULE 空草稿', shownPaths(serviceBook, empty, true), serviceRuleRenderedPaths(empty));
   const appliesTos: ServiceRuleDraft['appliesTo'][] = ['serviceProduct', 'customerContract'];
   for (const appliesTo of appliesTos) {
     let draft: ServiceRuleDraft = { ...empty, appliesTo, appliesToId: 'SYN-OBJ-01' };
@@ -128,7 +125,7 @@ test('customer service rule：适用对象两种选法、期限行、材料行�
     draft = withMinimumMaterialsRowPatched(draft, 0, { materials: 'SYN-DOC-A\nSYN-DOC-B\n\nSYN-DOC-C' });
     assertEveryClaimedPathRendered(
       `CUSTOMER_SERVICE_RULE 适用对象=${appliesTo} 带两张表`,
-      serviceRuleFieldPaths(draft),
+      shownPaths(serviceBook, draft, true),
       serviceRuleRenderedPaths(draft),
     );
   }
@@ -136,17 +133,17 @@ test('customer service rule：适用对象两种选法、期限行、材料行�
 
 test('pre-acceptance financial control policy：联合通过条件与每条控制行都有处显', () => {
   const empty = emptyControlPolicyDraft();
-  assertEveryClaimedPathRendered('PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY 空草稿', controlPolicyFieldPaths(empty), controlPolicyRenderedPaths(empty));
-  const withRows = withControlRowAdded(withControlRowAdded(empty));
+  assertEveryClaimedPathRendered('PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY 空草稿', shownPaths(controlBook, empty, true), controlPolicyRenderedPaths(empty));
+  const withRows = { ...empty, controls: [emptyControlItemDraft(), emptyControlItemDraft()] };
   assertEveryClaimedPathRendered(
     'PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY 带行',
-    controlPolicyFieldPaths(withRows),
+    shownPaths(controlBook, withRows, true),
     controlPolicyRenderedPaths(withRows),
   );
 });
 
 test('credit / price / supplier agreement：认领表是常量，逐条都有处显', () => {
-  assertEveryClaimedPathRendered('CREDIT_POLICY', creditPolicyFieldPaths, creditPolicyRenderedPaths);
-  assertEveryClaimedPathRendered('PRICE_POLICY', pricePolicyFieldPaths, pricePolicyRenderedPaths);
+  assertEveryClaimedPathRendered('CREDIT_POLICY', shownPaths(creditBook, emptyCreditPolicyDraft(), true), creditPolicyRenderedPaths);
+  assertEveryClaimedPathRendered('PRICE_POLICY', shownPaths(priceBook, emptyPricePolicyDraft(), true), pricePolicyRenderedPaths);
   assertEveryClaimedPathRendered('SUPPLIER_AGREEMENT', supplierAgreementFieldPaths, supplierAgreementRenderedPaths);
 });

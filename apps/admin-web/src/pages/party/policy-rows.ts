@@ -2,6 +2,7 @@
 // Node 里跑得起来（票 admin-web-audit-followups/02）；这里没有 React，只有形状与词表。
 
 import type { ListColumn } from '../../templates';
+import { creditLimitText, creditRatioText } from './credit-amount';
 import { formatInstant, formatRange } from '../catalogue-view';
 import { currencyLabel } from '../refdata-names';
 import type {
@@ -24,7 +25,6 @@ import {
   controlFailureDispositionLabels,
   controlKindLabels,
   controlRequirementLabels,
-  creditRatioBaseLabels,
   finalOutcomeLabels,
   intakeSourceLabels,
   jointPassConditionLabels,
@@ -82,16 +82,16 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
   ACCEPTANCE_RULE_PACKAGE: [
     col('identity', '规则包', true),
     col('status', '状态'),
-    col('serviceProduct', '服务产品', true),
-    col('contract', '客户合同', true),
-    col('legalEntity', '公司主体', true),
-    col('scope', '适用范围'),
-    col('rules', '组装规则'),
-    col('allowedIntakeSources', '允许收寄来源'),
-    col('intakeQualifications', '收寄资格', true),
-    col('finalRules', '完结规则', true),
+    col('serviceProduct', '哪个产品', true),
+    col('contract', '哪份合同', true),
+    col('legalEntity', '哪家公司接单', true),
+    col('rules', '要满足的规则'),
+    col('allowedIntakeSources', '从哪些地方收'),
+    col('intakeQualifications', '收件必须满足', true),
+    col('finalRules', '什么结果算完结', true),
+    col('scope', '业务范围'),
     col('effective', '有效期', true),
-    col('declaredAt', '声明时间', true),
+    col('declaredAt', '登记时间', true),
   ],
   PRE_ACCEPTANCE_CONTROL: [
     col('contract', '客户合同', true),
@@ -102,12 +102,12 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
   PRICE_POLICY: [
     col('identity', '政策', true),
     col('status', '状态'),
-    col('direction', '方向'),
-    col('planRef', '价格表', true),
-    col('planDirection', '价格表方向'),
-    col('bindingConversion', '绑定转换'),
-    col('policyScope', '适用范围'),
-    col('caliber', '计价口径'),
+    col('direction', '定的是'),
+    col('planRef', '用哪份价格表', true),
+    col('planDirection', '价格表是'),
+    col('bindingConversion', '怎么换算'),
+    col('caliber', '税和外币'),
+    col('policyScope', '业务范围'),
     col('effective', '有效期', true),
     col('registeredAt', '登记时间', true),
   ],
@@ -134,12 +134,12 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
   // 独立授权,合成一栏读不出哪一方缺席。
   AUTHORIZATION_RULE: [
     col('identity', '授权规则', true),
-    col('scope', '适用范围'),
     col('status', '状态'),
-    col('pricePolicy', '给价卡授权', true),
-    col('grant', '授予'),
-    col('customerCancellation', '客户取消授权'),
-    col('operationsCancellation', '运营取消授权'),
+    col('grant', '授权办的事'),
+    col('customerCancellation', '客户能不能取消'),
+    col('operationsCancellation', '运营能不能取消'),
+    col('pricePolicy', '给哪条价格政策授权', true),
+    col('scope', '业务范围'),
     col('effective', '有效期', true),
     col('publishedAt', '发布时间', true),
   ],
@@ -150,8 +150,8 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
     col('identity', '政策', true),
     col('status', '状态'),
     col('legalEntity', '公司主体', true),
-    col('authorityLevel', '授权层级', true),
-    col('chargeType', '费用类型', true),
+    col('authorityLevel', '额度等级', true),
+    col('chargeType', '管哪类费用', true),
     col('limit', '额度', true),
     col('effective', '有效期', true),
     col('registeredAt', '登记时间', true),
@@ -160,76 +160,63 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
   // 拆成「预付冻结 / 信用校验」两列会把范围与顺序压扁;顺序是正文的一部分,合栏里逐项带上。
   PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY: [
     col('identity', '策略', true),
-    col('scope', '适用范围'),
     col('status', '状态'),
-    col('contentRegistered', '正文'),
-    col('jointPassCondition', '共同通过条件'),
-    col('controls', '控制项'),
+    col('controls', '做哪几项'),
+    col('jointPassCondition', '怎样算通过'),
+    col('scope', '业务范围'),
     col('effective', '有效期', true),
     col('publishedAt', '发布时间', true),
   ],
   // 适用对象一栏而不是「服务产品 / 客户合同」两列:后端契约是两键恰一在场,分成两列会让每行必有一格空着,
-  // 读的人分不出那是「这一格不适用」还是「缺了」(判据同信用政策的额度栏);合栏里显哪个就是哪个,不折成
-  // 一个「对象」词——同一个标识串作产品与作合同是两件事。几张子表各合成一栏,期限逐项带种类、起算事件、
-  // 天数与日历,材料按索赔类型带清单,赔付规则按索赔类型带条款,顺序照后端给的(期限按种类序、材料按索赔类型序)。「适用范围」是
-  // 版本壳上的,「规则范围」是正文上的(0023 父行 scope_ref),两处都上列、不抄成一处。
+  // 读的人分不出那是「这一格不适用」还是「缺了」(判据同信用政策的额度栏)。几张子表各合成一栏,期限逐项带种类、起算事件、
+  // 天数与日历,材料按索赔类型带清单,赔付规则按索赔类型带条款。正文上另记的范围只在和业务范围不同时并进那一格说。
   CUSTOMER_SERVICE_RULE: [
     col('identity', '规则', true),
-    col('scope', '适用范围'),
     col('status', '状态'),
-    col('contentRegistered', '正文'),
-    col('appliesTo', '适用对象', true),
-    col('responsibleParty', '责任方', true),
-    col('ruleScope', '规则范围'),
-    col('claimDeadlines', '索赔期限', true),
-    col('minimumMaterials', '最低材料', true),
-    col('claimCompensations', '赔付规则', true),
+    col('appliesTo', '给谁定', true),
+    col('claimDeadlines', '几天内要提', true),
+    col('minimumMaterials', '至少要交什么', true),
+    col('claimCompensations', '赔多少', true),
+    col('responsibleParty', '由谁负责', true),
+    col('scope', '业务范围'),
     col('effective', '有效期', true),
     col('publishedAt', '发布时间', true),
   ],
 };
 
-// 正文在场与否由服务端的显式布尔说,页面不拿 content 的有无去推:布尔为真而 content 节缺了是响应
-// 不合契约,点名而不是折成「—」——那会让一次坏响应长得像一格正常的空(判据同 creditLimitCell)。
-// 接受前财务控制策略册与客户服务规则册的「壳 + 正文左连接」同形,这一格两册共用;只读两键,不认册。
-function contentRegisteredCell(record: {
-  contentRegistered: boolean;
-  content?: { registeredAt: string };
-}): string {
-  if (!record.contentRegistered) return '未登记';
-  if (!record.content) return '数据异常：缺正文';
-  return `已登记(${formatInstant(record.content.registeredAt)})`;
-}
+/** 只有编号和起止、内容还没登的一版：照列，不从目录上消失。 */
+const noContent = '还没有内容';
+/** 说已登记而内容节缺了，是响应不合契约，点名而不是显示成空。 */
+const brokenContent = '数据异常：缺内容';
 
-// 控制项三态:未登记 / 已登记且至少一项 / 已登记却零项。第三态按领域规矩不该出现(有父行而零子行
-// 是坏数据,内容读口会拒),所以那句写成「已登记,正文为空」而不是一句无害的空话——它是一份坏数据
-// 的如实呈现,不该读起来像正常态。未登记那态正是票 admin-write-faces/06 立票时看不见的那一格。
+// 控制项三态:没有内容 / 至少一项 / 有内容却零项。第三态按领域规矩不该出现(有父行而零子行是坏数据,
+// 内容读口会拒),所以点名是数据异常,不写成一句无害的空话。
 function controlsCell(record: PreAcceptanceFinancialControlPolicyRecord, names: NameDirectory): string {
-  if (!record.contentRegistered) return '未登记正文';
-  if (!record.content) return '数据异常：缺正文';
-  if (record.content.controls.length === 0) return '已登记,正文为空';
+  if (!record.contentRegistered) return noContent;
+  if (!record.content) return brokenContent;
+  if (record.content.controls.length === 0) return '数据异常：一项控制也没有';
   return record.content.controls
     .map(
       (item) =>
-        `${item.order}. ${labelOf(controlKindLabels, item.control)}（费用范围 ${item.chargeScope}），` +
+        `${item.order}. ${item.chargeScope} 做${labelOf(controlKindLabels, item.control)}，` +
         `不通过就${labelOf(controlFailureDispositionLabels, item.onFailure)}，${partyNameOf(names, item.responsibility)}负责`,
     )
     .join('；');
 }
 
-// 适用对象四态:未登记正文(壳)、恰一键在场(显哪个就是哪个)、两键皆无、两键皆有。后两态按 0023 的
+// 适用对象四态:没有内容(壳)、恰一键在场(显哪个就是哪个)、两键皆无、两键皆有。后两态按 0023 的
 // CHECK 根本进不了库,读到就是响应不合契约,各自点名——「缺失」与「并存」的续办不同(前者查写侧,后者
 // 查读侧转写),不折成同一句。恰一在场时把「服务产品」「客户合同」的名字带上,不合成一个「对象」词:
 // 同一个标识串作产品与作合同是两件事,只显标识串会让两类在这一列里长得一模一样。
 export function serviceRuleAppliesToCell(record: CustomerServiceRuleRecord): string {
   if (!record.contentRegistered) return '—';
-  if (!record.content) return '数据异常：缺正文';
+  if (!record.content) return brokenContent;
   const { serviceProduct, customerContract } = record.content;
   if (serviceProduct !== undefined && customerContract !== undefined) {
     return '数据异常：适用对象同时填了两项';
   }
-  if (serviceProduct !== undefined) return `服务产品:${serviceProduct}`;
-  if (customerContract !== undefined) return `客户合同:${customerContract}`;
+  if (serviceProduct !== undefined) return `产品 ${serviceProduct}`;
+  if (customerContract !== undefined) return `合同 ${customerContract}`;
   return '数据异常：缺适用对象';
 }
 
@@ -258,33 +245,33 @@ function serviceRuleTargetRef(record: CustomerServiceRuleRecord): RowRefs {
   return {};
 }
 
-// 几张子表各自三态:未登记正文 / 已登记且有行 / 已登记而空数组。第三态与控制项那一栏相反,**不是坏
+// 几张子表各自三态:没有内容 / 有行 / 有内容而空数组。第三态与控制项那一栏相反,**不是坏
 // 数据**:0023 子表可各自为空(几项合起来至少一项由写入把守,那一条在这里判不出、也不该判)。空数组
-// 读作什么看正文挂在哪(ADR-0176 决定二):挂服务产品的那一版无行,索赔那一维答未登记;挂客户合同的那一版
+// 读作什么看正文挂在哪(ADR-0176 决定二):挂服务产品的那一版无行,就是没有写;挂客户合同的那一版
 // 无行即继承同范围产品版的那一行。两句分开写,同一个空数组在两种版本上恢复动作不同。期限种类用表单那一张
 // 词表,与表单、预览同词;起算事件、日历、索赔类型与材料都是引用,原词直显。
 export function serviceRuleClaimDeadlinesCell(record: CustomerServiceRuleRecord, titles: ReferenceTitles = noReferenceTitles): string {
-  if (!record.contentRegistered) return '未登记正文';
-  if (!record.content) return '数据异常：缺正文';
+  if (!record.contentRegistered) return noContent;
+  if (!record.content) return brokenContent;
   if (record.content.claimDeadlines.length === 0) return serviceRuleEmptyTableCell(record);
   return inClaimOrder(record.content.claimDeadlines).map((item) => claimDeadlineText({ ...item, days: item.durationDays }, titles)).join(' | ');
 }
 
 function serviceRuleEmptyTableCell(record: CustomerServiceRuleRecord): string {
   if (record.content?.customerContract !== undefined) return '沿用产品上的规定';
-  return '未登记';
+  return '没有写';
 }
 
 export function serviceRuleMinimumMaterialsCell(record: CustomerServiceRuleRecord, titles: ReferenceTitles = noReferenceTitles): string {
-  if (!record.contentRegistered) return '未登记正文';
-  if (!record.content) return '数据异常：缺正文';
+  if (!record.contentRegistered) return noContent;
+  if (!record.content) return brokenContent;
   if (record.content.minimumMaterials.length === 0) return serviceRuleEmptyTableCell(record);
   return record.content.minimumMaterials.map((item) => minimumMaterialsText(item, titles)).join(' | ');
 }
 
 export function serviceRuleClaimCompensationsCell(record: CustomerServiceRuleRecord, titles: ReferenceTitles = noReferenceTitles): string {
-  if (!record.contentRegistered) return '未登记正文';
-  if (!record.content) return '数据异常：缺正文';
+  if (!record.contentRegistered) return noContent;
+  if (!record.content) return brokenContent;
   if (record.content.claimCompensations.length === 0) return serviceRuleEmptyTableCell(record);
   return record.content.claimCompensations.map((item) => claimCompensationText(item, titles)).join(' | ');
 }
@@ -292,66 +279,70 @@ export function serviceRuleClaimCompensationsCell(record: CustomerServiceRuleRec
 // 额度三态:金额(含 0)、比例、两键都缺。零金额是登记方说出的「授予零信用」,与缺席相反;
 // 两键都缺按契约不该出现,点名而不是折成「—」——那会让一次坏响应长得像一格正常的空。
 // 比例行带基数(ADR-0129):一个比例不说相对什么不是业务判断依据,所以基数与百分比同显一格;存量比例行没有基数,
-// 如实示「基数未声明」——那是结算侧折不出额度、停在待判断的那批,不显成空白让人以为没事。词表没收录的码原样示出。
+// 如实说没写按什么算——那是结算侧折不出额度、停在待判断的那批,不显成空白让人以为没事。词表没收录的码原样示出。
 function creditLimitCell(record: CreditPolicyRecord): string {
-  if (record.limitMinor !== undefined) return `金额 ${record.limitMinor}（最小货币单位）`;
+  if (record.limitMinor !== undefined) return creditLimitText(record.limitMinor);
   if (record.limitRatioBasisPoints !== undefined) {
-    const base = record.ratioBase ? `基数 ${labelOf(creditRatioBaseLabels, record.ratioBase)}` : '基数未声明';
-    return `比例 ${record.limitRatioBasisPoints / 100}% · ${base}`;
+    return creditRatioText(record.limitRatioBasisPoints, record.ratioBase);
   }
   return '数据异常：缺额度';
 }
 
-// 口径三态:未登记(0010 早于 0022,只有正文没有口径的行是合法状态)/ 已登记 / 布尔说已登记而节缺了(响应不合契约,
+// 口径三态:没有写(0010 早于 0022,只有正文没有口径的行是合法状态)/ 已登记 / 布尔说已登记而节缺了(响应不合契约,
 // 点名而不是折成「—」,判据同 creditLimitCell)。已登记时两段各显自己的真话:分类缺席是「不适用因而没有」、汇率缺席
-// 是「未声明(不涉外币)」——都不是空白,不显成「—」让人去补。体积系数是价卡内容、不在口径上(ADR-0260 决定二);
+// 是「不涉及外币」——都不是空白,不显成「—」让人去补。体积系数是价卡内容、不在口径上(ADR-0260 决定二);
 // 0041 之前销售行登下的那一份如实列出并标「不参与计价」,不抹掉也不显成现行口径的一段。
 export function pricePolicyCaliberCell(record: PricePolicyRecord, names: NameDirectory = emptyNameDirectory): string {
-  if (!record.caliberDeclared) return '未登记';
+  if (!record.caliberDeclared) return '没有写';
   const caliber = record.caliber;
-  if (!caliber) return '数据异常：缺计价口径';
+  if (!caliber) return brokenContent;
   const tax = caliber.taxClassification
-    ? `${labelOf(taxDispositionLabels, caliber.taxDisposition)}@${caliber.taxClassification}`
+    ? `${labelOf(taxDispositionLabels, caliber.taxDisposition)}（${caliber.taxClassification}）`
     : labelOf(taxDispositionLabels, caliber.taxDisposition);
   const fx = caliber.fx
-    ? `用牌价 ${caliber.fx.quoteType}，按「${names.references.get(caliber.fx.asOfSemantics) ?? caliber.fx.asOfSemantics}」的时点取（规则版本 ${caliber.fx.asOfPolicyVersion}）`
-    : '未声明';
+    ? `外币用牌价 ${caliber.fx.quoteType}，按「${names.references.get(caliber.fx.asOfSemantics) ?? caliber.fx.asOfSemantics}」的时点取（规则版本 ${caliber.fx.asOfPolicyVersion}）`
+    : '不涉及外币';
   const historical = caliber.historicalVolumetricFactor
     ? `；历史体积系数 ${caliber.historicalVolumetricFactor}（不参与计价）`
     : '';
-  return `${tax}；汇率：${fx}${historical}`;
+  return `${tax}；${fx}${historical}`;
 }
 
-// 两族阶段内容声明的三栏各有自己的「空」。「未声明」与「声明了但为空」在数组长度上
+// 两族阶段内容声明的三栏各有自己的「空」。「没有写」与「写了但为空」在数组长度上
 // 撞成同一签名,靠服务端给的 *Declared 布尔分——两者的恢复动作相反(前者去登记声明,
 // 后者无事可做)。
 //
 // 允许来源与终局结果两栏的「已声明却为空」按领域规矩根本不该出现(两处都要求至少
-// 一行),所以那句写成「已声明,正文为空」而不是一句无害的空话:它是一份坏数据的
+// 一行),所以那句写成「写了，但一项也没有」而不是一句无害的空话:它是一份坏数据的
 // 如实呈现,不该读起来像正常态。资格引用那栏不同——显式声明「无硬资格」是合法的。
 function declaredList(declared: boolean, values: string[], emptyNote: string): string {
-  if (!declared) return '未声明';
+  if (!declared) return '没有写';
   if (values.length === 0) return emptyNote;
   return values.join('、');
 }
 
 // 取消授权按请求方逐格作答,三态各有各的说法。中间那态最容易写错:目录在场而这一方
-// 没有行,是这份目录说出的真话——该请求方不许取消——不是配置缺件。把它显示成空白或
-// 「未声明」会让人去补一份已经写好的目录,而那份目录正是拒绝的依据。
+// 没有行,是这份目录说出的真话——该请求方不能取消——不是配置缺件。把它显示成空白或
+// 「没有写」会让人去补一份已经写好的目录,而那份目录正是拒绝的依据。
 export function cancellationCell(record: AuthorizationRuleRecord, party: string): string {
-  if (!record.cancellationAuthorityDeclared) return '未声明';
+  // 授权办一件事的那一版本来就不带取消目录，不说成漏了。
+  if (record.authorityGrant) return '—';
+  if (!record.cancellationAuthorityDeclared) return '没有写';
   const declaration = record.cancellationAuthorities.find((entry) => entry.party === party);
-  return declaration ? `允许:${declaration.ruleReference}` : '不许取消';
+  return declaration ? `可以：${declaration.ruleReference}` : '不能取消';
 }
 
-// 授予一格:动作、授给哪个法人名下的哪个等级。范围与区间各在授予自己身上,与这一版的壳不一定相同,一并写出,
-// 免得人拿「适用范围」「有效期」两列去对授予。
+const sameMoment = (a?: string, b?: string) => (a ? Date.parse(a) : 0) === (b ? Date.parse(b) : 0);
+
+// 授予一格:动作、哪家公司的单、由哪一级办。范围与区间各在授予自己身上,与这一版的壳不同时才写出来,相同的旁边
+// 两列已经有了。
 export function grantCell(record: AuthorizationRuleRecord, names: NameDirectory = emptyNameDirectory): string {
   const grant = record.authorityGrant;
   if (!grant) return '—';
   return (
-    `${labelOf(authorizedActionLabels, grant.action)} · ${partyNameOf(names, grant.legalEntity)} / ${labelOf(authorityLevelLabels, grant.level)}` +
-    ` · ${nameWithId(names.scopes, grant.scope)} · ${formatRange(grant.effectiveStartsAt, grant.effectiveEndsAt)}`
+    `${labelOf(authorizedActionLabels, grant.action)} · ${partyNameOf(names, grant.legalEntity)} · ${labelOf(authorityLevelLabels, grant.level)}` +
+    (grant.scope === record.scope ? '' : ` · ${nameWithId(names.scopes, grant.scope)}`) +
+    (sameMoment(grant.effectiveStartsAt, record.effectiveStartsAt) && sameMoment(grant.effectiveEndsAt, record.effectiveEndsAt) ? '' : ` · ${formatRange(grant.effectiveStartsAt, grant.effectiveEndsAt)}`)
   );
 }
 
@@ -377,7 +368,7 @@ export function rowsOf(body: CommercialPolicyListResponseBody, names: NameDirect
         values: withStanding({
           identity: `${record.objectId}@${record.version}`,
           serviceProduct: record.serviceProduct,
-          contract: record.contract === '' ? '本产品默认' : record.contract,
+          contract: record.contract === '' ? '不限合同' : record.contract,
           legalEntity: record.legalEntity,
           scope: nameWithId(names.scopes, record.scope),
           rules: record.rules
@@ -386,19 +377,19 @@ export function rowsOf(body: CommercialPolicyListResponseBody, names: NameDirect
           allowedIntakeSources: declaredList(
             record.intakeQualificationDeclared,
             record.allowedIntakeSources.map((source) => labelOf(intakeSourceLabels, source)),
-            '已声明,正文为空',
+            '写了，但一项也没有',
           ),
           intakeQualifications: declaredList(
             record.intakeQualificationDeclared,
             record.intakeQualificationRefs,
-            '不设收寄资格',
+            '没有别的条件',
           ),
           finalRules: declaredList(
             record.finalRulesDeclared,
             record.finalRules.map(
               (final) => `${labelOf(finalOutcomeLabels, final.outcome)}：${final.finalKind}`,
             ),
-            '已声明,正文为空',
+            '写了，但一项也没有',
           ),
           effective: versionPeriodText(record.effectiveStartsAt, record.effectiveEndsAt, record),
           declaredAt: formatInstant(record.declaredAt),
@@ -489,7 +480,7 @@ export function rowsOf(body: CommercialPolicyListResponseBody, names: NameDirect
           identity: `${record.objectId}@${record.version}`,
           scope: nameWithId(names.scopes, record.scope),
           status: labelOf(commercialStatusLabels, versionStanding(record)),
-          pricePolicy: record.pricePolicy ?? '不授权',
+          pricePolicy: record.pricePolicy ?? '—',
           grant: grantCell(record, names),
           customerCancellation: cancellationCell(record, 'CUSTOMER'),
           operationsCancellation: cancellationCell(record, 'OPERATIONS'),
@@ -506,7 +497,7 @@ export function rowsOf(body: CommercialPolicyListResponseBody, names: NameDirect
         values: withStanding({
           identity: `${record.objectId}@${record.version}`,
           legalEntity: record.legalEntity,
-          authorityLevel: record.authorityLevel,
+          authorityLevel: labelOf(authorityLevelLabels, record.authorityLevel),
           chargeType: record.chargeType,
           limit: creditLimitCell(record),
           effective: versionPeriodText(record.effectiveStartsAt, record.effectiveEndsAt, record),
@@ -528,7 +519,6 @@ export function rowsOf(body: CommercialPolicyListResponseBody, names: NameDirect
           identity: `${record.objectId}@${record.version}`,
           scope: nameWithId(names.scopes, record.scope),
           status: labelOf(commercialStatusLabels, versionStanding(record)),
-          contentRegistered: contentRegisteredCell(record),
           jointPassCondition: record.content
             ? labelOf(jointPassConditionLabels, record.content.jointPassCondition)
             : '—',
@@ -549,12 +539,10 @@ export function rowsOf(body: CommercialPolicyListResponseBody, names: NameDirect
         },
         values: {
           identity: `${record.objectId}@${record.version}`,
-          scope: nameWithId(names.scopes, record.scope),
+          scope: nameWithId(names.scopes, record.scope) + (record.content && record.content.scope !== record.scope ? `；正文写的是 ${nameWithId(names.scopes, record.content.scope)}` : ''),
           status: labelOf(commercialStatusLabels, versionStanding(record)),
-          contentRegistered: contentRegisteredCell(record),
           appliesTo: serviceRuleAppliesToCell(record),
           responsibleParty: record.content?.responsibleParty ?? '—',
-          ruleScope: record.content ? nameWithId(names.scopes, record.content.scope) : '—',
           claimDeadlines: serviceRuleClaimDeadlinesCell(record, names.references),
           minimumMaterials: serviceRuleMinimumMaterialsCell(record, names.references),
           claimCompensations: serviceRuleClaimCompensationsCell(record, names.references),

@@ -101,14 +101,12 @@ export const creditPolicyFieldPaths = [
 ] as const;
 
 /**
- * 组件里显 Problems 的路径表（票 22 判据 3），按 CreditPolicyPublicationForm 的 JSX 逐处抄：`kind` 一处 Problems 挂在版本壳
- * 标题下，`creditPolicy.limit` 一处 Problems 挂在额度两格下，`creditPolicy.ratioBase` 是基数下拉那一格（VocabularySelect
- * 自带 Field），其余各一 Field。与上面的认领表由 publication-form-rendered-paths.test.ts 比对——改 JSX 里的 path 要同步改这里。
+ * 组件里显 Problems 的路径表，按 RuleSheet 与 CreditFields 的 JSX 逐处抄：编号、业务范围、起止由 RuleSheet 摆，正文的起止不单摆、
+ * 问题显在外面那两格上；`creditPolicy.limit` 一处 Problems 挂在额度下，数额与比例两条路径的问题都归到它，`creditPolicy.ratioBase`
+ * 是按什么算那一格，其余各一 Field。右栏真摆着的格（shownPaths）由 publication-form-rendered-paths.test.ts 与它比对——改 JSX 里的 path 要同步改这里。
  */
 export const creditPolicyRenderedPaths: readonly string[] = [
-  'kind',
   'objectId',
-  'version',
   'scope',
   'effectiveStartsAt',
   'effectiveEndsAt',

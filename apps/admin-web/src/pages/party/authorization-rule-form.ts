@@ -76,19 +76,6 @@ export function emptyAuthorizationRuleDraft(): AuthorizationRuleDraft {
 }
 
 /**
- * 「照版本信息填」：把壳上的适用范围与生效区间抄进授予一节。是操作者点了才抄的一次动作，不是默认值——授予的范围要
- * 对上客户账户接单依据上登记的那个范围，与这一版的适用范围不一定是同一个。
- */
-export function grantWithShellRange(draft: AuthorizationRuleDraft): AuthorityGrantDraft {
-  return {
-    ...draft.grant,
-    scope: draft.scope,
-    effectiveStartsAt: draft.effectiveStartsAt,
-    effectiveEndsAt: draft.effectiveEndsAt,
-  };
-}
-
-/**
  * 「基于此版本发新版本」的预填（票 party-commercial-uiux/14）：同一个规则对象，适用范围与取消授权目录的每一行
  * （请求方 × 规则引用）按目录原序照抄，指名的价格政策也照抄——漏了它，新版就不再给价卡授权；版本号与两个生效区间的格一律留空——版本号要人起，抄上一版的区间会让新旧两版重叠。
  * 记录上没有目录行（未声明目录，或响应里一行都没有）时不凭空造行，保留空草稿那一行空行让人填：目录至少要有一行，
@@ -216,11 +203,10 @@ export function authorizationRuleFieldPaths(draft: AuthorizationRuleDraft): stri
 }
 
 /**
- * 组件里显 Problems 的路径表（票 22 判据 3），按 AuthorizationRulePublicationForm 的 JSX 逐处抄：壳五格各一 Field；
- * 正文根 `authorizationRule` 一处 Problems 挂在「这一版声明什么」下；选目录时目录根一处 Problems 挂在目录节标题下，
- * 每行 RowFrame 显行本身，行里两格各一 Field；选授予时授予根一处 Problems 挂在授予节标题下，五格各一 Field（动作是
- * VocabularySelect、责任法人是 ReferencePicker、范围是 ScopePicker、两个时刻是 WallTimeField，都自带 Field）。与上面的
- * 认领表由 publication-form-rendered-paths.test.ts 比对——改 JSX 里的 path 要同步改这里，改认领表要先在 JSX 里找到显它的地方。
+ * 组件里显 Problems 的路径表，按 RuleSheet 与 AuthorizationFields 的 JSX 逐处抄：编号、业务范围、起止由 RuleSheet 摆，授予的
+ * 范围与起止不单摆、问题显在外面那几格上；正文根一处 Problems 挂在两态切换下；选目录时目录根与每行各一处，行里两格各一 Field；
+ * 选授予时授予根一处，动作、公司主体、等级各一 Field。右栏真摆着的格（shownPaths）由 publication-form-rendered-paths.test.ts
+ * 与它比对——改 JSX 里的 path 要同步改这里，改认领表要先在 JSX 里找到显它的地方。
  */
 export function authorizationRuleRenderedPaths(draft: AuthorizationRuleDraft): string[] {
   return [...shellPaths, 'references.PRICE_RULE', 'authorizationRule', ...bodyPaths(draft)];

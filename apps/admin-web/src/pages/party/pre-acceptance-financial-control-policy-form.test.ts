@@ -6,13 +6,9 @@ import {
   controlPolicyFieldPaths,
   controlPolicyLocalProblems,
   controlPolicyPayloadOf,
-  controlRowHints,
   emptyControlItemDraft,
   emptyControlPolicyDraft,
   preAcceptanceFinancialControlPolicyDraftFromRecord,
-  withControlRowAdded,
-  withControlRowPatched,
-  withControlRowRemoved,
   type ControlPolicyDraft,
 } from './pre-acceptance-financial-control-policy-form';
 
@@ -183,47 +179,6 @@ test('从词表答复里按名取一集的码；缺席交回 null 而不是空�
   deepEqual(controlPolicyCodesOf(sets, 'onFailure'), []);
   equal(controlPolicyCodesOf(sets, 'method'), null);
   equal(controlPolicyCodesOf([], 'control'), null);
-});
-
-// 票 13「表单可以在提交前提示重复，但拒绝的话由服务端说」：提示只是提示——不进 problems、不挡预览；两行抢同一个判断
-// 顺序、同一范围上同一种控制两行各提示一句；格没填全的行不参与比对（空值不算撞）。
-test('重复提示：顺序撞了、（种类 × 范围）撞了各一句；没填全的行不参与；无重复即无提示', () => {
-  deepEqual(controlRowHints(filled), []);
-  const sameOrder = { ...filled, controls: [filled.controls[0], { ...filled.controls[1], order: '2' }] };
-  const orderHints = controlRowHints(sameOrder);
-  equal(orderHints.length, 1);
-  ok(orderHints[0].includes('判断顺序 2'), orderHints[0]);
-  ok(orderHints[0].includes('第 1、2 行'), orderHints[0]);
-  ok(orderHints[0].includes('服务端'), orderHints[0]);
-
-  const sameKey = {
-    ...filled,
-    controls: [filled.controls[0], { ...filled.controls[1], control: 'CREDIT_CHECK', chargeScope: 'charge-terms' }],
-  };
-  const keyHints = controlRowHints(sameKey);
-  equal(keyHints.length, 1);
-  ok(keyHints[0].includes('charge-terms'), keyHints[0]);
-  ok(keyHints[0].includes('CREDIT_CHECK'), keyHints[0]);
-
-  const blanks = { ...filled, controls: [emptyControlItemDraft(), emptyControlItemDraft()] };
-  deepEqual(controlRowHints(blanks), []);
-});
-
-test('加行追加一行空控制项；删行按下标去掉那一行；改行只动那一行', () => {
-  const added = withControlRowAdded(filled);
-  equal(added.controls.length, 3);
-  deepEqual(added.controls[2], emptyControlItemDraft());
-  deepEqual(added.controls.slice(0, 2), filled.controls);
-
-  const removed = withControlRowRemoved(filled, 0);
-  deepEqual(removed.controls, [filled.controls[1]]);
-  deepEqual(withControlRowRemoved(filled, 5).controls, filled.controls);
-
-  const patched = withControlRowPatched(filled, 1, { responsibility: 'customer-2' });
-  equal(patched.controls[1].responsibility, 'customer-2');
-  equal(patched.controls[1].control, 'PREPAID_FREEZE');
-  deepEqual(patched.controls[0], filled.controls[0]);
-  equal(patched.objectId, filled.objectId);
 });
 
 // 首发共同通过条件只有一值，仍不预选：那是租户说出来的，不是产品替它默认的（ADR-0115 Decision 三）。空草稿带一行空

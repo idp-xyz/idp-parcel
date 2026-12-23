@@ -112,15 +112,15 @@ export function controlPolicyFieldPaths(draft: ControlPolicyDraft): string[] {
 }
 
 /**
- * 组件里显 Problems 的路径表（票 22 判据 3），按 PreAcceptanceFinancialControlPolicyPublicationForm 的 JSX 逐处抄：壳五格
- * 与联合通过条件各一 Field；每条控制行显行本身，行里五格各一 Field（三个下拉经 VocabularySelect 也是一 Field）。与上面的
- * 认领表由 publication-form-rendered-paths.test.ts 比对——改 JSX 里的 path 要同步改这里。
+ * 组件里显 Problems 的路径表，按 RuleSheet 与 ControlFields 的 JSX 逐处抄：编号、业务范围、起止，联合通过条件，每条控制行
+ * 显行本身，行里四格各一 Field；判断顺序按摆的先后，没有自己的格。右栏真摆着的格（shownPaths）由
+ * publication-form-rendered-paths.test.ts 与它比对——改 JSX 里的 path 要同步改这里。
  */
 export function controlPolicyRenderedPaths(draft: ControlPolicyDraft): string[] {
-  const paths = ['objectId', 'version', 'scope', 'effectiveStartsAt', 'effectiveEndsAt', `${bodyPath}.jointPassCondition`];
+  const paths = ['objectId', 'scope', 'effectiveStartsAt', 'effectiveEndsAt', `${bodyPath}.jointPassCondition`, `${bodyPath}.controls`];
   draft.controls.forEach((_, index) => {
     const row = rowPath(index);
-    paths.push(row, `${row}.control`, `${row}.chargeScope`, `${row}.order`, `${row}.onFailure`, `${row}.responsibility`);
+    paths.push(row, `${row}.control`, `${row}.chargeScope`, `${row}.onFailure`, `${row}.responsibility`);
   });
   return paths;
 }
@@ -196,53 +196,4 @@ export function controlPolicyPayloadOf(
 export function controlPolicyCodesOf(sets: readonly VocabularySetRecord[], name: string): string[] | null {
   const set = sets.find((candidate) => candidate.name === name);
   return set ? [...set.codes] : null;
-}
-
-/**
- * 提交前的重复提示，一句一条：两行抢同一个判断顺序、同一范围上同一种控制两行。只提示不拒——拒绝由服务端说（票 13
- * 「选形与理由」），所以它不进 problems、不挡预览。没填全的格不参与比对：空值不算撞，撞不撞等填完再看。
- * 行号从 1 数，与操作者眼前的表一致。
- */
-export function controlRowHints(draft: ControlPolicyDraft): string[] {
-  const hints: string[] = [];
-  const byOrder = new Map<string, number[]>();
-  const byKey = new Map<string, { control: string; chargeScope: string; rows: number[] }>();
-  draft.controls.forEach((row, index) => {
-    const order = row.order.trim();
-    if (order !== '') byOrder.set(order, [...(byOrder.get(order) ?? []), index + 1]);
-    const control = row.control.trim();
-    const chargeScope = row.chargeScope.trim();
-    if (control !== '' && chargeScope !== '') {
-      const key = JSON.stringify([control, chargeScope]);
-      const seen = byKey.get(key) ?? { control, chargeScope, rows: [] };
-      seen.rows.push(index + 1);
-      byKey.set(key, seen);
-    }
-  });
-  for (const [order, rows] of byOrder) {
-    if (rows.length > 1) hints.push(`判断顺序 ${order} 用在了第 ${rows.join('、')} 行；同一版里每个顺序只能用一次，预览时服务端会拒绝`);
-  }
-  for (const { control, chargeScope, rows } of byKey.values()) {
-    if (rows.length > 1) hints.push(`费用范围 ${chargeScope} 上的控制 ${control} 写了 ${rows.length} 行（第 ${rows.join('、')} 行）；同一范围上同一种控制只能有一行，预览时服务端会拒绝`);
-  }
-  return hints;
-}
-
-export function withControlRowAdded(draft: ControlPolicyDraft): ControlPolicyDraft {
-  return { ...draft, controls: [...draft.controls, emptyControlItemDraft()] };
-}
-
-export function withControlRowRemoved(draft: ControlPolicyDraft, index: number): ControlPolicyDraft {
-  return { ...draft, controls: draft.controls.filter((_, candidate) => candidate !== index) };
-}
-
-export function withControlRowPatched(
-  draft: ControlPolicyDraft,
-  index: number,
-  patch: Partial<ControlItemDraft>,
-): ControlPolicyDraft {
-  return {
-    ...draft,
-    controls: draft.controls.map((row, candidate) => (candidate === index ? { ...row, ...patch } : row)),
-  };
 }

@@ -119,8 +119,10 @@ export function PolicyRegisters({
   aside = false,
   frame,
   newVersionLabel = '发新版本',
+  openLabel,
   onStartNewVersion,
   onOpenPublish,
+  onRefresh,
 }: {
   kind: CommercialPolicyKind;
   reloadKey: number;
@@ -133,10 +135,14 @@ export function PolicyRegisters({
   /** 页面自己排页头：模板的几个控件与状态筛选交给它摆。 */
   frame?: (parts: WorkbenchHeadParts, filters: ReactNode) => ReactNode;
   newVersionLabel?: string;
+  /** 页头主按钮的字。 */
+  openLabel: string;
   /** 右栏头部的「发新版本」：把这一行的记录带去登记视图预填（票 party-commercial-uiux/14）。 */
-  onStartNewVersion: (source: PolicySource) => void;
-  /** 页头主动作：进「发布新版本」登记视图，选中当前这本册。 */
+  onStartNewVersion?: (source: PolicySource) => void;
+  /** 页头主动作：新增一条，或去它随着发布的那一册里写。 */
   onOpenPublish: () => void;
+  /** 列表之外还有东西跟着这颗刷新重读。 */
+  onRefresh?: () => void;
 }) {
   const [statusFilter, setStatusFilter] = useTabViewState<VersionStatusFilter>(`PolicyRegisters.${kind}.statusFilter`, 'all');
   // 没有登记册配置写授予的操作者不摆发新版本与收尾（ADR-0315）；摆不摆只是呈现，写口照旧在服务端判授予。
@@ -186,12 +192,15 @@ export function PolicyRegisters({
         head={frame ? (parts) => frame(parts, filters) : undefined}
         viewStateKey={`commercial-policies:${kind}`}
         subtitle={policyKindSources[kind]}
-        onRefresh={retry}
+        onRefresh={() => {
+          retry();
+          onRefresh?.();
+        }}
         refreshing={answer === null}
         primaryAction={
           mayWrite ? (
             <Button variant="default" className={primaryActionClass} onClick={onOpenPublish}>
-              发布新版本
+              {openLabel}
             </Button>
           ) : undefined
         }
@@ -220,7 +229,7 @@ export function PolicyRegisters({
               actions={
                 mayWrite ? (
                   <>
-                    {source ? (
+                    {source && onStartNewVersion ? (
                       <Button variant="outline" size="sm" className="type-body" onClick={() => onStartNewVersion(source)}>
                         {newVersionLabel}
                       </Button>
@@ -243,7 +252,7 @@ export function PolicyRegisters({
           endpoint: `GET /commercial-policies?kind=${kind}`,
           emptyTitle: `还没有任何${policyKindLabels[kind]}`,
           emptyDescription: `发布后，可以在这里查看规则的生效时间和历史版本。${entryHint(mayWrite, '')}`,
-          emptyAction: mayWrite ? { label: '发布第一版', onClick: onOpenPublish } : undefined,
+          emptyAction: mayWrite ? { label: openLabel, onClick: onOpenPublish } : undefined,
           narrowed: narrowed || pastFirstPage(pagination),
         })}
       />

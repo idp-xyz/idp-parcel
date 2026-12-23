@@ -78,9 +78,9 @@ export function ClaimCompensationRow({
   return (
     <div className="rounded border border-idpxyz-border p-3 flex flex-col gap-2">
       <div className="flex items-center justify-between">
-        <span className="type-body text-idpxyz-textMuted">赔付第 {index + 1} 行</span>
-        <Button variant="outline" disabled={locked} onClick={onRemove}>
-          移除规则
+        <span className="type-body text-idpxyz-textMuted">第 {index + 1} 条赔付</span>
+        <Button type="button" variant="outline" disabled={locked} onClick={onRemove}>
+          去掉
         </Button>
       </div>
       <div className="grid grid-cols-2 gap-3">

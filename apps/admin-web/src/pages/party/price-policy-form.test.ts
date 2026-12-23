@@ -11,7 +11,6 @@ import {
   pricePolicyPayloadOf,
   showsTaxClassification,
   taxDispositionOptions,
-  withShellCopiedIntoPolicy,
   type PricePolicyDraft,
   planDirectionOnCard,
 } from './price-policy-form';
@@ -180,22 +179,6 @@ test('表单认领的 JSON 路径覆盖载荷能产出的每一条键（含口�
   for (const path of pricePolicyFieldPaths) {
     ok(produced.includes(path) || nodeLevel.includes(path), `认领了载荷产不出的路径 ${path}`);
   }
-});
-
-test('「从版本壳带入」只抄范围与区间两样，其余各格不动', () => {
-  const copied = withShellCopiedIntoPolicy({
-    ...filled,
-    effectiveEndsAt: '2027-01-01T00:00',
-    policyScope: 'stale',
-    policyEffectiveStartsAt: 'stale',
-    policyEffectiveEndsAt: 'stale',
-  });
-  equal(copied.policyScope, 'SYN-SCOPE-01');
-  equal(copied.policyEffectiveStartsAt, '2026-10-01T08:00');
-  equal(copied.policyEffectiveEndsAt, '2027-01-01T00:00');
-  equal(copied.direction, 'SELL');
-  equal(copied.pricingPlan, 'PLAN-CN-SG-SELL@v1');
-  equal(copied.taxClassification, 'vat-standard');
 });
 
 test('空草稿十七格全空', () => {

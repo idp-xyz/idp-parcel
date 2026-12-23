@@ -64,19 +64,14 @@ export const commercialPolicyKinds: CommercialPolicyKind[] = [
  */
 export const policyKindSources: Record<CommercialPolicyKind, string> = {
   ACCEPTANCE_RULE_PACKAGE: '接单时按哪些规则检查一票货：要核对的资料、允许从哪里收寄、收寄资格，以及怎样算服务完结。',
-  PRE_ACCEPTANCE_CONTROL:
-    '每份客户合同对「接受前要不要做财务控制」的声明。它随合同一起发布，「版本」列是所属合同的版本；控制具体怎么做，看「接受前财务控制策略」册。',
-  PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY:
-    '接受前财务控制策略的各个版本：要执行哪些控制项、怎样算共同通过。合同上「明确不做控制」的声明不在这里，看「接受前财务控制」册。',
+  PRE_ACCEPTANCE_CONTROL: '每份合同接单前要不要做财务控制；随合同一起发布，版本就是合同的版本。',
+  PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY: '接单前做哪几项财务控制，不通过怎么办、由谁负责。',
   PRICE_POLICY: '售价、成本各用哪一张价卡，以及含税与否、汇率怎么取。',
   SETTLEMENT_POLICY: '结算政策的各个版本及其正文。',
-  AS_OF_POLICY:
-    '接受判断时点选择策略：每类接受判断按哪个时点取依据。它随接单规则包一起发布，「版本」列是所属规则包的版本。',
-  AUTHORIZATION_RULE:
-    '授权规则的各个版本。一版可以指名一份价格政策给价卡做方向授权，正文再声明取消授权目录或授予一个动作（人工复核、主动拒绝、受控关闭、重开等），二者取其一。',
-  CREDIT_POLICY: '信用政策的各个版本及其正文；额度按金额或按比例，二者只取其一。',
-  CUSTOMER_SERVICE_RULE:
-    '客户服务规则的各个版本：适用于哪个服务产品或客户合同、由谁负责，各种索赔期限从哪件事起算、给几天，每种索赔类型至少要交哪几件材料、认定责任之后赔多少。',
+  AS_OF_POLICY: '接单时每项判断按哪个时点算；随接单规则包一起发布，版本就是规则包的版本。',
+  AUTHORIZATION_RULE: '哪一级能办哪件事，谁能取消运单。',
+  CREDIT_POLICY: '给账期客户多少信用额度，按金额或按比例。',
+  CUSTOMER_SERVICE_RULE: '客户几天内要提索赔、要交什么、赔多少。',
 };
 
 // 商业方向封闭三格(domain CommercialDirection),中文与计价方向同词——同一个方向概念不因出现在不同页而换名,
@@ -99,8 +94,8 @@ export const authorityLevelLabels: Record<string, string> = {
 
 // 方案绑定转换封闭两格（domain PlanBindingConversion，ADR-0057）。NONE 是「明说不转换」，与「没写」是两回事——表单不预选。
 export const planBindingConversionLabels: Record<string, string> = {
-  NONE: '不转换（政策方向与方案方向一致）',
-  FROZEN_BUY_EVALUATION: '引用一次已冻结的采购评价（只许售价政策绑成本方案）',
+  NONE: '不用换算',
+  FROZEN_BUY_EVALUATION: '按一次冻结的采购成本换算（售价用成本价格表时才选）',
 };
 
 // 结算方式封闭两格(domain SettlementMethod)。

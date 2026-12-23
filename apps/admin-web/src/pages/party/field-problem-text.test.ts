@@ -54,6 +54,15 @@ test('专门的句子各有说法', () => {
   equal(fieldProblemText('空清单或同一原因两条：party commercial: duplicate x').text, '至少填一条，同一原因不能出现两次');
 });
 
+test('一份里两行说同一件事、几段对不上：说清留哪一行、补哪一样', () => {
+  const said = (raw: string) => fieldProblemText(raw).text;
+  equal(said('party commercial: invalid acceptance rule package: rule ROUTE/SYN-R1 is assembled twice'), '同一条规则写了两次，留一条');
+  equal(said('party commercial: intake qualification content is not configured: qualification SYN-Q is declared twice'), '同一个收件条件写了两次，留一个');
+  equal(said('party commercial: source data amendment allowance content is not configured'), '没写到的转人工复核，就至少写一项资料怎么改');
+  equal(said('party commercial: duplicate customer service rule item'), '同一种索赔写了两行，留一行');
+  equal(said('party commercial: a named reference is not published'), '里面用到的产品、合同或政策还没发布，先去发布它');
+});
+
 test('认不出的领域错误给通用一句，原话收起', () => {
   deepEqual(fieldProblemText('party commercial: invalid credit limit: something'), {
     text: '填写的内容不合要求',

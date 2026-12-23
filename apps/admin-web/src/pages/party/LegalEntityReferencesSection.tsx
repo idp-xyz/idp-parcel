@@ -316,7 +316,7 @@ export function LegalEntityReferencesSection({
           renderRow={(row) => (
             <RowLink key={`${row.objectId}@${row.version}`} href={referenceRowHash('credit-policy', row.objectId)}>
               <VersionHead objectId={row.objectId} version={row.version} />
-              <Line label="费用类型 · 授权层级" mono>
+              <Line label="管哪类费用 · 额度等级" mono>
                 {row.chargeType} · {row.authorityLevel}
               </Line>
               <Line label="有效期" mono>

@@ -1,29 +1,22 @@
-import { MasterCodeField } from '../document-numbering/MasterCodeField';
-import { SystemVersionField } from './SystemVersionField';
 import { useState, type ReactNode } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { accessRefusalTitle } from '../../auth/access-refusal';
 import type { ApiResult } from '../catalogue-api';
-import { currentDisplayTimeZone } from '../moment';
-import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
-import { ExistingVersionsNote } from './ExistingVersionsNote';
-import { policyKnownVersions } from './known-versions';
-import type { NewVersionStart } from './new-version';
 import { fetchPublicationVocabulary, type PublicationVocabularyResponseBody } from './publication-draft-api';
 import { Field, Problems, ReferencePicker, RowFrame, fieldLabel, selectClass, useLoaded } from './PublicationFormFields';
 import { ScopePicker } from './ScopePicker';
-import { WallTimeField, legalEntityPickerOptions } from './party-registration-fields';
+import { Plus } from 'lucide-react';
+import { legalEntityPickerOptions } from './party-registration-fields';
+import { linkClass } from './party-workspace-parts';
+import type { RuleFieldsProps } from './RuleSheet';
 import {
   listCustomerContracts,
   listGroupLegalEntities,
   listProductTemplates,
   listReferenceConfigurations,
   listServiceProducts,
-  listCommercialPolicies,
-  commercialPolicyLoaders,
   type ReferenceConfigurationListResponseBody,
 } from './api';
-import { labelOf, serviceFormLabels } from './presentation';
 import { applyProductTemplate, productTemplateCarries, productTemplateOptions, type AppliedProductTemplate } from './product-template';
 import {
   asOfSemanticsOptions,
@@ -33,14 +26,13 @@ import {
 } from './picker-options';
 import { SuggestInput } from './reference-inputs';
 import {
-  acceptanceRulePackageFieldPaths,
-  acceptanceRulePackageLocalProblems,
+  durationOf,
+  durationParts,
   emptyAcceptanceRulePackageDraft,
   emptyAmendmentRuleDraft,
   emptyAsOfPolicyDraft,
   emptyAssembledRuleDraft,
   emptyFinalRuleDraft,
-  payloadOf,
   sectionDeclared,
   setOptionsOf,
   vocabularyStateOf,
@@ -53,39 +45,15 @@ import {
   type VocabularyState,
 } from './acceptance-rule-package-form';
 
-const loadKnownVersions = commercialPolicyLoaders.ACCEPTANCE_RULE_PACKAGE;
-
 // 随产品发布的参考配置里，跨字段条件引的是提交条件那个目录。
 const crossFieldCondition = 'CROSS_FIELD_CONDITION';
 function submissionConditionOptions(body: ReferenceConfigurationListResponseBody) {
   return referenceConfigurationOptionsIn(body, 'parcel-shipment/submission-conditions/');
 }
 
-/**
- * 接单规则包版本的分节发布表单（票 admin-write-faces/12；ADR-0101 决定八自裁为分节的逐字段表单，不走模板导入）。
- * 五步「表单 → 预览摘要 → 存为待批准 → 批准 → 发布」由 PublicationDraftFlow 走，本组件只摆本册的几节并把草稿组成
- * 载荷（纯函数在 acceptance-rule-package-form.ts）。
- *
- * **一份表单、分节：正文一节 + 每条声明通道各一节。** 一版规则包的发布是一次提交，正文与全部声明在同一份载荷、同一
- * 个摘要下（ADR-0042/0058 归属纪律与「声明只能随发布登记」）。**某一节整节留空 = 该通道未声明**：载荷里不带那一节，
- * 消费方照旧译`未配置`；表单不给任何一节默认值、不把「留空」写成「无」。每节标题旁写着它此刻是留空还是会随发布登记，
- * 那是从草稿算出来的事实，不是判断。
- *
- * **表单不算摘要、不裁任何门、不代判**（伞票 07 硬句）：没选的码、空的行、同一判断两条时点锚、空组、只有有效期没有
- * 终局行、未封闭零格都照样送上去，答回来的是构造门的拒绝（逐格问题落在格上，跨格的判在预览上答`未受理`带成因）。
- * **各节封闭集不内置枚举**：码从服务端词表读口一口取回（票 20），中文用本页词表；读口在未配置那堵墙前时下拉显占位，
- * 不拿任何内置码顶替，也不预选任何一项。`manualReview` 那一格答的是「要不要人工复核」，不是「谁有权」（票 12 硬句）。
- */
-export interface AcceptanceRulePackagePublicationFormProps {
-  /** 载体到达「发布」那一步时回调，页面借它刷同页目录读面（各节声明在册上各自的列里）。 */
-  onPublished?: () => void;
-  /** 基于目录里某一版预填（票 party-commercial-uiux/14）；换一次预填由页面换 key 重建本表单。 */
-  start?: NewVersionStart<AcceptanceRulePackageDraft>;
-}
-
-const rulePackageContractNote = '不选即本产品默认：没有专门绑规则包的合同都用它。选了合同，这份规则包只对那份合同适用。';
+const rulePackageContractNote = '空着就给没有专门绑规则包的合同用；选了就只管那份合同。';
 const sectionTitle = 'type-value font-medium text-idpxyz-text';
-const hint = 'type-caption text-idpxyz-textMuted';
+const hint = 'type-body text-idpxyz-breadcrumb';
 const root = 'acceptanceRulePackage';
 
 type Update = (mutate: (current: AcceptanceRulePackageDraft) => AcceptanceRulePackageDraft) => void;
@@ -98,59 +66,31 @@ function removeAt<Row>(rows: Row[], index: number): Row[] {
   return rows.filter((_, at) => at !== index);
 }
 
-export function AcceptanceRulePackagePublicationForm({ onPublished, start }: AcceptanceRulePackagePublicationFormProps) {
-  const [draft, setDraft] = useState<AcceptanceRulePackageDraft>(start?.draft ?? emptyAcceptanceRulePackageDraft());
+/** 接单规则包的格子：哪个产品、哪家公司、要满足哪些规则，再加六段可以不写的。没写的一段接单时按未配置处理，不当成「没有要求」。 */
+export function RulePackageFields({ draft, patch, problems, locked }: RuleFieldsProps<AcceptanceRulePackageDraft>) {
   const vocabulary = useVocabulary();
-  // 一律函数式更新：几节的行各自 onChange，取闭包里的旧草稿会让紧接的两次改动丢一次。
-  const update: Update = (mutate) => setDraft((current) => mutate(current));
-  // 时刻按操作者的显示时区填、送出 UTC（票 party-commercial-uiux/10），与登记表单同一条换算。
-  const timeZone = currentDisplayTimeZone();
-  // 这个对象已有哪些版本（票 party-commercial-uiux/15）：读不到就不提示，不报错。
-  const knownAnswer = useLoaded(loadKnownVersions);
-  const known = knownAnswer?.kind === 'outcome' ? policyKnownVersions(knownAnswer.body) : null;
-
+  const update: Update = (mutate) => patch(mutate);
+  const form = { problems, locked };
   return (
-    <PublicationDraftFlow
-      kind="ACCEPTANCE_RULE_PACKAGE"
-      title="发布规则包版本"
-      assemblePayload={() => payloadOf(draft, timeZone)}
-      localProblems={acceptanceRulePackageLocalProblems(draft, timeZone)}
-      fieldPaths={acceptanceRulePackageFieldPaths(draft)}
-      onPublished={onPublished}
-      prefilledFrom={start?.from}
-      prefilledCaution={start?.caution}
-      versionNote={
-        <ExistingVersionsNote
-          known={known}
-          objectId={draft.objectId}
-          version={draft.version}
-          timeZone={timeZone}
-        />
-      }
-    >
-      {(form) => (
-        <div className="flex flex-col gap-5">
-          <VocabularyNotice vocabulary={vocabulary} />
-          <ProductTemplateFields draft={draft} update={update} locked={form.locked} />
-          <ShellFields draft={draft} update={update} form={form} timeZone={timeZone} />
-          <RulePackageBodyFields draft={draft} update={update} form={form} vocabulary={vocabulary} timeZone={timeZone} />
-          <AsOfPolicyFields draft={draft} update={update} form={form} vocabulary={vocabulary} />
-          <AcceptanceContentFields draft={draft} update={update} form={form} vocabulary={vocabulary} />
-          <IntakeQualificationFields draft={draft} update={update} form={form} vocabulary={vocabulary} />
-          <FinalRuleFields draft={draft} update={update} form={form} vocabulary={vocabulary} />
-          <SourceDataAmendmentFields draft={draft} update={update} form={form} vocabulary={vocabulary} />
-        </div>
-      )}
-    </PublicationDraftFlow>
+    <>
+      <VocabularyNotice vocabulary={vocabulary} />
+      <ProductTemplateFields {...{ draft, update, locked }} />
+      <RulePackageBodyFields {...{ draft, update, form, vocabulary }} />
+      <div className="space-y-3 border-t border-idpxyz-border pt-4">
+        <p className="type-body text-idpxyz-breadcrumb">下面几段用得上才写；没写的，接单到那一步会停下来说没有配置。</p>
+        <AcceptanceContentFields {...{ draft, update, form, vocabulary }} />
+        <AsOfPolicyFields {...{ draft, update, form, vocabulary }} />
+        <IntakeQualificationFields {...{ draft, update, form, vocabulary }} />
+        <FinalRuleFields {...{ draft, update, form, vocabulary }} />
+        <SourceDataAmendmentFields {...{ draft, update, form, vocabulary }} />
+      </div>
+    </>
   );
 }
 
 // ——产品模板：随产品发布的几类服务产品的规则包起点。它只带与租户无关的三张表（引哪一版提交条件、哪些校验组适用、
 // 各类判断的时点语义），带出是往草稿里添，添完每一格照旧可改；租户自己的那些格它一格不带。读不到模板时这一块不出现：
 // 它是起草的捷径，不是发布的前提，那堵墙前的原因由词表那句提示说。
-
-const templateRemainder =
-  '模板不带你公司自己的值：对象与版本、服务产品、合同、法人、范围、生效时间、其余分类的规则引用、时点政策版本、要不要人工复核，以及收货来源、终局规则、源数据更正这几节，都要你填。';
 
 function ProductTemplateFields({ draft, update, locked }: { draft: AcceptanceRulePackageDraft; update: Update; locked: boolean }) {
   const answer = useLoaded(listProductTemplates);
@@ -161,14 +101,11 @@ function ProductTemplateFields({ draft, update, locked }: { draft: AcceptanceRul
   const template = templates.find((candidate) => candidate.citation === chosen) ?? null;
   return (
     <section className="flex flex-col gap-2 rounded border border-idpxyz-border p-3">
-      <h3 className={sectionTitle}>从产品模板带出（可选）</h3>
-      <p className={hint}>
-        产品随附了几类服务产品的规则包起点。选一份带出，下面的规则引用表、适用的校验组和时点策略就照它填好，你再补自己公司的那些格。
-        带出只往表里添，不清掉你已经填的；带出之后每一格都还能改。换一份模板再带，上一份添的规则行和校验组会撤掉、换成新的。
-      </p>
+      <h3 className={sectionTitle}>照模板起头</h3>
+      <p className={hint}>带出常用的规则、要查的几样和时点，再补自己公司的。已经填的不会清掉。</p>
       <div className="flex items-end gap-2">
         <label className="flex-1">
-          <span className={fieldLabel}>产品模板</span>
+          <span className={fieldLabel}>哪一类服务</span>
           <select className={selectClass} value={chosen} disabled={locked} onChange={(event) => setChosen(event.target.value)}>
             <option value="">未选</option>
             {productTemplateOptions(templates).map((option) => (
@@ -179,6 +116,7 @@ function ProductTemplateFields({ draft, update, locked }: { draft: AcceptanceRul
           </select>
         </label>
         <Button
+            type="button"
           variant="outline"
           disabled={locked || template === null}
           onClick={() => {
@@ -191,15 +129,16 @@ function ProductTemplateFields({ draft, update, locked }: { draft: AcceptanceRul
           带出
         </Button>
       </div>
-      {template ? (
-        <p className={hint}>
-          适用服务形态：{labelOf(serviceFormLabels, template.serviceForm)}。{template.note}
+      {applied ? (
+        <p className="type-body text-idpxyz-text" role="status">
+          带出了{productTemplateCarries(applied.template)}。其余的自己补，成员基线和接受前财务控制要不要查也自己勾。
         </p>
       ) : null}
-      {applied ? (
-        <p className="type-caption text-idpxyz-text" role="status">
-          已带出「{applied.template.title} · 第 {applied.template.version} 版」：{productTemplateCarries(applied.template)}。{templateRemainder}
-        </p>
+      {template ? (
+        <details className="type-body text-idpxyz-breadcrumb">
+          <summary className="cursor-pointer">这份模板带什么</summary>
+          <p className="mt-1">{template.note}</p>
+        </details>
       ) : null}
     </section>
   );
@@ -208,7 +147,7 @@ function ProductTemplateFields({ draft, update, locked }: { draft: AcceptanceRul
 interface SectionProps {
   draft: AcceptanceRulePackageDraft;
   update: Update;
-  form: PublicationFormContext;
+  form: Pick<RuleFieldsProps<unknown>, 'problems' | 'locked'>;
   vocabulary: VocabularyState;
 }
 
@@ -325,71 +264,19 @@ function CodeChecklist({
   );
 }
 
-// ——版本壳：身份三元（对象标识 / 版本号 / 适用范围）与有效区间。租户不在这里：它从操作者信封来。
-
-function ShellFields({ draft, update, form, timeZone }: Omit<SectionProps, 'vocabulary'> & { timeZone: string }) {
-  const patch = (change: Partial<AcceptanceRulePackageDraft>) => update((current) => ({ ...current, ...change }));
-  return (
-    <section className="flex flex-col gap-2">
-      <h3 className={sectionTitle}>版本信息</h3>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="规则包编号 *" path="objectId" problems={form.problems} as="div">
-          <MasterCodeField kind="ACCEPTANCE_RULE_PACKAGE" label="规则包编号" value={draft.objectId} disabled={form.locked} onChange={(objectId) => patch({ objectId })} />
-        </Field>
-        <SystemVersionField />
-        {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}
-        <div className="col-span-2">
-          <ScopePicker
-            label="适用范围 *"
-            path="scope"
-            problems={form.problems}
-            value={draft.scope}
-            locked={form.locked}
-            onChange={(scope) => patch({ scope })}
-          />
-        </div>
-        <WallTimeField
-          label="生效起点 *"
-          path="effectiveStartsAt"
-          problems={form.problems}
-          value={draft.effectiveStartsAt}
-          locked={form.locked}
-          timeZone={timeZone}
-          plain
-          onChange={(value) => patch({ effectiveStartsAt: value })}
-        />
-        <WallTimeField
-          label="生效止点"
-          path="effectiveEndsAt"
-          problems={form.problems}
-          value={draft.effectiveEndsAt}
-          locked={form.locked}
-          timeZone={timeZone}
-          plain
-          note="留空即持续有效。"
-          onChange={(value) => patch({ effectiveEndsAt: value })}
-        />
-      </div>
-      {form.versionNote}
-      <p className={hint}>起点晚于现在时，发布稿照样可以保存和批准；发布时会提示还没到生效起点，到了起点再来发布即可，这不是失败。</p>
-    </section>
-  );
-}
-
 // ——正文（0014）：五维适用性 + 按分类归档的规则引用表。本节不可缺；零行由领域拒（空规则包等于无条件接受）。
 
-function RulePackageBodyFields({ draft, update, form, vocabulary, timeZone }: SectionProps & { timeZone: string }) {
+function RulePackageBodyFields({ draft, update, form, vocabulary }: SectionProps) {
+  const [apart] = useState(draft.body.scope !== '' && draft.body.scope !== draft.scope);
   const path = `${root}.rulePackageBody`;
   const patchBody = (change: Partial<RulePackageBodyDraft>) =>
     update((current) => ({ ...current, body: { ...current.body, ...change } }));
   return (
     <section className="flex flex-col gap-2">
-      <h3 className={sectionTitle}>规则包正文（这一版的条款内容）：适用条件与规则引用表</h3>
-      <Problems lines={form.problems[path]} />
       <div className="grid grid-cols-2 gap-3">
         {/* 三项都从各自的册里选，不手敲标识（票 party-commercial-uiux/13）；正文引用的是对象本身，候选一对象一项、写出它有哪几版。 */}
         <ReferencePicker
-          label="服务产品 *"
+          label="哪个产品 *"
           path={`${path}.serviceProduct`}
           problems={form.problems}
           value={draft.body.serviceProduct}
@@ -397,12 +284,12 @@ function RulePackageBodyFields({ draft, update, form, vocabulary, timeZone }: Se
           onChange={(serviceProduct) => patchBody({ serviceProduct })}
           load={listServiceProducts}
           optionsOf={serviceProductObjectOptions}
-          emptyNote="还没有发布任何服务产品；先发布服务产品，再发布挂在它上面的规则包。"
-          readFace="服务产品册"
+          emptyNote="还没有发布产品，先去「产品与渠道」新增。"
+          readFace="服务产品"
         />
         {/* 合同可以不选：不选的是本产品默认，没有专门绑合同的客户都用它；选了就只对那份合同适用。 */}
         <ReferencePicker
-          label="客户合同"
+          label="只给哪份合同用"
           path={`${path}.contract`}
           problems={form.problems}
           value={draft.body.contract}
@@ -412,10 +299,10 @@ function RulePackageBodyFields({ draft, update, form, vocabulary, timeZone }: Se
           optionsOf={customerContractObjectOptions}
           optionsNote={rulePackageContractNote}
           emptyNote={`还没有发布任何客户合同。${rulePackageContractNote}`}
-          readFace="客户合同册"
+          readFace="客户合同"
         />
         <ReferencePicker
-          label="公司主体 *"
+          label="哪家公司接单 *"
           path={`${path}.legalEntity`}
           problems={form.problems}
           value={draft.body.legalEntity}
@@ -423,58 +310,23 @@ function RulePackageBodyFields({ draft, update, form, vocabulary, timeZone }: Se
           onChange={(legalEntity) => patchBody({ legalEntity })}
           load={listGroupLegalEntities}
           optionsOf={legalEntityPickerOptions}
-          emptyNote="还没有登记任何公司主体；先在「公司主体」页登记。"
-          readFace="公司主体册"
-        />
-        {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}
-        <div className="col-span-2">
-          <ScopePicker
-            label="正文适用范围 *"
-            path={`${path}.scope`}
-            problems={form.problems}
-            value={draft.body.scope}
-            locked={form.locked}
-            onChange={(scope) => patchBody({ scope })}
-          />
-        </div>
-        <WallTimeField
-          label="正文生效起点 *"
-          path={`${path}.effectiveStartsAt`}
-          problems={form.problems}
-          value={draft.body.effectiveStartsAt}
-          locked={form.locked}
-          timeZone={timeZone}
-          plain
-          onChange={(value) => patchBody({ effectiveStartsAt: value })}
-        />
-        <WallTimeField
-          label="正文生效止点"
-          path={`${path}.effectiveEndsAt`}
-          problems={form.problems}
-          value={draft.body.effectiveEndsAt}
-          locked={form.locked}
-          timeZone={timeZone}
-          plain
-          note="留空即持续有效。"
-          onChange={(value) => patchBody({ effectiveEndsAt: value })}
+          emptyNote="还没有登记公司主体，先去「公司主体」登记。"
+          readFace="公司主体"
         />
       </div>
-      <RowsHeader
-        title="规则引用表"
-        locked={form.locked}
-        onAdd={() => patchBody({ rules: [...draft.body.rules, emptyAssembledRuleDraft()] })}
-      />
-      <p className={hint}>
-        每行选一个分类，再填一条规则引用；规则包只引用规则，规则本身由执行它的那一方维护。至少要有一行。
-        跨字段条件可以引随产品发布的提交条件；引了还要在「接受内容声明」里勾「必要单证」，否则这些条件不判。
-      </p>
+      {apart ? (
+        <ScopePicker label="规则管哪个范围" must path={`${path}.scope`} problems={form.problems} value={draft.body.scope} locked={form.locked} note="上一版在这里记的范围和业务范围不同，照原样带过来。" onChange={(scope) => patchBody({ scope })} />
+      ) : null}
+      <h3 className={sectionTitle + ' mt-2'}>接单要满足哪些规则</h3>
+      <p className={hint}>这里只写用哪条规则，规则本身由执行的那边维护。跨字段条件可以选随产品发布的提交条件，选了还要在下面勾「必要单证」。</p>
+      <Problems lines={form.problems[path]} />
       <div className="flex flex-col gap-2">
         {draft.body.rules.map((rule, index) => {
           const row = `${path}.rules[${index}]`;
           const setReference = (reference: string) => patchBody({ rules: replaceAt(draft.body.rules, index, { reference }) });
           return (
             <RowFrame key={index} path={row} problems={form.problems} locked={form.locked} onRemove={() => patchBody({ rules: removeAt(draft.body.rules, index) })}>
-              <Field label="分类 *" path={`${row}.category`} problems={form.problems}>
+              <Field label="哪一类 *" path={`${row}.category`} problems={form.problems}>
                 <CodeSelect
                   value={rule.category}
                   set="category"
@@ -485,7 +337,7 @@ function RulePackageBodyFields({ draft, update, form, vocabulary, timeZone }: Se
               </Field>
               {rule.category === crossFieldCondition ? (
                 <SuggestInput
-                  label="规则引用 *"
+                  label="哪条规则 *"
                   path={`${row}.reference`}
                   problems={form.problems}
                   value={rule.reference}
@@ -496,12 +348,12 @@ function RulePackageBodyFields({ draft, update, form, vocabulary, timeZone }: Se
                   readFace="随产品发布的提交条件"
                 />
               ) : (
-                <Field label="规则引用 *" path={`${row}.reference`} problems={form.problems}>
+                <Field label="哪条规则 *" path={`${row}.reference`} problems={form.problems}>
                   <Input
                     value={rule.reference}
                     readOnly={form.locked}
                     className="font-mono type-body"
-                    placeholder="如 RULE/ingress-identity"
+                    placeholder="规则的名称或编号"
                     onChange={(event) => setReference(event.target.value)}
                   />
                 </Field>
@@ -509,6 +361,10 @@ function RulePackageBodyFields({ draft, update, form, vocabulary, timeZone }: Se
             </RowFrame>
           );
         })}
+        <button type="button" className={linkClass} disabled={form.locked} onClick={() => patchBody({ rules: [...draft.body.rules, emptyAssembledRuleDraft()] })}>
+          <Plus aria-hidden className="h-3.5 w-3.5" />
+          再加一条
+        </button>
       </div>
     </section>
   );
@@ -522,22 +378,20 @@ function AsOfPolicyFields({ draft, update, form, vocabulary }: SectionProps) {
   const setRows = (next: typeof rows) => update((current) => ({ ...current, asOfPolicies: next }));
   return (
     <DeclarationSectionFrame
-      title="接受判断时点策略：判断类型、时点语义与时点政策版本"
+      title="各项判断按哪个时点算"
+      blankRow
       section="asOfPolicies"
       draft={draft}
       update={update}
       locked={form.locked}
       onAdd={() => setRows([...rows, emptyAsOfPolicyDraft()])}
     >
-      <p className={hint}>
-        接受判断时点选择策略：每类接受判断按哪种时点取依据。每类判断只能写一行；时点语义从随产品发布的里选——别的语义判断方形不成时点，
-        那项判断会一直停在未配置；时点政策版本照原词填，这里不填具体时刻。
-      </p>
+      <p className={hint}>每项判断只写一行。</p>
       {rows.map((row, index) => {
         const rowPath = `${path}[${index}]`;
         return (
-          <RowFrame key={index} path={rowPath} problems={form.problems} locked={form.locked} onRemove={() => setRows(removeAt(rows, index))} columns="grid-cols-[1fr_1fr_1fr_auto]">
-            <Field label="判断类型 *" path={`${rowPath}.judgment`} problems={form.problems}>
+          <RowFrame key={index} path={rowPath} problems={form.problems} locked={form.locked} onRemove={() => setRows(removeAt(rows, index))} title={`第 ${index + 1} 项`}>
+            <Field label="哪项判断 *" path={`${rowPath}.judgment`} problems={form.problems}>
               <CodeSelect
                 value={row.judgment}
                 set="judgment"
@@ -546,8 +400,8 @@ function AsOfPolicyFields({ draft, update, form, vocabulary }: SectionProps) {
                 onChange={(judgment) => setRows(replaceAt(rows, index, { judgment }))}
               />
             </Field>
-            <SuggestInput
-              label="时点语义引用 *"
+            <ReferencePicker
+              label="按哪个时点 *"
               path={`${rowPath}.semantics`}
               problems={form.problems}
               value={row.semantics}
@@ -555,14 +409,15 @@ function AsOfPolicyFields({ draft, update, form, vocabulary }: SectionProps) {
               onChange={(semantics) => setRows(replaceAt(rows, index, { semantics }))}
               load={listReferenceConfigurations}
               optionsOf={asOfSemanticsOptions}
-              readFace="随产品发布的时点语义"
+              emptyNote="没有读到随产品发布的时点"
+              readFace="随产品发布的时点"
             />
-            <Field label="时点政策版本 *" path={`${rowPath}.policyVersion`} problems={form.problems}>
+            <Field label="时点规则的版本 *" path={`${rowPath}.policyVersion`} problems={form.problems}>
               <Input
                 value={row.policyVersion}
                 readOnly={form.locked}
                 className="font-mono type-body"
-                placeholder="如 asof-policy/v1"
+                placeholder="例如 v1"
                 onChange={(event) => setRows(replaceAt(rows, index, { policyVersion: event.target.value }))}
               />
             </Field>
@@ -582,14 +437,12 @@ function AcceptanceContentFields({ draft, update, form, vocabulary }: SectionPro
     update((current) => ({ ...current, acceptanceContent: { ...current.acceptanceContent, ...change } }));
   const groupPaths = content.applicableGroups.map((_, index) => `${path}.applicableGroups[${index}]`);
   return (
-    <DeclarationSectionFrame title="接受内容声明：适用校验组与人工复核" section="acceptanceContent" draft={draft} update={update} locked={form.locked}>
+    <DeclarationSectionFrame title="接单时查哪几样" section="acceptanceContent" draft={draft} update={update} locked={form.locked}>
       <Problems lines={form.problems[path]} />
-      <p className={hint}>
-        至少勾选一个校验组。人工复核说的是「这类委托要不要人工业务复核」，不是「谁有权复核」——后者在授权规则里设。
-      </p>
+      <p className={hint}>人工复核说的是这类单要不要人看一眼；谁有权看，在授权规则里定。</p>
       {/* 多选是一排各带 label 的勾选框，外层用 div：label 套 label 会让点标题变成点第一格。 */}
       <Field
-        label="适用校验组"
+        label="查哪几样"
         path={groupPaths[0] ?? `${path}.applicableGroups[0]`}
         alsoPaths={groupPaths.slice(1)}
         problems={form.problems}
@@ -604,7 +457,7 @@ function AcceptanceContentFields({ draft, update, form, vocabulary }: SectionPro
         />
       </Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="人工复核" path={`${path}.manualReview`} problems={form.problems}>
+        <Field label="要不要人工复核" path={`${path}.manualReview`} problems={form.problems}>
           <CodeSelect
             value={content.manualReview}
             set="manualReview"
@@ -628,20 +481,17 @@ function IntakeQualificationFields({ draft, update, form, vocabulary }: SectionP
   const sourcePaths = intake.sources.map((_, index) => `${path}.sources[${index}]`);
   return (
     <DeclarationSectionFrame
-      title="收寄资格声明：允许来源与硬资格清单"
+      title="收件要什么条件"
       section="intakeQualification"
       draft={draft}
       update={update}
       locked={form.locked}
-      addLabel="加一条硬资格"
+      addLabel="加一个必须满足的条件"
       onAdd={() => patchIntake({ qualifications: [...intake.qualifications, ''] })}
     >
       <Problems lines={form.problems[path]} />
-      <p className={hint}>
-        至少勾选一个允许来源。硬资格清单可以为空；即使没有硬资格，也要勾出允许的来源。
-      </p>
       <Field
-        label="允许来源"
+        label="从哪些地方收"
         path={sourcePaths[0] ?? `${path}.sources[0]`}
         alsoPaths={sourcePaths.slice(1)}
         problems={form.problems}
@@ -666,12 +516,12 @@ function IntakeQualificationFields({ draft, update, form, vocabulary }: SectionP
             columns="grid-cols-[1fr_auto]"
             onRemove={() => patchIntake({ qualifications: removeAt(intake.qualifications, index) })}
           >
-            <Field label="硬资格引用 *" path={rowPath} problems={form.problems} silent>
+            <Field label="必须满足的条件 *" path={rowPath} problems={form.problems} silent>
               <Input
                 value={qualification}
                 readOnly={form.locked}
                 className="font-mono type-body"
-                placeholder="如 INTAKE-QUAL/realname"
+                placeholder="例如 实名"
                 onChange={(event) =>
                   patchIntake({ qualifications: intake.qualifications.map((item, at) => (at === index ? event.target.value : item)) })
                 }
@@ -697,21 +547,40 @@ function FinalRuleFields({ draft, update, form, vocabulary }: SectionProps) {
     update((current) => ({ ...current, finalRuleValidity: { ...current.finalRuleValidity, ...change } }));
   return (
     <DeclarationSectionFrame
-      title="终局规则声明：责任结果与终局种类"
+      title="什么结果算完结"
+      blankRow
+      also="finalRuleValidity"
+      tail={
+        <div className="flex flex-col gap-2 pt-1">
+          <div className="flex items-center justify-between">
+            <span className={fieldLabel}>面单多久失效（空着就一直有效）</span>
+          </div>
+          <Problems lines={form.problems[validityPath]} />
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="从什么时候起算" path={`${validityPath}.anchor`} problems={form.problems}>
+              <CodeSelect
+                value={validity.anchor}
+                set="anchor"
+                vocabulary={vocabulary}
+                locked={form.locked}
+                onChange={(anchor) => patchValidity({ anchor })}
+              />
+            </Field>
+            <ValidityFor value={validity.duration} problems={form.problems} locked={form.locked} onChange={(duration) => patchValidity({ duration })} />
+          </div>
+        </div>
+      }
       section="finalRules"
       draft={draft}
       update={update}
       locked={form.locked}
       onAdd={() => setRows([...rows, emptyFinalRuleDraft()])}
     >
-      <p className={hint}>
-        责任结果从下拉里选；终局种类各产品不统一，照原词填。
-      </p>
       {rows.map((row, index) => {
         const rowPath = `${path}[${index}]`;
         return (
           <RowFrame key={index} path={rowPath} problems={form.problems} locked={form.locked} onRemove={() => setRows(removeAt(rows, index))}>
-            <Field label="责任结果 *" path={`${rowPath}.outcome`} problems={form.problems}>
+            <Field label="哪种结果 *" path={`${rowPath}.outcome`} problems={form.problems}>
               <CodeSelect
                 value={row.outcome}
                 set="outcome"
@@ -720,49 +589,18 @@ function FinalRuleFields({ draft, update, form, vocabulary }: SectionProps) {
                 onChange={(outcome) => setRows(replaceAt(rows, index, { outcome }))}
               />
             </Field>
-            <Field label="终局种类 *" path={`${rowPath}.finalKind`} problems={form.problems}>
+            <Field label="算哪种完结 *" path={`${rowPath}.finalKind`} problems={form.problems}>
               <Input
                 value={row.finalKind}
                 readOnly={form.locked}
                 className="font-mono type-body"
-                placeholder="如 FINAL/delivery"
+                placeholder="例如 签收"
                 onChange={(event) => setRows(replaceAt(rows, index, { finalKind: event.target.value }))}
               />
             </Field>
           </RowFrame>
         );
       })}
-      <div className="rounded border border-dashed border-idpxyz-border p-2 flex flex-col gap-2 mt-1">
-        <div className="flex items-center justify-between">
-          <span className={fieldLabel}>面单有效期（随终局规则一起声明；两格都留空即不设有效期，成功结果不失效）</span>
-          <SectionState declared={sectionDeclared(draft, 'finalRuleValidity')} />
-        </div>
-        <Problems lines={form.problems[validityPath]} />
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="起算时刻种类" path={`${validityPath}.anchor`} problems={form.problems}>
-            <CodeSelect
-              value={validity.anchor}
-              set="anchor"
-              vocabulary={vocabulary}
-              locked={form.locked}
-              onChange={(anchor) => patchValidity({ anchor })}
-            />
-          </Field>
-          {/* 时长收 ISO-8601 的一个子集 P[nD][T[nH][nM][nS]]：只有天、时、分、秒，年 / 月 / 周不收。 */}
-          <Field label="时长" path={`${validityPath}.duration`} problems={form.problems}>
-            <Input
-              value={validity.duration}
-              readOnly={form.locked}
-              className="font-mono type-value"
-              placeholder="如 P7D（7 天）或 P3DT12H（3 天 12 小时）；不收年、月、周"
-              onChange={(event) => patchValidity({ duration: event.target.value })}
-            />
-          </Field>
-        </div>
-        <p className={hint}>
-          时长没有默认值，不能为零。填了有效期就要有终局规则行。
-        </p>
-      </div>
     </DeclarationSectionFrame>
   );
 }
@@ -776,12 +614,13 @@ function SourceDataAmendmentFields({ draft, update, form, vocabulary }: SectionP
     update((current) => ({ ...current, sourceDataAmendment: { ...current.sourceDataAmendment, ...change } }));
   // 「缺格」是表里没写到的（资料组 × 阶段 × 意图）那一格；closed = false 读作转复核，true 读作不允许（ADR-0120）。
   const closedChoices: { value: Exclude<ClosedDraft, ''>; label: string }[] = [
-    { value: 'false', label: '没写到的转复核' },
-    { value: 'true', label: '没写到的一律不允许' },
+    { value: 'false', label: '转人工复核' },
+    { value: 'true', label: '一律不让改' },
   ];
   return (
     <DeclarationSectionFrame
-      title="资料修订允许声明：资料组、阶段、意图与允许性"
+      title="接单后资料还能不能改"
+      addLabel="写一项资料怎么改"
       section="sourceDataAmendment"
       draft={draft}
       update={update}
@@ -789,20 +628,12 @@ function SourceDataAmendmentFields({ draft, update, form, vocabulary }: SectionP
       onAdd={() => patchAmendment({ rules: [...amendment.rules, emptyAmendmentRuleDraft()] })}
     >
       <Problems lines={form.problems[path]} />
-      <p className={hint}>
-        先选表里没写到的修订怎么算：转复核，或一律不允许，没有默认。选「一律不允许」时表可以留空，意思是这一版什么资料都不许改；选「转复核」时至少要写一行。每行的允许性只有「允许 / 不允许」两种。
-      </p>
-      <Field label="表里没写到的修订怎么算 *" path={`${path}.closed`} problems={form.problems} as="div">
-        <div className="flex items-center gap-1">
+      <Field label="没写到的怎么算 *" path={`${path}.closed`} problems={form.problems} as="div">
+        <div className="bp-seg w-fit type-body">
           {closedChoices.map((choice) => (
-            <Button
-              key={choice.value}
-              variant={amendment.closed === choice.value ? 'default' : 'outline'}
-              disabled={form.locked}
-              onClick={() => patchAmendment({ closed: choice.value })}
-            >
+            <button key={choice.value} type="button" aria-pressed={amendment.closed === choice.value} disabled={form.locked} onClick={() => patchAmendment({ closed: choice.value })}>
               {choice.label}
-            </Button>
+            </button>
           ))}
         </div>
       </Field>
@@ -814,19 +645,19 @@ function SourceDataAmendmentFields({ draft, update, form, vocabulary }: SectionP
             path={rowPath}
             problems={form.problems}
             locked={form.locked}
-            columns="grid-cols-[1fr_1fr_1fr_1fr_auto]"
+            title={`第 ${index + 1} 项`}
             onRemove={() => patchAmendment({ rules: removeAt(amendment.rules, index) })}
           >
-            <Field label="资料组 *" path={`${rowPath}.dataGroup`} problems={form.problems}>
+            <Field label="哪项资料 *" path={`${rowPath}.dataGroup`} problems={form.problems}>
               <Input
                 value={rule.dataGroup}
                 readOnly={form.locked}
                 className="font-mono type-body"
-                placeholder="如 consignee.address"
+                placeholder="例如 收件地址"
                 onChange={(event) => patchAmendment({ rules: replaceAt(amendment.rules, index, { dataGroup: event.target.value }) })}
               />
             </Field>
-            <Field label="阶段 *" path={`${rowPath}.stage`} problems={form.problems}>
+            <Field label="到了哪一步 *" path={`${rowPath}.stage`} problems={form.problems}>
               <CodeSelect
                 value={rule.stage}
                 set="stage"
@@ -835,7 +666,7 @@ function SourceDataAmendmentFields({ draft, update, form, vocabulary }: SectionP
                 onChange={(stage) => patchAmendment({ rules: replaceAt(amendment.rules, index, { stage }) })}
               />
             </Field>
-            <Field label="意图 *" path={`${rowPath}.intent`} problems={form.problems}>
+            <Field label="怎么改 *" path={`${rowPath}.intent`} problems={form.problems}>
               <CodeSelect
                 value={rule.intent}
                 set="intent"
@@ -844,7 +675,7 @@ function SourceDataAmendmentFields({ draft, update, form, vocabulary }: SectionP
                 onChange={(intent) => patchAmendment({ rules: replaceAt(amendment.rules, index, { intent }) })}
               />
             </Field>
-            <Field label="允许性 *" path={`${rowPath}.allowance`} problems={form.problems}>
+            <Field label="让不让 *" path={`${rowPath}.allowance`} problems={form.problems}>
               <CodeSelect
                 value={rule.allowance}
                 set="allowance"
@@ -869,8 +700,11 @@ function DeclarationSectionFrame({
   draft,
   update,
   locked,
-  addLabel = '加一行',
+  addLabel = '再加一条',
   onAdd,
+  blankRow = false,
+  also,
+  tail,
   children,
 }: {
   title: string;
@@ -880,47 +714,75 @@ function DeclarationSectionFrame({
   locked: boolean;
   addLabel?: string;
   onAdd?: () => void;
+  /** 这一段就是一张表：打开就摆好头一行。 */
+  blankRow?: boolean;
+  /** 同在这一段里填的另一节：不写这一段时一并清掉。 */
+  also?: DeclarationSection;
+  /** 排在「再加一条」后面的格子。 */
+  tail?: ReactNode;
   children: ReactNode;
 }) {
-  const declared = sectionDeclared(draft, section);
-  const clear = () =>
-    update((current) => ({ ...current, [section]: emptyAcceptanceRulePackageDraft()[section] }) as AcceptanceRulePackageDraft);
+  const declared = sectionDeclared(draft, section) || (also !== undefined && sectionDeclared(draft, also));
+  const [opened, setOpened] = useState(declared);
+  const open = opened || declared;
+  const clear = () => {
+    const blank = emptyAcceptanceRulePackageDraft();
+    setOpened(false);
+    update((current) => ({ ...current, [section]: blank[section], ...(also ? { [also]: blank[also] } : {}) }) as AcceptanceRulePackageDraft);
+  };
   return (
-    <section className="flex flex-col gap-2">
+    <section className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <h3 className={sectionTitle}>{title}</h3>
-        <div className="flex items-center gap-2">
-          <SectionState declared={declared} />
-          {declared ? (
-            <Button variant="outline" disabled={locked} onClick={clear}>
-              清空本节
-            </Button>
-          ) : null}
-          {onAdd ? (
-            <Button variant="outline" disabled={locked} onClick={onAdd}>
-              {addLabel}
-            </Button>
-          ) : null}
-        </div>
+        <button
+          type="button"
+          className={linkClass}
+          disabled={locked}
+          onClick={() => {
+            if (open) return clear();
+            setOpened(true);
+            if (blankRow) onAdd?.();
+          }}
+        >
+          {open ? '不写这段' : '写上'}
+        </button>
       </div>
-      {children}
+      {open ? (
+        <>
+          {children}
+          {onAdd ? (
+            <button type="button" className={linkClass} disabled={locked} onClick={onAdd}>
+              <Plus aria-hidden className="h-3.5 w-3.5" />
+              {addLabel}
+            </button>
+          ) : null}
+          {tail}
+        </>
+      ) : null}
     </section>
   );
 }
 
-function SectionState({ declared }: { declared: boolean }) {
+/** 有效期按几天几小时填；旧版带着分、秒的照原文改。 */
+function ValidityFor({ value, problems, locked, onChange }: { value: string; problems: Record<string, string[]>; locked: boolean; onChange: (duration: string) => void }) {
+  const [typed, setTyped] = useState(() => durationParts(value));
+  const put = (change: Partial<{ days: string; hours: string }>) => {
+    const next = { ...(typed ?? { days: '', hours: '' }), ...change };
+    setTyped(next);
+    onChange(durationOf(next.days, next.hours));
+  };
   return (
-    <span className={hint}>{declared ? '本节将随发布登记' : '本节留空，即未声明'}</span>
-  );
-}
-
-function RowsHeader({ title, locked, onAdd }: { title: string; locked: boolean; onAdd: () => void }) {
-  return (
-    <div className="flex items-center justify-between mt-1">
-      <span className={fieldLabel}>{title}</span>
-      <Button variant="outline" disabled={locked} onClick={onAdd}>
-        加一行
-      </Button>
-    </div>
+    <Field label="多久以后失效" path={`${root}.finalRuleValidity.duration`} problems={problems} as="div">
+      {typed ? (
+        <span className="flex items-center gap-1.5 whitespace-nowrap type-body text-idpxyz-text">
+          <Input value={typed.days} disabled={locked} inputMode="numeric" aria-label="天" className="type-value" onChange={(e) => put({ days: e.target.value })} />
+          天
+          <Input value={typed.hours} disabled={locked} inputMode="numeric" aria-label="小时" className="type-value" onChange={(e) => put({ hours: e.target.value })} />
+          小时
+        </span>
+      ) : (
+        <Input value={value} disabled={locked} className="font-mono type-value" onChange={(e) => onChange(e.target.value)} />
+      )}
+    </Field>
   );
 }

@@ -9,7 +9,6 @@ import {
   emptyAuthorityGrantDraft,
   emptyAuthorizationRuleDraft,
   emptyCancellationRowDraft,
-  grantWithShellRange,
   partyOptionsOf,
   payloadOf,
   type AuthorizationRuleDraft,
@@ -170,18 +169,6 @@ test('选了授予：认领授予五格与授予根，不再认领目录；授�
   ok(!paths.some((path) => path.startsWith('authorizationRule.cancellationAuthority')), '选了授予还认领目录');
   deepEqual(authorizationRuleLocalProblems(granted({ effectiveStartsAt: '2026-01-01' }), 'Asia/Shanghai'), {
     'authorizationRule.authorityGrant.effectiveStartsAt': ['时间格式不对，请用日期时间选择器重新选'],
-  });
-});
-
-test('照版本信息填：只抄范围与区间，动作、法人、等级不动', () => {
-  const draft = { ...granted({ scope: '', effectiveStartsAt: '' }), effectiveEndsAt: '2027-01-01T00:00' };
-  deepEqual(grantWithShellRange(draft), {
-    action: 'MANUAL_REVIEW',
-    legalEntity: 'SYN-LE-01',
-    level: 'OPERATION_DECISION_HOLDER',
-    scope: 'SYN-SCOPE-01',
-    effectiveStartsAt: '2026-10-01T00:00',
-    effectiveEndsAt: '2027-01-01T00:00',
   });
 });
 

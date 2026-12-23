@@ -118,6 +118,6 @@ test('下拉各项与「带了什么」那句', () => {
   deepEqual(productTemplateOptions([template()]), [
     { value: 'REFCFG-1:party-commercial/product-templates/SYN-PRODUCT@1', label: '合成产品 · 第 1 版' },
   ]);
-  equal(productTemplateCarries(template()), '规则引用 1 行、适用的校验组 2 个、时点策略 1 行');
-  equal(productTemplateCarries(template({ rules: [], asOfPolicies: [] })), '适用的校验组 2 个');
+  equal(productTemplateCarries(template()), '规则 1 条、要查的 2 样、按哪个时点算 1 项');
+  equal(productTemplateCarries(template({ rules: [], asOfPolicies: [] })), '要查的 2 样');
 });

@@ -28,7 +28,21 @@ function subjectOr(subject: string | undefined, fallback: string): string {
 
 // 次序要紧：专门的句子排在通用形状前面，`party commercial:` 兜底排最后。
 const rules: Rule[] = [
+  { pattern: /^party commercial: a named reference is not published/, text: () => '里面用到的产品、合同或政策还没发布，先去发布它' },
   { pattern: /^party commercial: blank value/, text: () => '必填，不能留空' },
+  // 一份里两行说同一件事，或几段之间对不上：服务端只答一句、不点哪一格，表单里已经先点过名，这里兜从别处提交的。
+  { pattern: /is assembled twice$/, text: () => '同一条规则写了两次，留一条' },
+  { pattern: /^party commercial: conflicting as-of policy/, text: () => '同一项判断写了两个时点，留一行' },
+  { pattern: /is declared twice$/, text: () => '同一个收件条件写了两次，留一个' },
+  { pattern: /a label validity declaration needs the final rule/, text: () => '设了面单有效期，就要写明哪种结果算完结' },
+  { pattern: /^party commercial: conflicting finalization/, text: () => '同一种结果写了两次，留一条' },
+  { pattern: /^party commercial: source data amendment allowance content is not configured$/, text: () => '没写到的转人工复核，就至少写一项资料怎么改' },
+  { pattern: /^party commercial: conflicting source data amendment/, text: () => '同一项资料、同一步、同一种改法写了两次，留一行' },
+  { pattern: /^party commercial: conflicting cancellation authority/, text: () => '同一方写了两行，留一行' },
+  { pattern: /^party commercial: duplicate pre-acceptance control item/, text: () => '同一项费用做了两次同样的控制，留一项' },
+  { pattern: /^party commercial: duplicate customer service rule item/, text: () => '同一种索赔写了两行，留一行' },
+  { pattern: /^party commercial: invalid customer service rule version$/, text: () => '期限、材料、赔付至少写一样' },
+  { pattern: /^party commercial: price policy direction conflicts/, text: () => '价格表的方向和要定的价不一样，选怎么换算' },
   // 时刻格留空时服务端答的也是解析错误（解析空串），对配置员那是「没填」，不是「格式不对」。
   { pattern: /^须为 RFC 3339 时刻：parsing time "" /, text: () => '必填，不能留空' },
   { pattern: /^须为 RFC 3339 时刻/, text: () => '时间格式不对：请填完整时刻，例如 2026-10-01T00:00:00+08:00' },

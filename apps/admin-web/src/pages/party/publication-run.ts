@@ -161,7 +161,8 @@ async function publishJob<Item>(job: Job<Item>): Promise<Job<Item>> {
   const { outcome, publication } = answer.body;
   if (outcome === 'DRAFT_PUBLISHED' || outcome === 'DRAFT_ALREADY_PUBLISHED') return moved(job, 'published');
   const why = publication?.cause ?? publication?.pendingCause;
-  return stuck(job, outcome === 'PUBLICATION_NOT_LANDED' && publication ? labelOf(publicationOutcomeLabels, publication.outcome) + (why ? '：' + fieldProblemText(why).text : '') : labelOf(publishOutcomeLabels, outcome), true);
+  if (outcome !== 'PUBLICATION_NOT_LANDED' || !publication) return stuck(job, labelOf(publishOutcomeLabels, outcome), true);
+  return stuck(job, labelOf(publicationOutcomeLabels, publication.outcome) + (why ? fieldProblemText(why).text : ''), true);
 }
 
 /** 旧版让位给刚发布的这一版：起点相同的整版退役，起点更早的截在这一版开始那一刻。 */

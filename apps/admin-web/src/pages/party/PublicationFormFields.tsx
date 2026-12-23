@@ -43,7 +43,7 @@ import {
  * 中文词表只作装饰；ReferencePicker 的候选只由读面生成，读不到退回手填。不预选：「未选」是一个空值状态，不是默认值。
  */
 
-export const fieldLabel = 'block type-body text-idpxyz-breadcrumb mb-1';
+export const fieldLabel = 'block type-body text-idpxyz-text mb-1';
 
 /** 可增删行的格的标签：只有一行时就是词本身；多于一行才带行号——问题清单要点得出是哪一行。 */
 export function rowLabel(word: string, index: number, count: number): string {
@@ -74,6 +74,12 @@ export function ProblemText({ problem }: { problem: FieldProblemText }) {
 /** 服务端（或本地编不进类型）点名的那一格的问题，逐条挂在格下；没有问题就不占位。 */
 export function Problems({ lines }: { lines?: readonly string[] }) {
   if (!lines || lines.length === 0) return null;
+  if (lines.length === 1)
+    return (
+      <span className="mt-1 block type-body text-idpxyz-danger">
+        <ProblemText problem={fieldProblemText(lines[0])} />
+      </span>
+    );
   return (
     <ul className="type-body text-idpxyz-danger list-disc ml-4 mt-1">
       {lines.map((line) => (
@@ -127,7 +133,7 @@ export function Field(props: {
   }
   const Wrapper = as;
   return (
-    <Wrapper className="block" data-field-path={path}>
+    <Wrapper className="block min-w-0" data-field-path={path} data-wrong={lines.length ? '' : undefined}>
       <span className={fieldLabel}><FieldLabel label={label} /></span>
       {children}
       <Problems lines={lines} />
@@ -144,6 +150,7 @@ export function RowFrame({
   problems,
   locked,
   columns = 'grid-cols-[1fr_2fr_auto]',
+  title,
   onRemove,
   children,
 }: {
@@ -151,19 +158,32 @@ export function RowFrame({
   problems: Record<string, string[]>;
   locked: boolean;
   columns?: string;
+  /** 格子多、一行排不下的给抬头：抬头那一行放「去掉」，格子在下面排两列。 */
+  title?: string;
   onRemove: () => void;
   children: ReactNode;
 }) {
+  const remove = (
+    <Button variant="outline" size="sm" type="button" disabled={locked} onClick={onRemove}>
+      去掉
+    </Button>
+  );
   return (
-    <div className="rounded border border-idpxyz-border p-2 flex flex-col gap-2">
-      <div className={`grid ${columns} gap-2 items-start`}>
-        {children}
-        <div className="pt-5">
-          <Button variant="outline" disabled={locked} onClick={onRemove}>
-            删
-          </Button>
+    <div className="rounded border border-idpxyz-border p-3 flex flex-col gap-2">
+      {title ? (
+        <>
+          <div className="flex items-center justify-between type-body text-idpxyz-breadcrumb">
+            {title}
+            {remove}
+          </div>
+          <div className="grid grid-cols-2 gap-3 items-start">{children}</div>
+        </>
+      ) : (
+        <div className={`grid ${columns} gap-2 items-start`}>
+          {children}
+          <div className="pt-6">{remove}</div>
         </div>
-      </div>
+      )}
       <Problems lines={problems[path]} />
     </div>
   );

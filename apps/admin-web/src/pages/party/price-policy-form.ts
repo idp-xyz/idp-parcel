@@ -166,15 +166,13 @@ export const pricePolicyFieldPaths: readonly string[] = [
 ];
 
 /**
- * 组件里显 Problems 的路径表（票 22 判据 3），按 PricePolicyPublicationForm 的 JSX 逐处抄：`kind` 一处 Problems 挂在版本壳
- * 标题下；税务分类是条件格，隐着时也显自己那条路径的问题（ConditionalField）；汇率节根一处 Problems 挂在三格
- * 下；其余各一 Field（定价方案经 ReferencePicker 也是一 Field）。与上面的认领表由 publication-form-rendered-paths.test.ts
- * 比对——改 JSX 里的 path 要同步改这里。
+ * 组件里显 Problems 的路径表，按 RuleSheet 与 PriceFields 的 JSX 逐处抄：编号、业务范围、起止由 RuleSheet 摆，正文的范围与
+ * 起止不单摆、问题显在外面那几格上；税务分类是条件格，隐着时也显自己那条路径的问题（ConditionalField）；汇率节根一处 Problems 挂在三格
+ * 下；其余各一 Field（定价方案经 ReferencePicker 也是一 Field）。右栏真摆着的格（shownPaths）由 publication-form-rendered-paths.test.ts
+ * 与它比对——改 JSX 里的 path 要同步改这里。
  */
 export const pricePolicyRenderedPaths: readonly string[] = [
-  'kind',
   'objectId',
-  'version',
   'scope',
   'effectiveStartsAt',
   'effectiveEndsAt',
@@ -261,14 +259,4 @@ export function pricePolicyPayloadOf(
   };
   if (draft.effectiveEndsAt.trim() !== '') payload.effectiveEndsAt = wallMomentOf(draft.effectiveEndsAt, timeZone);
   return payload;
-}
-
-/** 「从版本壳带入」：把壳上的适用范围与区间抄进政策正文那三格，其余不动。抄的是文本，仍由服务端逐格判；不是默认。 */
-export function withShellCopiedIntoPolicy(draft: PricePolicyDraft): PricePolicyDraft {
-  return {
-    ...draft,
-    policyScope: draft.scope,
-    policyEffectiveStartsAt: draft.effectiveStartsAt,
-    policyEffectiveEndsAt: draft.effectiveEndsAt,
-  };
 }

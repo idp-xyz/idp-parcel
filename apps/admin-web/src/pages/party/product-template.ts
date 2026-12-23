@@ -83,8 +83,8 @@ export function productTemplateOptions(templates: ProductTemplateRecord[]): { va
 export function productTemplateCarries(template: ProductTemplateRecord): string {
   const carried = template.acceptanceRulePackage;
   const parts: string[] = [];
-  if (carried.rules.length > 0) parts.push(`规则引用 ${carried.rules.length} 行`);
-  if (carried.applicableGroups.length > 0) parts.push(`适用的校验组 ${carried.applicableGroups.length} 个`);
-  if (carried.asOfPolicies.length > 0) parts.push(`时点策略 ${carried.asOfPolicies.length} 行`);
+  if (carried.rules.length > 0) parts.push(`规则 ${carried.rules.length} 条`);
+  if (carried.applicableGroups.length > 0) parts.push(`要查的 ${carried.applicableGroups.length} 样`);
+  if (carried.asOfPolicies.length > 0) parts.push(`按哪个时点算 ${carried.asOfPolicies.length} 项`);
   return parts.join('、');
 }

@@ -7,7 +7,6 @@ import {
   emptyMinimumMaterialsDraft,
   emptyServiceRuleDraft,
   serviceRuleCodesOf,
-  serviceRuleEmptyTableNote,
   serviceRuleFieldPaths,
   serviceRuleLocalProblems,
   serviceRulePayloadOf,
@@ -339,20 +338,7 @@ test('空草稿：壳五格与父行三格全空，适用对象未选，几张�
   equal(Object.keys(emptyMinimumMaterialsDraft()).length, 2);
 });
 
-// 票 customer-service-rule-contract-applicability/05 做什么 1（ADR-0176 决定二）：零行读作什么随适用对象——挂产品即未登记，
-// 挂合同即继承同范围产品版；未选时两种都说。文案要与 VE 适配器的行为一致（票 04），不能把合同版的空表说成未登记。
-test('零行提示随适用对象：挂产品答未登记、挂合同答继承产品版、未选两种都说', () => {
-  const product = serviceRuleEmptyTableNote('serviceProduct');
-  ok(product.includes('未登记'));
-  ok(!product.includes('继承'));
-  const contract = serviceRuleEmptyTableNote('customerContract');
-  ok(contract.includes('继承'));
-  ok(contract.includes('产品版也没有才按未登记处理'));
-  const unchosen = serviceRuleEmptyTableNote('');
-  ok(unchosen.includes('未登记') && unchosen.includes('继承'));
-});
-
-// 同票做什么 2（ADR-0176 决定三）：只收紧提示只在挂合同时显，并说明没有删减写法、系统不比对两版孰严（判断项 Q3）。
+// ADR-0176 决定三：只收紧提示只在挂合同时显，并说明没有删减写法、系统不比对两版孰严（判断项 Q3）。
 test('只收紧提示只对挂合同的版本显', () => {
   equal(serviceRuleTightenOnlyNote(''), null);
   equal(serviceRuleTightenOnlyNote('serviceProduct'), null);

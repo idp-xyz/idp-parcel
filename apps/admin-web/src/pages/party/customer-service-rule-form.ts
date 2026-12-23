@@ -84,21 +84,6 @@ export function emptyMinimumMaterialsDraft(): MinimumMaterialsDraft {
 }
 
 /**
- * 一张子表零行时那一句提示。无行读作什么看适用对象（ADR-0176 决定二）：挂服务产品的那一版无行，索赔那一维答未登记；
- * 挂客户合同的那一版无行即继承同范围产品版的那一行，产品版也没有才答未登记。未选适用对象时两种都可能，照实说两种。
- * 几张表合起来至少一行由服务端答，这里只说一张表空着意味着什么，不拦。
- */
-export function serviceRuleEmptyTableNote(appliesTo: ServiceRuleAppliesTo): string {
-  const meaning =
-    appliesTo === 'serviceProduct'
-      ? '挂服务产品的这一版没有行，索赔时这一项按未登记处理。'
-      : appliesTo === 'customerContract'
-        ? '挂客户合同的这一版没有行即继承：索赔时取同一范围挂服务产品那一版的同一行，产品版也没有才按未登记处理。'
-        : '挂服务产品时没有行即未登记；挂客户合同时没有行即继承同一范围产品版的同一行。';
-  return `还没有行。${meaning}期限、材料、赔付三张表里有一张有内容就行。`;
-}
-
-/**
  * 挂客户合同时的「只收紧」提示（ADR-0176 决定三）：合同版的行只能是继承（无行）或收紧（有行且更严）；没有显式空行，
  * 删减表达不了。表单与服务端都不比对合同版与产品版孰严——底座读时才选，起算事件或日历不同的两行也比不出严宽——收紧是
  * 商务纪律，由发布人负责。挂产品或未选时没有底座可言，不显。
@@ -112,7 +97,7 @@ export function serviceRuleTightenOnlyNote(appliesTo: ServiceRuleAppliesTo): str
 
 /**
  * 空草稿：适用对象未选，几张表零行。与 pre-acceptance-financial-control-policy-form 预开一行空行不同：那一册的表至少要
- * 一项，预开的是可填的格；这里几张表各自都可以是空的（无行是正文说出的真话，读法见 serviceRuleEmptyTableNote），预开
+ * 一项，预开的是可填的格；这里几张表各自都可以是空的（无行是正文说出的真话：按产品定的是没有写，按合同定的是沿用产品上的规定），预开
  * 一行就替操作者预设了「这张表有内容」，要表达空表还得先删行。
  */
 export function emptyServiceRuleDraft(): ServiceRuleDraft {
@@ -222,13 +207,13 @@ export function serviceRuleFieldPaths(draft: ServiceRuleDraft): string[] {
 }
 
 /**
- * 组件里显 Problems 的路径表（票 22 判据 3），按 CustomerServiceRulePublicationForm 的 JSX 逐处抄：壳五格与正文四格各一
- * Field；选定适用对象后，壳上引用 `references.<键>` 的问题带前缀显在对象标识格下；期限行与材料行各自显行本身，行里各格
- * 一 Field，材料清单某一项（materials[j]）的问题点名那一种材料、汇到勾选框下；赔付行照 ClaimCompensationRow 的 JSX。与上面的认领表由
- * publication-form-rendered-paths.test.ts 比对——改 JSX 里的 path 要同步改这里。
+ * 组件里显 Problems 的路径表，按 RuleSheet 与 ServiceRuleFields 的 JSX 逐处抄：编号、业务范围、起止由 RuleSheet 摆，正文的范围
+ * 不单摆、问题显在业务范围上；正文根一处 Problems 挂在三张表下；选定适用对象后，壳上引用 `references.<键>` 的问题带前缀显在对象标识格下；期限行与材料行各自显行本身，行里各格
+ * 一 Field，材料清单某一项（materials[j]）的问题点名那一种材料、汇到勾选框下；赔付行照 ClaimCompensationRow 的 JSX。右栏真摆着的格（shownPaths）由
+ * publication-form-rendered-paths.test.ts 与它比对——改 JSX 里的 path 要同步改这里。
  */
 export function serviceRuleRenderedPaths(draft: ServiceRuleDraft): string[] {
-  const paths = ['objectId', 'version', 'scope', 'effectiveStartsAt', 'effectiveEndsAt', `${bodyPath}.applicability`];
+  const paths = ['objectId', 'scope', 'effectiveStartsAt', 'effectiveEndsAt', bodyPath, `${bodyPath}.applicability`];
   if (draft.appliesTo !== '') {
     paths.push(`${bodyPath}.${draft.appliesTo}`, `references.${shellReferenceKeyOf[draft.appliesTo]}`);
   }

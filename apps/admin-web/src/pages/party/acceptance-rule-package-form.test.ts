@@ -3,6 +3,9 @@ import { deepEqual, equal, notEqual, ok } from 'node:assert/strict';
 import { payloadKey } from './publication-draft-flow';
 import type { RulePackageRecord } from './api';
 import {
+  durationOf,
+  durationParts,
+  durationText,
   acceptanceRulePackageDraftFromRecord,
   acceptanceRulePackageFieldPaths,
   acceptanceRulePackageLocalProblems,
@@ -457,4 +460,15 @@ test('合同不选即本产品默认：载荷里不带合同一格，其余照�
   const body = payloadOf({ ...draft, body: { ...draft.body, contract: '' } }).acceptanceRulePackage!.rulePackageBody;
   equal('contract' in body, false);
   equal(body.serviceProduct, 'SYN-PROD-CN-SG-EXPRESS');
+});
+
+test('面单多久失效按天和小时填：合得成、拆得开；拆不成天和小时的旧写法答空，照原样念', () => {
+  deepEqual(durationParts('P7DT12H'), { days: '7', hours: '12' });
+  deepEqual(durationParts(''), { days: '', hours: '' });
+  equal(durationParts('PT90M'), null);
+  equal(durationOf('7', ''), 'P7D');
+  equal(durationOf('', '36'), 'PT36H');
+  equal(durationOf('', ''), '');
+  equal(durationText('P7DT12H'), '7 天 12 小时');
+  equal(durationText('PT90M'), 'PT90M');
 });
