@@ -1,4 +1,4 @@
-// 「追踪规则」「对客显示与通知」「索赔范围与申请人」三页共用的那一套：层级视图、拖动、右键、键盘、右栏，和「先在页上改、改完一起登」那一条。
+// 「追踪规则」「对客显示与通知」「索赔范围与申请人」共用的那一套：层级视图、拖动、右键、键盘、右栏，和「先在页上改、改完一起登」那一条。没有整版要登的页（如扫描设备）也用它，改动那一条就不出。
 // 每页自己只给：有哪些行、一行怎么写、能做什么。
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Ban, Braces, CircleHelp, MoreHorizontal } from 'lucide-react';
@@ -155,6 +155,9 @@ export function RuleStage<View extends string, Row extends TreePlace>({
   note,
   edits,
   mayWrite,
+  actions,
+  blind,
+  endpoint = 'GET /visibility-catalogues',
   tree,
   blank,
   body,
@@ -171,10 +174,15 @@ export function RuleStage<View extends string, Row extends TreePlace>({
   search: { title: string; placeholder: string } | null;
   data: StageData;
   tasks: readonly { task: string; text: string; why: string }[];
-  ended?: { count: number; title: string };
+  ended?: { count: number; title: string; word?: string };
   note?: ReactNode;
   edits: readonly PendingEdits[];
   mayWrite: boolean;
+  /** 页头上直接办的那几件。 */
+  actions?: ReactNode;
+  /** 登的权和看的权是分开授的：没有授予看、照样能登的人，拿这一句换掉「没有授予」。 */
+  blind?: string;
+  endpoint?: string;
   tree: StageTree<Row> | null;
   /** 一条都没有、也没在筛的时候摆什么。 */
   blank?: ReactNode;
@@ -287,7 +295,7 @@ export function RuleStage<View extends string, Row extends TreePlace>({
 
   const pane = useSidePane(`${stage.name}.split.layout`, { open: !!side, min: 440 });
   const stateOf = (answer: ApiResult<unknown> | null) =>
-    answer ? catalogueViewState<unknown>(answer as Parameters<typeof catalogueViewState>[0], 0, data.refresh, { module: moduleInfoById[moduleId], endpoint: 'GET /visibility-catalogues', emptyTitle: '', emptyDescription: '' }) : null;
+    answer ? catalogueViewState<unknown>(answer as Parameters<typeof catalogueViewState>[0], 0, data.refresh, { module: moduleInfoById[moduleId], endpoint, emptyTitle: '', emptyDescription: '' }) : null;
   const blocked = stateOf(data.blocked);
   const failed = stateOf(data.failed);
   const filtered = !!phrase.trim() || !!task;
@@ -295,7 +303,7 @@ export function RuleStage<View extends string, Row extends TreePlace>({
   const head = (
     <WorkspaceHead
       {...{ title, hint }}
-      views={stage.views}
+      views={stage.views.length > 1 ? stage.views : undefined}
       view={stage.view}
       onView={stage.changeView}
       search={search && {
@@ -316,7 +324,8 @@ export function RuleStage<View extends string, Row extends TreePlace>({
       onHelp={() => setHelping(true)}
       refresh={{ run: data.refresh, busy: data.refreshing, failure: failed ? { message: failed.kind === 'error' ? failed.description : undefined } : null }}
     >
-      {mayWrite && data.ready ? (
+      {actions}
+      {mayWrite && (data.ready || blind) ? (
         <Button
           variant="outline"
           size="icon"
@@ -351,7 +360,11 @@ export function RuleStage<View extends string, Row extends TreePlace>({
     </span>
   ) : null;
   const main = !data.ready ? (
-    <StateSlot state={blocked && blocked.kind !== 'ready' ? blocked : { kind: 'loading', shape: 'table' }} />
+    blind && mayWrite && data.blocked?.kind === 'notGranted' ? (
+      <p className="px-6 py-8 type-body text-idpxyz-text">{blind}</p>
+    ) : (
+      <StateSlot state={blocked && blocked.kind !== 'ready' ? blocked : { kind: 'loading', shape: 'table' }} />
+    )
   ) : list && !tree && !body ? (
     list(
       (parts, filters) => (
@@ -410,7 +423,7 @@ export function RuleStage<View extends string, Row extends TreePlace>({
                 tasks={tasks}
                 task={task}
                 onTask={(next) => (setTask(next), setCurrent(null))}
-                ended={ended ? { on: stage.ended, count: ended.count, title: ended.title, onChange: stage.setEnded } : undefined}
+                ended={ended ? { on: stage.ended, count: ended.count, title: ended.title, word: ended.word, onChange: stage.setEnded } : undefined}
                 fold={folds.length ? { unfolded, titles: ['全部收起（Shift + ←）', '全部展开（Shift + →）'], onFold: foldAll } : undefined}
               >
                 {note}

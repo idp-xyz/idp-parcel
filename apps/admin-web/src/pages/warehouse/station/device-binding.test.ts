@@ -7,7 +7,7 @@ import {
   deviceSequenceKey,
   readActiveDeviceId,
   readDeviceSequence,
-  registeredDeviceConditions,
+  usableDevicesOf,
   warehouseDevicesOf,
   writeActiveDeviceId,
   type StorageLike,
@@ -116,10 +116,6 @@ test('存储读不了、写不了，或根本没有存储：不报错，序号�
   equal(advanceDeviceSequence(null, 'D'), 1);
 });
 
-test('读设备名册的筛法与旧页相同：只要登记在用的', () => {
-  deepEqual(registeredDeviceConditions, { filters: { status: ['REGISTERED'] } });
-});
-
 const warehouseDevice = (deviceId: string, warehouse = 'SYN-WH-01') => ({ deviceId, workScopeKind: 'WAREHOUSE', workScopeRef: warehouse });
 const nodeDevice = (deviceId: string) => ({ deviceId, workScopeKind: 'NODE', workScopeRef: 'SYN-NODE-01' });
 
@@ -128,6 +124,14 @@ test('只留作业范围是仓库的设备', () => {
     warehouseDevicesOf([nodeDevice('N-1'), warehouseDevice('W-1'), warehouseDevice('W-2')]).map((device) => device.deviceId),
     ['W-1', 'W-2'],
   );
+});
+
+// Covers: 定在将来停用的，到那一刻以前工位照样认；到了就不认。
+test('照这一刻判在不在用，不照读口的状态', () => {
+  const later = { ...warehouseDevice('W-2'), deactivatedAt: '2026-06-02T00:00:00Z' };
+  const devices = [{ ...warehouseDevice('W-1'), deactivatedAt: '2026-05-01T00:00:00Z' }, later, nodeDevice('N-1')];
+  deepEqual(usableDevicesOf(devices, Date.parse('2026-06-01T00:00:00Z')), [later]);
+  deepEqual(usableDevicesOf(devices, Date.parse('2026-06-02T00:00:00Z')), []);
 });
 
 test('没有可用的仓库设备：说明去登记，不替人造一台', () => {

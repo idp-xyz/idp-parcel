@@ -673,7 +673,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   // —— 设置 · 作业设备册（共享接入身份；不是限界上下文）——
   'work-devices': {
     title: '扫描设备',
-    summary: '网点与场外作业使用的扫描设备登记。',
+    summary: '网点、场外和仓库用的扫描枪、电脑工位，各登在哪一处。',
     owner: '共享接入身份（access identity）',
     source:
       'docs/adr/0149-business-command-faces-split-into-frontline-operator-and-integration-client-families.md 决定二与越权风险点 2',

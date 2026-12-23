@@ -70,7 +70,7 @@ export function useSheetForm(group: string, { unsaved, running, onDirty }: { uns
   useEffect(() => {
     if (!turn) return;
     const wrong = form.current?.querySelector<HTMLElement>('[data-wrong]');
-    (wrong?.matches('input,select,button') ? wrong : wrong?.querySelector<HTMLElement>('input,select,button'))?.focus();
+    (wrong?.matches('input,select,textarea,button') ? wrong : wrong?.querySelector<HTMLElement>('input,select,textarea,button'))?.focus();
   }, [turn]);
   return { form, live, point: () => setTurn((n) => n + 1), finish: () => report.current(false, false) };
 }
@@ -237,7 +237,7 @@ export function TaskBar<Task extends string>({
   tasks: readonly { task: Task; text: string; why: string }[];
   task: Task | '';
   onTask: (task: Task | '') => void;
-  ended?: { on: boolean; count: number; title: string; onChange: (on: boolean) => void };
+  ended?: { on: boolean; count: number; title: string; /** 收着的叫什么，平时是「已结束的」。 */ word?: string; onChange: (on: boolean) => void };
   fold?: { unfolded: boolean; titles: readonly [string, string]; onFold: (fold: boolean) => void };
   children?: ReactNode;
 }) {
@@ -268,7 +268,7 @@ export function TaskBar<Task extends string>({
         {ended && showEnded ? (
           <Button size="sm" variant="ghost" className={outline} aria-pressed={ended.on} title={ended.on ? '只看还用得上的' : ended.title} onClick={() => ended.onChange(!ended.on)}>
             <History aria-hidden className="h-3.5 w-3.5" />
-            {ended.on ? '隐藏已结束的' : `显示已结束的 ${ended.count} 项`}
+            {ended.on ? `隐藏${ended.word ?? '已结束的'}` : `显示${ended.word ?? '已结束的'} ${ended.count} 项`}
           </Button>
         ) : null}
         {fold ? (

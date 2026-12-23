@@ -6,7 +6,7 @@
 //
 // 序号只要求本机单调递增、从 1 起，后端不要求连续，所以多铸几个、留下空号都不要紧（见 work-fact-submit.ts 为什么要这样）。
 
-import type { CatalogueConditions } from '../../catalogue-query';
+import { inUseAt } from '../../work-devices/device-list';
 
 export const ACTIVE_DEVICE_KEY = 'idp.parcel.warehouse.activeDevice';
 
@@ -68,19 +68,19 @@ export function advanceDeviceSequence(store: StorageLike | null, deviceId: strin
   return next;
 }
 
-/** 「登记在用」的设备：旧页与作业台读设备名册的同一道筛，作业范围是仓库的再由 warehouseDevicesOf 挑。 */
-export const registeredDeviceConditions: CatalogueConditions = { filters: { status: ['REGISTERED'] } };
-
 export interface WorkDeviceLike {
   deviceId: string;
   workScopeKind: string;
   workScopeRef: string;
+  deactivatedAt?: string;
 }
 
 /** 作业范围是仓库的设备；一台设备的作业范围引用就是它绑的仓编码。 */
 export function warehouseDevicesOf<Device extends WorkDeviceLike>(devices: readonly Device[]): Device[] {
   return devices.filter((device) => device.workScopeKind === 'WAREHOUSE');
 }
+/** 这一刻还能用的那几台。不照读口的状态筛：定了将来停用的，到那天以前收作业的那头照样认它。 */
+export const usableDevicesOf = <Device extends WorkDeviceLike>(devices: readonly Device[], now: number): Device[] => warehouseDevicesOf(devices).filter((device) => inUseAt(device, now));
 
 export type DeviceBinding<Device> =
   /** 名册里没有可用的仓库设备：说明去「扫描设备」登记。 */

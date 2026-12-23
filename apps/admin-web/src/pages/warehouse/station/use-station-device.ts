@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { everyPage } from '../../customs/every-page';
 import { listWorkDevices, type WorkDeviceRecord } from '../../work-devices/api';
-import { bindDevice, browserStorage, readActiveDeviceId, registeredDeviceConditions, warehouseDevicesOf, writeActiveDeviceId } from './device-binding';
+import { bindDevice, browserStorage, readActiveDeviceId, usableDevicesOf, writeActiveDeviceId } from './device-binding';
 import { describeReadFailure } from './work-fact-submit';
 
 // 工位绑的设备（判断在 device-binding.ts）：进来先读在用的仓库设备名册，只有一台直接用，多台让人选一次并记住，没有就说明去登记。
@@ -33,13 +34,13 @@ export function useStationDevice(): StationDevice {
     let cancelled = false;
     setDevices(null);
     setFailure(null);
-    void listWorkDevices(registeredDeviceConditions).then((answer) => {
+    void everyPage((after) => listWorkDevices({ pageSize: 200 }, after), (body) => body.devices).then((answer) => {
       if (cancelled) return;
       if (answer.kind !== 'outcome') {
         setFailure(describeReadFailure(answer));
         return;
       }
-      setDevices(warehouseDevicesOf(answer.body.devices));
+      setDevices(usableDevicesOf(answer.body, Date.now()));
     });
     return () => {
       cancelled = true;
