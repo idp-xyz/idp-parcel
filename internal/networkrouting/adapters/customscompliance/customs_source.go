@@ -154,7 +154,7 @@ func translate(
 			return finding, nrdomain.CustomsApplicabilityCitation{}, err
 		}
 	case ccdomain.CustomsStatusUnknown:
-		missing, reassess, err := unknownGap(judgment)
+		missing, reassess, awaitsRegistration, err := unknownGap(judgment)
 		if err != nil {
 			return finding, nrdomain.CustomsApplicabilityCitation{}, err
 		}
@@ -163,6 +163,8 @@ func translate(
 			Outcome:   nrdomain.ConstraintStatusUnknown,
 			Missing:   missing,
 			Reassess:  reassess,
+
+			AwaitsRegistration: awaitsRegistration,
 		})
 		if err != nil {
 			return finding, nrdomain.CustomsApplicabilityCitation{}, err
@@ -179,39 +181,45 @@ func translate(
 }
 
 // unknownGap 把状态未知译成缺口与再次判断条件：同类缺口同一对词，缺国家码再指名哪一
-// 端——缺口点名要补的那一格，重判条件点名换了什么再判。目录读不到没有缺口可译：缺口要指
-// 名一份业务证据，而那里缺的是一个调得通的依赖。
+// 端，缺口岸或口岸国家的指名哪个口岸，目录只空一个方向的指名方向——缺口点名要补的那一格，
+// 重判条件点名换了什么再判。第三个返回值答这一格是不是等租户登记：缺国家码向客户要，其余都
+// 是租户自己的关务目录没登齐。目录读不到没有缺口可译：缺口要指名一份业务证据，而那里缺的是
+// 一个调得通的依赖。
 func unknownGap(
 	judgment ccdomain.CustomsApplicabilityJudgment,
-) (nrdomain.EvidenceGapReference, nrdomain.ReassessmentCondition, error) {
+) (nrdomain.EvidenceGapReference, nrdomain.ReassessmentCondition, bool, error) {
+	missing, reassess, awaitsRegistration := "", "", true
 	switch judgment.UnknownReason() {
 	case ccdomain.EndpointCountryMissing:
 		side, ok := judgment.EndpointSide()
 		if !ok {
-			return nrdomain.EvidenceGapReference{}, nrdomain.ReassessmentCondition{}, errUntranslatable
+			return nrdomain.EvidenceGapReference{}, nrdomain.ReassessmentCondition{}, false, errUntranslatable
 		}
-		return gapPair(
-			"CUSTOMS_ENDPOINT_COUNTRY_MISSING/"+side.String(),
-			"CUSTOMS_ENDPOINT_COUNTRY_SUPPLEMENTED",
-		)
+		missing, reassess = "CUSTOMS_ENDPOINT_COUNTRY_MISSING/"+side.String(), "CUSTOMS_ENDPOINT_COUNTRY_SUPPLEMENTED"
+		awaitsRegistration = false
 	case ccdomain.CatalogEmpty:
-		return gapPair("CUSTOMS_PORT_PATH_CATALOG_EMPTY", "CUSTOMS_PORT_PATH_CATALOG_REGISTERED")
-	case ccdomain.PortCountryMissing:
-		port, ok := judgment.CountryMissingPort()
-		if !ok {
-			return nrdomain.EvidenceGapReference{}, nrdomain.ReassessmentCondition{}, errUntranslatable
+		missing, reassess = "CUSTOMS_PORT_PATH_CATALOG_EMPTY", "CUSTOMS_PORT_PATH_CATALOG_REGISTERED"
+		if direction, ok := judgment.EmptyDirection(); ok {
+			missing += "/" + direction.String()
 		}
-		return gapPair(
-			"CUSTOMS_PORT_COUNTRY_MISSING/"+port.String(),
-			"CUSTOMS_PORT_COUNTRY_REGISTERED",
-		)
+	case ccdomain.PortNotRegistered, ccdomain.PortCountryMissing:
+		port, ok := judgment.UnregisteredPort()
+		if !ok {
+			return nrdomain.EvidenceGapReference{}, nrdomain.ReassessmentCondition{}, false, errUntranslatable
+		}
+		missing, reassess = "CUSTOMS_PORT_COUNTRY_MISSING/"+port.String(), "CUSTOMS_PORT_COUNTRY_REGISTERED"
+		if judgment.UnknownReason() == ccdomain.PortNotRegistered {
+			missing, reassess = "CUSTOMS_PORT_MISSING/"+port.String(), "CUSTOMS_PORT_REGISTERED"
+		}
 	case ccdomain.CatalogUnreadable:
-		return nrdomain.EvidenceGapReference{}, nrdomain.ReassessmentCondition{},
+		return nrdomain.EvidenceGapReference{}, nrdomain.ReassessmentCondition{}, false,
 			fmt.Errorf("%w: candidate %s", ErrCustomsCatalogUnreadable, judgment.Candidate())
 	default:
-		return nrdomain.EvidenceGapReference{}, nrdomain.ReassessmentCondition{},
+		return nrdomain.EvidenceGapReference{}, nrdomain.ReassessmentCondition{}, false,
 			fmt.Errorf("%w: unknown reason %d", errUntranslatable, judgment.UnknownReason())
 	}
+	gap, condition, err := gapPair(missing, reassess)
+	return gap, condition, awaitsRegistration, err
 }
 
 func gapPair(

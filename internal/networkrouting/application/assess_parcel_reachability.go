@@ -76,6 +76,9 @@ const (
 	// ——`资料不足`说的是这个包裹的地址等信息不全，是向客户要东西的理由。
 	NetworkEvidenceNotConfigured
 	CandidateSpaceNotEstablished
+	// CustomsCatalogNotConfigured 是候选都卡在租户自己的关务目录没登齐：口岸没登、口岸没登国家，或这个方向的
+	// 申报路径还没登。与 NetworkEvidenceNotConfigured 同一类停顿，另立一格是因为要去登的册子不同。
+	CustomsCatalogNotConfigured
 )
 
 func (reason NotFormedReason) String() string {
@@ -90,6 +93,8 @@ func (reason NotFormedReason) String() string {
 		return "NETWORK_EVIDENCE_NOT_CONFIGURED"
 	case CandidateSpaceNotEstablished:
 		return "CANDIDATE_SPACE_NOT_ESTABLISHED"
+	case CustomsCatalogNotConfigured:
+		return "CUSTOMS_CATALOG_NOT_CONFIGURED"
 	default:
 		return ""
 	}
@@ -274,6 +279,11 @@ func (handler *AssessParcelReachabilityHandler) Handle(
 		// 领域拒绝空候选空间而不是给结论。分不清是覆盖范围排除了目的地——那本该是一个带
 		// 淘汰依据的候选——还是候选生成失败，两者都不能凭空断言，所以停在未形成判断。
 		return handler.notFormed(command, CandidateSpaceNotEstablished), nil
+	}
+
+	if finding.AwaitsRegistration() {
+		// 只差租户自己的登记时不落判断：同一请求关联重放要交回原判断，落了这一份，登记补上之后再问也只会答回它。
+		return handler.notFormed(command, CustomsCatalogNotConfigured), nil
 	}
 
 	// 时钟在结论形成之后才读，因此判断时间落在证据装配之后而非之前。

@@ -165,6 +165,7 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   PENDING: warn('待确认'),
   MET: good('满足'),
   UNMET: bad('未满足'),
+  PARTIALLY_MET: warn('部分满足'),
   CONFLICTING: bad('冲突'),
   // 放行检查的准入答案：ADMITTED 对一线就是「可放行」；NOT_GUARDED 是本就不用检查，不是没检查。
   NOT_GUARDED: muted('无需检查'),

@@ -104,6 +104,13 @@ func pagedCatalogues() []pagedCatalogue {
 		catalogues = append(catalogues, pagedCatalogue{name: registry, good: good, bad: good + "&sort=nope", endpoints: records})
 	}
 	facts := "/transport-fulfillment-external-tracking-facts?source=SYN-SOURCE-A&view=pending"
+	catalogues = append(catalogues, pagedCatalogue{
+		name: "stalled-objects", good: "/stalled-transport-objects", bad: "/stalled-transport-objects?kind=NOPE",
+		endpoints: func(t *testing.T) (http.Handler, http.Handler) {
+			return tfhttp.NewQueryStalledObjectsEndpoint(pagedIntake(), stubStalledObjects{}),
+				tfhttp.NewQueryStalledObjectsEndpoint(tfhttp.UnconfiguredIntake{}, stubStalledObjects{unreachable: t})
+		},
+	})
 	return append(catalogues, pagedCatalogue{
 		name: "external-tracking-facts", good: facts, bad: facts + "&effectiveBasis=NOPE",
 		endpoints: func(t *testing.T) (http.Handler, http.Handler) {

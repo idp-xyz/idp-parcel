@@ -1097,7 +1097,8 @@ type ReachabilityRequest struct {
 //
 // `未配置`与`未形成`按恢复动作分格，判据同 PreAcceptanceControlOutcome：提供方说这个判断范围的网络定义还没登
 // （网点目录是空的，或判断时点没有适用的路线策略）时落`未配置`，只有租户登一次网络定义推得动，而那次登记会发「网络
-// 定义已登记」信封来重驱；其余没形成的原因留在`未形成`，等依赖自己回来。哪个提供方原因落哪一格由消费侧适配器判，
+// 定义已登记」信封来重驱；说候选都卡在关务目录没登齐（口岸、口岸所在国或申报路径）时落`关务未配置`，恢复动作同类、
+// 去登的册子不同，由「关务目录已登记」信封重驱；其余没形成的原因留在`未形成`，等依赖自己回来。哪个提供方原因落哪一格由消费侧适配器判，
 // 编排不解析原因串。
 type ReachabilityOutcome uint8
 
@@ -1108,6 +1109,7 @@ const (
 	ReachabilityRequestConflict
 	ReachabilityRequestNotAccepted
 	ReachabilityNotConfigured
+	ReachabilityCustomsNotConfigured
 )
 
 func (outcome ReachabilityOutcome) String() string {
@@ -1122,6 +1124,8 @@ func (outcome ReachabilityOutcome) String() string {
 		return "REQUEST_NOT_ACCEPTED"
 	case ReachabilityNotConfigured:
 		return "NOT_CONFIGURED"
+	case ReachabilityCustomsNotConfigured:
+		return "CUSTOMS_NOT_CONFIGURED"
 	default:
 		return ""
 	}

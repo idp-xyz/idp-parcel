@@ -40,6 +40,7 @@ const loadOperatorAccess = domain(() => import('./pages/operator-access'));
 const loadReferenceData = domain(() => import('./pages/reference-data'));
 const loadDocumentNumbering = domain(() => import('./pages/document-numbering'));
 const loadEventDeliveries = domain(() => import('./pages/event-deliveries'));
+const loadStalledWork = domain(() => import('./pages/stalled-work'));
 const loadWarehouse = domain(() => import('./pages/warehouse'));
 
 const domainLoaders = [
@@ -61,6 +62,7 @@ const domainLoaders = [
   loadReferenceData,
   loadDocumentNumbering,
   loadEventDeliveries,
+  loadStalledWork,
   loadWarehouse,
 ];
 
@@ -106,6 +108,7 @@ export const pageById: Record<string, ComponentType> = {
   'acceptance-review': page(loadShipmentRequest, (m) => m.AcceptanceReviewPage),
   'authorized-disposition': page(loadShipmentRequest, (m) => m.AuthorizedDispositionPage),
   'control-release-refusals': page(loadShipmentRequest, (m) => m.ControlReleaseRefusalsPage),
+  'stalled-work': page(loadStalledWork, (m) => m.StalledWorkPage),
   'exception-triage': page(loadVisibility, (m) => m.ExceptionTriagePage),
   reconciliation: page(loadSettlement, (m) => m.ReconciliationPage),
   'supplier-bills': page(loadSettlement, (m) => m.SupplierBillsPage),
@@ -238,6 +241,7 @@ export const liveIds: ReadonlySet<string> = new Set([
   'acceptance-review',
   'authorized-disposition',
   'control-release-refusals',
+  'stalled-work',
   'label-transactions',
   'channel-selection-decisions',
   'work-devices',

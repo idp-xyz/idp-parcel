@@ -24,6 +24,7 @@ import {
   Handshake,
   Hash,
   History,
+  Hourglass,
   LayoutDashboard,
   Landmark,
   Library,
@@ -91,6 +92,8 @@ export const parcelNavigationSections: NavigationSection[] = [
     items: [
       { id: 'shipment-request-inquiry', label: '运单', icon: 'shipment-request-inquiry' },
       { id: 'tracking-projection', label: '物流动态', icon: 'tracking-projection' },
+      // 跨上下文的一页：久等不决的委托与停在路上的货，各自的主责上下文在行上写明；它只列、不办，办的动作仍在各自的页上。
+      { id: 'stalled-work', label: '停滞清单', icon: 'stalled-work' },
       { id: 'shipment-request', label: '新建与撤回', icon: 'shipment-request' },
       // FBA 货件与小包是同一个委托、同一个提交口（ADR-0374 决定三），入口按场景分：箱子成表、装箱成矩阵，与一两件小包的表单不是一个样子。
       { id: 'fba-shipment', label: '新建平台货件', icon: 'fba-shipment' },
@@ -305,6 +308,7 @@ export const sidebarIconMap: Record<string, ElementType> = {
   'acceptance-review': ClipboardCheck,
   'authorized-disposition': Signpost,
   'control-release-refusals': Landmark,
+  'stalled-work': Hourglass,
   'label-transactions': Ticket,
   'channel-selection-decisions': Split,
   'cancel-parcel': PackageX,
@@ -439,6 +443,12 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
     owner: '小包托运（parcel-shipment）',
     source:
       'docs/domain/parcel-shipment/CONTEXT.md「授权处置」与`等待授权处置`；docs/adr/0132-authorized-disposition-decides-the-destination-of-a-restricted-request-as-its-own-wait-state-and-never-passes.md 决定一（去向封闭两值，放行不在集内）',
+  },
+  'stalled-work': {
+    title: '停滞清单',
+    summary: '没有人推、自己不会往前走的运单与货：停了多久、停在哪、该谁处理。',
+    owner: '小包托运（parcel-shipment）、运输履约（transport-fulfillment）',
+    source: 'dox/contexts/parcel-shipment.md「久等不决」；dox/contexts/transport-fulfillment.md「停滞的货」',
   },
   'control-release-refusals': {
     title: '资金释放待处理',

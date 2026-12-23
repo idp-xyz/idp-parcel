@@ -79,7 +79,7 @@ func TestRegisteringManualItemResultsIsAuthorizedIdempotentAndReadBackPerParcel(
 		t.Fatalf("被取代后的清单 = %d %s, want 两项都标已被后来的决定取代", status, raw)
 	}
 
-	body := manualResultBody("SYN-PARCEL-M1", 1, "NODE_OPERATIONS", "HOLD_AT_CONTROL", "HANDLED", "已在控制处扣住")
+	body := withNode(manualResultBody("SYN-PARCEL-M1", 1, "NODE_OPERATIONS", "HOLD_AT_CONTROL", "HANDLED", "已在控制处扣住"), "SYN-NODE-1")
 	if status, _ := fixture.manualPost(pidDecider, body); status != http.StatusForbidden {
 		t.Fatalf("只持决定授予的人登记 = %d, want 403", status)
 	}

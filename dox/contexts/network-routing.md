@@ -105,7 +105,7 @@
 **可达性**
 
 - 可达性判断与初始路由计划是两个不同的结果，前者在委托接受前，后者在接受后。初始路由只给接受基线里此刻没有有效取消的成员排，全取消了就不排；路线排出之后才取消的，那份判断照旧留着。
-- 资料不足不是不可达。候选证据未知时答 `INSUFFICIENT_EVIDENCE`。
+- 资料不足不是不可达。候选证据未知时答 `INSUFFICIENT_EVIDENCE`；未知全出在租户自己没登齐的关务目录上时不形成判断，答 `CUSTOMS_CATALOG_NOT_CONFIGURED`、不落库，登齐之后同一请求再问就判得出。
 - 服务产品不要求网络判断时答 `NOT_APPLICABLE`，不虚构路由。
 - 判断保留判断依据时点（`asOf`）、策略版本、网络与日历依据、调整、区域解析与每个候选的淘汰原因。依据换代后旧判断答 `JUDGMENT_SUPERSEDED`，由消费方请求新判断。
 
@@ -185,7 +185,7 @@
 | `parcel-shipment.network-intake.recorded` | 收寄后复核（节点收寄与场外揽收） |
 | `transport-fulfillment.transport-handover.registered` | 交接进节点后复核 |
 | `node-operations.actual-measurement.changed` | 实测变化重判 |
-| `network-routing.network-definition.registered` `parcel-pricing.pricing-parameter.registered` | 重驱没定出路线的初始路由 |
+| `network-routing.network-definition.registered` `parcel-pricing.pricing-parameter.registered` `customs-compliance.customs-catalogue.registered` | 重驱没定出路线的初始路由 |
 
 可达性判断及其有效性核对没有 HTTP 路径，由 `cmd/parcel-dispatch` 在进程内装配给委托接受链调用。计划履约段的时间窗口由 `transport-fulfillment` 经读口（`PlannedLegWindowRead`）取。
 

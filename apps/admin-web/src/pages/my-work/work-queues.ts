@@ -109,6 +109,16 @@ export function stalledAcceptanceTally(body: PageOf & { entries: { waitingSince?
   return { total: totalOf(body, body.entries), since: body.entries.map((entry) => entry.waitingSince) };
 }
 
+/** 停滞清单的久等不决一签：按提交时刻正序给，提交最早的也等得最久。 */
+export function undecidedRequestTally(body: PageOf & { entries: { waitingSince?: string }[] }): QueueTally {
+  return { total: totalOf(body, body.entries), since: body.entries.map((entry) => entry.waitingSince) };
+}
+
+/** 停滞清单的停在路上一签：读口按停住的时刻正序给，第一行就是最久的。 */
+export function stalledObjectTally(body: PageOf & { objects: { since?: string }[] }): QueueTally {
+  return { total: totalOf(body, body.objects), since: body.objects.map((row) => row.since), oldestInHand: true };
+}
+
 /** 受限运单处置：队列里每一行都在等有权的人选去向。 */
 export function authorizedDispositionTally(body: PageOf & { entries: { submittedAt?: string }[] }): QueueTally {
   return { total: totalOf(body, body.entries), since: body.entries.map((entry) => entry.submittedAt) };

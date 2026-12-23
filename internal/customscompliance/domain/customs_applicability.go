@@ -56,28 +56,22 @@ func (outcome CustomsApplicabilityOutcome) String() string {
 	}
 }
 
-// CustomsUnavailableReason 是「不可用」的封闭理由。口岸两格按**路径所经的那个口岸**
-// 核：路径指名了口岸，口岸在册与否、在判断时点生效与否是路径三维的一部分——「任一在
-// 册口岸」的弱读法会让一条经未登记口岸的路径靠别处一个在册口岸蒙混过关。
+// CustomsUnavailableReason 是「不可用」的封闭理由，只有一格：这个方向登过申报路径，而没有一条
+// 经这一侧国家的口岸。目录没登齐（方向没有路径、路径所经口岸没登）不在这里，那是状态未知：
+// 不可用会让委托被拒，而缺的是租户自己的登记。
 type CustomsUnavailableReason uint8
 
 const (
 	CustomsUnavailableReasonInvalid CustomsUnavailableReason = iota
-	PortNotRegistered
-	PortNotEffective
 	PathDirectionNotCovered
 )
 
 func (reason CustomsUnavailableReason) valid() bool {
-	return reason >= PortNotRegistered && reason <= PathDirectionNotCovered
+	return reason == PathDirectionNotCovered
 }
 
 func (reason CustomsUnavailableReason) String() string {
 	switch reason {
-	case PortNotRegistered:
-		return "PORT_NOT_REGISTERED"
-	case PortNotEffective:
-		return "PORT_NOT_EFFECTIVE"
 	case PathDirectionNotCovered:
 		return "PATH_DIRECTION_NOT_COVERED"
 	default:
@@ -86,7 +80,8 @@ func (reason CustomsUnavailableReason) String() string {
 }
 
 // CustomsUnknownReason 是「状态未知」的封闭理由。三类恢复动作各不同：缺国家码向发起
-// 方要，目录为空等租户登记，读不到靠运维救依赖——压成一格会让人催错对象。
+// 方要，目录为空、口岸没登与口岸没登国家等租户登记，读不到靠运维救依赖——压成一格会让人
+// 催错对象。
 type CustomsUnknownReason uint8
 
 const (
@@ -95,10 +90,11 @@ const (
 	CatalogEmpty
 	CatalogUnreadable
 	PortCountryMissing
+	PortNotRegistered
 )
 
 func (reason CustomsUnknownReason) valid() bool {
-	return reason >= EndpointCountryMissing && reason <= PortCountryMissing
+	return reason >= EndpointCountryMissing && reason <= PortNotRegistered
 }
 
 func (reason CustomsUnknownReason) String() string {
@@ -111,6 +107,8 @@ func (reason CustomsUnknownReason) String() string {
 		return "CATALOG_UNREADABLE"
 	case PortCountryMissing:
 		return "PORT_COUNTRY_MISSING"
+	case PortNotRegistered:
+		return "PORT_NOT_REGISTERED"
 	default:
 		return ""
 	}
@@ -162,9 +160,8 @@ type CustomsPathRecord struct {
 }
 
 // CustomsApplicabilityEntries 是一次判断所依据的两本目录快照。快照带全量在册行而不
-// 只带生效行：`口岸未登记`（任何时点都没有这一行）与`口岸未生效`（有行而判断时点不
-// 覆盖）在答案上分得开，目录为空（两本皆零行）与它们也分得开——三种答案续办动作不同，
-// 读口只交全量才折得出来。
+// 只带生效行：口岸后来那一版登下的国家要拿来补前一版没登的那一格，目录版本引用也要指到
+// 参与判断的每一行，读口只交全量才折得出来。
 type CustomsApplicabilityEntries struct {
 	Ports []CustomsPortRecord
 	Paths []CustomsPathRecord
@@ -186,8 +183,8 @@ type CustomsApplicabilityJudgment struct {
 }
 
 // newCustomsApplicabilityJudgment 按结果分片校验后装配：可用不带任何理由字段；不可用
-// 必须带成立的理由——口岸两格指名口岸，方向格指名方向；状态未知必须带未知理由——缺国
-// 家码再指名哪一端，口岸没登国家再指名哪个口岸。两头全带或全空的答案复核对不上任何一格，不让它成形。
+// 必须带成立的理由并指名方向；状态未知必须带未知理由——缺国家码再指名哪一端，口岸没登
+// 或没登国家再指名哪个口岸，目录只空一个方向时再指名方向。两头全带或全空的答案复核对不上任何一格，不让它成形。
 func newCustomsApplicabilityJudgment(spec customsApplicabilityJudgmentSpec) (CustomsApplicabilityJudgment, error) {
 	if !spec.Candidate.valid() || !spec.Outcome.valid() || spec.JudgmentID == "" {
 		return CustomsApplicabilityJudgment{}, ErrInvalidCustomsApplicabilityJudgment
@@ -207,23 +204,16 @@ func newCustomsApplicabilityJudgment(spec customsApplicabilityJudgmentSpec) (Cus
 		if !spec.Reason.valid() || spec.Unknown.valid() {
 			return CustomsApplicabilityJudgment{}, ErrInvalidCustomsApplicabilityJudgment
 		}
-		switch spec.Reason {
-		case PortNotRegistered, PortNotEffective:
-			if !spec.Port.valid() || spec.Direction.valid() {
-				return CustomsApplicabilityJudgment{}, ErrInvalidCustomsApplicabilityJudgment
-			}
-		case PathDirectionNotCovered:
-			if spec.Port.valid() || !spec.Direction.valid() {
-				return CustomsApplicabilityJudgment{}, ErrInvalidCustomsApplicabilityJudgment
-			}
+		if spec.Port.valid() || !spec.Direction.valid() {
+			return CustomsApplicabilityJudgment{}, ErrInvalidCustomsApplicabilityJudgment
 		}
 	case CustomsStatusUnknown:
 		if spec.Reason.valid() || !spec.Unknown.valid() {
 			return CustomsApplicabilityJudgment{}, ErrInvalidCustomsApplicabilityJudgment
 		}
 		if (spec.Unknown == EndpointCountryMissing) != spec.Side.valid() ||
-			(spec.Unknown == PortCountryMissing) != spec.Port.valid() ||
-			spec.Direction.valid() {
+			(spec.Unknown == PortCountryMissing || spec.Unknown == PortNotRegistered) != spec.Port.valid() ||
+			(spec.Unknown != CatalogEmpty && spec.Direction.valid()) {
 			return CustomsApplicabilityJudgment{}, ErrInvalidCustomsApplicabilityJudgment
 		}
 	}
@@ -264,10 +254,10 @@ var ErrInvalidCustomsApplicabilityJudgment = errors.New(
 //   - 任一端缺国家码 → 状态未知（证据不足，指名哪一端）；
 //   - 两端同国 → 可用（不含关务段，无需口岸与申报路径在场）；
 //   - 两端异国（含关务段）→ 两本目录皆空 → 状态未知（目录为空）；否则逐侧核：寄件国
-//     一侧要所经口岸在寄件国的生效出口路径、收件国一侧要所经口岸在收件国的生效进口路径，
-//     口岸须在册且判断时点生效。任一侧对不上即不可用并指名理由——口岸未登记、口岸未生效，
-//     或该侧国家没有生效且方向对得上的路径；对不上而有路径所经口岸没登国家时答状态未知
-//     （口岸没登国家），不拿它算过、也不拿它算不过。
+//     一侧要所经口岸在寄件国的生效出口路径、收件国一侧要所经口岸在收件国的生效进口路径。
+//     对不上先看是不是目录没登齐：到判断时点这个方向一条路径都没登过，或有路径所经口岸没登
+//     过、没登国家，答状态未知并指名那一格，不拿它算过、也不拿它算不过；目录登齐了而没有一条
+//     在这一侧国家，才是不可用。
 //
 // 出处随每一份作答带出：目录版本引用取快照全量行，判断标识按 租户 + 时点 + 候选 + 目录
 // 版本 铸成。快照不变则两次折叠逐字节相同（判据三由目录可重放性保证）。
@@ -301,16 +291,19 @@ func FoldCustomsApplicability(
 		if answer.covered {
 			continue
 		}
-		if answer.countryMissing.valid() {
-			return newCustomsApplicabilityJudgment(customsApplicabilityJudgmentSpec{
-				Candidate: candidate, Outcome: CustomsStatusUnknown, Unknown: PortCountryMissing,
-				Port: answer.countryMissing, JudgmentID: judgmentID, Versions: versions,
-			})
+		if answer.unknown.valid() {
+			spec := customsApplicabilityJudgmentSpec{
+				Candidate: candidate, Outcome: CustomsStatusUnknown, Unknown: answer.unknown,
+				Port: answer.port, JudgmentID: judgmentID, Versions: versions,
+			}
+			if answer.unknown == CatalogEmpty {
+				spec.Direction = side.direction
+			}
+			return newCustomsApplicabilityJudgment(spec)
 		}
-		reason, port, direction := answer.reason, answer.port, answer.direction
 		return newCustomsApplicabilityJudgment(customsApplicabilityJudgmentSpec{
-			Candidate: candidate, Outcome: CustomsUnavailable, Reason: reason,
-			Port: port, Direction: direction, JudgmentID: judgmentID, Versions: versions,
+			Candidate: candidate, Outcome: CustomsUnavailable, Reason: PathDirectionNotCovered,
+			Direction: side.direction, JudgmentID: judgmentID, Versions: versions,
 		})
 	}
 	return newCustomsApplicabilityJudgment(customsApplicabilityJudgmentSpec{
@@ -397,88 +390,85 @@ func endpointSide(hasOrigin, hasDestination bool) CustomsEndpointSide {
 	}
 }
 
-// customsSideAnswer 是一侧的核对结果：过得去；或口岸没登国家、说不准（指名第一个这样的口岸）；或过不去的理由。
+// customsSideAnswer 是一侧的核对结果：过得去；或目录没登齐、说不准（unknown 指名缺哪一格，缺的在口岸
+// 上时 port 指名它）；两样都不是即这一侧国家没有路径。
 type customsSideAnswer struct {
-	covered        bool
-	countryMissing CustomsPortReference
-	reason         CustomsUnavailableReason
-	port           CustomsPortReference
-	direction      ManifestDirection
+	covered bool
+	unknown CustomsUnknownReason
+	port    CustomsPortReference
 }
 
-// sideCovered 核一侧是否过得去：生效中且方向对得上的路径里，只要有一条所经口岸在册、判断时点
-// 生效且登在这一侧的国家，这一侧就过得去。口岸生效而国家登的是别国，那条路径不属这一侧，不算
-// 失败也不算覆盖——新加坡的进口路径与美国线无关。全都过不去时：有路径所经口岸生效却没登国家，
-// 答说不准（它也许正是这一侧的口岸）；否则按路径引用排序取第一条失败路径的理由——口岸未登记、
-// 口岸未生效；一条失败也没有才是这一侧国家的方向没被覆盖。排序取第一条是为让同一份快照上的
-// 答案只可能有一个。
+// sideCovered 核一侧是否过得去：生效中且方向对得上的路径里，只要有一条所经口岸登在这一侧的国家，
+// 这一侧就过得去。口岸登的是别国，那条路径不属这一侧，不算失败也不算覆盖——新加坡的进口路径与
+// 美国线无关。
+//
+// 全都过不去时先问目录登齐了没有，一律按判断时点看：这个方向一条路径都没登过，或有路径所经口岸没
+// 登过、没登国家，都答说不准——它也许正是这一侧的那条。登记是一条一条来的，登到一半就答不可用，会把
+// 等着这次登记的委托拒掉。几条路径各缺一格时按路径引用排序取第一条，同一份快照上的答案只可能有一个。
 func sideCovered(
 	asOf time.Time,
 	side customsSide,
 	entries CustomsApplicabilityEntries,
 ) customsSideAnswer {
+	everRegistered := false
 	var effective []CustomsPathRecord
 	for _, path := range entries.Paths {
-		if path.Route.Direction() != side.direction || !effectiveAt(asOf, path.AppliesFrom, path.AppliesUntil) {
+		if path.Route.Direction() != side.direction || path.AppliesFrom.After(asOf) {
 			continue
 		}
-		effective = append(effective, path)
+		everRegistered = true
+		if effectiveAt(asOf, path.AppliesFrom, path.AppliesUntil) {
+			effective = append(effective, path)
+		}
+	}
+	if !everRegistered {
+		return customsSideAnswer{unknown: CatalogEmpty}
 	}
 	sort.Slice(effective, func(i, j int) bool { return effective[i].Path.String() < effective[j].Path.String() })
 
-	var firstFailure customsSideFailure
-	var countryMissing CustomsPortReference
+	var gap customsSideAnswer
 	for _, path := range effective {
-		row, failure, failed := pathFailure(asOf, path, entries)
-		if failed {
-			if !firstFailure.set {
-				firstFailure = failure
-			}
-			continue
-		}
+		port := path.Route.Port()
+		country, registered := portCountryAt(asOf, port, entries.Ports)
+		unknown := CustomsUnknownReasonInvalid
 		switch {
-		case !row.Country.Registered():
-			if !countryMissing.valid() {
-				countryMissing = row.Port
-			}
-		case row.Country.String() == side.country:
+		case !registered:
+			unknown = PortNotRegistered
+		case !country.Registered():
+			unknown = PortCountryMissing
+		case country.String() == side.country:
 			return customsSideAnswer{covered: true}
 		}
+		if unknown.valid() && !gap.unknown.valid() {
+			gap = customsSideAnswer{unknown: unknown, port: port}
+		}
 	}
-	if countryMissing.valid() {
-		return customsSideAnswer{countryMissing: countryMissing}
-	}
-	if firstFailure.set {
-		return customsSideAnswer{reason: firstFailure.reason, port: firstFailure.port}
-	}
-	return customsSideAnswer{reason: PathDirectionNotCovered, direction: side.direction}
+	return gap
 }
 
-// customsSideFailure 是第一条失败路径留下的理由：口岸未登记或口岸未生效。
-type customsSideFailure struct {
-	set    bool
-	reason CustomsUnavailableReason
-	port   CustomsPortReference
-}
-
-// pathFailure 核一条路径所经口岸：任何时点都没有这一行即未登记；有行而判断时点没有
-// 生效版即未生效。过得去时交回那一版生效行，所在国从它读。
-func pathFailure(asOf time.Time, path CustomsPathRecord, entries CustomsApplicabilityEntries) (CustomsPortRecord, customsSideFailure, bool) {
-	port := path.Route.Port()
-	found := false
-	for _, row := range entries.Ports {
-		if row.Port != port {
+// portCountryAt 答一个口岸在判断时点登过没有、在哪个国家。时点上生效的那一版没登国家时，取它之后最早
+// 登了国家的那一版：国家是口岸所在地，登晚了不等于它当时在别处，而等着这一格的委托判断时点固定在
+// 提交那一刻，只认生效版就永远等不到。
+func portCountryAt(asOf time.Time, port CustomsPortReference, rows []CustomsPortRecord) (CustomsPortCountry, bool) {
+	var versions []CustomsPortRecord
+	for _, row := range rows {
+		if row.Port == port {
+			versions = append(versions, row)
+		}
+	}
+	sort.Slice(versions, func(i, j int) bool { return versions[i].AppliesFrom.Before(versions[j].AppliesFrom) })
+	registered := false
+	for _, row := range versions {
+		// 找到生效版之前只看它在不在判断时点上；之后的各版都是后继，按起点先后找第一个登了国家的。
+		if !registered && !effectiveAt(asOf, row.AppliesFrom, row.AppliesUntil) {
 			continue
 		}
-		found = true
-		if effectiveAt(asOf, row.AppliesFrom, row.AppliesUntil) {
-			return row, customsSideFailure{}, false
+		registered = true
+		if row.Country.Registered() {
+			return row.Country, true
 		}
 	}
-	if !found {
-		return CustomsPortRecord{}, customsSideFailure{set: true, reason: PortNotRegistered, port: port}, true
-	}
-	return CustomsPortRecord{}, customsSideFailure{set: true, reason: PortNotEffective, port: port}, true
+	return CustomsPortCountry{}, registered
 }
 
 func effectiveAt(asOf, appliesFrom, appliesUntil time.Time) bool {
@@ -555,23 +545,23 @@ func (judgment CustomsApplicabilityJudgment) UnavailableReason() CustomsUnavaila
 	return judgment.reason
 }
 
-// UnavailablePort 只在口岸两格理由时不缺席，交出所指名的口岸。
-func (judgment CustomsApplicabilityJudgment) UnavailablePort() (CustomsPortReference, bool) {
-	return judgment.port, judgment.port.valid()
-}
-
-// UnavailableDirection 只在方向格理由时不缺席，交出缺覆盖的方向。
+// UnavailableDirection 只在不可用时不缺席，交出缺覆盖的方向。
 func (judgment CustomsApplicabilityJudgment) UnavailableDirection() (ManifestDirection, bool) {
-	return judgment.direction, judgment.direction.valid()
+	return judgment.direction, judgment.outcome == CustomsUnavailable && judgment.direction.valid()
 }
 
 func (judgment CustomsApplicabilityJudgment) UnknownReason() CustomsUnknownReason {
 	return judgment.unknown
 }
 
-// CountryMissingPort 只在状态未知、成因是口岸没登国家时不缺席，交出那个口岸。
-func (judgment CustomsApplicabilityJudgment) CountryMissingPort() (CustomsPortReference, bool) {
-	return judgment.port, judgment.unknown == PortCountryMissing && judgment.port.valid()
+// UnregisteredPort 只在成因是口岸没登、或口岸没登国家时不缺席，交出要去登记的那个口岸。
+func (judgment CustomsApplicabilityJudgment) UnregisteredPort() (CustomsPortReference, bool) {
+	return judgment.port, judgment.port.valid()
+}
+
+// EmptyDirection 只在目录只空一个方向时不缺席，交出要去登申报路径的那个方向；两本目录皆空时没有。
+func (judgment CustomsApplicabilityJudgment) EmptyDirection() (ManifestDirection, bool) {
+	return judgment.direction, judgment.unknown == CatalogEmpty && judgment.direction.valid()
 }
 
 // EndpointSide 只在缺国家码时不缺席，交出错在哪一端。

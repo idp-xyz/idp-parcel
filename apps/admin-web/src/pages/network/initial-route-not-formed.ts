@@ -63,6 +63,13 @@ export function pendingCostStep(pending: CandidateLegCostPending): string {
   }
 }
 
+/** 缺口指名了方向就说是哪一侧；没指名是两侧都空。 */
+function customsDirectionText(direction: string | undefined): string {
+  if (direction === 'EXPORT') return '出口';
+  if (direction === 'IMPORT') return '进口';
+  return '';
+}
+
 /** 一处证据缺口说成一条。地址缺要素的受理基线已固定不再改，登记推不动，要人处理。 */
 export function evidenceGapStep(gap: InitialRouteEvidenceGap): string {
   const [kind, detail] = gap.reference.split('/', 2);
@@ -72,6 +79,10 @@ export function evidenceGapStep(gap: InitialRouteEvidenceGap): string {
       return `受理时地址缺${detail ? ` ${detail} ` : ''}要素，受理后不再改：撤回重下，或到「改路建议」里处理。`;
     case 'CUSTOMS_PORT_COUNTRY_MISSING':
       return `口岸没登国家${detail ? `（${detail}）` : ''}：到${page('customs-ports-paths')}补登。`;
+    case 'CUSTOMS_PORT_MISSING':
+      return `申报路径经过的口岸还没登${detail ? `（${detail}）` : ''}：到${page('customs-ports-paths')}登这个口岸，起用时间要不晚于受理时间。`;
+    case 'CUSTOMS_PORT_PATH_CATALOG_EMPTY':
+      return `${customsDirectionText(detail)}申报路径一条都没登：到${page('customs-ports-paths')}登口岸与申报路径，起用时间要不晚于受理时间。`;
     default:
       return `缺 ${gap.reference}：补齐之后会在「${gap.reassessment}」时再判。`;
   }

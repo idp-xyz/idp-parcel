@@ -74,8 +74,12 @@ test('证据不全按缺口说', () => {
     gaps: [
       { reference: 'GEO_ELEMENTS_MISSING/DELIVERY_COUNTRY', scope: 'CANDIDATE', reassessment: 'GEO_ELEMENTS_SUPPLEMENTED/DELIVERY_COUNTRY' },
       { reference: 'CUSTOMS_PORT_COUNTRY_MISSING/SYN-PORT-01', scope: 'CANDIDATE', reassessment: 'X' },
+      { reference: 'CUSTOMS_PORT_MISSING/SYN-PORT-02', scope: 'CANDIDATE', reassessment: 'X' },
+      { reference: 'CUSTOMS_PORT_PATH_CATALOG_EMPTY/IMPORT', scope: 'CANDIDATE', reassessment: 'X' },
     ],
   }));
   match(guidance.steps[0], /受理后不再改/);
   match(guidance.steps[1], /「口岸与申报路径」/);
+  match(guidance.steps[2], /口岸还没登（SYN-PORT-02）/);
+  match(guidance.steps[3], /^进口申报路径一条都没登/);
 });

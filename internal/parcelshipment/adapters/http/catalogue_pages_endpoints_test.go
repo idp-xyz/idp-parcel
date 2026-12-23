@@ -35,6 +35,12 @@ func (double manualItemIntakeDouble) IntakePostIntakeManualItemQuery(context.Con
 	return shipmenthttp.PostIntakeManualItemQuery{Scope: wholeTenantScope(domain.TenantID{}), Limit: double.limit}, nil
 }
 
+type whereaboutsDouble struct{}
+
+func (whereaboutsDouble) LoadParcelWhereabouts(context.Context, domain.TenantID, []domain.DeclaredParcelID) (map[domain.DeclaredParcelID][]domain.ParcelNodeStay, error) {
+	return nil, nil
+}
+
 type manualItemReaderDouble struct{}
 
 func (manualItemReaderDouble) ListPendingPostIntakeManualItems(context.Context, domain.ShipmentReadScope, int, cataloguepage.Query) (ports.PendingPostIntakeManualItems, error) {
@@ -97,8 +103,8 @@ func pagedEndpoints(t *testing.T) map[string]pagedEndpoint {
 			good:         "/post-intake-disposition-requests", bad: "/post-intake-disposition-requests?sort=requestKey", size: "25",
 		},
 		"待人工处理项": {
-			configured:   shipmenthttp.NewQueryPostIntakeManualItemsEndpoint(manualItemIntakeDouble{limit: 25}, manualItemReaderDouble{}),
-			unconfigured: shipmenthttp.NewQueryPostIntakeManualItemsEndpoint(shipmenthttp.UnconfiguredIntake{}, manualItemReaderDouble{}),
+			configured:   shipmenthttp.NewQueryPostIntakeManualItemsEndpoint(manualItemIntakeDouble{limit: 25}, manualItemReaderDouble{}, whereaboutsDouble{}),
+			unconfigured: shipmenthttp.NewQueryPostIntakeManualItemsEndpoint(shipmenthttp.UnconfiguredIntake{}, manualItemReaderDouble{}, whereaboutsDouble{}),
 			good:         "/post-intake-disposition-manual-items", bad: "/post-intake-disposition-manual-items?owner=SOMEONE", size: "25",
 		},
 	}
@@ -150,7 +156,7 @@ func TestBoundedLookupsBypassTheCatalogueDecoding(t *testing.T) {
 	if views.Code != http.StatusOK || containsKey(t, views, "page") {
 		t.Fatalf("按运单号查 = %d %s，want 200 且不带 page", views.Code, views.Body)
 	}
-	items := serve(shipmenthttp.NewQueryPostIntakeManualItemsEndpoint(manualItemIntakeDouble{limit: 25}, manualItemReaderDouble{}),
+	items := serve(shipmenthttp.NewQueryPostIntakeManualItemsEndpoint(manualItemIntakeDouble{limit: 25}, manualItemReaderDouble{}, whereaboutsDouble{}),
 		"/post-intake-disposition-manual-items?parcel=SYN-PARCEL-1")
 	if items.Code != http.StatusOK || containsKey(t, items, "page") {
 		t.Fatalf("按包裹读回 = %d %s，want 200 且不带 page", items.Code, items.Body)
@@ -159,7 +165,7 @@ func TestBoundedLookupsBypassTheCatalogueDecoding(t *testing.T) {
 
 // Covers: 迁移前 `?parcel=` 带空值落到待登记清单；迁移后照旧答清单、带 page，不因那个空键被当成集外键答 400。
 func TestAnEmptyParcelStillListsThePendingItems(t *testing.T) {
-	items := serve(shipmenthttp.NewQueryPostIntakeManualItemsEndpoint(manualItemIntakeDouble{limit: 25}, manualItemReaderDouble{}),
+	items := serve(shipmenthttp.NewQueryPostIntakeManualItemsEndpoint(manualItemIntakeDouble{limit: 25}, manualItemReaderDouble{}, whereaboutsDouble{}),
 		"/post-intake-disposition-manual-items?parcel=")
 	if items.Code != http.StatusOK || !containsKey(t, items, "page") {
 		t.Fatalf("空 parcel = %d %s，want 200 且带 page（落到清单）", items.Code, items.Body)

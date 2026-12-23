@@ -143,6 +143,7 @@ func TestTransportRegistersShowOnlyVisibleCustomersAgainstARealDatabase(t *testi
 				"运输准备":    answered(reviews.ListTransportPreparations(ctx, tenant, all, 50, firstPage(t, ports.TransportPreparationPages))),
 				"末端下派待办":  answered(reviews.ListDeliveryDispatchPendings(ctx, tenant, all, 50, firstPage(t, ports.DeliveryDispatchPendingPages))),
 				"未结派送任务":  answered(reviews.ListOpenDeliveryTasks(ctx, tenant, all, 50, firstPage(t, ports.OpenDeliveryTaskPages))),
+				"停滞的货":    answered(reviews.ListStalledObjects(ctx, tenant, all, stalledCutoffs(), 50, firstPage(t, ports.StalledObjectPages))),
 				"已妥投尝试":   answered(reviews.ListDeliveredAttempts(ctx, tenant, all, 50, firstPage(t, ports.DeliveredAttemptPages))),
 				"实际履约未形成": answered(reviews.ListActualFulfillmentUnformed(ctx, tenant, all, 50, firstPage(t, ports.ActualFulfillmentUnformedPages))),
 				"待定尝试结果":  answered(reviews.ListPendingAttemptResults(ctx, tenant, all, 50, firstPage(t, ports.PendingAttemptResultPages))),

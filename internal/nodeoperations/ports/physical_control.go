@@ -161,3 +161,13 @@ type PhysicalControlTransitionCatalogueRow struct {
 	OccurredAt              time.Time
 	RecordedAt              time.Time
 }
+
+// ParcelControls 按包裹答它的各件作业实物在哪些节点的控制之下待过：在身的与已转出的都答，最近的在前；册上没有控制的包裹不在答案里。
+// 整单元交接还不逐件转出成员的控制（ConsolidationUnitPendingRule），装在单元里走的那一段，这里答的仍是装袋时的节点。
+type ParcelControls interface {
+	LoadParcelControls(
+		ctx context.Context,
+		tenant domain.TenantID,
+		parcels []domain.ParcelAssociationReference,
+	) (map[domain.ParcelAssociationReference][]domain.PhysicalControl, error)
+}

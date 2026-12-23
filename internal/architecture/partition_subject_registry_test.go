@@ -82,16 +82,17 @@ var partitionDeclarationPrefixes = []string{
 // 新写的交接口与登记行同笔提交；剪掉一口同笔删行。
 var declaredPartitionSubjects = map[string]string{
 	// —— customs-compliance ——
-	"internal/customscompliance/adapters/postgres/case_closure_handoff.go":           partitionSubjectPrefix + "租户/关务案件",
-	"internal/customscompliance/adapters/postgres/customs_charge_handoff.go":         partitionSubjectPrefix + "租户/报关收费发生项（同一条的各版同区排队，先撤下旧版再依新版重述）；判断换答案那一封按租户/申报单元，另带 /customs-charge-judgement/ 段",
-	"internal/customscompliance/adapters/postgres/customs_case_handoff.go":           partitionPerEnvelopePrefix + "键即信封 ID（建案幂等键）",
-	"internal/customscompliance/adapters/postgres/declaration_submission_handoff.go": partitionPerEnvelopePrefix + "键即信封 ID（申报提交认领键）",
-	"internal/customscompliance/adapters/postgres/external_result_handoff.go":        partitionPerEnvelopePrefix + "键即信封 ID（外部结果来源标识）",
-	"internal/customscompliance/adapters/postgres/follow_up_handoff.go":              partitionSubjectPrefix + "租户/后续动作目标键（触发/版本/种类）",
-	"internal/customscompliance/adapters/postgres/gate_verification_handoff.go":      partitionSubjectPrefix + "租户/门禁核对键（范围/动作/边界）",
-	"internal/customscompliance/adapters/postgres/manifest_handoff.go":               partitionSubjectPrefix + "租户/舱单",
-	"internal/customscompliance/adapters/postgres/restriction_handoff.go":            partitionSubjectPrefix + "租户/范围（限制决定范围）",
-	"internal/customscompliance/adapters/postgres/verification_handoff.go":           partitionSubjectPrefix + "租户/处置执行决定",
+	"internal/customscompliance/adapters/postgres/case_closure_handoff.go":                 partitionSubjectPrefix + "租户/关务案件",
+	"internal/customscompliance/adapters/postgres/customs_catalogue_registered_handoff.go": partitionSubjectPrefix + "租户（运营登记续办）" + partitionRulingMark + "待裁——与 network-routing 网络定义已登记口同队有意（同是叫醒停在租户登记上的委托与初始路由），无裁定记录",
+	"internal/customscompliance/adapters/postgres/customs_charge_handoff.go":               partitionSubjectPrefix + "租户/报关收费发生项（同一条的各版同区排队，先撤下旧版再依新版重述）；判断换答案那一封按租户/申报单元，另带 /customs-charge-judgement/ 段",
+	"internal/customscompliance/adapters/postgres/customs_case_handoff.go":                 partitionPerEnvelopePrefix + "键即信封 ID（建案幂等键）",
+	"internal/customscompliance/adapters/postgres/declaration_submission_handoff.go":       partitionPerEnvelopePrefix + "键即信封 ID（申报提交认领键）",
+	"internal/customscompliance/adapters/postgres/external_result_handoff.go":              partitionPerEnvelopePrefix + "键即信封 ID（外部结果来源标识）",
+	"internal/customscompliance/adapters/postgres/follow_up_handoff.go":                    partitionSubjectPrefix + "租户/后续动作目标键（触发/版本/种类）",
+	"internal/customscompliance/adapters/postgres/gate_verification_handoff.go":            partitionSubjectPrefix + "租户/门禁核对键（范围/动作/边界）",
+	"internal/customscompliance/adapters/postgres/manifest_handoff.go":                     partitionSubjectPrefix + "租户/舱单",
+	"internal/customscompliance/adapters/postgres/restriction_handoff.go":                  partitionSubjectPrefix + "租户/范围（限制决定范围）",
+	"internal/customscompliance/adapters/postgres/verification_handoff.go":                 partitionSubjectPrefix + "租户/处置执行决定",
 	// 税费付款核对交接口（票 sa-cc/05 裁决 1）按申报范围排队：同一范围的核对版本链一条队，税费版本
 	// 只是新核对版本的来源之一。键带口名段与 restriction_handoff 的「租户/范围」错开——两口的范围是
 	// 同一个 DecisionScopeReference 字符串，不带段就共队，而两口之间没有消费方依赖跨口到达序

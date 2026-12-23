@@ -61,10 +61,10 @@ func TestAPortWithoutCountryLeavesTheSideUnknownAndNamesThePort(t *testing.T) {
 		t.Fatalf("outcome/unknown = %q/%q，想要状态未知·口岸没登国家",
 			judgment.Outcome().String(), judgment.UnknownReason().String())
 	}
-	if port, ok := judgment.CountryMissingPort(); !ok || port.String() != "SYN-PORT-SIN-01" {
+	if port, ok := judgment.UnregisteredPort(); !ok || port.String() != "SYN-PORT-SIN-01" {
 		t.Fatalf("port = %q/%v，该指名没登国家的那个口岸", port.String(), ok)
 	}
-	if _, ok := fold(t, candidateRef(t, "cand-cn-sg"), "CN", true, "SG", true, applicableEntries(t)).CountryMissingPort(); ok {
+	if _, ok := fold(t, candidateRef(t, "cand-cn-sg"), "CN", true, "SG", true, applicableEntries(t)).UnregisteredPort(); ok {
 		t.Fatal("可用的作答不该带没登国家的口岸")
 	}
 
@@ -74,5 +74,25 @@ func TestAPortWithoutCountryLeavesTheSideUnknownAndNamesThePort(t *testing.T) {
 		"SYN-MODE-FORMAL-01", opensAt("2026-01-01"), time.Time{}))
 	if judgment := fold(t, candidateRef(t, "cand-cn-sg"), "CN", true, "SG", true, entries); judgment.Outcome() != CustomsAvailable {
 		t.Fatalf("outcome = %q，有一条对得上的进口路径就该可用", judgment.Outcome().String())
+	}
+}
+
+// 口岸的国家登晚了照样认：判断时点固定在委托提交那一刻，那一版没登国家，取之后最早登了国家的那一版。
+func TestACountryRegisteredLaterFillsTheEarlierVersion(t *testing.T) {
+	entries := applicableEntries(t)
+	registeredAt := applicabilityAsOf.Add(time.Hour)
+	entries.Ports = []CustomsPortRecord{
+		entries.Ports[0],
+		portRecord(t, "SYN-PORT-SIN-01", "", opensAt("2026-01-01"), registeredAt),
+		portRecord(t, "SYN-PORT-SIN-01", "SG", registeredAt, time.Time{}),
+	}
+	if judgment := fold(t, candidateRef(t, "cand-cn-sg"), "CN", true, "SG", true, entries); judgment.Outcome() != CustomsAvailable {
+		t.Fatalf("outcome/unknown = %q/%q，后一版登了国家就该可用", judgment.Outcome(), judgment.UnknownReason())
+	}
+
+	// 补登的是别国，这一侧就确实没有路径，不再是说不准。
+	entries.Ports[2] = portRecord(t, "SYN-PORT-SIN-01", "MY", registeredAt, time.Time{})
+	if judgment := fold(t, candidateRef(t, "cand-cn-sg"), "CN", true, "SG", true, entries); judgment.Outcome() != CustomsUnavailable {
+		t.Fatalf("outcome = %q，口岸在别国时该不可用", judgment.Outcome())
 	}
 }

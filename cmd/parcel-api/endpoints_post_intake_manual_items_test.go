@@ -12,13 +12,19 @@ import (
 )
 
 func init() {
-	registerUnwired(postIntakeManualItemWiring{registration: unwiredPostIntakeManualItemResult{}, items: unwiredPostIntakeManualItems{}})
+	registerUnwired(postIntakeManualItemWiring{registration: unwiredPostIntakeManualItemResult{}, items: unwiredPostIntakeManualItems{}, whereabouts: unwiredParcelWhereabouts{}})
 }
 
 type unwiredPostIntakeManualItemResult struct{}
 
 func (unwiredPostIntakeManualItemResult) Handle(context.Context, shipmentapp.RegisterPostIntakeManualItemResultCommand) (shipmentapp.RegisterPostIntakeManualItemResultResult, error) {
 	return shipmentapp.RegisterPostIntakeManualItemResultResult{}, errOrchestrationNotWired
+}
+
+type unwiredParcelWhereabouts struct{}
+
+func (unwiredParcelWhereabouts) LoadParcelWhereabouts(context.Context, domain.TenantID, []domain.DeclaredParcelID) (map[domain.DeclaredParcelID][]domain.ParcelNodeStay, error) {
+	return nil, errors.New("parcel-api: parcel whereabouts not wired")
 }
 
 type unwiredPostIntakeManualItems struct{}

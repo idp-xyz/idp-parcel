@@ -12,6 +12,8 @@ import { postIntakeDispositionDecision, postIntakeManualItemDecision } from '../
 import { useMayMakeDecision } from '../use-operator-grants';
 import { useOperatorNames } from '../operator-access/use-operator-names';
 import { localInputToInstant } from '../settlement/dispute-forms';
+import { placeLabel } from '../network/place-names';
+import { useNodeNames } from '../network/use-place-names';
 import {
   completePostIntakeDisposition,
   decidePostIntakeDisposition,
@@ -49,6 +51,8 @@ import {
   manualItemLineOf,
   manualItemKeyOf,
   manualItemsEmptyState,
+  manualNodeBlockedReason,
+  manualNodeChoiceOf,
   manualOutcomeOptions,
   manualResultBlockedReason,
   manualResultDraftOf,
@@ -61,6 +65,7 @@ import {
   requestQueueViewState,
   requestSummaryText,
   requestTechnicalRows,
+  whereaboutsText,
   type OperatorNote,
 } from './post-intake-disposition';
 
@@ -417,9 +422,13 @@ function ManualItemsSection({ mayRegister, reloadKey }: { mayRegister: boolean; 
   const [selectedKey, setSelectedKey] = useTabViewState<string | null>('ManualItemsSection.selectedKey', null);
   const [outcome, setOutcome] = useState<ManualItemOutcome>('HANDLED');
   const [noteText, setNoteText] = useState('');
+  const [node, setNode] = useState('');
+  const [nodeBlocked, setNodeBlocked] = useState<string | null>(null);
   const [blocked, setBlocked] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [note, setNote] = useState<OperatorNote | null>(null);
+  const nodeNames = useNodeNames();
+  const nodeLabel = (code: string) => placeLabel(nodeNames, code);
 
   useEffect(() => {
     if (parcel === undefined) return;
@@ -446,20 +455,29 @@ function ManualItemsSection({ mayRegister, reloadKey }: { mayRegister: boolean; 
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const items: PostIntakeManualItemRow[] = body?.items ?? [];
   const selected = items.find((item) => manualItemKeyOf(item) === selectedKey) ?? null;
+  const nodeChoice = selected ? manualNodeChoiceOf(selected, nodeLabel) : null;
+  // 换一项就要重选网点:两件货多半不在同一个地方。
+  useEffect(() => {
+    setNode('');
+    setNodeBlocked(null);
+  }, [selectedKey]);
 
   const register = () => {
     if (!selected) return;
+    const nodeReason = manualNodeBlockedReason(nodeChoice, outcome, node);
+    setNodeBlocked(nodeReason ?? null);
     const reason = manualResultBlockedReason(noteText);
     setBlocked(reason ?? null);
-    if (reason) return;
+    if (reason || nodeReason) return;
     const label = `登记${outcome === 'HANDLED' ? '已办' : '办不了'}`;
     setSending(true);
     setNote(null);
-    void registerPostIntakeManualItemResult(manualResultDraftOf(selected, outcome, noteText)).then((result) => {
+    void registerPostIntakeManualItemResult(manualResultDraftOf(selected, outcome, noteText, node)).then((result) => {
       setSending(false);
       setNote(manualResultNoteOf(label, result));
       if (result.kind === 'outcome' || (result.kind === 'callerProblem' && result.status === 409)) {
-        setNoteText('');
+        // 网点核不过去的没有登成:说明留着,改了网点还要用。
+        if (result.kind === 'outcome' || (result.code !== 'GOODS_ELSEWHERE' && result.code !== 'NODE_NOT_STATED')) setNoteText('');
         setLocalReload((value) => value + 1);
       }
     });
@@ -540,6 +558,7 @@ function ManualItemsSection({ mayRegister, reloadKey }: { mayRegister: boolean; 
                   <div className="type-caption text-idpxyz-textMuted">
                     {line.decisionText} · {line.decidedAt}
                   </div>
+                  <div className="type-caption text-idpxyz-text">{whereaboutsText(item, nodeLabel)}</div>
                   {line.superseded && <div className="type-caption text-idpxyz-accent">{line.supersededText}</div>}
                   <div className="type-caption text-idpxyz-textMuted" title={line.resultTitle || undefined}>{line.resultText ? `结果:${line.resultText}` : '还没登记结果'}</div>
                 </button>
@@ -556,6 +575,22 @@ function ManualItemsSection({ mayRegister, reloadKey }: { mayRegister: boolean; 
                           ))}
                         </select>
                       </Field>
+                      {outcome === 'HANDLED' && nodeChoice && (
+                        <Field label={nodeChoice.label} required error={nodeBlocked ?? undefined} hint={nodeChoice.blocked ?? (nodeChoice.unknown ? '网点作业没有这件货的记录,系统核不了,按你填的网点编码记。' : '只列货在的网点;货不在你那里就登「办不了」。')}>
+                          {nodeChoice.unknown ? (
+                            <input className={inputClass} value={node} onChange={(event) => setNode(event.target.value)} placeholder="网点编码" />
+                          ) : (
+                            <select className={inputClass} value={node} disabled={nodeChoice.options.length === 0} onChange={(event) => setNode(event.target.value)}>
+                              <option value="">请选择</option>
+                              {nodeChoice.options.map((code) => (
+                                <option key={code} value={code}>
+                                  {nodeLabel(code)}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </Field>
+                      )}
                       <Field label="说明" required error={blocked ?? undefined} hint="做了什么,或为什么办不了。">
                         <textarea className={inputClass} rows={3} value={noteText} onChange={(event) => setNoteText(event.target.value)} />
                       </Field>

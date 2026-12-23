@@ -15,18 +15,20 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/inboxconsume"
 )
 
-// 两类「参数已登记」信封各一份重驱门的稳定名。同一封信 parcel-shipment 的登记续办门也收，inbox 键是（消费者名、来源、事件
-// 标识），各记各的一行；两份共名则两类信封互相吞没。
+// 几类「参数已登记」信封各一份重驱门的稳定名。同一封信 parcel-shipment 的登记续办门也收，inbox 键是（消费者名、来源、事件
+// 标识），各记各的一行；共名则几类信封互相吞没。
 const (
 	networkDefinitionRedriveConsumerName = "network-routing/redrive-initial-route-on-network-definition-registration"
 	pricingParameterRedriveConsumerName  = "network-routing/redrive-initial-route-on-pricing-parameter-registration"
+	customsCatalogueRedriveConsumerName  = "network-routing/redrive-initial-route-on-customs-catalogue-registration"
 )
 
-// NetworkDefinitionRegisteredEventType 与 PricingParameterRegisteredEventType 是两份重驱门认的事件类型。发布侧是本上下文
-// 的网络定义登记交接与 parcel-pricing 的计价参数登记交接，各写各的字面；两串漂开撞 dispatch.no_subscriber。
+// 几份重驱门各认的事件类型。发布侧是本上下文的网络定义登记交接、parcel-pricing 的计价参数登记交接与 customs-compliance 的关务
+// 目录登记交接，各写各的字面；两串漂开撞 dispatch.no_subscriber。
 const (
 	NetworkDefinitionRegisteredEventType eventing.EventType = "network-routing.network-definition.registered"
 	PricingParameterRegisteredEventType  eventing.EventType = "parcel-pricing.pricing-parameter.registered"
+	CustomsCatalogueRegisteredEventType  eventing.EventType = "customs-compliance.customs-catalogue.registered"
 )
 
 // ErrNotFormedRedriveUndecided 说明至少有一件包裹的再判停在重投推得动的依赖上（读不动 parcel-shipment、路由编排答未决）。
@@ -79,6 +81,18 @@ func NewPricingParameterRedriveConsumer(
 ) (*NotFormedRedriveConsumer, error) {
 	return newNotFormedRedriveConsumer(pricingParameterRedriveConsumerName, PricingParameterRegisteredEventType,
 		"redrive initial route on pricing parameter registration", transactor, store, queue, redriver, pageSize)
+}
+
+// NewCustomsCatalogueRedriveConsumer 装配收「关务目录已登记」的那一份：候选证据不全里有一类缺的是口岸或申报路径的登记。
+func NewCustomsCatalogueRedriveConsumer(
+	transactor bentoapp.Transactor,
+	store *inbox.Store,
+	queue ports.InitialRouteNotFormedRedriveQueue,
+	redriver NotFormedRedriver,
+	pageSize int,
+) (*NotFormedRedriveConsumer, error) {
+	return newNotFormedRedriveConsumer(customsCatalogueRedriveConsumerName, CustomsCatalogueRegisteredEventType,
+		"redrive initial route on customs catalogue registration", transactor, store, queue, redriver, pageSize)
 }
 
 func newNotFormedRedriveConsumer(
@@ -180,7 +194,7 @@ func (consumer *NotFormedRedriveConsumer) redrive(ctx context.Context, tenant do
 	return nil
 }
 
-// decodeRegisteredTenant 只读两类载荷共有的两键：tenantId 立不起来即毒丸；registrationKind 只核在场（缺了说明发布侧契约
+// decodeRegisteredTenant 只读几类载荷共有的两键：tenantId 立不起来即毒丸；registrationKind 只核在场（缺了说明发布侧契约
 // 漂了），不据它分派。计价那一类的方向不读：两个方向都重驱。
 func decodeRegisteredTenant(payload []byte) (domain.TenantID, error) {
 	var body struct {

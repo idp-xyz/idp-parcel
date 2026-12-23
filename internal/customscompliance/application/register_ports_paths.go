@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -49,6 +50,8 @@ type RegisterPortsPathsHandler struct {
 	deps RegisterPortsPathsDeps
 	// enabledCountries 接上之后，新登记的口岸所在国才过启用范围这道门。生产装配与受控登记口都接；没接就不判。
 	enabledCountries ports.EnabledCountries
+	// registered 接上之后，落了新版就同事务交「关务目录已登记」；两个登记进程都接。
+	registered ports.CustomsCatalogueRegisteredHandoff
 }
 
 func NewRegisterPortsPathsHandler(deps RegisterPortsPathsDeps) *RegisterPortsPathsHandler {
@@ -59,6 +62,32 @@ func NewRegisterPortsPathsHandler(deps RegisterPortsPathsDeps) *RegisterPortsPat
 func (handler *RegisterPortsPathsHandler) WithEnabledCountries(enabled ports.EnabledCountries) *RegisterPortsPathsHandler {
 	handler.enabledCountries = enabled
 	return handler
+}
+
+// WithRegisteredHandoff 给登记用例接上「关务目录已登记」交接口（见 ports.CustomsCatalogueRegisteredHandoff）。
+func (handler *RegisterPortsPathsHandler) WithRegisteredHandoff(
+	handoff ports.CustomsCatalogueRegisteredHandoff,
+) *RegisterPortsPathsHandler {
+	handler.registered = handoff
+	return handler
+}
+
+// announce 在版本行落库之后、同一事务里交信。交接失败整笔上抛，版本行随之回滚：行登了信没发，等着这一格的委托就没人去推。
+func (handler *RegisterPortsPathsHandler) announce(
+	ctx context.Context,
+	tenant domain.TenantID,
+	register ports.CustomsCatalogueRegister,
+	identity string,
+	appliesFrom time.Time,
+) (CaseConfigurationOutcome, error) {
+	if handler.registered != nil {
+		if err := handler.registered.HandOffCustomsCatalogueRegistered(ctx, ports.CustomsCatalogueRegisteredIntent{
+			Tenant: tenant, Register: register, Identity: identity, AppliesFrom: appliesFrom,
+		}); err != nil {
+			return CaseConfigurationOutcomeInvalid, fmt.Errorf("hand off %s registered: %w", register, err)
+		}
+	}
+	return ConfigurationRegistered, nil
 }
 
 // RegisterCandidatePort 登记一版口岸合规候选。所在国必带，且得是租户此刻启用着的（同服务区域覆盖国那道门）。
@@ -92,7 +121,7 @@ func (handler *RegisterPortsPathsHandler) RegisterCandidatePort(
 		return ConfigurationUndecided, nil
 	}
 	if saved == ports.CaseConfigurationRegistered {
-		return ConfigurationRegistered, nil
+		return handler.announce(ctx, command.TenantID, ports.CandidatePortRegister, command.Port.String(), command.AppliesFrom)
 	}
 
 	existing, found, err := handler.deps.View.LoadCandidatePort(
@@ -129,7 +158,7 @@ func (handler *RegisterPortsPathsHandler) RegisterDeclarationPath(
 		return ConfigurationUndecided, nil
 	}
 	if saved == ports.CaseConfigurationRegistered {
-		return ConfigurationRegistered, nil
+		return handler.announce(ctx, command.TenantID, ports.DeclarationPathRegister, command.Path.String(), command.AppliesFrom)
 	}
 
 	existing, found, err := handler.deps.View.LoadDeclarationPath(

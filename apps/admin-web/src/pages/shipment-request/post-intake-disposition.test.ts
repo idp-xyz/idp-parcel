@@ -10,6 +10,8 @@ import {
   manualItemKeyOf,
   manualItemLineOf,
   manualResultBlockedReason,
+  manualNodeBlockedReason,
+  manualNodeChoiceOf,
   manualResultDraftOf,
   manualResultNoteOf,
   manualSummaryText,
@@ -26,6 +28,7 @@ import {
   requestQueueViewState,
   requestSummaryText,
   requestTechnicalRows,
+  whereaboutsText,
 } from './post-intake-disposition';
 import { mayMakeDecision, heldGrantsOf, postIntakeDispositionDecision, postIntakeManualItemDecision } from '../operator-grants';
 import type { ApiResult, PostIntakeDispositionDecisionResponseBody, PostIntakeDispositionRequestRow, PostIntakeManualItemRow } from './api';
@@ -40,7 +43,8 @@ function requestOf(overrides: Partial<PostIntakeDispositionRequestRow> = {}): Po
 function itemOf(overrides: Partial<PostIntakeManualItemRow> = {}): PostIntakeManualItemRow {
   return {
     parcelId: 'DPCL-PARCEL1', decisionVersion: 1, owner: 'NODE_OPERATIONS', action: 'HOLD_AT_CONTROL', direction: 'INTERCEPT',
-    decidedAt: '2026-10-27T10:00:00Z', currentVersion: 1, supersededByLaterDecision: false, ...overrides,
+    decidedAt: '2026-10-27T10:00:00Z', currentVersion: 1, supersededByLaterDecision: false,
+    nodeQuestion: 'HANDLED_AT', whereabouts: [{ node: 'SYN-NODE-SIN', since: '2026-10-27T09:00:00Z' }], ...overrides,
   };
 }
 
@@ -199,4 +203,41 @@ test('登记办完:结果随现行处置定,未配置与终局成立各有说法
   });
   match(completionNoteOf({ kind: 'outcome', status: 200, body: { outcome: 'FINAL_RULE_NOT_DECLARED' } }).text, /^未配置/);
   match(completionNoteOf({ kind: 'outcome', status: 200, body: { outcome: 'FINAL_OUTCOME_STANDS' } }).text, /撤销签收/);
+});
+
+test('登记:货在哪先摆出来;已办要选货所在的网点,决定之前就离开的只能登办不了', () => {
+  const nameOf = (code: string) => (code === 'SYN-NODE-SIN' ? '新加坡网点' : code);
+  match(whereaboutsText(itemOf(), nameOf), /^货在哪:新加坡网点\(/);
+  match(whereaboutsText(itemOf({ whereabouts: [] }), nameOf), /没有这件货的记录/);
+
+  const here = manualNodeChoiceOf(itemOf(), nameOf)!;
+  deepEqual(here.options, ['SYN-NODE-SIN']);
+  match(manualNodeBlockedReason(here, 'HANDLED', '')!, /在哪个网点办的/);
+  equal(manualNodeBlockedReason(here, 'HANDLED', 'SYN-NODE-SIN'), undefined);
+  equal(manualNodeBlockedReason(here, 'UNABLE', ''), undefined);
+
+  const leftBefore = itemOf({ whereabouts: [{ node: 'SYN-NODE-SIN', since: '2026-10-27T08:00:00Z', leftAt: '2026-10-27T09:30:00Z' }] });
+  match(manualNodeBlockedReason(manualNodeChoiceOf(leftBefore, nameOf), 'HANDLED', '')!, /离开了新加坡网点/);
+  const leftAfter = itemOf({ whereabouts: [{ node: 'SYN-NODE-SIN', since: '2026-10-27T08:00:00Z', leftAt: '2026-10-27T11:30:00Z' }] });
+  deepEqual(manualNodeChoiceOf(leftAfter, nameOf)!.options, ['SYN-NODE-SIN']);
+
+  // 装车交出之后货到了下一个网点:先前那个网点照样选得到,摆的仍是此刻在哪;先前选的网点不在选项里就要重选。
+  const movedOn = itemOf({
+    whereabouts: [
+      { node: 'SYN-NODE-KUL', since: '2026-10-27T15:00:00Z' },
+      { node: 'SYN-NODE-SIN', since: '2026-10-27T08:00:00Z', leftAt: '2026-10-27T11:30:00Z' },
+    ],
+  });
+  deepEqual(manualNodeChoiceOf(movedOn, nameOf)!.options, ['SYN-NODE-KUL', 'SYN-NODE-SIN']);
+  equal(whereaboutsText(movedOn, nameOf).includes('新加坡'), false);
+  match(manualNodeBlockedReason(here, 'HANDLED', 'SYN-NODE-KUL')!, /在哪个网点办的/);
+  ok(manualNodeChoiceOf(itemOf({ whereabouts: [] }), nameOf)!.unknown);
+
+  // 规划路线:货在路上时没有起运网点可报;不用报网点的动作不问。
+  equal(manualNodeChoiceOf({ ...leftAfter, nodeQuestion: 'DEPARTS_FROM' }, nameOf), null);
+  equal(manualNodeChoiceOf(itemOf({ nodeQuestion: undefined }), nameOf), null);
+
+  equal(manualResultDraftOf(itemOf(), 'HANDLED', '已扣留', 'SYN-NODE-SIN').node, 'SYN-NODE-SIN');
+  equal('node' in manualResultDraftOf(itemOf(), 'UNABLE', '现场找不到', 'SYN-NODE-SIN'), false);
+  match(manualResultNoteOf('登记', { kind: 'callerProblem', status: 409, code: 'GOODS_ELSEWHERE' }).text, /货不在你报的那个网点/);
 });

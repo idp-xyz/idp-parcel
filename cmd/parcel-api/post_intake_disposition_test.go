@@ -121,6 +121,10 @@ func newPostIntakeE2E(t *testing.T) *postIntakeE2E {
 	if err != nil {
 		t.Fatal(err)
 	}
+	whereabouts, err := buildParcelWhereabouts(db)
+	if err != nil {
+		t.Fatal(err)
+	}
 	channels := endpointChannels{operatorDecisions: decisions, operatorRegistries: registries}
 	for _, feature := range endpointRegistry {
 		if feature.wiringKey == any((*postIntakeDispositionWiring)(nil)) {
@@ -131,7 +135,7 @@ func newPostIntakeE2E(t *testing.T) *postIntakeE2E {
 	}
 	for _, feature := range endpointRegistry {
 		if feature.wiringKey == any((*postIntakeManualItemWiring)(nil)) {
-			for _, endpoint := range feature.mountWith(channels, postIntakeManualItemWiring{registration: registration, items: manualItems}) {
+			for _, endpoint := range feature.mountWith(channels, postIntakeManualItemWiring{registration: registration, items: manualItems, whereabouts: whereabouts}) {
 				fixture.endpoints[endpoint.Pattern] = endpoint.Handler
 			}
 		}

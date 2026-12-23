@@ -37,7 +37,7 @@ func TestThePostIntakeManualItemWritesRefuseToRunOutsideATransaction(t *testing.
 		t.Errorf("无事务落项应返回 ErrTransactionRequired，实得：%v", err)
 	}
 	result, err := domain.FormManualItemResult(domain.ManualItemHandled,
-		mustBuild(t, domain.NewManualItemNote, "done"), mustBuild(t, domain.NewManualItemHandlerReference, "https://id.syn.example#bob"), at)
+		mustBuild(t, domain.NewManualItemNote, "done"), domain.ManualItemNode{}, mustBuild(t, domain.NewManualItemHandlerReference, "https://id.syn.example#bob"), at)
 	if err != nil {
 		t.Fatal(err)
 	}

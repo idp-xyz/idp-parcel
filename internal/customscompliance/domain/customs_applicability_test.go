@@ -160,40 +160,45 @@ func TestEmptyCatalogAnswersUnknownNotAvailable(t *testing.T) {
 	}
 }
 
-func TestPathThroughUnregisteredPortIsUnavailable(t *testing.T) {
-	entries := applicableEntries(t)
-	entries.Ports = entries.Ports[1:] // 只留 SIN：出口路径经的 SZX 任何时点都不在册
-	judgment := fold(t, candidateRef(t, "cand-noport"), "CN", true, "SG", true, entries)
-	if judgment.Outcome() != CustomsUnavailable || judgment.UnavailableReason() != PortNotRegistered {
-		t.Fatalf("outcome/reason = %q/%q，该是口岸未登记", judgment.Outcome().String(), judgment.UnavailableReason().String())
+// 目录没登齐一律答状态未知并指名要去登的那一格：答不可用会让委托被拒，而缺的是租户自己的登记。
+func TestAnIncompleteCatalogueLeavesTheSideUnknownAndNamesTheMissingCell(t *testing.T) {
+	later := applicabilityAsOf.AddDate(0, 3, 0)
+	portCases := map[string]func(*CustomsApplicabilityEntries){
+		"出口路径所经口岸不在册":       func(entries *CustomsApplicabilityEntries) { entries.Ports = entries.Ports[1:] },
+		"出口路径所经口岸在判断时点之后才登": func(entries *CustomsApplicabilityEntries) { entries.Ports[0].AppliesFrom = later },
 	}
-	if port, ok := judgment.UnavailablePort(); !ok || port.String() != "SYN-PORT-SZX-01" {
-		t.Fatalf("port = %q/%v，该指名经不起的那条路径的口岸", port.String(), ok)
+	for name, change := range portCases {
+		t.Run(name, func(t *testing.T) {
+			entries := applicableEntries(t)
+			change(&entries)
+			judgment := fold(t, candidateRef(t, "cand-port"), "CN", true, "SG", true, entries)
+			if judgment.Outcome() != CustomsStatusUnknown || judgment.UnknownReason() != PortNotRegistered {
+				t.Fatalf("outcome/unknown = %q/%q，该是状态未知·口岸没登", judgment.Outcome(), judgment.UnknownReason())
+			}
+			if port, ok := judgment.UnregisteredPort(); !ok || port.String() != "SYN-PORT-SZX-01" {
+				t.Fatalf("port = %q/%v，该指名那个口岸", port.String(), ok)
+			}
+		})
 	}
-}
-
-func TestPathThroughFuturePortIsUnavailable(t *testing.T) {
-	entries := applicableEntries(t)
-	// SZX 那行改成未来才生效：有行而判断时点不覆盖 → 口岸未生效。
-	entries.Ports[0].AppliesFrom = applicabilityAsOf.AddDate(0, 3, 0)
-	judgment := fold(t, candidateRef(t, "cand-futureport"), "CN", true, "SG", true, entries)
-	if judgment.Outcome() != CustomsUnavailable || judgment.UnavailableReason() != PortNotEffective {
-		t.Fatalf("outcome/reason = %q/%q，该是口岸在判断时点未生效", judgment.Outcome().String(), judgment.UnavailableReason().String())
+	directionCases := map[string]func(*CustomsApplicabilityEntries){
+		"进口一侧一条路径都没登":   func(entries *CustomsApplicabilityEntries) { entries.Paths = entries.Paths[:1] },
+		"进口路径在判断时点之后才登": func(entries *CustomsApplicabilityEntries) { entries.Paths[1].AppliesFrom = later },
 	}
-	if port, ok := judgment.UnavailablePort(); !ok || port.String() != "SYN-PORT-SZX-01" {
-		t.Fatalf("port = %q/%v，该指名未生效的口岸", port.String(), ok)
-	}
-}
-
-func TestMissingImportDirectionIsUnavailable(t *testing.T) {
-	entries := applicableEntries(t)
-	entries.Paths = entries.Paths[:1] // 只剩出口路径：收件国一侧没有生效的进口路径
-	judgment := fold(t, candidateRef(t, "cand-noimport"), "CN", true, "SG", true, entries)
-	if judgment.Outcome() != CustomsUnavailable || judgment.UnavailableReason() != PathDirectionNotCovered {
-		t.Fatalf("outcome/reason = %q/%q，该是申报路径方向没被覆盖", judgment.Outcome().String(), judgment.UnavailableReason().String())
-	}
-	if direction, ok := judgment.UnavailableDirection(); !ok || direction != ImportManifest {
-		t.Fatalf("direction = %q/%v，该指名缺进口方向", direction.String(), ok)
+	for name, change := range directionCases {
+		t.Run(name, func(t *testing.T) {
+			entries := applicableEntries(t)
+			change(&entries)
+			judgment := fold(t, candidateRef(t, "cand-direction"), "CN", true, "SG", true, entries)
+			if judgment.Outcome() != CustomsStatusUnknown || judgment.UnknownReason() != CatalogEmpty {
+				t.Fatalf("outcome/unknown = %q/%q，该是状态未知·目录为空", judgment.Outcome(), judgment.UnknownReason())
+			}
+			if direction, ok := judgment.EmptyDirection(); !ok || direction != ImportManifest {
+				t.Fatalf("direction = %q/%v，该指名进口方向", direction.String(), ok)
+			}
+			if _, ok := judgment.UnavailableDirection(); ok {
+				t.Fatal("状态未知的作答不该带不可用的方向")
+			}
+		})
 	}
 }
 
@@ -215,10 +220,10 @@ func TestFailedSideReasonIsDeterministic(t *testing.T) {
 		pathRecord(t, "SYN-PATH-CN-EXPORT-00", "SYN-PORT-GHOST-02", "EXPORT", "SYN-MODE-MANIFEST-01", opensAt("2026-01-01"), time.Time{}))
 	first := fold(t, candidateRef(t, "cand-deterministic"), "CN", true, "SG", true, entries)
 	second := fold(t, candidateRef(t, "cand-deterministic"), "CN", true, "SG", true, entries)
-	if first.UnavailableReason() != PortNotRegistered {
-		t.Fatalf("reason = %q，两条路径都坏口岸，该仍答口岸未登记", first.UnavailableReason().String())
+	if first.UnknownReason() != PortNotRegistered {
+		t.Fatalf("unknown = %q，两条路径都坏口岸，该仍答口岸没登", first.UnknownReason().String())
 	}
-	if port, _ := first.UnavailablePort(); port.String() != "SYN-PORT-GHOST-02" {
+	if port, _ := first.UnregisteredPort(); port.String() != "SYN-PORT-GHOST-02" {
 		t.Fatalf("port = %q，该按路径引用排序取第一条失败路径的口岸（-00 排在 -01 前）", port.String())
 	}
 	if first.JudgmentID() != second.JudgmentID() {
@@ -326,7 +331,7 @@ func TestJudgmentShapeValidationRejectsIncoherentLoads(t *testing.T) {
 		t.Fatalf("可用格不该被拒：%v", err)
 	}
 
-	coherent.Reason = PortNotRegistered
+	coherent.Reason = PathDirectionNotCovered
 	if _, err := newCustomsApplicabilityJudgment(coherent); err == nil {
 		t.Fatal("可用却带不可用理由，形状拼不拢必须被拒")
 	}

@@ -104,6 +104,7 @@ func ReachabilityCheckFor(
 	var reasonValue string
 	// 资料不足由客户来补，不是重问 network-routing 就能变的：权威已经把话说完了，说的正是
 	// 声明资料不够判。拿它当内部重试会对着一份没变过的声明资料重试到底，还永远不通知客户。
+	// 缺的是租户自己的登记时到不了这里：提供方那时不形成判断，停在`等待运营登记`。
 	resumePath := ResumeByInternalRetry
 	// 逐取值分派而不是拿 default 收尾：提供方日后新增一个取值，落到兜底那一格不会有任何
 	// 测试变红，而那一格正好是本上下文的接受语言。

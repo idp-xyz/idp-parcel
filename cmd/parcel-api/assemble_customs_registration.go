@@ -407,8 +407,14 @@ func buildCustomsRegistrationOrchestration(db *bentopg.DB) (customsRegistrationO
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: customs ports paths registration: %w", err)
 	}
+	// 与登记册同一只 db，信封落在事务包装给的同一笔环境事务里：停在关务目录没登齐的委托与没定出路线的包裹等的就是这封信。
+	catalogueRegistered, err := ccpostgres.NewOutboxCustomsCatalogueRegisteredHandoff(db, outboxStore, systemClock{})
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: customs catalogue registered handoff: %w", err)
+	}
 	portsPathsHandler := customsapp.NewRegisterPortsPathsHandler(
-		customsapp.RegisterPortsPathsDeps{Registry: portsPaths, View: portsPathsView}).WithEnabledCountries(enabledCountries)
+		customsapp.RegisterPortsPathsDeps{Registry: portsPaths, View: portsPathsView}).
+		WithEnabledCountries(enabledCountries).WithRegisteredHandoff(catalogueRegistered)
 	requirementHandler := customsapp.NewRegisterCaseRequirementRuleHandler(
 		customsapp.RegisterCaseRequirementRuleDeps{Rules: requirements, View: requirementView})
 	credentialHandler := customsapp.NewRegisterCredentialHandler(

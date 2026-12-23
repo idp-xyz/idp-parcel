@@ -816,3 +816,64 @@ func TestPathAndConstraintFactsFlowThroughTheAssessment(t *testing.T) {
 		t.Fatalf("gaps = %#v; 硬约束缺口没有并入判断", gaps)
 	}
 }
+
+// Covers: 候选都卡在租户自己没登的关务目录上时不形成判断，答自己那一格原因、不落库；登记补上之后同一请求关联再问就能
+// 形成。只要有一条卡在客户资料上，仍形成`资料不足`：那一格客户补上会出新版本重判。
+func TestCandidatesWaitingOnTheTenantsOwnRegistrationFormNoJudgment(t *testing.T) {
+	unknown := func(candidate, missing string, awaits bool) domain.HardConstraintFinding {
+		finding, err := domain.NewHardConstraintFinding(domain.HardConstraintFindingSpec{
+			Candidate:          value(t, domain.NewCandidateID, candidate),
+			Outcome:            domain.ConstraintStatusUnknown,
+			Missing:            value(t, domain.NewEvidenceGapReference, missing),
+			Reassess:           value(t, domain.NewReassessmentCondition, "WHEN_SUPPLIED"),
+			AwaitsRegistration: awaits,
+		})
+		if err != nil {
+			t.Fatalf("new hard constraint finding: %v", err)
+		}
+		return finding
+	}
+	evidence := &evidenceDouble{
+		areas: coveringAreas(t, "candidate-1", "candidate-2"),
+		constraints: []domain.HardConstraintFinding{
+			unknown("candidate-1", "CUSTOMS_PORT_COUNTRY_MISSING/SYN-PORT-01", true),
+			unknown("candidate-2", "CUSTOMS_PORT_MISSING/SYN-PORT-02", true),
+		},
+	}
+	store := &storeDouble{}
+	handler := application.NewAssessParcelReachabilityHandler(requiredEligibility(t), evidence, store, &handoffDouble{}, fixedClock{at: judgedAt})
+	assess := func() application.AssessParcelReachabilityResult {
+		t.Helper()
+		result, err := handler.Handle(context.Background(), command(t, "parcel-1"))
+		if err != nil {
+			t.Fatalf("handle: %v", err)
+		}
+		return result
+	}
+
+	waiting := assess()
+	if waiting.Outcome() != application.JudgmentNotFormed || waiting.NotFormedReason() != application.CustomsCatalogNotConfigured {
+		t.Fatalf("outcome/reason = %q/%q, want JUDGMENT_NOT_FORMED/CUSTOMS_CATALOG_NOT_CONFIGURED", waiting.Outcome(), waiting.NotFormedReason())
+	}
+	if _, present := waiting.Finding(); present || len(store.saved) != 0 {
+		t.Fatalf("没登齐却留下了判断（finding=%v saved=%d）", present, len(store.saved))
+	}
+
+	evidence.constraints = nil
+	if formed := assess(); formed.Outcome() != application.JudgmentFormed {
+		t.Fatalf("登记补上之后 outcome = %q, want JUDGMENT_FORMED", formed.Outcome())
+	}
+
+	evidence.constraints = []domain.HardConstraintFinding{
+		unknown("candidate-1", "CUSTOMS_PORT_COUNTRY_MISSING/SYN-PORT-01", true),
+		unknown("candidate-2", "CUSTOMS_ENDPOINT_COUNTRY_MISSING/ORIGIN", false),
+	}
+	mixed := application.NewAssessParcelReachabilityHandler(requiredEligibility(t), evidence, &storeDouble{}, &handoffDouble{}, fixedClock{at: judgedAt})
+	result, err := mixed.Handle(context.Background(), command(t, "parcel-1"))
+	if err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	if finding, present := result.Finding(); !present || finding.Value() != domain.InsufficientEvidence {
+		t.Fatalf("outcome = %q，有一条等客户资料时该形成资料不足", result.Outcome())
+	}
+}

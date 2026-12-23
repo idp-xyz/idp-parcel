@@ -6,6 +6,7 @@ import { settlementStallsHash } from '../settlement/parameters-address';
 import type { ClaimStageCode } from '../visibility/claim-stages';
 import { claimsAtStageHash, compensationsAtHash, progressAwaitingPayment, progressToPay, recoveriesAtHash } from '../visibility/claims-address';
 import type { RecoveryStageCode } from '../visibility/recovery-stages';
+import { stalledGoodsHash } from '../stalled-work/stalled-address';
 import {
   abandonedDeliveryTally,
   acceptanceReviewTally,
@@ -37,6 +38,8 @@ import {
   seriesRegistrationTally,
   seriesReviewTally,
   stalledAcceptanceTally,
+  stalledObjectTally,
+  undecidedRequestTally,
   type QueueDuty,
   type QueueReading,
 } from './work-queues';
@@ -131,6 +134,24 @@ export const workQueues: readonly WorkQueueSpec[] = [
       const [requests, items] = await Promise.all([api.listPostIntakeDispositionRequests(), api.listPostIntakeManualItems()]);
       return mergedReading(readingOf(requests, postIntakeRequestTally), readingOf(items, postIntakeManualItemTally));
     },
+  },
+  {
+    key: 'undecided-requests',
+    page: 'stalled-work',
+    part: '久等不决的运单',
+    waiting: '提交超过一天还没有受理结果，清单上写着该谁处理',
+    decisions: ['MANUAL_REVIEW_COMPLETION', 'AUTHORIZED_DISPOSITION'],
+    registryWrite: true,
+    load: async () => readingOf(await (await import('../stalled-work/api')).listUndecidedRequests(), undecidedRequestTally),
+  },
+  {
+    key: 'stalled-goods',
+    page: 'stalled-work',
+    part: '停在路上的货',
+    hash: stalledGoodsHash,
+    waiting: '承运商三天没有动静、派送时间已过，或末端接了货却没建起派送任务',
+    decisions: ['MANUAL_TRANSPORT_FACT_ENTRY', 'DISPATCH_TASK_REGISTRATION'],
+    load: async () => readingOf(await (await import('../stalled-work/api')).listStalledObjects(), stalledObjectTally),
   },
   {
     key: 'control-release-refusals',

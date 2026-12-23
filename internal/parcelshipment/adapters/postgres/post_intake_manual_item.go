@@ -61,7 +61,7 @@ const (
 	       d.direction, d.destination_ref, d.decided_at,
 	       (SELECT max(c.version) FROM parcel_shipment.post_intake_disposition_decision c
 	         WHERE c.tenant_id = i.tenant_id AND c.parcel_id = i.parcel_id),
-	       r.outcome, r.note, r.handled_by, r.handled_at`
+	       r.outcome, r.note, r.handled_node, r.handled_by, r.handled_at`
 	postIntakeManualItemSource = `parcel_shipment.post_intake_disposition_manual_item i
 	  JOIN parcel_shipment.post_intake_disposition_decision d
 	    ON d.tenant_id = i.tenant_id AND d.parcel_id = i.parcel_id AND d.version = i.decision_version
@@ -133,11 +133,11 @@ func (items *PostIntakeManualItems) RegisterPostIntakeManualItemResult(
 	}
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO parcel_shipment.post_intake_disposition_manual_result
-			(tenant_id, parcel_id, decision_version, owner, action, outcome, note, handled_by, handled_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			(tenant_id, parcel_id, decision_version, owner, action, outcome, note, handled_node, handled_by, handled_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10)
 		 ON CONFLICT DO NOTHING`,
 		key.Tenant.String(), key.Parcel.String(), key.DecisionVersion, key.Owner.String(), key.Action.String(),
-		result.Outcome.String(), result.Note.String(), result.Handler.String(), result.HandledAt.UTC())
+		result.Outcome.String(), result.Note.String(), result.Node.String(), result.Handler.String(), result.HandledAt.UTC())
 	if err != nil {
 		return ports.PostIntakeManualRegistrationOutcomeInvalid, ports.PostIntakeManualItem{}, false, fmt.Errorf("register post-intake manual item result: %w", err)
 	}
@@ -266,12 +266,12 @@ func scanPostIntakeManualItem(row dispositionScanner) (ports.PostIntakeManualIte
 		destinationRaw                                          *string
 		decisionVersion, currentVersion                         int
 		decidedAt                                               time.Time
-		outcomeRaw, noteRaw, handledByRaw                       *string
+		outcomeRaw, noteRaw, nodeRaw, handledByRaw              *string
 		handledAt                                               *time.Time
 	)
 	if err := row.Scan(&tenantRaw, &parcelRaw, &decisionVersion, &ownerRaw, &actionRaw,
 		&directionRaw, &destinationRaw, &decidedAt, &currentVersion,
-		&outcomeRaw, &noteRaw, &handledByRaw, &handledAt); err != nil {
+		&outcomeRaw, &noteRaw, &nodeRaw, &handledByRaw, &handledAt); err != nil {
 		return ports.PostIntakeManualItem{}, err
 	}
 	tenant, err := domain.NewTenantID(tenantRaw)
@@ -321,7 +321,13 @@ func scanPostIntakeManualItem(row dispositionScanner) (ports.PostIntakeManualIte
 		if err != nil {
 			return ports.PostIntakeManualItem{}, err
 		}
-		if item.Result, err = domain.FormManualItemResult(outcome, note, handler, *handledAt); err != nil {
+		var node domain.ManualItemNode
+		if nodeRaw != nil {
+			if node, err = domain.NewManualItemNode(*nodeRaw); err != nil {
+				return ports.PostIntakeManualItem{}, err
+			}
+		}
+		if item.Result, err = domain.FormManualItemResult(outcome, note, node, handler, *handledAt); err != nil {
 			return ports.PostIntakeManualItem{}, err
 		}
 		item.HasResult = true

@@ -19,9 +19,11 @@ test('只看卡关只跟着放行记录签走；换签清掉，别的键原样',
   equal(casesHash(unadmittedObjectsHash, { tab: 'cases', unadmittedOnly: false }), '#/customs-cases');
 });
 
-test('待建清关单签写进地址、读得回来', () => {
-  equal(casesHash('#/customs-cases', { tab: 'pending', unadmittedOnly: false }), '#/customs-cases?tab=pending');
-  equal(casesTabOf('#/customs-cases?tab=pending'), 'pending');
+test('待建清关单与批量办理两签写进地址、读得回来', () => {
+  for (const tab of ['pending', 'batch'] as const) {
+    equal(casesHash('#/customs-cases', { tab, unadmittedOnly: false }), `#/customs-cases?tab=${tab}`);
+    equal(casesTabOf(`#/customs-cases?tab=${tab}`), tab);
+  }
 });
 
 test('认不得的签与筛选退回缺省，不猜', () => {

@@ -1037,7 +1037,11 @@ export interface PostIntakeManualItemRow {
   decidedAt: string;
   currentVersion: number;
   supersededByLaterDecision: boolean;
-  result?: { outcome: string; note: string; handledBy: string; handledAt: string };
+  /** 登「已处理」时要报的网点是哪一种:在哪办的,或从哪起运;不用报的缺席。 */
+  nodeQuestion?: 'HANDLED_AT' | 'DEPARTS_FROM';
+  /** 货最近一次在哪个网点手里;leftAt 缺席即还在。空数组即网点作业没有这件货的控制记录。 */
+  whereabouts: { node: string; since: string; leftAt?: string }[];
+  result?: { outcome: string; note: string; node?: string; handledBy: string; handledAt: string };
 }
 
 export interface PostIntakeManualItemsResponseBody {
@@ -1062,6 +1066,7 @@ export interface PostIntakeManualItemResultDraft {
   action: string;
   outcome: ManualItemOutcome;
   note: string;
+  node?: string;
 }
 
 export interface PostIntakeManualItemResultResponseBody {

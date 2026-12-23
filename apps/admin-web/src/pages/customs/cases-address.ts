@@ -10,6 +10,7 @@ export const CASES_ONLY_PARAM = 'only';
 export const casesTabs = [
   'cases',
   'pending',
+  'batch',
   'units',
   'snapshots',
   'submissions',

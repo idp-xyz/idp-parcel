@@ -133,21 +133,23 @@ func ManualItemKeyError(key ManualItemKey) error {
 
 // ManualItemResult 是一项待人工处理项的处理结果：结果、说明、操作者与处理时刻。登记后不改不删；要改口，是运营在系统外另行处理并在说明里留痕，不是改写这一行。
 type ManualItemResult struct {
-	Outcome   ManualItemOutcome
-	Note      ManualItemNote
+	Outcome ManualItemOutcome
+	Note    ManualItemNote
+	// Node 是报的网点，没报为零值。核它与货在哪对不对得上是编排的事（CheckManualItemNode）。
+	Node      ManualItemNode
 	Handler   ManualItemHandlerReference
 	HandledAt time.Time
 }
 
 // FormManualItemResult 形成一份处理结果，缺件即拒；时刻截到 UTC。
-func FormManualItemResult(outcome ManualItemOutcome, note ManualItemNote, handler ManualItemHandlerReference, handledAt time.Time) (ManualItemResult, error) {
+func FormManualItemResult(outcome ManualItemOutcome, note ManualItemNote, node ManualItemNode, handler ManualItemHandlerReference, handledAt time.Time) (ManualItemResult, error) {
 	if outcome.String() == "" || !note.valid() || !handler.valid() || handledAt.IsZero() {
 		return ManualItemResult{}, fmt.Errorf("%w: outcome, note, handler and time are required", ErrInvalidManualItemResult)
 	}
-	return ManualItemResult{Outcome: outcome, Note: note, Handler: handler, HandledAt: handledAt.UTC()}, nil
+	return ManualItemResult{Outcome: outcome, Note: note, Node: node, Handler: handler, HandledAt: handledAt.UTC()}, nil
 }
 
-// SameContentAs 问两份处理结果说的是不是同一件事：结果、说明与操作者都相同。同一个人带着同样内容重发要读回先前那一份；内容不同就是冲突。
+// SameContentAs 问两份处理结果说的是不是同一件事：结果、说明、网点与操作者都相同。同一个人带着同样内容重发要读回先前那一份；内容不同就是冲突。
 func (result ManualItemResult) SameContentAs(other ManualItemResult) bool {
-	return result.Outcome == other.Outcome && result.Note == other.Note && result.Handler == other.Handler
+	return result.Outcome == other.Outcome && result.Note == other.Note && result.Node == other.Node && result.Handler == other.Handler
 }

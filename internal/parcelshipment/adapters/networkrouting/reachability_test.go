@@ -56,6 +56,7 @@ type evidenceDouble struct {
 	revision      string
 	err           error
 	notConfigured bool
+	constraints   []nrdomain.HardConstraintFinding
 	lastCarried   nrports.RequestCarriedContent
 }
 
@@ -76,8 +77,9 @@ func (double *evidenceDouble) LoadNetworkEvidence(
 		revision = "net-view-rev-1"
 	}
 	return nrports.NetworkEvidence{
-		ServiceAreas: double.areas,
-		ViewRevision: mustRevision(revision),
+		ServiceAreas:    double.areas,
+		HardConstraints: double.constraints,
+		ViewRevision:    mustRevision(revision),
 	}, true, nil
 }
 
@@ -440,6 +442,33 @@ func TestEveryProviderAnswerLandsOnItsOwnConsumerValue(t *testing.T) {
 		}
 		if assessment.Reason.String() != "NR-NETWORK_EVIDENCE_NOT_CONFIGURED" {
 			t.Fatalf("reason = %q, want NR-NETWORK_EVIDENCE_NOT_CONFIGURED", assessment.Reason)
+		}
+	})
+
+	// 租户自己的关务目录没登齐另占一格：它不是`资料不足`，向客户要资料要不来，等的是口岸或申报路径的登记。
+	t.Run("an incomplete customs catalogue lands in its own not configured cell", func(t *testing.T) {
+		fixture := newReachabilityFixture(t)
+		finding, err := nrdomain.NewHardConstraintFinding(nrdomain.HardConstraintFindingSpec{
+			Candidate:          fixture.evidence.areas[0].Candidate(),
+			Outcome:            nrdomain.ConstraintStatusUnknown,
+			Missing:            value(t, nrdomain.NewEvidenceGapReference, "CUSTOMS_PORT_COUNTRY_MISSING/SYN-PORT-01"),
+			Reassess:           value(t, nrdomain.NewReassessmentCondition, "CUSTOMS_PORT_COUNTRY_REGISTERED"),
+			AwaitsRegistration: true,
+		})
+		if err != nil {
+			t.Fatalf("new hard constraint finding: %v", err)
+		}
+		fixture.evidence.constraints = []nrdomain.HardConstraintFinding{finding}
+
+		assessment, err := fixture.adapter.AssessParcelReachability(context.Background(), fixture.request(t))
+		if err != nil {
+			t.Fatalf("assess: %v", err)
+		}
+		if assessment.Outcome != psports.ReachabilityCustomsNotConfigured {
+			t.Fatalf("outcome = %q, want CUSTOMS_NOT_CONFIGURED", assessment.Outcome)
+		}
+		if assessment.Reason.String() != "NR-CUSTOMS_CATALOG_NOT_CONFIGURED" {
+			t.Fatalf("reason = %q, want NR-CUSTOMS_CATALOG_NOT_CONFIGURED", assessment.Reason)
 		}
 	})
 

@@ -154,24 +154,6 @@ func expectAvailable(t *testing.T, label string, judgment domain.CustomsApplicab
 	expectJudgmentID(t, label, judgment)
 }
 
-func expectUnavailablePort(
-	t *testing.T,
-	label string,
-	judgment domain.CustomsApplicabilityJudgment,
-	reason domain.CustomsUnavailableReason,
-	port string,
-) {
-	t.Helper()
-	if judgment.Outcome() != domain.CustomsUnavailable || judgment.UnavailableReason() != reason {
-		t.Errorf("%s：结论 %v / 理由 %v，要 UNAVAILABLE / %v",
-			label, judgment.Outcome(), judgment.UnavailableReason(), reason)
-	}
-	if named, ok := judgment.UnavailablePort(); !ok || named.String() != port {
-		t.Errorf("%s：指名口岸 %q（在场 %v），要 %q", label, named, ok, port)
-	}
-	expectCatalogCitation(t, label, judgment)
-}
-
 func expectUnavailableDirection(
 	t *testing.T,
 	label string,
@@ -184,6 +166,24 @@ func expectUnavailableDirection(
 			label, judgment.Outcome(), judgment.UnavailableReason())
 	}
 	if named, ok := judgment.UnavailableDirection(); !ok || named != direction {
+		t.Errorf("%s：指名方向 %v（在场 %v），要 %v", label, named, ok, direction)
+	}
+	expectCatalogCitation(t, label, judgment)
+}
+
+func expectUnregisteredPort(t *testing.T, label string, judgment domain.CustomsApplicabilityJudgment, port string) {
+	t.Helper()
+	expectUnknown(t, label, judgment, domain.PortNotRegistered)
+	if named, ok := judgment.UnregisteredPort(); !ok || named.String() != port {
+		t.Errorf("%s：指名口岸 %q（在场 %v），要 %q", label, named, ok, port)
+	}
+	expectCatalogCitation(t, label, judgment)
+}
+
+func expectEmptyDirection(t *testing.T, label string, judgment domain.CustomsApplicabilityJudgment, direction domain.ManifestDirection) {
+	t.Helper()
+	expectUnknown(t, label, judgment, domain.CatalogEmpty)
+	if named, ok := judgment.EmptyDirection(); !ok || named != direction {
 		t.Errorf("%s：指名方向 %v（在场 %v），要 %v", label, named, ok, direction)
 	}
 	expectCatalogCitation(t, label, judgment)
@@ -227,8 +227,8 @@ func expectCatalogCitation(t *testing.T, label string, judgment domain.CustomsAp
 	}
 }
 
-// Covers: 判据二——合成目录上可用、不可用三因（口岸未登记、口岸未生效、路径方向对不上）、
-// 状态未知（目录为空、缺国家码）各得其格；状态未知不折成可用。
+// Covers: 判据二——合成目录上可用、不可用（登过这个方向而没有一条在这一侧国家）、状态未知（目录或一个方向为空、
+// 口岸到判断时点还没登、缺国家码）各得其格；状态未知不折成可用，也不折成不可用。
 func TestApplicabilityCriterionRealCatalogAnswersEveryCell(t *testing.T) {
 	harness := newCriterionHarness(t)
 	past := criterionAsOf.AddDate(0, 0, -30)
@@ -273,18 +273,17 @@ func TestApplicabilityCriterionRealCatalogAnswersEveryCell(t *testing.T) {
 	expectMissingSide(t, "寄件国缺码", ok[noOrigin.Candidate.String()], domain.EndpointSideOrigin)
 	expectMissingSide(t, "两端都缺码", ok[neither.Candidate.String()], domain.EndpointSideBoth)
 
-	expectUnavailablePort(t, "出口路径所经口岸未登记",
-		harness.judge(t, "SYN-TENANT-UNREG", crossing)[crossing.Candidate.String()],
-		domain.PortNotRegistered, "SYN-PORT-CN")
-	expectUnavailablePort(t, "出口路径所经口岸未生效",
-		harness.judge(t, "SYN-TENANT-LATE", crossing)[crossing.Candidate.String()],
-		domain.PortNotEffective, "SYN-PORT-CN")
-	expectUnavailableDirection(t, "进口一侧没有路径",
-		harness.judge(t, "SYN-TENANT-NOIMP", crossing)[crossing.Candidate.String()],
-		domain.ImportManifest)
-	expectUnavailableDirection(t, "进口路径未生效",
-		harness.judge(t, "SYN-TENANT-IMPLATE", crossing)[crossing.Candidate.String()],
-		domain.ImportManifest)
+	expectUnregisteredPort(t, "出口路径所经口岸未登记",
+		harness.judge(t, "SYN-TENANT-UNREG", crossing)[crossing.Candidate.String()], "SYN-PORT-CN")
+	expectUnregisteredPort(t, "出口路径所经口岸在判断时点还没登",
+		harness.judge(t, "SYN-TENANT-LATE", crossing)[crossing.Candidate.String()], "SYN-PORT-CN")
+	expectEmptyDirection(t, "进口一侧没有路径",
+		harness.judge(t, "SYN-TENANT-NOIMP", crossing)[crossing.Candidate.String()], domain.ImportManifest)
+	expectEmptyDirection(t, "进口路径在判断时点还没登",
+		harness.judge(t, "SYN-TENANT-IMPLATE", crossing)[crossing.Candidate.String()], domain.ImportManifest)
+	elsewhere := criterionCandidate(t, "SYN-CANDIDATE-CN-US", "CN", "US")
+	expectUnavailableDirection(t, "进口路径都在别国",
+		harness.judge(t, "SYN-TENANT-OK", elsewhere)[elsewhere.Candidate.String()], domain.ImportManifest)
 
 	empty := harness.judge(t, "SYN-TENANT-EMPTY", crossing, domestic, noDestination)
 	expectUnknown(t, "目录为空", empty[crossing.Candidate.String()], domain.CatalogEmpty)

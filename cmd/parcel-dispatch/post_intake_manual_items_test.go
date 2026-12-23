@@ -73,9 +73,26 @@ func newPostIntakeManualFixture(t *testing.T) *postIntakeManualFixture {
 			Handoff: handoff, ManualItems: items, BoundaryLock: locks, Clock: systemClock{},
 		}),
 		register: psapplication.NewRegisterPostIntakeManualItemResultHandler(psapplication.RegisterPostIntakeManualItemResultDeps{
-			ManualItems: items, Clock: systemClock{},
+			ManualItems: items, Whereabouts: heldAtOrigin{}, Clock: systemClock{},
 		}),
 	}
+}
+
+// heldAtOrigin 答每件包裹都还在收寄的那个网点手里（隔离合成 `S`）：本文件证的是待人工处理项的落项与登记，货在哪由 parcel-api 的用例证。
+type heldAtOrigin struct{}
+
+func (heldAtOrigin) LoadParcelWhereabouts(
+	_ context.Context, _ psdomain.TenantID, parcels []psdomain.DeclaredParcelID,
+) (map[psdomain.DeclaredParcelID][]psdomain.ParcelNodeStay, error) {
+	node, err := psdomain.NewManualItemNode("SYN-NODE-ORIGIN")
+	if err != nil {
+		return nil, err
+	}
+	stays := make(map[psdomain.DeclaredParcelID][]psdomain.ParcelNodeStay, len(parcels))
+	for _, parcel := range parcels {
+		stays[parcel] = []psdomain.ParcelNodeStay{{Node: node, Since: time.Now().UTC().Add(-2 * time.Hour)}}
+	}
+	return stays, nil
 }
 
 // arrangeIntake 摆出一件已有责任起点（越过取消边界）的包裹：收寄采用在册。
@@ -161,6 +178,7 @@ func (fixture *postIntakeManualFixture) registerResult(
 		},
 		Outcome: outcome,
 		Note:    mustPS(t, psdomain.NewManualItemNote, note),
+		Node:    mustPS(t, psdomain.NewManualItemNode, "SYN-NODE-ORIGIN"),
 		Handler: mustPS(t, psdomain.NewManualItemHandlerReference, "https://id.syn.example#handler"),
 	}
 	var result psapplication.RegisterPostIntakeManualItemResultResult

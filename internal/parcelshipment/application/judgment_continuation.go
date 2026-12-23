@@ -192,6 +192,12 @@ const (
 	// 信封驱动（NewNetworkDefinitionRegisteredConsumer）。
 	ReachabilityNetworkNotConfigured
 
+	// ReachabilityCustomsNotConfigured 说的是可达性判断停在租户自己的关务目录没登齐：跨境候选要用的口岸没登、没登所在国，
+	// 或这个方向的申报路径还没登（端口的`关务未配置`格）。它与 ReachabilityNetworkNotConfigured 恢复动作同类而去登的册子
+	// 不同，分格才说得清该登哪一本；与`等待受控补充`分开是因为客户补什么都解不开它。续办由关务合规登记口岸或申报路径时
+	// 同事务交出的「关务目录已登记」信封驱动（NewCustomsCatalogueRegisteredConsumer）。
+	ReachabilityCustomsNotConfigured
+
 	// judgmentPendingReasonEnd 不是一个原因，是封闭集合的上界，**必须永远排在最后**。
 	//
 	// 它让「每个取值都有 String()」可以被遍历检查，而那条检查堵的是一条静默链：漏补
@@ -222,6 +228,7 @@ func (reason JudgmentPendingReason) resumePath() domain.ResumePath {
 		SourceDataAmendmentAuthorityRulesNotConfigured,
 		ReachabilityAsOfNotConfigured,
 		ReachabilityNetworkNotConfigured,
+		ReachabilityCustomsNotConfigured,
 		FinancialControlAsOfNotConfigured,
 		FinancialControlNotConfigured,
 		RejectionAuthorityApplicabilityConflict,
@@ -395,6 +402,8 @@ func (reason JudgmentPendingReason) String() string {
 		return "CONTROL_RELEASE_REFUSAL_NOT_RECORDED"
 	case ReachabilityNetworkNotConfigured:
 		return "REACHABILITY_NETWORK_NOT_CONFIGURED"
+	case ReachabilityCustomsNotConfigured:
+		return "REACHABILITY_CUSTOMS_NOT_CONFIGURED"
 	default:
 		return ""
 	}

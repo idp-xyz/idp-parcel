@@ -7,7 +7,9 @@ import (
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	nopostgres "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
 	shipmenthttp "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/http"
+	psnode "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/nodeoperations"
 	pspostgres "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
 	shipmentapp "go.idp.xyz/idp-parcel/internal/parcelshipment/application"
 )
@@ -45,11 +47,25 @@ func buildPostIntakeManualItemResult(db *bentopg.DB) (shipmenthttp.PostIntakeMan
 	if err != nil {
 		return nil, fmt.Errorf("parcel-api: post-intake manual items: %w", err)
 	}
+	whereabouts, err := buildParcelWhereabouts(db)
+	if err != nil {
+		return nil, err
+	}
 	return transactionalPostIntakeManualItemResult{
 		transactor: db.Transactor(),
 		inner: shipmentapp.NewRegisterPostIntakeManualItemResultHandler(shipmentapp.RegisterPostIntakeManualItemResultDeps{
 			ManualItems: items,
+			Whereabouts: whereabouts,
 			Clock:       systemClock{},
 		}),
 	}, nil
+}
+
+// buildParcelWhereabouts 接上节点作业的控制记录：登记处理结果时核、清单上摆给人看的是同一份。
+func buildParcelWhereabouts(db *bentopg.DB) (psnode.ParcelWhereaboutsView, error) {
+	controls, err := nopostgres.NewParcelControls(db)
+	if err != nil {
+		return psnode.ParcelWhereaboutsView{}, fmt.Errorf("parcel-api: parcel latest controls: %w", err)
+	}
+	return psnode.NewParcelWhereaboutsView(controls)
 }

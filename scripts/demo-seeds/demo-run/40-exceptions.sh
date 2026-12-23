@@ -28,9 +28,11 @@ if owners != ["NETWORK_ROUTING", "NODE_OPERATIONS"]:
 PY
 nr_action="$(jsel "$LAST" items owner NETWORK_ROUTING action)"; no_action="$(jsel "$LAST" items owner NODE_OPERATIONS action)"
 dv="$(jget "$LAST" items.0.decisionVersion)"
+# 登「已处理」要报网点，报货此刻所在的那一个；货不在任何网点手里时清单上没有，留空。
+held="$(python3 -c 'import json,sys; print(next((s["node"] for i in json.load(open(sys.argv[1]))["items"] for s in i["whereabouts"] if not s.get("leftAt")), ""))' "$LAST")"
 reg() { # 属主 动作 结果 备注 可接受
   step "登记 $1 → $3" "$OP" POST /post-intake-disposition-manual-item-results \
-    "$(pj parcel="$PARCEL" decisionVersion:="$dv" owner="$1" action="$2" outcome="$3" note="$4")" "$5" outcome
+    "$(pj parcel="$PARCEL" decisionVersion:="$dv" owner="$1" action="$2" outcome="$3" note="$4" node="$held")" "$5" outcome
 }
 reg NETWORK_ROUTING "$nr_action" HANDLED "SYN-NOTE 退运路线已人工规划" 201:REGISTERED
 reg NODE_OPERATIONS "$no_action" UNABLE "SYN-NOTE 节点无法装退运" 201:REGISTERED

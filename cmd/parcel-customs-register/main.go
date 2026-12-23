@@ -282,8 +282,13 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 	if err != nil {
 		return none, fmt.Errorf("构造启用范围的门：%w", err)
 	}
+	catalogueRegistered, err := adapter.NewOutboxCustomsCatalogueRegisteredHandoff(db, outboxStore, systemClock{})
+	if err != nil {
+		return none, fmt.Errorf("构造关务目录已登记交接口：%w", err)
+	}
 	portsPathsHandler := application.NewRegisterPortsPathsHandler(
-		application.RegisterPortsPathsDeps{Registry: portsPaths, View: portsPathsView}).WithEnabledCountries(enabledCountries)
+		application.RegisterPortsPathsDeps{Registry: portsPaths, View: portsPathsView}).
+		WithEnabledCountries(enabledCountries).WithRegisteredHandoff(catalogueRegistered)
 	credentialHandler := application.NewRegisterCredentialHandler(
 		application.RegisterCredentialDeps{Registry: credentialRegistry, View: credentialView})
 	dutyReconciliationHandler, err := application.NewDutyPaymentReconciliationHandler(

@@ -28,7 +28,9 @@ import {
   segmentAwaitingClosureTally,
   seriesRegistrationTally,
   seriesReviewTally,
+  stalledObjectTally,
   standingSentence,
+  undecidedRequestTally,
   waitIsLowerBound,
   waitText,
   unagedCountOf,
@@ -37,6 +39,12 @@ import {
 } from './work-queues';
 
 const now = Date.parse('2026-12-11T12:00:00Z');
+
+test('停滞清单两签：件数用读口给的总数，停在路上的第一行就是最久的', () => {
+  const at = '2026-12-01T00:00:00Z';
+  deepEqual(undecidedRequestTally({ page: { total: 70 }, entries: [{ waitingSince: at }] }), { total: 70, since: [at] });
+  deepEqual(stalledObjectTally({ page: { total: 3 }, objects: [{ since: at }] }), { total: 3, since: [at], oldestInHand: true });
+});
 const ago = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
 const counted = (total: number, hours: number[]): QueueReading => ({ kind: 'count', total, since: hours.map(ago) });
 

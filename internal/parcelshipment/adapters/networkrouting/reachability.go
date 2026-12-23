@@ -322,6 +322,10 @@ func assessmentFor(
 		if answer.NotFormedReason() == nrapplication.NetworkEvidenceNotConfigured {
 			return psports.ReachabilityAssessment{Outcome: psports.ReachabilityNotConfigured, Reason: reason}, nil
 		}
+		// 关务目录没登齐同一族、另一格：缺的是租户自己的口岸或申报路径登记，向客户要资料要不来。
+		if answer.NotFormedReason() == nrapplication.CustomsCatalogNotConfigured {
+			return psports.ReachabilityAssessment{Outcome: psports.ReachabilityCustomsNotConfigured, Reason: reason}, nil
+		}
 		return psports.ReachabilityAssessment{Outcome: psports.ReachabilityNotFormed, Reason: reason}, nil
 	case nrapplication.RequestConflict:
 		return psports.ReachabilityAssessment{Outcome: psports.ReachabilityRequestConflict}, nil

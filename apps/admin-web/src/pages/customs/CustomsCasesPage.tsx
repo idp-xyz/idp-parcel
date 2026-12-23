@@ -13,8 +13,6 @@ import { ListPageTemplate, type ListColumn, type ListCursorPaginationProps } fro
 import { moduleInfoById } from '../../navigation';
 import {
   RegistrationRefreshScope,
-  answerWhileReloading,
-  useReloadOnRegistration,
   MultiRegistrationPanel,
   RegistrationPanel,
 } from '../../components/registration';
@@ -75,6 +73,8 @@ import {
   type SubmissionVersionBody,
 } from './api';
 import { everyPage } from './every-page';
+import { useEveryPageAnswer } from './use-every-page-answer';
+import { CustomsBatchTab } from './CustomsBatchTab';
 import { admissionRejudgementNote } from './admission-rejudgement';
 import { endedCaseSummary, pendingCaseEmpty, pendingCaseRows, pendingCaseSummary, possiblyPartialShipments } from './pending-case-rows';
 import { casesHash, casesTabOf, casesTabs, unadmittedOnlyOf, type CasesTab } from './cases-address';
@@ -362,38 +362,6 @@ const judgementColumns = recordColumns(
   ],
 );
 
-/**
- * 一本伴随册读到末页、取一次，交回答复与重取；被挂到行上的册与申报准备的两册用它，不翻页的待建清关单也用它。load 要是稳定引用
- * （模块级函数）。
- */
-function useEveryPageAnswer<Body>(load: () => Promise<ApiResult<Body>>) {
-  const [reloadKey, setReloadKey] = useState(0);
-  // 同页登成一笔之后的重读悄悄进行：新答复回来之前照旧交出手上那份，表格不回加载中。
-  const [quiet, setQuiet] = useState(false);
-  const [loaded, setLoaded] = useState<{ reloadKey: number; answer: ApiResult<Body> } | null>(null);
-  useReloadOnRegistration(() => {
-    setQuiet(true);
-    setReloadKey((value) => value + 1);
-  });
-  useEffect(() => {
-    let cancelled = false;
-    void load().then((answer) => {
-      if (!cancelled) setLoaded({ reloadKey, answer });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [load, reloadKey]);
-  // 按了「重试」时重取期间不留旧答复：人要分得出是没按到还是还没回。
-  return {
-    answer: answerWhileReloading(loaded, reloadKey, quiet),
-    retry: () => {
-      setQuiet(false);
-      setReloadKey((value) => value + 1);
-    },
-  };
-}
-
 const allSubmissions = () => everyPage((after) => listSubmissionVersions({}, after), (body) => body.submissions);
 const allResults = () => everyPage((after) => listExternalResults({}, after), (body) => body.results);
 
@@ -579,7 +547,7 @@ function PendingCaseParcelsTable({ ready, onEstablish }: { ready: boolean; onEst
       description={
         endedShown
           ? '已经走完、登了要建清关单的那一侧却一直没建过单的跨境运单，最近走完的在前。要不要补报由人判断；这些不算进首页待办'
-          : '已受理、还没走完的跨境运单里，登了要建清关单的那一侧（出口看寄件国、进口看收件国）还没有清关单的；建好一张，这里少一行。已取消的不列'
+          : '已受理、还没走完的跨境运单里，登了要建清关单的那一侧（出口看寄件国、进口看收件国）还没有清关单的；建好一张，这里少一行，几票一起建用「批量办理」签。已取消的不列'
       }
       search={{ value: search, onChange: setSearch, placeholder: `只筛本页：运单号、${parcelNumberName}、辖区、监管程序` }}
       filters={
@@ -1289,7 +1257,7 @@ function CredentialsTable() {
 }
 
 /**
- * 清关单页。签按一票货清关的顺序排：清关单 → 报关批次 → 申报资料 → 申报记录 → 海关结果与放行 → 放行记录 → 关闭核对，
+ * 清关单页。「批量办理」把同一步的几张单一起办，逐张办的口照旧在「运营决定」。其余签按一票货清关的顺序排：清关单 → 报关批次 → 申报资料 → 申报记录 → 海关结果与放行 → 放行记录 → 关闭核对，
  * 之后是申报前的两道准备（申报准备、监管凭证）与凭证的登记签。本页只有凭证一本册有在线登记口：就绪、授权与关闭核对改的
  * 是案上此刻的事实，不进写面。
  */
@@ -1321,7 +1289,7 @@ export function CustomsCasesPage() {
   // 行上的按钮指名了要办的那一口时给；整行点选不指名，留在人选着的那一口。
   const [seedTarget, setSeedTarget] = useState<string | undefined>(undefined);
   const agreements = useBrokerAgreements();
-  const { sources: establishment, ready: establishmentReady } = useCaseEstablishmentSources(tab === 'pending' || tab === 'decisions', agreements);
+  const { sources: establishment, ready: establishmentReady } = useCaseEstablishmentSources(tab === 'pending' || tab === 'batch' || tab === 'decisions', agreements);
   const decisionTargets = useMemo(() => caseDecisionTargetsWith(handlingOptions(agreements ?? []), establishment), [agreements, establishment]);
   const pick = (row: RegisterRow, target?: string) => {
     setPrefill(customsDecisionPrefill(row, establishment));
@@ -1342,6 +1310,7 @@ export function CustomsCasesPage() {
             <TabsList className="px-4 shrink-0">
               <TabsTrigger value="cases">清关单</TabsTrigger>
               <TabsTrigger value="pending">待建清关单</TabsTrigger>
+              <TabsTrigger value="batch">批量办理</TabsTrigger>
               <TabsTrigger value="units">报关批次</TabsTrigger>
               <TabsTrigger value="snapshots">申报资料</TabsTrigger>
               <TabsTrigger value="submissions">申报记录</TabsTrigger>
@@ -1365,6 +1334,9 @@ export function CustomsCasesPage() {
                   place('decisions', false);
                 }}
               />
+            </TabsContent>
+            <TabsContent value="batch" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              <CustomsBatchTab agreements={agreements} establishment={establishment} establishmentReady={establishmentReady} />
             </TabsContent>
             <TabsContent value="units" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
               <DeclarationUnitsTable agreements={agreements} />

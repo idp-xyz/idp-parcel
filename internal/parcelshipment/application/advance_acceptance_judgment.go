@@ -83,12 +83,13 @@ var reachabilityAsOfReasons = asOfPendingReasons{
 // 与第二阶段那一套同一机制：一张写明的表加一次查表，查不到就是端口交回了封闭集合以外的东西。
 // `请求冲突`与`未受理`要本方纠正这次请求，`未形成判断`才是等依赖——三者共用一格，前两者会被
 // 当成故障重试，而重试改不了一个拼错或冲突的请求。`未配置`单独一格，理由同财务控制那张表：
-// 它等租户登网络定义，按端口的格折，不按提供方原因的名字折。
+// 它等租户登网络定义，`关务未配置`等租户登口岸与申报路径，都按端口的格折，不按提供方原因的名字折。
 var reachabilityStallReasons = map[ports.ReachabilityOutcome]JudgmentPendingReason{
-	ports.ReachabilityNotFormed:          ReachabilityJudgmentNotFormed,
-	ports.ReachabilityNotConfigured:      ReachabilityNetworkNotConfigured,
-	ports.ReachabilityRequestConflict:    ReachabilityRequestConflict,
-	ports.ReachabilityRequestNotAccepted: ReachabilityRequestNotAccepted,
+	ports.ReachabilityNotFormed:            ReachabilityJudgmentNotFormed,
+	ports.ReachabilityNotConfigured:        ReachabilityNetworkNotConfigured,
+	ports.ReachabilityCustomsNotConfigured: ReachabilityCustomsNotConfigured,
+	ports.ReachabilityRequestConflict:      ReachabilityRequestConflict,
+	ports.ReachabilityRequestNotAccepted:   ReachabilityRequestNotAccepted,
 }
 
 type AdvanceAcceptanceJudgmentHandler struct {

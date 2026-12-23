@@ -118,29 +118,29 @@ func TestCustomsApplicabilityJudgesFromRealCatalog(t *testing.T) {
 	registerSynPath(t, fixture, registry, "tenant-c2", "SYN-PATH-SG-IMPORT-01", "SYN-PORT-SIN-01", "SYN-MODE-FORMAL-01", domain.ImportManifest, registryBaseAt)
 
 	unregistered := judgeTenant(t, fixture, "tenant-c2", "cand-cn-sg", "CN", "SG", true, true, asOf)
-	if unregistered.Outcome() != domain.CustomsUnavailable ||
-		unregistered.UnavailableReason() != domain.PortNotRegistered {
-		t.Fatalf("outcome/reason = %q/%q，经未登记口岸的路径该答不可用·口岸未登记",
-			unregistered.Outcome().String(), unregistered.UnavailableReason().String())
+	if unregistered.Outcome() != domain.CustomsStatusUnknown ||
+		unregistered.UnknownReason() != domain.PortNotRegistered {
+		t.Fatalf("outcome/unknown = %q/%q，经未登记口岸的路径该答状态未知·口岸没登",
+			unregistered.Outcome().String(), unregistered.UnknownReason().String())
 	}
-	if port, ok := unregistered.UnavailablePort(); !ok || port.String() != "SYN-PORT-GHOST-01" {
+	if port, ok := unregistered.UnregisteredPort(); !ok || port.String() != "SYN-PORT-GHOST-01" {
 		t.Fatalf("port = %q/%v，该指名未登记的那个口岸", port.String(), ok)
 	}
 
-	// 口岸未生效：口岸在册但判断时点不在区间内（未来起点的版本）。
+	// 口岸到判断时点还没登：在册的那一版起点在判断时点之后。
 	registerSynPort(t, fixture, registry, "tenant-c3", "SYN-PORT-FUTURE-01", registryBaseAt.AddDate(0, 3, 0))
 	registerSynPort(t, fixture, registry, "tenant-c3", "SYN-PORT-SIN-01", registryBaseAt)
 	registerSynPath(t, fixture, registry, "tenant-c3", "SYN-PATH-CN-EXPORT-FUTURE", "SYN-PORT-FUTURE-01", "SYN-MODE-MANIFEST-01", domain.ExportManifest, registryBaseAt)
 	registerSynPath(t, fixture, registry, "tenant-c3", "SYN-PATH-SG-IMPORT-01", "SYN-PORT-SIN-01", "SYN-MODE-FORMAL-01", domain.ImportManifest, registryBaseAt)
 
 	ineffective := judgeTenant(t, fixture, "tenant-c3", "cand-cn-sg", "CN", "SG", true, true, asOf)
-	if ineffective.Outcome() != domain.CustomsUnavailable ||
-		ineffective.UnavailableReason() != domain.PortNotEffective {
-		t.Fatalf("outcome/reason = %q/%q，未来才生效的口岸该答不可用·口岸未生效",
-			ineffective.Outcome().String(), ineffective.UnavailableReason().String())
+	if ineffective.Outcome() != domain.CustomsStatusUnknown ||
+		ineffective.UnknownReason() != domain.PortNotRegistered {
+		t.Fatalf("outcome/unknown = %q/%q，判断时点之后才登的口岸该答状态未知·口岸没登",
+			ineffective.Outcome().String(), ineffective.UnknownReason().String())
 	}
-	if port, ok := ineffective.UnavailablePort(); !ok || port.String() != "SYN-PORT-FUTURE-01" {
-		t.Fatalf("port = %q/%v，该指名未生效的那个口岸", port.String(), ok)
+	if port, ok := ineffective.UnregisteredPort(); !ok || port.String() != "SYN-PORT-FUTURE-01" {
+		t.Fatalf("port = %q/%v，该指名那个口岸", port.String(), ok)
 	}
 
 	// 申报路径方向缺：只有出口路径，收件国一侧没有进口路径。
@@ -148,12 +148,12 @@ func TestCustomsApplicabilityJudgesFromRealCatalog(t *testing.T) {
 	registerSynPath(t, fixture, registry, "tenant-c4", "SYN-PATH-CN-EXPORT-01", "SYN-PORT-SZX-01", "SYN-MODE-MANIFEST-01", domain.ExportManifest, registryBaseAt)
 
 	noImport := judgeTenant(t, fixture, "tenant-c4", "cand-cn-sg", "CN", "SG", true, true, asOf)
-	if noImport.Outcome() != domain.CustomsUnavailable ||
-		noImport.UnavailableReason() != domain.PathDirectionNotCovered {
-		t.Fatalf("outcome/reason = %q/%q，缺进口路径该答不可用·方向缺",
-			noImport.Outcome().String(), noImport.UnavailableReason().String())
+	if noImport.Outcome() != domain.CustomsStatusUnknown ||
+		noImport.UnknownReason() != domain.CatalogEmpty {
+		t.Fatalf("outcome/unknown = %q/%q，进口一条路径都没登过该答状态未知·目录为空",
+			noImport.Outcome().String(), noImport.UnknownReason().String())
 	}
-	if direction, ok := noImport.UnavailableDirection(); !ok || direction != domain.ImportManifest {
+	if direction, ok := noImport.EmptyDirection(); !ok || direction != domain.ImportManifest {
 		t.Fatalf("direction = %q/%v，该指名缺进口方向", direction.String(), ok)
 	}
 

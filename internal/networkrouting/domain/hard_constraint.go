@@ -54,6 +54,8 @@ type HardConstraintFindingSpec struct {
 	Restriction RestrictionReference
 	Missing     EvidenceGapReference
 	Reassess    ReassessmentCondition
+	// AwaitsRegistration 只在状态未知时可以为真：缺的那一格是租户自己的登记，不是这件包裹的资料。
+	AwaitsRegistration bool
 }
 
 // HardConstraintFinding 是硬约束判定事实，不是结论。
@@ -63,6 +65,8 @@ type HardConstraintFinding struct {
 	restriction RestrictionReference
 	missing     EvidenceGapReference
 	reassess    ReassessmentCondition
+
+	awaitsRegistration bool
 }
 
 // NewHardConstraintFinding 按结果分片校验：适用限制必须指名限制来源且不得携带缺口
@@ -70,6 +74,9 @@ type HardConstraintFinding struct {
 // 它到底是定论还是缺口；满足则三者全免。
 func NewHardConstraintFinding(spec HardConstraintFindingSpec) (HardConstraintFinding, error) {
 	if !spec.Candidate.valid() || !spec.Outcome.valid() {
+		return HardConstraintFinding{}, ErrInvalidHardConstraintFinding
+	}
+	if spec.AwaitsRegistration && spec.Outcome != ConstraintStatusUnknown {
 		return HardConstraintFinding{}, ErrInvalidHardConstraintFinding
 	}
 	switch spec.Outcome {
@@ -92,6 +99,8 @@ func NewHardConstraintFinding(spec HardConstraintFindingSpec) (HardConstraintFin
 		restriction: spec.Restriction,
 		missing:     spec.Missing,
 		reassess:    spec.Reassess,
+
+		awaitsRegistration: spec.AwaitsRegistration,
 	}, nil
 }
 
@@ -181,6 +190,7 @@ func EvaluateHardConstraints(
 			if err != nil {
 				return nil, nil, err
 			}
+			gap.awaitsRegistration = finding.awaitsRegistration
 			gaps = append(gaps, gap)
 		}
 	}

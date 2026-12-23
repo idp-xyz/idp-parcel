@@ -41,6 +41,15 @@ const (
 	PostIntakeManualAlreadyRegistered
 )
 
+// ParcelWhereaboutsView 答各件包裹在哪些网点的控制之下待过，最近的在前，权威在 node-operations。册上没有控制的包裹不在答案里。
+type ParcelWhereaboutsView interface {
+	LoadParcelWhereabouts(
+		ctx context.Context,
+		tenant domain.TenantID,
+		parcels []domain.DeclaredParcelID,
+	) (map[domain.DeclaredParcelID][]domain.ParcelNodeStay, error)
+}
+
 // PostIntakeManualItems 是待人工处理项的留痕。租户条件进每条语句，否定结果不区分「没有」与「属于另一个租户」。
 type PostIntakeManualItems interface {
 	// RecordPostIntakeManualItems 把一份刚形成的决定里需要人工处理的请求项落成待人工处理项，要环境事务：与决定留痕同笔。同一份决定重放不重复落。

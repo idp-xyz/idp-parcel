@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/application"
@@ -57,6 +58,8 @@ type postIntakeManualItemResultPayload struct {
 	Action          string `json:"action"`
 	Outcome         string `json:"outcome"`
 	Note            string `json:"note"`
+	// Node 是在哪个网点办的，可缺；该报而没报由编排答 NODE_NOT_STATED。
+	Node string `json:"node"`
 }
 
 // IntakePostIntakeManualItemResult 译登记命令（`/post-intake-disposition-manual-item-results`）。租户取信封，操作者取认证出的操作者；先认证后封闭解码。
@@ -94,6 +97,12 @@ func (intake *OperatorDecisionIntake) IntakePostIntakeManualItemResult(ctx conte
 	if err != nil {
 		return application.RegisterPostIntakeManualItemResultCommand{}, fmt.Errorf("%w: note: %v", ErrMalformedRequest, err)
 	}
+	var node domain.ManualItemNode
+	if payload.Node != "" {
+		if node, err = domain.NewManualItemNode(payload.Node); err != nil {
+			return application.RegisterPostIntakeManualItemResultCommand{}, fmt.Errorf("%w: node: %v", ErrMalformedRequest, err)
+		}
+	}
 	if err := intake.requireVisibleParcel(ctx, operator, parcel); err != nil {
 		return application.RegisterPostIntakeManualItemResultCommand{}, err
 	}
@@ -101,11 +110,11 @@ func (intake *OperatorDecisionIntake) IntakePostIntakeManualItemResult(ctx conte
 	if err != nil {
 		return application.RegisterPostIntakeManualItemResultCommand{}, fmt.Errorf("parcel shipment http: handler: %w", err)
 	}
-	return application.RegisterPostIntakeManualItemResultCommand{Key: key, Outcome: outcome, Note: note, Handler: handler}, nil
+	return application.RegisterPostIntakeManualItemResultCommand{Key: key, Outcome: outcome, Note: note, Node: node, Handler: handler}, nil
 }
 
 // NewRegisterPostIntakeManualItemResultEndpoint 交回登记处理结果的 HTTP 入口（POST /post-intake-disposition-manual-item-results）。
-// 首次登记答 201，重放答 200，冲突答 409，三者都带这一项的当前结果；项查无、属别的租户或别的包裹同一个 404。
+// 首次登记答 201，重放答 200，冲突答 409，三者都带这一项的当前结果；网点核不过去也答 409，带货最近在哪个网点；项查无、属别的租户或别的包裹同一个 404。
 func NewRegisterPostIntakeManualItemResultEndpoint(
 	intake PostIntakeManualItemResultIntake,
 	handler PostIntakeManualItemResultHandler,
@@ -143,16 +152,22 @@ func NewRegisterPostIntakeManualItemResultEndpoint(
 		switch result.Outcome() {
 		case application.PostIntakeManualOutcomeRegistered:
 			status = http.StatusCreated
-		case application.PostIntakeManualOutcomeConflict:
+		case application.PostIntakeManualOutcomeConflict, application.PostIntakeManualOutcomeNodeNotStated, application.PostIntakeManualOutcomeGoodsElsewhere:
 			status = http.StatusConflict
 		}
-		item := postIntakeManualItemBodyOf(result.Item())
-		writeJSON(response, status, postIntakeManualItemResultResponse{Outcome: outcome, Item: &item})
+		item := postIntakeManualItemBodyOf(result.Item(), result.Whereabouts())
+		body := postIntakeManualItemResultResponse{Outcome: outcome, Item: &item}
+		if status == http.StatusConflict {
+			body.Code = outcome
+		}
+		writeJSON(response, status, body)
 	})
 }
 
+// postIntakeManualItemResultResponse 的 code 只在 409 上在场，与 outcome 同一个词：几种没登成要人做的事不同，调用方按问题码分得开。
 type postIntakeManualItemResultResponse struct {
 	Outcome string                    `json:"outcome"`
+	Code    string                    `json:"code,omitempty"`
 	Item    *postIntakeManualItemBody `json:"item,omitempty"`
 }
 
@@ -190,7 +205,13 @@ func (intake *OperatorOperationsReadIntake) IntakePostIntakeManualItemQuery(ctx 
 // NewQueryPostIntakeManualItemsEndpoint 交回待人工处理项查阅的 HTTP 入口（GET /post-intake-disposition-manual-items）。不带 `parcel` 上列本租户尚未
 // 登记结果的项，按 ports.PostIntakeManualItemPages 解码（ADR-0144）、在 Intake 之后，答复带 page；带 `parcel` 读回这件包裹名下的全部项连同各自的
 // 结果（PS 读回承接结果走这条），是有界查找，不解码、不带 page。查阅面里没有动作。
-func NewQueryPostIntakeManualItemsEndpoint(intake PostIntakeManualItemQueryIntake, reader PostIntakeManualItemReader) http.Handler {
+//
+// 每一项带货在哪些网点待过（whereabouts）与登「已处理」要不要报网点（nodeQuestion）：登记口核的就是这两样，先摆给人看。
+func NewQueryPostIntakeManualItemsEndpoint(
+	intake PostIntakeManualItemQueryIntake,
+	reader PostIntakeManualItemReader,
+	whereabouts ports.ParcelWhereaboutsView,
+) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodGet {
 			response.Header().Set("Allow", http.MethodGet)
@@ -249,9 +270,22 @@ func NewQueryPostIntakeManualItemsEndpoint(intake PostIntakeManualItemQueryIntak
 			spelled := cataloguepage.NewPage(query.Limit, pending.Next, pending.Total)
 			page = &spelled
 		}
+		var parcels []domain.DeclaredParcelID
+		for _, item := range listed {
+			if !slices.Contains(parcels, item.Key.Parcel) {
+				parcels = append(parcels, item.Key.Parcel)
+			}
+		}
+		var stays map[domain.DeclaredParcelID][]domain.ParcelNodeStay
+		if len(parcels) > 0 {
+			if stays, err = whereabouts.LoadParcelWhereabouts(request.Context(), query.Scope.TenantID(), parcels); err != nil {
+				writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+				return
+			}
+		}
 		bodies := make([]postIntakeManualItemBody, 0, len(listed))
 		for _, item := range listed {
-			bodies = append(bodies, postIntakeManualItemBodyOf(item))
+			bodies = append(bodies, postIntakeManualItemBodyOf(item, stays[item.Key.Parcel]))
 		}
 		writeJSON(response, http.StatusOK, postIntakeManualItemsResponse{
 			Outcome: outcomePostIntakeManualItemsListed, PendingCount: pendingCount, Truncated: truncated, Items: bodies, Page: page,
@@ -280,18 +314,29 @@ type postIntakeManualItemBody struct {
 	DecidedAt       string `json:"decidedAt"`
 	CurrentVersion  int    `json:"currentVersion"`
 	// SupersededByLaterDecision 是派生标志（决定版本小于链尾版本）：这一项所属的决定已被后来的决定取代，办之前先看链尾说了什么。项本身不因此消失。
-	SupersededByLaterDecision bool                         `json:"supersededByLaterDecision"`
-	Result                    *postIntakeManualItemOutcome `json:"result,omitempty"`
+	SupersededByLaterDecision bool `json:"supersededByLaterDecision"`
+	// NodeQuestion 是登「已处理」时要报的网点是哪一种（HANDLED_AT 在哪办的、DEPARTS_FROM 从哪起运），不用报的缺席。
+	NodeQuestion string                       `json:"nodeQuestion,omitempty"`
+	Whereabouts  []parcelNodeStayBody         `json:"whereabouts"`
+	Result       *postIntakeManualItemOutcome `json:"result,omitempty"`
+}
+
+// parcelNodeStayBody 是一件实物在一个网点手里的一段，最近的在前；leftAt 缺席即还在。空数组即网点作业没有这件货的控制记录。
+type parcelNodeStayBody struct {
+	Node   string `json:"node"`
+	Since  string `json:"since"`
+	LeftAt string `json:"leftAt,omitempty"`
 }
 
 type postIntakeManualItemOutcome struct {
 	Outcome   string `json:"outcome"`
 	Note      string `json:"note"`
+	Node      string `json:"node,omitempty"`
 	HandledBy string `json:"handledBy"`
 	HandledAt string `json:"handledAt"`
 }
 
-func postIntakeManualItemBodyOf(item ports.PostIntakeManualItem) postIntakeManualItemBody {
+func postIntakeManualItemBodyOf(item ports.PostIntakeManualItem, stays []domain.ParcelNodeStay) postIntakeManualItemBody {
 	body := postIntakeManualItemBody{
 		ParcelID:        item.Key.Parcel.String(),
 		DecisionVersion: item.Key.DecisionVersion,
@@ -303,11 +348,21 @@ func postIntakeManualItemBodyOf(item ports.PostIntakeManualItem) postIntakeManua
 		CurrentVersion:  item.CurrentVersion,
 
 		SupersededByLaterDecision: item.Key.DecisionVersion < item.CurrentVersion,
+		NodeQuestion:              item.Key.Action.NodeQuestion().String(),
+		Whereabouts:               make([]parcelNodeStayBody, 0, len(stays)),
+	}
+	for _, stay := range stays {
+		spelled := parcelNodeStayBody{Node: stay.Node.String(), Since: stay.Since.UTC().Format(time.RFC3339Nano)}
+		if !stay.Present() {
+			spelled.LeftAt = stay.LeftAt.UTC().Format(time.RFC3339Nano)
+		}
+		body.Whereabouts = append(body.Whereabouts, spelled)
 	}
 	if item.HasResult {
 		body.Result = &postIntakeManualItemOutcome{
 			Outcome:   item.Result.Outcome.String(),
 			Note:      item.Result.Note.String(),
+			Node:      item.Result.Node.String(),
 			HandledBy: item.Result.Handler.String(),
 			HandledAt: item.Result.HandledAt.UTC().Format(time.RFC3339Nano),
 		}

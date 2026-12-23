@@ -185,6 +185,9 @@ type EvidenceGap struct {
 	scope     EvidenceGapScope
 	affected  []CandidateID
 	reassess  ReassessmentCondition
+	// awaitsRegistration 说这处缺口等的是租户登记，不是向客户要资料。它只在形成结论那一刻用（见
+	// AwaitsRegistration），不随判断落库：这样的结论根本不落库。
+	awaitsRegistration bool
 }
 
 func NewEvidenceGap(
@@ -293,6 +296,33 @@ func (finding ReachabilityFinding) candidatesWith(outcome CandidateOutcome) []Ro
 // 缺口，因为判断必须可复算：复核者需要看到结论形成时还有什么是未知的。
 func (finding ReachabilityFinding) EvidenceGaps() []EvidenceGap {
 	return append([]EvidenceGap(nil), finding.gaps...)
+}
+
+// AwaitsRegistration 答一份`资料不足`是不是只差租户自己的登记：每条证据未知的候选都落在等登记的缺口上，且没有全局
+// 缺口。只要还有一处要客户补，就不是——客户那一格补上会形成新的提交版本重判，那时再说登记。
+//
+// 分得开是因为续办的人不同：客户补什么都解不开一格没登的配置，把它记成`资料不足`会向客户要一份不存在的资料。
+func (finding ReachabilityFinding) AwaitsRegistration() bool {
+	if finding.value != InsufficientEvidence {
+		return false
+	}
+	waiting := map[CandidateID]bool{}
+	for _, gap := range finding.gaps {
+		if gap.scope == GlobalGap {
+			return false
+		}
+		for _, id := range gap.affected {
+			already, seen := waiting[id]
+			waiting[id] = gap.awaitsRegistration && (already || !seen)
+		}
+	}
+	unknown := finding.UnknownCandidates()
+	for _, candidate := range unknown {
+		if !waiting[candidate.id] {
+			return false
+		}
+	}
+	return len(unknown) > 0
 }
 
 // ConcludeReachability 把证据判定矩阵应用到一个已评估的候选空间。它只形成三值领域

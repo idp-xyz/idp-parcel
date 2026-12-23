@@ -209,19 +209,13 @@ func TestUnavailableReasonsMapOntoRestrictions(t *testing.T) {
 		entries func(*testing.T) ccdomain.CustomsApplicabilityEntries
 		reason  string
 	}{
-		{"口岸未登记", func(t *testing.T) ccdomain.CustomsApplicabilityEntries {
+		{"进口路径都在别国", func(t *testing.T) ccdomain.CustomsApplicabilityEntries {
 			entries := fullEntries(t)
-			entries.Ports = entries.Ports[1:] // 出口路径经的 SZX 不在册
-			return entries
-		}, "PORT_NOT_REGISTERED"},
-		{"口岸未生效", func(t *testing.T) ccdomain.CustomsApplicabilityEntries {
-			entries := fullEntries(t)
-			entries.Ports[0].AppliesFrom = assessAsOf.AddDate(0, 3, 0)
-			return entries
-		}, "PORT_NOT_EFFECTIVE"},
-		{"缺进口方向", func(t *testing.T) ccdomain.CustomsApplicabilityEntries {
-			entries := fullEntries(t)
-			entries.Paths = entries.Paths[:1]
+			country, err := ccdomain.NewCustomsPortCountry("MY")
+			if err != nil {
+				t.Fatalf("NewCustomsPortCountry: %v", err)
+			}
+			entries.Ports[1].Country = country
 			return entries
 		}, "PATH_DIRECTION_NOT_COVERED"},
 	}
@@ -274,13 +268,30 @@ func TestUnknownReasonsMapOntoNamedGaps(t *testing.T) {
 		entry   func(*testing.T) ccdomain.CustomsApplicabilityJudgment
 		missing string
 		again   string
+		// awaits 是这一格等不等租户登记：只有缺国家码是向客户要的。
+		awaits bool
 	}{
 		{"缺寄件国", "cand-no-origin", func(t *testing.T) ccdomain.CustomsApplicabilityJudgment {
 			return foldJudgment(t, tenant, "cand-no-origin", "", "SG", false, true, fullEntries(t))
-		}, "CUSTOMS_ENDPOINT_COUNTRY_MISSING/ORIGIN", "CUSTOMS_ENDPOINT_COUNTRY_SUPPLEMENTED"},
+		}, "CUSTOMS_ENDPOINT_COUNTRY_MISSING/ORIGIN", "CUSTOMS_ENDPOINT_COUNTRY_SUPPLEMENTED", false},
 		{"目录为空", "cand-empty-catalog", func(t *testing.T) ccdomain.CustomsApplicabilityJudgment {
 			return foldJudgment(t, tenant, "cand-empty-catalog", "CN", "SG", true, true, ccdomain.CustomsApplicabilityEntries{})
-		}, "CUSTOMS_PORT_PATH_CATALOG_EMPTY", "CUSTOMS_PORT_PATH_CATALOG_REGISTERED"},
+		}, "CUSTOMS_PORT_PATH_CATALOG_EMPTY", "CUSTOMS_PORT_PATH_CATALOG_REGISTERED", true},
+		{"进口一侧没登路径", "cand-no-import", func(t *testing.T) ccdomain.CustomsApplicabilityJudgment {
+			entries := fullEntries(t)
+			entries.Paths = entries.Paths[:1]
+			return foldJudgment(t, tenant, "cand-no-import", "CN", "SG", true, true, entries)
+		}, "CUSTOMS_PORT_PATH_CATALOG_EMPTY/IMPORT", "CUSTOMS_PORT_PATH_CATALOG_REGISTERED", true},
+		{"口岸没登", "cand-no-port", func(t *testing.T) ccdomain.CustomsApplicabilityJudgment {
+			entries := fullEntries(t)
+			entries.Ports = entries.Ports[1:]
+			return foldJudgment(t, tenant, "cand-no-port", "CN", "SG", true, true, entries)
+		}, "CUSTOMS_PORT_MISSING/SYN-PORT-SZX-01", "CUSTOMS_PORT_REGISTERED", true},
+		{"口岸没登国家", "cand-no-port-country", func(t *testing.T) ccdomain.CustomsApplicabilityJudgment {
+			entries := fullEntries(t)
+			entries.Ports[0].Country = ccdomain.CustomsPortCountry{}
+			return foldJudgment(t, tenant, "cand-no-port-country", "CN", "SG", true, true, entries)
+		}, "CUSTOMS_PORT_COUNTRY_MISSING/SYN-PORT-SZX-01", "CUSTOMS_PORT_COUNTRY_REGISTERED", true},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -295,7 +306,7 @@ func TestUnknownReasonsMapOntoNamedGaps(t *testing.T) {
 			if assessment.Findings[0].Outcome() != nrdomain.ConstraintStatusUnknown {
 				t.Fatalf("outcome = %s，状态未知该译成状态未知", assessment.Findings[0].Outcome())
 			}
-			_, gaps, err := nrdomain.EvaluateHardConstraints(
+			evaluated, gaps, err := nrdomain.EvaluateHardConstraints(
 				[]nrdomain.RouteCandidate{mustQualified(t, test.ref)}, assessment.Findings)
 			if err != nil {
 				t.Fatalf("EvaluateHardConstraints: %v", err)
@@ -303,6 +314,13 @@ func TestUnknownReasonsMapOntoNamedGaps(t *testing.T) {
 			if len(gaps) != 1 || gaps[0].Reference().String() != test.missing ||
 				gaps[0].ReassessmentCondition().String() != test.again {
 				t.Fatalf("gap = %+v，想要 %q / %q", gaps, test.missing, test.again)
+			}
+			finding, err := nrdomain.ConcludeReachability(evaluated, gaps)
+			if err != nil {
+				t.Fatalf("ConcludeReachability: %v", err)
+			}
+			if finding.AwaitsRegistration() != test.awaits {
+				t.Fatalf("AwaitsRegistration = %v，想要 %v", finding.AwaitsRegistration(), test.awaits)
 			}
 		})
 	}

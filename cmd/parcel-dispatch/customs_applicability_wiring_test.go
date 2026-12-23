@@ -268,7 +268,7 @@ func TestSyntheticCrossBorderCandidatesGetCustomsAnswersThroughProductionWiring(
 }
 
 // Covers: 判据四的反事实——同一份合成网络换成没登关务目录、或缺进口路径的租户，答案随该租户的
-// 目录变成状态未知（目录为空）与适用限制。答案跟着租户目录走，才说明上面那份满足出自 CC，
+// 目录变成状态未知，缺口指名空的是整本还是进口一侧。答案跟着租户目录走，才说明上面那份满足出自 CC，
 // 而不是一个恒答满足的来源。
 func TestSyntheticNetworkCustomsAnswersFollowTheTenantsCatalog(t *testing.T) {
 	db := newWiringDB(t)
@@ -303,9 +303,16 @@ func TestSyntheticNetworkCustomsAnswersFollowTheTenantsCatalog(t *testing.T) {
 	expectCustomsCitations(t, empty)
 
 	noImport := loadWiringEvidence(t, db, "SYN-TENANT-NOIMP")
-	for _, finding := range noImport.HardConstraints {
-		if finding.Outcome() != nrdomain.RestrictionApplies {
-			t.Errorf("缺进口路径：候选 %s 的关务事实 = %s，要 RESTRICTION_APPLIES", finding.Candidate(), finding.Outcome())
+	_, gaps, err = nrdomain.EvaluateHardConstraints(candidates, noImport.HardConstraints)
+	if err != nil {
+		t.Fatalf("EvaluateHardConstraints：%v", err)
+	}
+	if len(gaps) != len(noImport.HardConstraints) {
+		t.Fatalf("缺进口路径：缺口 %d 处，候选 %d 条，每条都该说不准", len(gaps), len(noImport.HardConstraints))
+	}
+	for _, gap := range gaps {
+		if gap.Reference().String() != "CUSTOMS_PORT_PATH_CATALOG_EMPTY/IMPORT" {
+			t.Errorf("缺进口路径：缺口 = %s，要指名进口一侧", gap.Reference())
 		}
 	}
 	expectCustomsCitations(t, noImport, "PATH:SYN-PATH-CN-EXPORT-01@2026-01-01T00:00:00Z")

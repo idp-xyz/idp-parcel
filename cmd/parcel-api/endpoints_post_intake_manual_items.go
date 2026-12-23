@@ -6,12 +6,14 @@ import (
 	"go.idp.xyz/idp-parcel/internal/accessidentity"
 	shipmenthttp "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/http"
 	pspostgres "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
+	psports "go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 )
 
 type postIntakeManualItemWiring struct {
 	registration shipmenthttp.PostIntakeManualItemResultHandler
 	items        shipmenthttp.PostIntakeManualItemReader
+	whereabouts  psports.ParcelWhereaboutsView
 }
 
 func init() {
@@ -26,7 +28,11 @@ func init() {
 				return postIntakeManualItemWiring{}, err
 			}
 			items, err := pspostgres.NewPostIntakeManualItems(sources.db)
-			return postIntakeManualItemWiring{registration: registration, items: items}, err
+			if err != nil {
+				return postIntakeManualItemWiring{}, err
+			}
+			whereabouts, err := buildParcelWhereabouts(sources.db)
+			return postIntakeManualItemWiring{registration: registration, items: items, whereabouts: whereabouts}, err
 		},
 		mount: func(channels endpointChannels, wiring postIntakeManualItemWiring) []httpapi.BusinessEndpoint {
 			return []httpapi.BusinessEndpoint{
@@ -34,7 +40,7 @@ func init() {
 				// 「处理结果登记」一种，与收寄后服务处置的授予分开。
 				{Pattern: "/post-intake-disposition-manual-item-results", Handler: shipmenthttp.NewRegisterPostIntakeManualItemResultEndpoint(channels.operatorDecisions.shipment, wiring.registration)},
 				// 待人工处理清单与按包裹读回：运营查阅，授权边界是租户，与等回应请求查阅共用那一只操作者查阅 Intake；查阅面里没有动作。
-				{Pattern: "/post-intake-disposition-manual-items", Handler: shipmenthttp.NewQueryPostIntakeManualItemsEndpoint(channels.postIntakeManualItems(), wiring.items)},
+				{Pattern: "/post-intake-disposition-manual-items", Handler: shipmenthttp.NewQueryPostIntakeManualItemsEndpoint(channels.postIntakeManualItems(), wiring.items, wiring.whereabouts)},
 			}
 		},
 	})

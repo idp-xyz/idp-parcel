@@ -901,6 +901,8 @@ type acceptanceChainGates struct {
 	pricingParameterRegistration dispatch.Consumer
 	// networkDefinitionRegistration 收网络路由「网络定义已登记」：解开可达性判断停在网络定义还没登的那一停。
 	networkDefinitionRegistration dispatch.Consumer
+	// customsCatalogueRegistration 收关务合规「关务目录已登记」：解开可达性判断停在口岸或申报路径没登齐的那一停。
+	customsCatalogueRegistration dispatch.Consumer
 	// operationalPositionRaised 收结算「运营余额或信用状况已上调」：解开财务控制停在余额、信用状况从没登过的那一停。
 	operationalPositionRaised dispatch.Consumer
 	// chain 是各扇门共用的那一只链处理方，交给「受理没有跑起来」的再驱拍子（stalledAcceptanceRedriveBeat）：拍子重跑的必须是与
@@ -1094,6 +1096,13 @@ func acceptanceChainConsumers(
 	if err != nil {
 		return none, fmt.Errorf("parcel-dispatch: network definition resume consumer: %w", err)
 	}
+	// 「关务目录已登记」那一份：发布侧是 customs-compliance 口岸与申报路径登记的事务边界（在线登记口与 parcel-customs-register），
+	// 解开的是可达性判断停在口岸没登、口岸没登国家或这个方向没有申报路径的等待。队列读口同上。
+	customsCatalogueRegistration, err := psinbox.NewCustomsCatalogueRegisteredConsumer(
+		db.Transactor(), inboxStore, requests, chain, operatorRegistrationRedrivePageSize)
+	if err != nil {
+		return none, fmt.Errorf("parcel-dispatch: customs catalogue resume consumer: %w", err)
+	}
 	// 「运营余额或信用状况已上调」那一份：发布侧是 settlement-accounting 重算余额的事务边界（收款映射、费用确认收口、取消份额
 	// 释放、调整），解开的是财务控制停在这个结算作用域还从没有过余额或信用状况的等待。队列读口同上。
 	operationalPositionRaised, err := psinbox.NewOperationalPositionRaisedConsumer(
@@ -1124,6 +1133,7 @@ func acceptanceChainConsumers(
 		controlReleaseRefusalHandled:  controlReleaseRefusalHandled,
 		pricingParameterRegistration:  pricingParameterRegistration,
 		networkDefinitionRegistration: networkDefinitionRegistration,
+		customsCatalogueRegistration:  customsCatalogueRegistration,
 		operationalPositionRaised:     operationalPositionRaised,
 		chain:                         chain,
 	}, nil
