@@ -157,7 +157,7 @@ function CustomerNoticesTable({ names }: { names: PartyNames }) {
         endpoint: 'GET /claims-recovery-records?registry=customer-notification',
         subject: '客户通知',
         emptyTitle: '还没有客户通知',
-        emptyDescription: '异常按「设置 · 通知与披露」的规则决定要告诉客户时，通知会出现在这里。',
+        emptyDescription: '异常按「设置 · 对客显示与通知」的规则决定要告诉客户时，通知会出现在这里。',
         narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
       })}
     />

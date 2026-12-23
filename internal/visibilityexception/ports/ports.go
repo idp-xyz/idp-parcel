@@ -1103,6 +1103,8 @@ const (
 	CatalogVersionRegistered
 	CatalogVersionAlreadyRegistered
 	CatalogVersionOverlapsExisting
+	// CatalogReplacedVersionStale 是改版时指名要换下的那一版已不是现行版：别人先改了，或者册上根本还没有。
+	CatalogReplacedVersionStale
 )
 
 func (outcome CatalogRegistrationOutcome) String() string {
@@ -1113,6 +1115,8 @@ func (outcome CatalogRegistrationOutcome) String() string {
 		return "ALREADY_REGISTERED"
 	case CatalogVersionOverlapsExisting:
 		return "OVERLAPS_EXISTING"
+	case CatalogReplacedVersionStale:
+		return "REPLACED_VERSION_STALE"
 	default:
 		return ""
 	}
@@ -1140,11 +1144,14 @@ type CatalogVersionHeader struct {
 
 // CatalogApprovalHeader 是不带区间那两份目录（索赔资格声明与申请人授权目录，同属
 // `PAR-VIS-08`）的登记抬头。两张表以（租户+合同范围）与（租户+客户账户）为键、版本
-// 存在列上，结构上一个身份只容一行——所以它们没有区间可登，换版本要换身份或另立
-// 迁移，登记口不替它们发明一个区间。
+// 存在列上，现行的一份只有一行——所以它们没有区间可登，新的一版登上即用。
+//
+// Replaces 指名这一版换下的是哪一版。空着就是头一次登记，册上已有时不顶替；写了而它不是此刻的现行版，说明登记的人看的是
+// 旧内容，同样不登——名单与可赔类型是整份替换，照旧内容改会把别人刚加的那一项悄悄去掉。
 type CatalogApprovalHeader struct {
 	Version    string
 	ApprovedBy string
+	Replaces   string
 }
 
 // MilestoneMappingEntry 是一条映射条目：某源上下文的某类事实归到哪个标准里程碑。

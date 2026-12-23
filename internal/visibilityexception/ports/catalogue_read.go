@@ -58,6 +58,8 @@ type TriageRuleEntryRow struct {
 	SignalKind string
 	Confidence string
 	Outcome    string
+	// Team 只随自动建案在场（0022 的成对约束）。
+	Team string
 }
 
 // TriageRuleCatalogueRow 是一版分诊规则连同整版条目（`PAR-VIS-05`）。
@@ -89,10 +91,23 @@ type NotificationPolicyCatalogueRow struct {
 // 的合同覆盖角）。声明以（租户+合同范围）为键、版本存在列上（0011），CoveredKinds
 // 是覆盖表的整组转写——只有声明在场，「不在集合内」才说得通，所以覆盖集不单独上列。
 type ClaimEligibilityCatalogueRow struct {
-	Contract     string
+	Contract string
+	// Customer 是这份合同所属的客户账户（0030）；资格审核按它过滤，登错了账户这一行就等于没登。
+	Customer     string
 	Version      string
 	ApprovedBy   string
 	CoveredKinds []string
+	// RegisteredAt 为零值即这一行早于记登记时刻（0046）。
+	RegisteredAt time.Time
+	Earlier      []ClaimEligibilityEarlierVersion
+}
+
+// ClaimEligibilityEarlierVersion 是被换下来的一版可索赔范围，新近的在前。
+type ClaimEligibilityEarlierVersion struct {
+	Version      string
+	ApprovedBy   string
+	CoveredKinds []string
+	ReplacedAt   time.Time
 }
 
 // ClaimAuthorizationCatalogueRow 是一个货主客户账户的申请人授权名单（`PAR-VIS-08`
@@ -100,10 +115,20 @@ type ClaimEligibilityCatalogueRow struct {
 // 任何人代提」的显式声明（0018），与「还没登记」不是一回事——后者由整行不在列表里
 // 表达。页面把空名单说成未登记，就是把一次已作出的授权决定读丢了。
 type ClaimAuthorizationCatalogueRow struct {
-	Customer   string
+	Customer     string
+	Version      string
+	ApprovedBy   string
+	Applicants   []string
+	RegisteredAt time.Time
+	Earlier      []ClaimAuthorizationEarlierVersion
+}
+
+// ClaimAuthorizationEarlierVersion 是被换下来的一版代提名单，新近的在前。
+type ClaimAuthorizationEarlierVersion struct {
 	Version    string
 	ApprovedBy string
 	Applicants []string
+	ReplacedAt time.Time
 }
 
 // DisclosureDimensionCell 是披露条目一维的检索列面：封闭三态原词加内容来处引用。

@@ -306,7 +306,7 @@ function MaterialsBlock({ claim, handling, words, open, busy, onReceipt }: {
   const form = (
     <div className="mt-2 space-y-2 border-t border-idpxyz-border pt-2">
       {other ? (
-        <Field label="收到的是什么" required hint="选单里没有的，到「索赔资格与授权」的「索赔类型与材料」加上。">
+        <Field label="收到的是什么" required hint="选单里没有的，到「索赔范围与申请人」的「类型与材料」加上。">
           <select className={inputClass} value={receiving ?? ''} disabled={busy} onChange={(event) => setReceiving(event.target.value)}>
             <option value="">请选择</option>
             {others.map((option) => (

@@ -894,11 +894,14 @@ export function disclosureCoverageVerdict(
  * 每一项索赔都过不了。
  */
 export function claimScopeVerdict(
-  eligibilities: readonly { contract: string; coveredKinds: readonly string[] }[],
-  contracts: readonly string[],
+  eligibilities: readonly { contract: string; customer?: string; coveredKinds: readonly string[] }[],
+  contracts: readonly { objectId: string; customerAccountId?: string }[],
 ): CheckVerdict {
-  const scoped = new Set(eligibilities.filter((row) => row.coveredKinds.length > 0).map((row) => row.contract));
-  return everyCovered(unique(contracts), (contract) => (scoped.has(contract) ? null : contract), '份生效的客户合同', '暂无生效的客户合同');
+  const accountOf = new Map(contracts.map((contract) => [contract.objectId, contract.customerAccountId]));
+  // 审核按合同连同客户账户去找，合同改挂到另一户以后，原来登的那份就对不上了。
+  const theirs = (row: { contract: string; customer?: string }) => !row.customer || !accountOf.get(row.contract) || row.customer === accountOf.get(row.contract);
+  const scoped = new Set(eligibilities.filter((row) => row.coveredKinds.length > 0 && theirs(row)).map((row) => row.contract));
+  return everyCovered(unique([...accountOf.keys()]), (contract) => (scoped.has(contract) ? null : contract), '份生效的客户合同', '暂无生效的客户合同');
 }
 
 /**

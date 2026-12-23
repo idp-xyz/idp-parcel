@@ -119,6 +119,33 @@ func (view *MilestoneMappings) ClassifyFact(
 	}, true, nil
 }
 
+// versionInForce 取此刻适用的那一版。区间要两头都比：登记将来起用的新版时，旧版当场就补上了终点（ADR-0068 的接续闭合），
+// 只认「没有终点」的读法会让旧版从登记那一刻起就不算，到新版起用之前两版都不在用。答出两版是写侧防重叠被绕过，不替它挑。
+func versionInForce(ctx context.Context, querier bentopg.Querier, table, versionCol string, tenant domain.TenantID) (string, bool, error) {
+	rows, err := querier.Query(ctx,
+		`SELECT `+versionCol+` FROM `+table+`
+		  WHERE tenant_id = $1
+		    AND effective_from <= now()
+		    AND (effective_to IS NULL OR effective_to > now())
+		  LIMIT 2`,
+		tenant.String())
+	if err != nil {
+		return "", false, err
+	}
+	versions, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return "", false, err
+	}
+	switch len(versions) {
+	case 0:
+		return "", false, nil
+	case 1:
+		return versions[0], true, nil
+	default:
+		return "", false, fmt.Errorf("%w: %s tenant=%s", ErrAmbiguousCatalog, table, tenant)
+	}
+}
+
 // TriageRules 实现 ports.TriageRuleView：按版本化分诊规则判信号该走哪一格。
 //
 // 目录内容属实例半边（`PAR-VIS-05` 待提供），实现不属：空目录时如实交回「未配置」，
@@ -139,9 +166,8 @@ var _ ports.TriageRuleView = (*TriageRules)(nil)
 
 // TriageSignal 判一个信号的走向。
 //
-// 适用版本取当前仍然有效的那一份。分诊判的是手上这个活信号，而 TriageQuery 不带
-// 判断时点——没有时点就不去猜一个历史版本；库上的部分唯一索引担保未闭区间至多
-// 一份，因此「当前」是唯一的。
+// 适用版本取此刻区间含得住的那一份（versionInForce）。分诊判的是手上这个活信号，而 TriageQuery 不带
+// 判断时点——没有时点就不去猜一个历史版本。
 //
 // 目录已配而这一条没有条目时交回`人工复核`，不是 found=false：目录已经回答过了——
 // 「高可信、高影响且**命中**版本化分诊规则的信号可以自动建立或关联案件」，没命中
@@ -161,20 +187,12 @@ func (view *TriageRules) TriageSignal(
 		return ports.TriageAnswer{}, false, fmt.Errorf("triage signal: %w", err)
 	}
 
-	var ruleVersion string
-	err = querier.QueryRow(ctx,
-		`SELECT rule_version
-		   FROM visibility_exception.triage_rule_version
-		  WHERE tenant_id = $1
-		    AND effective_to IS NULL
-		    AND effective_from <= now()`,
-		view.tenant.String(),
-	).Scan(&ruleVersion)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ports.TriageAnswer{}, false, nil
-	}
+	ruleVersion, inForce, err := versionInForce(ctx, querier, "visibility_exception.triage_rule_version", "rule_version", view.tenant)
 	if err != nil {
 		return ports.TriageAnswer{}, false, fmt.Errorf("triage signal: %w", err)
+	}
+	if !inForce {
+		return ports.TriageAnswer{}, false, nil
 	}
 
 	rule, err := domain.NewSignalRuleVersionReference(ruleVersion)

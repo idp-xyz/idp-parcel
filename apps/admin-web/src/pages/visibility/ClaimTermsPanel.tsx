@@ -6,13 +6,12 @@ import { useLoaded } from '../party/PublicationFormFields';
 import { latestReferenceOptionsIn } from '../party/reference-titles';
 import { commandNoteOf } from '../shipment-request/words';
 import { useMayWriteRegistry } from '../use-operator-grants';
-import { RefreshAction } from '../refresh-action';
 import { registerClaimTerm, type ClaimTermKind, type ClaimTermRecord } from './claim-api';
 import { ClaimTermAdder } from './ClaimTermAdder';
 import { claimTermKindWords, claimTermNameProblem, claimTermSaveText } from './claim-terms';
 import { useClaimTerms } from './use-claim-terms';
 
-// 「索赔类型与材料」签：随产品就有的几种，加上本公司自己登的。类型在可索赔范围、客户服务规则与登记索赔时选用，材料在客户服务规则的
+// 「索赔范围与申请人」页的「类型与材料」看法：随产品就有的几种，加上本公司自己登的。类型在可索赔范围、客户服务规则与登记索赔时选用，材料在客户服务规则的
 // 最低材料与登记收到时选用。改名只换叫法，已经引用它的规则与索赔跟着换名；没有删除——删掉一个还被引用的词，旧索赔就念不出来了。
 
 /** 一项本公司登的：名字，外加改名。 */
@@ -152,26 +151,18 @@ function TermSection({
 }
 
 export function ClaimTermsPanel() {
-  const { terms, loading, unread, retry } = useClaimTerms();
+  const { terms, loading, unread } = useClaimTerms();
   const references = useLoaded(listReferenceConfigurations);
   const mayWrite = useMayWriteRegistry();
   const materials = references?.kind === 'outcome' ? latestReferenceOptionsIn(references.body, claimMaterialDirectory).map((option) => option.label) : [];
   const empty = loading ? '正在读取…' : unread ? '暂时读不到，刷新后再看。' : '还没有。系统自带的够用就不必登。';
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="flex flex-wrap items-start justify-between gap-3 px-6 py-4">
-        <div className="min-w-0">
-          <h1 className="type-title font-semibold text-idpxyz-textBright">索赔类型与材料</h1>
-          <p className="mt-1 max-w-3xl type-body leading-5 text-idpxyz-breadcrumb">
-            系统自带常见的几种；你们合同里有别的说法时在这里加上，写可索赔范围、客户服务规则与登记索赔时就选得到。改名后，用到它的地方随之换名。
-          </p>
-        </div>
-        <RefreshAction onRefresh={retry} />
-      </div>
+      <p className="max-w-3xl px-6 pb-3 pt-4 type-body leading-5 text-idpxyz-breadcrumb">系统自带常见的几种；你们合同里有别的说法时在这里加上，别处就选得到。改名后，用到它的地方随之换名。</p>
       <div className="grid items-start gap-4 px-6 pb-6 lg:grid-cols-2">
         <TermSection
           kind="CLAIM_KIND"
-          description="客户因为什么索赔。每份合同可以索赔哪几种，在「可索赔范围」里设定。"
+          description="客户因为什么索赔。每份合同能索赔哪几种，在「按客户」里定。"
           shipped={standardClaimKinds.map((code) => claimKindWord(code))}
           terms={terms}
           mayWrite={mayWrite}
@@ -179,7 +170,7 @@ export function ClaimTermsPanel() {
         />
         <TermSection
           kind="CLAIM_MATERIAL"
-          description="索赔要交的材料。每种索赔至少要交哪几件，在客户服务规则的「最低材料」里设定。"
+          description="索赔要交的材料。每种索赔至少要交哪几件，在客户服务规则的「最低材料」里定。"
           shipped={materials}
           terms={terms}
           mayWrite={mayWrite}

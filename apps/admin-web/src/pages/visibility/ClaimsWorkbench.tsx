@@ -190,8 +190,8 @@ export function ClaimsWorkbench({ names }: { names: PartyNames }) {
         subject: '客户索赔',
         emptyTitle: '还没有客户索赔',
         emptyDescription: mayRecord
-          ? '客户经客户系统提交的索赔会出现在这里；客户打电话或发邮件来的，点「登记索赔」替他登进来。哪些合同能索赔、谁能代客户提，在「索赔资格与授权」里设定。'
-          : '客户经客户系统提交的索赔，和客服替客户登记的，都会出现在这里。哪些合同能索赔、谁能代客户提，在「索赔资格与授权」里设定。',
+          ? '客户经客户系统提交的索赔会出现在这里；客户打电话或发邮件来的，点「登记索赔」替他登进来。哪些合同能索赔、谁能代客户提，在「索赔范围与申请人」里设定。'
+          : '客户经客户系统提交的索赔，和客服替客户登记的，都会出现在这里。哪些合同能索赔、谁能代客户提，在「索赔范围与申请人」里设定。',
         narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
       })}
     />

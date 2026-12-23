@@ -251,6 +251,7 @@ func serveTriageRuleCatalogues(
 				SignalKind: entry.SignalKind,
 				Confidence: entry.Confidence,
 				Outcome:    entry.Outcome,
+				Team:       entry.Team,
 			})
 		}
 		bodies = append(bodies, body)
@@ -309,12 +310,22 @@ func serveClaimEligibilityCatalogues(
 	}
 	bodies := make([]claimEligibilityBody, 0, len(page.Rows))
 	for _, row := range page.Rows {
-		bodies = append(bodies, claimEligibilityBody{
+		body := claimEligibilityBody{
 			Contract:     row.Contract,
+			Customer:     row.Customer,
 			Version:      row.Version,
 			ApprovedBy:   row.ApprovedBy,
 			CoveredKinds: append([]string{}, row.CoveredKinds...),
-		})
+			RegisteredAt: recordedInstant(row.RegisteredAt),
+			Earlier:      make([]claimEligibilityEarlierBody, 0, len(row.Earlier)),
+		}
+		for _, earlier := range row.Earlier {
+			body.Earlier = append(body.Earlier, claimEligibilityEarlierBody{
+				Version: earlier.Version, ApprovedBy: earlier.ApprovedBy, CoveredKinds: earlier.CoveredKinds,
+				ReplacedAt: catalogueInstant(earlier.ReplacedAt),
+			})
+		}
+		bodies = append(bodies, body)
 	}
 	writeJSON(response, http.StatusOK, claimEligibilityListResponse{
 		Outcome:    outcomeVisibilityCataloguesListed,
@@ -339,12 +350,21 @@ func serveClaimAuthorizationCatalogues(
 	}
 	bodies := make([]claimAuthorizationBody, 0, len(page.Rows))
 	for _, row := range page.Rows {
-		bodies = append(bodies, claimAuthorizationBody{
-			Customer:   row.Customer,
-			Version:    row.Version,
-			ApprovedBy: row.ApprovedBy,
-			Applicants: append([]string{}, row.Applicants...),
-		})
+		body := claimAuthorizationBody{
+			Customer:     row.Customer,
+			Version:      row.Version,
+			ApprovedBy:   row.ApprovedBy,
+			Applicants:   append([]string{}, row.Applicants...),
+			RegisteredAt: recordedInstant(row.RegisteredAt),
+			Earlier:      make([]claimAuthorizationEarlierBody, 0, len(row.Earlier)),
+		}
+		for _, earlier := range row.Earlier {
+			body.Earlier = append(body.Earlier, claimAuthorizationEarlierBody{
+				Version: earlier.Version, ApprovedBy: earlier.ApprovedBy, Applicants: append([]string{}, earlier.Applicants...),
+				ReplacedAt: catalogueInstant(earlier.ReplacedAt),
+			})
+		}
+		bodies = append(bodies, body)
 	}
 	writeJSON(response, http.StatusOK, claimAuthorizationListResponse{
 		Outcome:    outcomeVisibilityCataloguesListed,
@@ -509,6 +529,14 @@ func catalogueInstant(value time.Time) string {
 	return value.UTC().Format(time.RFC3339Nano)
 }
 
+// recordedInstant 把可能没记过的时刻写成字符串；没记过答空串，不拿零时刻冒充。
+func recordedInstant(value time.Time) string {
+	if value.IsZero() {
+		return ""
+	}
+	return catalogueInstant(value)
+}
+
 // 六种册子各自的响应与行体。字段名不共享一套泛化壳，理由同 /commercial-policies：
 // 六种行形状互不相同，共享壳要么空出五份字段，要么把强类型折成 any——kind 回显加
 // 各自成形的 catalogues 数组，调用方按 kind 择形状。
@@ -555,6 +583,8 @@ type triageRuleEntryBody struct {
 	SignalKind string `json:"signalKind"`
 	Confidence string `json:"confidence"`
 	Outcome    string `json:"outcome"`
+	// Team 是自动建案交给谁。照在用的一版改出新版要整版重登，少了它就会把团队改没。
+	Team string `json:"team,omitempty"`
 }
 
 type notificationPolicyListResponse struct {
@@ -583,9 +613,21 @@ type claimEligibilityListResponse struct {
 
 type claimEligibilityBody struct {
 	Contract     string   `json:"contract"`
+	Customer     string   `json:"customer"`
 	Version      string   `json:"version"`
 	ApprovedBy   string   `json:"approvedBy"`
 	CoveredKinds []string `json:"coveredKinds"`
+	// RegisteredAt 缺席即这一行登记时还没有记时刻（0046 之前登的）。
+	RegisteredAt string `json:"registeredAt,omitempty"`
+	// Earlier 一版都没换过也写空数组：在场即这个后端收改版。
+	Earlier []claimEligibilityEarlierBody `json:"earlier"`
+}
+
+type claimEligibilityEarlierBody struct {
+	Version      string   `json:"version"`
+	ApprovedBy   string   `json:"approvedBy"`
+	CoveredKinds []string `json:"coveredKinds"`
+	ReplacedAt   string   `json:"replacedAt"`
 }
 
 type claimAuthorizationListResponse struct {
@@ -599,10 +641,19 @@ type claimAuthorizationListResponse struct {
 // 当前不授权任何人代提」的显式决定（0018），与「还没登记」（整行不在 catalogues 里）
 // 不是一回事——页面文案必须分开说，别把已作出的授权决定读丢。
 type claimAuthorizationBody struct {
-	Customer   string   `json:"customer"`
+	Customer     string                          `json:"customer"`
+	Version      string                          `json:"version"`
+	ApprovedBy   string                          `json:"approvedBy"`
+	Applicants   []string                        `json:"applicants"`
+	RegisteredAt string                          `json:"registeredAt,omitempty"`
+	Earlier      []claimAuthorizationEarlierBody `json:"earlier"`
+}
+
+type claimAuthorizationEarlierBody struct {
 	Version    string   `json:"version"`
 	ApprovedBy string   `json:"approvedBy"`
 	Applicants []string `json:"applicants"`
+	ReplacedAt string   `json:"replacedAt"`
 }
 
 type disclosurePolicyListResponse struct {

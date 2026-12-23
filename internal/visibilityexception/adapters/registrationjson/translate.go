@@ -321,9 +321,11 @@ func notificationPolicyFromJSON(raw []byte, tenantSource tenantOf) (application.
 	}, nil
 }
 
+// replaces 是改版才写的一格：这一版换下的是哪一版。头一次登记不带。
 type claimEligibilityDocument struct {
 	TenantID     string   `json:"tenantId"`
 	Version      string   `json:"version"`
+	Replaces     string   `json:"replaces"`
 	ApprovedBy   string   `json:"approvedBy"`
 	Contract     string   `json:"contract"`
 	Customer     string   `json:"customer"`
@@ -375,6 +377,7 @@ func claimEligibilityFromJSON(raw []byte, tenantSource tenantOf) (application.Re
 		Header: ports.CatalogApprovalHeader{
 			Version:    document.Version,
 			ApprovedBy: document.ApprovedBy,
+			Replaces:   document.Replaces,
 		},
 		Contract:     contract,
 		Customer:     customer,
@@ -387,6 +390,7 @@ func claimEligibilityFromJSON(raw []byte, tenantSource tenantOf) (application.Re
 type claimAuthorizationDocument struct {
 	TenantID   string    `json:"tenantId"`
 	Version    string    `json:"version"`
+	Replaces   string    `json:"replaces"`
 	ApprovedBy string    `json:"approvedBy"`
 	Customer   string    `json:"customer"`
 	Applicants *[]string `json:"applicants"`
@@ -434,6 +438,7 @@ func claimAuthorizationFromJSON(raw []byte, tenantSource tenantOf) (application.
 		Header: ports.CatalogApprovalHeader{
 			Version:    document.Version,
 			ApprovedBy: document.ApprovedBy,
+			Replaces:   document.Replaces,
 		},
 		Customer:   customer,
 		Applicants: applicants,

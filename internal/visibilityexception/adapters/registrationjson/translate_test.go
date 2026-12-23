@@ -142,6 +142,24 @@ func TestClaimAuthorizationDistinguishesEmptyListFromMissingField(t *testing.T) 
 	}
 }
 
+// Covers: 改版指名换下哪一版；不写即头一次登，不替人补。
+func TestClaimRegistrationsNameTheVersionTheyReplace(t *testing.T) {
+	eligibility, err := registrationjson.ClaimEligibilityFromJSON([]byte(`{
+		"tenantId": "SYN-TEN-VE15", "version": "SYN-CLAIM-V2", "replaces": "SYN-CLAIM-V1", "approvedBy": "SYN-approver-1",
+		"contract": "SYN-CONTRACT-1", "customer": "SYN-CUSTOMER-1", "coveredKinds": ["LOSS"]
+	}`))
+	if err != nil || eligibility.Header.Replaces != "SYN-CLAIM-V1" {
+		t.Fatalf("可索赔范围：replaces = %q，err = %v", eligibility.Header.Replaces, err)
+	}
+	authorization, err := registrationjson.ClaimAuthorizationFromJSON([]byte(`{
+		"tenantId": "SYN-TEN-VE15", "version": "SYN-AUTH-V1", "approvedBy": "SYN-approver-1",
+		"customer": "SYN-CUSTOMER-1", "applicants": []
+	}`))
+	if err != nil || authorization.Header.Replaces != "" {
+		t.Fatalf("代提授权：replaces = %q，err = %v", authorization.Header.Replaces, err)
+	}
+}
+
 func TestDisclosurePolicyTranslatesAllThreeDimensionStates(t *testing.T) {
 	raw := []byte(`{
 		"tenantId": "SYN-TEN-VE15",

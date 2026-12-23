@@ -18,7 +18,7 @@ export interface ClaimKinds {
   covered: (code: string) => boolean | null;
 }
 
-/** 索赔类型的候选：产品自带的、租户自己登记的，加上各合同在「索赔资格与授权」里写过的。后两本册哪一本读不到就少哪一截。 */
+/** 索赔类型的候选：产品自带的、租户自己登记的，加上各合同在「索赔范围与申请人」里写过的。后两本册哪一本读不到就少哪一截。 */
 export function useClaimKinds(terms: readonly ClaimTermRecord[], termsUnread: boolean): ClaimKinds {
   const answer = useLoaded(loadCoveredClaimKinds, { domain: 'visibility', fresh: true });
   const covered = answer?.kind === 'outcome' ? answer.body : null;
@@ -75,7 +75,7 @@ export function ClaimKindField({
       {claimKinds.termsUnread ? <span className={note}>{termsUnreadNote}</span> : null}
       {unused ? (
         <span className={note}>
-          没有哪份合同登记过可以按「{claimKinds.options.find((option) => option.value === code)?.label ?? code}」索赔，这一行现在用不上；到「索赔资格与授权」把它加进可索赔范围。
+          没有哪份合同登记过可以按「{claimKinds.options.find((option) => option.value === code)?.label ?? code}」索赔，这一行现在用不上；到「索赔范围与申请人」把它加进可索赔范围。
         </span>
       ) : null}
       {locked ? null : <ClaimTermAdder kind="CLAIM_KIND" terms={claimKinds.terms} shipped={shippedKindNames} onAdded={(term) => onChange(term.ref)} />}

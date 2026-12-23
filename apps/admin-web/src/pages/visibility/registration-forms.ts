@@ -1,4 +1,4 @@
-// 追踪规则、通知与披露、索赔资格与授权三页各册，外加录入预计到达的逐格表单（纯 TypeScript，node:test 钉着）。
+// 追踪规则、对客显示与通知、索赔范围与申请人三页各册，外加录入预计到达的逐格表单（纯 TypeScript，node:test 钉着）。
 //
 // 表单装出的就是受控登记命令 parcel-ve-register 吃的那一份快照，只差 tenantId 一格：在线口的租户取登录的操作者，带了即拒。
 // 键与形状照服务端 VE 登记的译装（registrationjson 包）写；同一版里两条管同一件事、要告诉客户却没写文案这类，都归受理门答。
@@ -17,9 +17,9 @@ export type VisibilityFormKind = VisibilityCatalogueKind | 'ETA_ENTRY';
 /** 挑选框的候选，都取已有的读口；读不回时是空表，格照样能手填。 */
 export interface VisibilityFormChoices {
   customers: readonly GuidedSelectOption[];
-  /** 通知时限要对应的那几版「对客户显示」规则。 */
-  disclosurePolicies: readonly GuidedSelectOption[];
-  /** 可以索赔的类型：随产品的几种加上租户在「索赔类型与材料」登记的。两处都读回才给，给了就是选单。 */
+  /** 怎么通知要跟着的那几版「异常告不告诉」规则。 */
+  toldVersions: readonly GuidedSelectOption[];
+  /** 可以索赔的类型：随产品的几种加上租户在「类型与材料」登记的。两处都读回才给，给了就是选单。 */
   claimKinds: readonly GuidedSelectOption[];
   /**
    * 生效的客户合同，带合同指名的客户账户。读回来了才给，给了就是选单：可索赔范围按合同号对，手抄的编号对不上一份合同，那份合同下的
@@ -33,7 +33,7 @@ export interface ContractChoice extends GuidedSelectOption {
   customer?: string;
 }
 
-export const emptyVisibilityFormChoices: VisibilityFormChoices = { customers: [], disclosurePolicies: [], claimKinds: [], contracts: [] };
+export const emptyVisibilityFormChoices: VisibilityFormChoices = { customers: [], toldVersions: [], claimKinds: [], contracts: [] };
 
 function optionsOf(labels: Readonly<Record<string, string>>): GuidedSelectOption[] {
   return Object.entries(labels).map(([value, label]) => ({ value, label }));
@@ -123,6 +123,9 @@ const headerFields: readonly GuidedFieldSpec[] = [
   { path: 'effectiveTo', label: '用到何时', kind: 'datetime', hint: '一般不填：登了新的一版，这一版到新版起用时自动截止' },
 ];
 
+/** 可索赔范围与代提名单一份只有一条在用：改它要指名换下哪一版，不写就当头一次登。 */
+const replacesField: GuidedFieldSpec = { path: 'replaces', label: '换下哪一版', kind: 'text', hint: '头一次登不填；改已有的，写现在在用那一版的版本号' };
+
 const dimensions: readonly [string, string][] = [
   ['milestones', '物流状态'],
   ['eta', '预计送达'],
@@ -176,13 +179,7 @@ export function visibilityRegistrationForm(kind: VisibilityFormKind, choices: Vi
               { path: 'kind', label: '异常信号', kind: 'select', required: true, options: signalKindOptions() },
               { path: 'confidence', label: '可信度', kind: 'select', required: true, options: confidenceOptions() },
               { path: 'outcome', label: '怎么处理', kind: 'select', required: true, options: codes(['AUTO_ESTABLISH', 'ATTACH_TO_EXISTING', 'MANUAL_REVIEW', 'NO_CASE']) },
-              {
-                path: 'team',
-                label: '负责团队',
-                kind: 'text',
-                shownWhen: (row) => row.outcome === 'AUTO_ESTABLISH',
-                hint: '自动立案的案件交给谁；可不填',
-              },
+              text('team', '负责团队', { shownWhen: (row) => row.outcome === 'AUTO_ESTABLISH', hint: '自动立案的案件交给谁' }),
             ],
           },
         ],
@@ -200,7 +197,7 @@ export function visibilityRegistrationForm(kind: VisibilityFormKind, choices: Vi
     case 'NOTIFICATION_POLICY':
       return {
         fields: [
-          text('policy', '对应的对客户显示规则', { suggestions: choices.disclosurePolicies, hint: '填那一版的版本号' }),
+          text('policy', '跟着哪一版异常告不告诉', { suggestions: choices.toldVersions, hint: '填那一版的版本号；一版只能写一次' }),
           text('channel', '通知渠道', { suggestions: codes(['EMAIL']) }),
           text('deadlineAfter', '多久之内', { placeholder: '72h', hint: '写时长，如 72h、1h30m；必须大于零' }),
           text('obligation', '怎样算通知到', { suggestions: codes(['CUSTOMER_NOTIFIED']) }),
@@ -256,14 +253,14 @@ export function visibilityRegistrationForm(kind: VisibilityFormKind, choices: Vi
               },
               {
                 path: 'autoRelease',
-                label: '怎么发出',
+                label: '告诉之前',
                 kind: 'select',
                 required: true,
                 asBoolean: true,
                 shownWhen: (row) => row.disclosable === 'true',
                 options: [
-                  { value: 'true', label: '自动发出' },
-                  { value: 'false', label: '人工确认后发出' },
+                  { value: 'true', label: '不用再确认' },
+                  { value: 'false', label: '要再有人确认一次' },
                 ],
               },
               text('content', '文案', { shownWhen: (row) => row.disclosable === 'true' }),
@@ -280,6 +277,7 @@ export function visibilityRegistrationForm(kind: VisibilityFormKind, choices: Vi
         },
         fields: [
           text('version', '版本号'),
+          replacesField,
           text('approvedBy', '批准人'),
           choices.contracts.length > 0
             ? { path: 'contract', label: '合同', kind: 'select', required: true, options: choices.contracts, hint: '只列生效的客户合同' }
@@ -295,7 +293,7 @@ export function visibilityRegistrationForm(kind: VisibilityFormKind, choices: Vi
             // 租户登记的类型，引用的是系统给的代码；让人手写等于要他去抄一串码，所以候选读得全时只给选。
             rowFields: [
               choices.claimKinds.length > 0
-                ? { path: 'kind', label: '索赔类型', kind: 'select', required: true, options: choices.claimKinds, hint: '没有要的类型，先到「索赔类型与材料」签加上' }
+                ? { path: 'kind', label: '索赔类型', kind: 'select', required: true, options: choices.claimKinds, hint: '没有要的类型，先到「类型与材料」加上' }
                 : text('kind', '索赔类型', { suggestions: optionsOf(scopeLabels('claim-kind')) }),
             ],
           },
@@ -305,6 +303,7 @@ export function visibilityRegistrationForm(kind: VisibilityFormKind, choices: Vi
       return {
         fields: [
           text('version', '版本号'),
+          replacesField,
           text('approvedBy', '批准人'),
           customerField(choices),
           {

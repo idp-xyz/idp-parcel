@@ -37,7 +37,6 @@ import {
   claimScopeVerdict,
   clearanceTrialVerdict,
   compensationTermsVerdict,
-  type RequiredMilestoneFact,
   nodesInUse,
   releaseReadingVerdict,
   operatingConversionVerdict,
@@ -61,6 +60,7 @@ import {
   type CardDocument,
 } from './golive-verdicts';
 import { channelViewHash } from '../party/channel-workspace-address';
+import { coreFacts, customsReleaseFact } from '../visibility/core-facts';
 
 // 上线向导的 16 步：每步的目标、做完的标志（判据）与去哪一页补。步与标志照新租户上线操作手册（第 0 步开通到第 15 步权限复核），
 // 判据只读各页现成的读口——不为向导另开读口，也不在本地记「做过了」：标志就是数据本身，换一台电脑、换一个人看到的是同一个判断。
@@ -561,22 +561,6 @@ const gateRulesCheck: GoLiveCheck = {
 
 // —— 第 9 步。
 
-// 状态归类必须收的主要动态（产品策略）：收寄、发出、到达、签收与退运是每一家跨境小包都有的动态，客户查轨迹先看的就是这几步；
-// 有要立的清关单时，海关全部放行也要归——「清关了没有」是跨境件最常被问的一句。别的动态（改派、承运商轨迹、税费核定）归不归
-// 由租户定，不在这里卡。
-const coreMilestoneFacts: readonly RequiredMilestoneFact[] = [
-  { source: 'NODE_OPERATIONS', factKind: 'node-intake', label: '网点收寄（node-intake）' },
-  { source: 'TRANSPORT_FULFILLMENT', factKind: 'movement-departure', label: '运输发出（movement-departure）' },
-  { source: 'TRANSPORT_FULFILLMENT', factKind: 'movement-arrival', label: '运输到达（movement-arrival）' },
-  { source: 'TRANSPORT_FULFILLMENT', factKind: 'effective-delivery', label: '签收（effective-delivery）' },
-  { source: 'TRANSPORT_FULFILLMENT', factKind: 'exception-journey-return', label: '退运（exception-journey-return）' },
-];
-const customsReleaseFact: RequiredMilestoneFact = {
-  source: 'CUSTOMS_COMPLIANCE',
-  factKind: 'external-result-release-full',
-  label: '海关全部放行（external-result-release-full）',
-};
-
 const milestoneMappings = async () => {
   const api = await import('../visibility/catalogue-api');
   return collect(
@@ -611,14 +595,14 @@ const milestoneCoverageCheck: GoLiveCheck = {
     fromAll(await Promise.all([milestoneMappings(), caseRequirementRules()]), ([mappings, rules]) =>
       milestoneCoverageVerdict(
         mappings,
-        rules.some((rule) => rule.required) ? [...coreMilestoneFacts, customsReleaseFact] : coreMilestoneFacts,
+        rules.some((rule) => rule.required) ? [...coreFacts, customsReleaseFact] : coreFacts,
         new Date(),
       ),
     ),
 };
 
 const disclosureCoverageCheck: GoLiveCheck = {
-  label: '有生效合同的每个客户账户都在生效的对客披露规则里',
+  label: '有生效合同的每家客户都定了查件看得到什么',
   page: 'disclosure-policies',
   judge: async () =>
     fromAll(await Promise.all([disclosurePolicies(), contractsInForce()]), ([policies, contracts]) =>
@@ -701,12 +685,12 @@ const claimScopeCheck: GoLiveCheck = {
   page: 'claim-prerequisites',
   judge: async () =>
     fromAll(await Promise.all([claimEligibilities(), contractsInForce()]), ([eligibilities, contracts]) =>
-      claimScopeVerdict(eligibilities, contracts.map((contract) => contract.objectId)),
+      claimScopeVerdict(eligibilities, contracts),
     ),
 };
 
 const triageRuleCheck: GoLiveCheck = {
-  label: '异常分流规则有一个版本正在生效',
+  label: '定好了出了异常怎么处理',
   page: 'tracking-judgment-rules',
   judge: async () => {
     const api = await import('../visibility/catalogue-api');

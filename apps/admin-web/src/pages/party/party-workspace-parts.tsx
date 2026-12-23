@@ -77,7 +77,8 @@ export function Sheet({ icon: Icon, title, intro, aside, onClose, children }: { 
       // 选单是一枚按钮，没选时字是「未选」。
       const empty = (f: HTMLElement & { value?: string }) => (f.tagName === 'BUTTON' ? f.textContent === '未选' : !f.value);
       if (!body.current || fields.includes(document.activeElement as HTMLInputElement)) return;
-      const first = fields.find((f) => !f.disabled && !f.readOnly && empty(f) && f.placeholder !== '可空' && !['checkbox', 'radio'].includes(f.type));
+      // 顺手用的那种（照别家的来、往名单里加人）不是要填的。
+      const first = fields.find((f) => !f.closest('[data-shortcut]') && !f.disabled && !f.readOnly && empty(f) && f.placeholder !== '可空' && !['checkbox', 'radio'].includes(f.type));
       if (!first) return;
       if (first.getBoundingClientRect().bottom <= body.current.getBoundingClientRect().bottom) first.focus();
       else body.current.focus({ preventScroll: true });

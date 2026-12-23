@@ -67,6 +67,8 @@ export interface TriageRuleEntryRecord {
   confidence: string;
   /** 分诊结果，domain TriageOutcome 封闭四格；词表在 presentation.ts。 */
   outcome: string;
+  /** 自动建案交给哪个团队，只随自动建案在场。旧后端不带这一格。 */
+  team?: string;
 }
 
 export interface TriageRuleCatalogueRecord {
@@ -78,8 +80,8 @@ export interface TriageRuleCatalogueRecord {
 }
 
 /**
- * 一条通知策略。没有版本与区间字段：这份目录的版本化由披露策略引用本身承担（0010），
- * 换版即换引用、新旧两行并存。deadlineAfter 是库存 interval 的文本转写——它是相对量，
+ * 一条通知策略。没有版本与区间字段：`policy` 就是异常告不告诉客户那一册的版本号（0010），
+ * 那一册换一版，通知就跟着再登一条，新旧两行并存。deadlineAfter 是库存 interval 的文本转写——它是相对量，
  * 绝对截止点在目录上根本不存在（由披露决定时间加出来）。
  */
 export interface NotificationPolicyRecord {
@@ -92,10 +94,16 @@ export interface NotificationPolicyRecord {
 
 export interface ClaimEligibilityRecord {
   contract: string;
+  /** 登的时候写的客户账户。旧后端不带。 */
+  customer?: string;
   version: string;
   approvedBy: string;
   /** 覆盖的索赔种类引用，登记入口要求至少一项（application checkEntries）。 */
   coveredKinds: string[];
+  /** 这一版何时登的；0046 之前登的没有记。 */
+  registeredAt?: string;
+  /** 换下来的旧版，新的在前。旧后端不带这一格，也不收改版。 */
+  earlier?: { version: string; approvedBy: string; coveredKinds: string[]; replacedAt: string }[];
 }
 
 /**
@@ -108,6 +116,8 @@ export interface ClaimAuthorizationRecord {
   version: string;
   approvedBy: string;
   applicants: string[];
+  registeredAt?: string;
+  earlier?: { version: string; approvedBy: string; applicants: string[]; replacedAt: string }[];
 }
 
 /** 一维一格：content 只在 SHOWN 时在场（0012 的 shape 约束）。 */

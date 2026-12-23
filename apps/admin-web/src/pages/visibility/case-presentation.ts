@@ -1,4 +1,4 @@
-// 异常与索赔区四页（异常处理、异常案件、索赔与追偿、索赔资格与授权）的页面口径。
+// 异常与索赔区四页（异常处理、异常案件、索赔与追偿、索赔范围与申请人）的页面口径。
 //
 // 状态与枚举码的界面词一律在用语词典（vocabulary/status.ts）一处定义，这里不再另立词表；这里只放词典之外、本区自己的话：
 // 处置请求交给哪个环节、错误码怎么说、索赔前置两册的登记口径，以及几个封闭集的码名单（单测拿它们钉「已知码全部有中文」）。
@@ -77,15 +77,10 @@ export function exceptionProblemNote(code: string): string {
   return exceptionProblemNotes[code] ?? `这次请求没有成功（错误码 ${code}）；请记下技术详情里的编号联系系统管理员。`;
 }
 
-// —— 索赔资格与授权的登记签（ADR-0085）——
+// —— 索赔范围与申请人页「其他登法」的两册 ——
 // 标题说这个任务做什么；提示说要填哪几项、各是什么意思。两册登的是租户自己的规则，提示里的码只示形状，不是默认值。
 
 export type ClaimPrerequisiteKind = 'CLAIM_ELIGIBILITY' | 'CLAIM_AUTHORIZATION';
-
-export const claimPrerequisiteKindLabels: Record<ClaimPrerequisiteKind, string> = {
-  CLAIM_ELIGIBILITY: '可索赔范围',
-  CLAIM_AUTHORIZATION: '代提索赔授权',
-};
 
 export const claimPrerequisiteRegistrationTitles: Record<ClaimPrerequisiteKind, string> = {
   CLAIM_ELIGIBILITY: '设定合同可索赔的类型',
@@ -113,7 +108,7 @@ export const claimPrerequisiteOutcomeLabels: Record<string, string> = {
 };
 
 export const claimPrerequisiteRefusalLabels: Record<string, string> = {
-  SCOPE_MISSING: '缺少客户：可索赔范围要填客户合同与客户编码，代提授权要填客户编码。',
+  SCOPE_MISSING: '缺少客户：可索赔范围要填客户合同与客户编码，代提名单要填客户编码。',
   VERSION_MISSING: '缺少这一版的编号，请填一个新编号。',
   APPROVAL_MISSING: '缺少批准人，请填写谁批准了这一版。',
   EFFECTIVE_RANGE_MISSING: '缺少生效时间，请填写从什么时候开始用。',
@@ -123,4 +118,5 @@ export const claimPrerequisiteRefusalLabels: Record<string, string> = {
   ENTRY_DUPLICATED: '同一项填了两次，请删掉重复的那一项。',
   VERSION_NOT_OVERWRITABLE: '这个编号已经用过了，已保存的那一版不会被覆盖；请换一个新编号再提交。',
   VERSION_OVERLAPS_EXISTING: '同一时间已经有另一版在用；请核对生效时间后再提交。',
+  REPLACED_VERSION_STALE: '要换下来的那一版已经不是现在在用的了，刚有人改过；请刷新看一遍再登。',
 };

@@ -286,6 +286,9 @@ func TestListTriageRulesTranscribesClosedSetWords(t *testing.T) {
 		rows[0].Entries[0].Outcome != "MANUAL_REVIEW" {
 		t.Fatalf("首条目应为 ADDRESS_UNKNOWN/MANUAL_REVIEW，实得 %+v", rows[0].Entries[0])
 	}
+	if rows[0].Entries[0].Team != "" || rows[0].Entries[1].Team != "team/delivery-desk" {
+		t.Fatalf("负责团队只随自动建案在场：%+v", rows[0].Entries)
+	}
 	if rows[0].Entries[1].Confidence != "CARRIER_CONFIRMED" ||
 		rows[0].Entries[1].Outcome != "AUTO_ESTABLISH" {
 		t.Fatalf("次条目应为 CARRIER_CONFIRMED/AUTO_ESTABLISH，实得 %+v", rows[0].Entries[1])

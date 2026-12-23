@@ -164,7 +164,7 @@ export const parcelNavigationSections: NavigationSection[] = [
       { id: 'exception-triage', label: '异常处理', icon: 'exception-triage' },
       { id: 'exception-cases', label: '异常案件', icon: 'exception-cases' },
       { id: 'claims-recovery', label: '索赔与追偿', icon: 'claims-recovery' },
-      { id: 'claim-prerequisites', label: '索赔资格与授权', icon: 'claim-prerequisites' },
+      { id: 'claim-prerequisites', label: '索赔范围与申请人', icon: 'claim-prerequisites' },
     ],
   },
   {
@@ -196,7 +196,7 @@ export const parcelNavigationSections: NavigationSection[] = [
       { id: 'golive-guide', label: '上线向导', icon: 'golive-guide' },
       { id: 'group-legal-entities', label: '公司主体', icon: 'group-legal-entities' },
       { id: 'tracking-judgment-rules', label: '追踪规则', icon: 'tracking-judgment-rules' },
-      { id: 'disclosure-policies', label: '通知与披露', icon: 'disclosure-policies' },
+      { id: 'disclosure-policies', label: '对客显示与通知', icon: 'disclosure-policies' },
       // 单据编号规则册是编号技术组件的配置（ADR-0355 决定六），不属任何限界上下文；本公司可改格式、登单据编号时区，与上面
       // 两组规则同是公司自己登记的配置，所以排在它们后面。
       { id: 'document-numbering', label: '编号规则', icon: 'document-numbering' },
@@ -770,21 +770,21 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   // —— 设置 · 规则与策略（主责仍在 visibility-exception）——
   'tracking-judgment-rules': {
     title: '追踪规则',
-    summary: '承运商回传的事件如何对应到标准状态、什么情况自动立案。',
+    summary: '报上来的动态归成哪个物流状态，出了哪种异常自动立案。',
     owner: '全程追踪与异常（visibility-exception）',
     source:
       'docs/domain/visibility-exception/CONTEXT.md 标准里程碑映射按源上下文与事实类型版本化登记；高可信且命中版本化分诊规则的信号可自动建立或关联案件，低可信先进入分诊',
   },
   'disclosure-policies': {
-    title: '通知与披露',
-    summary: '向客户披露什么、通知的时限与渠道。',
+    title: '对客显示与通知',
+    summary: '每家客户查件看得到什么，出了异常要不要告诉他、多久之内告诉到。',
     owner: '全程追踪与异常（visibility-exception）',
     source:
       'docs/domain/visibility-exception/CONTEXT.md 客户披露必须使用经批准的最小范围和内容；通知义务能否被满足由客户合同和通知策略另行判断（通知保存目标客户、要求时限和适用渠道）',
   },
   'claim-prerequisites': {
-    title: '索赔资格与授权',
-    summary: '哪些合同覆盖哪些索赔，谁可以代客户提出。',
+    title: '索赔范围与申请人',
+    summary: '每份合同能索赔哪几种，每家客户谁能替他提；索赔类型与材料。',
     owner: '全程追踪与异常（visibility-exception）',
     source:
       'docs/domain/visibility-exception/CONTEXT.md 按申请人授权、客户账户、合同版本、索赔时限、目标范围、重复关系和最低材料要求判断资格',

@@ -48,7 +48,7 @@ export const startNow: Start = { mode: 'now', at: '' };
 export type ReadWall = (wall: string) => string | null;
 
 /** 新的一版要接在最后那一版后面起用：同一编码同时开着两版，册子不收。 */
-export function startIssue(start: Start, versions: readonly NetworkVersionRecord[], read: ReadWall, now: number, momentText: (at: string) => string): string {
+export function startIssue(start: Start, versions: readonly Pick<NetworkVersionRecord, 'effectiveFrom' | 'effectiveTo'>[], read: ReadWall, now: number, momentText: (at: string) => string): string {
   const at = start.mode === 'now' ? new Date(now).toISOString() : read(start.at);
   if (!at) return '填从何时起用';
   const last = (ends: readonly (string | undefined)[]) => ends.filter((v): v is string => !!v).sort((a, b) => Date.parse(b) - Date.parse(a))[0];

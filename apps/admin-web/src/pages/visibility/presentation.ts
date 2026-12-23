@@ -7,7 +7,7 @@ import type { VisibilityCatalogueKind, VisibilityRegistrableCatalogueKind } from
 
 /**
  * 动态来自哪个环节（源上下文封闭五元，CONTEXT「全程追踪投影」定义句里的节点、运输、关务、路由、托运）。
- * 词按运营认的环节说——托运是「运单」、路由是「路线」、节点是「网点」、关务是「清关」、仓配作业是「仓配」；物流动态、异常分流与
+ * 词按运营认的环节说——托运是「运单」、路由是「路线」、节点是「网点」、关务是「清关」、仓配作业是「仓配」；物流动态、异常处理与
  * 追踪规则各页共用这一份。词表没收录的源（枚举扩了、页面还没跟上）由调用方原样示码，不猜词。
  */
 export const sourceContextLabels: Record<string, string> = {
@@ -45,21 +45,20 @@ export function problemNote(code: string): string {
 // ---- 各类目录查阅（/visibility-catalogues,票 admin-web-page-wiring-frontier/02）----
 
 /**
- * 目录种类的签词，查阅签、登记签与计数摘要共用，全管理台只此一处。追踪规则与通知与披露两页的七本册按**管什么事**
- * 称呼（改版第二轮）：配置员认的是「动态归成哪个状态」「客户能看到什么」，不是册名；领域册名原词（里程碑映射、
- * 披露策略……）留在代码与 CONTEXT，界面上进右栏审计（rule-books.ts 的 ruleBookDomainNames）。
- * 「对客户显示」（披露策略，0012）与「异常告知」（异常披露规则，0023）是相邻两本册，签名各说各的事，不缩成同一个词。
+ * 九本册在「列表」与「其他登法」里的签名，全管理台只此一处。按**管什么事**称呼：配置员认的是「动态归成哪个状态」「客户能看到
+ * 什么」，不是册名；领域册名原词（里程碑映射、披露策略……）留在代码与领域文档，界面上进技术详情（rule-books.ts 的
+ * ruleBookDomainNames）。「查件看得到什么」（披露策略）与「异常告不告诉」（异常披露规则）是相邻两本册，不缩成同一个词。
  */
 export const visibilityCatalogueKindLabels: Record<VisibilityCatalogueKind, string> = {
   MILESTONE_MAPPING: '状态归类',
-  TRIAGE_RULE: '异常分流',
-  NOTIFICATION_POLICY: '通知时限',
-  CLAIM_ELIGIBILITY: '索赔资格',
-  CLAIM_AUTHORIZATION: '索赔授权',
-  DISCLOSURE_POLICY: '对客户显示',
-  EXCEPTION_DISCLOSURE_RULE: '异常告知',
-  CONFLICT_SIGNAL_RULE: '动态矛盾',
-  DEPARTURE_GATE_SIGNAL_RULE: '放行拦截',
+  TRIAGE_RULE: '异常处理',
+  NOTIFICATION_POLICY: '怎么通知',
+  CLAIM_ELIGIBILITY: '可索赔范围',
+  CLAIM_AUTHORIZATION: '代提名单',
+  DISCLOSURE_POLICY: '查件看得到什么',
+  EXCEPTION_DISCLOSURE_RULE: '异常告不告诉',
+  CONFLICT_SIGNAL_RULE: '说法对不上自动报',
+  DEPARTURE_GATE_SIGNAL_RULE: '拦下出发自动报',
 };
 
 /**
@@ -81,8 +80,7 @@ export function labelOf(table: Record<string, string>, code: string): string {
 // ---- 各类目录登记写面的词表（ADR-0085,票 admin-write-faces/02 切片 02d;异常披露规则与
 // 冲突信号规则两册随票 ve-disclosure-policy-view/02 步二加入）----
 
-// 以下几张表覆盖规则册七本的在线登记写面（追踪规则、通知与披露两页），登记签与登记答复只认这里。
-// 索赔资格与代提授权两册由索赔资格与授权页摆，标题、填写提示与登记答复只在 case-presentation.ts 定义。
+// 以下几张表给追踪规则、对客显示与通知两页「其他登法」里的七本册用。可索赔范围与代提名单两册的在 case-presentation.ts。
 type RuleBookRegistrableKind = Exclude<VisibilityRegistrableCatalogueKind, 'CLAIM_ELIGIBILITY' | 'CLAIM_AUTHORIZATION'>;
 
 /**
@@ -90,12 +88,12 @@ type RuleBookRegistrableKind = Exclude<VisibilityRegistrableCatalogueKind, 'CLAI
  */
 export const registrationTitles: Record<RuleBookRegistrableKind, string> = {
   MILESTONE_MAPPING: '新增状态归类规则',
-  TRIAGE_RULE: '新增异常分流规则',
-  NOTIFICATION_POLICY: '新增通知时限',
-  DISCLOSURE_POLICY: '新增对客户显示规则',
-  EXCEPTION_DISCLOSURE_RULE: '新增异常告知规则',
-  CONFLICT_SIGNAL_RULE: '设定动态矛盾规则',
-  DEPARTURE_GATE_SIGNAL_RULE: '设定放行拦截规则',
+  TRIAGE_RULE: '新增异常处理规则',
+  NOTIFICATION_POLICY: '新增怎么通知',
+  DISCLOSURE_POLICY: '新增查件显示规则',
+  EXCEPTION_DISCLOSURE_RULE: '新增异常告不告诉规则',
+  CONFLICT_SIGNAL_RULE: '几方说法对不上时自动报异常',
+  DEPARTURE_GATE_SIGNAL_RULE: '放行检查拦下出发时自动报异常',
 };
 
 /**
@@ -128,7 +126,7 @@ export const registrationSnapshotHints: Record<RuleBookRegistrableKind, string> 
   TRIAGE_RULE: taskHint(
     'TRIAGE_RULE',
     '请填 version、approvedBy、effectiveFrom 和 entries（至少一条）；每条填 kind（信号类型）、confidence（可信度）、outcome（处理方式：' +
-      'AUTO_ESTABLISH 自动立案 / ATTACH_TO_EXISTING 并入已有案件 / MANUAL_REVIEW 转人工复核 / NO_CASE 不立案），自动立案时可填 team（负责团队）。',
+      'AUTO_ESTABLISH 自动立案 / ATTACH_TO_EXISTING 并入已有案件 / MANUAL_REVIEW 转人工复核 / NO_CASE 不立案），自动立案的必填 team（负责团队），别的不填。',
   ),
   CONFLICT_SIGNAL_RULE: taskHint(
     'CONFLICT_SIGNAL_RULE',
@@ -142,8 +140,8 @@ export const registrationSnapshotHints: Record<RuleBookRegistrableKind, string> 
   ),
   NOTIFICATION_POLICY: taskHint(
     'NOTIFICATION_POLICY',
-    '请填 policy（对应的客户显示规则版本）、channel（通知渠道）、deadlineAfter（多久之内，如 "72h"，必须大于零）、' +
-      'obligation（怎样算通知到）、approvedBy（批准人）。要换时限就登一条新的，旧的仍保留。',
+    '请填 policy（跟着哪一版异常告不告诉）、channel（通知渠道）、deadlineAfter（多久之内，如 "72h"，必须大于零）、' +
+      'obligation（怎样算通知到）、approvedBy（批准人）。一版只能写一次，要换就跟着新的一版再登。',
   ),
   DISCLOSURE_POLICY: taskHint(
     'DISCLOSURE_POLICY',
@@ -153,7 +151,7 @@ export const registrationSnapshotHints: Record<RuleBookRegistrableKind, string> 
   EXCEPTION_DISCLOSURE_RULE: taskHint(
     'EXCEPTION_DISCLOSURE_RULE',
     '请填 version、approvedBy、effectiveFrom 和 entries；每条填 customer（客户编码）、signalKind（异常类型）、confidence（可信度）、' +
-      'disclosable（要不要告诉客户，true / false）、autoRelease（能不能自动发出，只有要告诉客户时才能为 true）；要告诉客户时必填 content（文案），不告诉时不填。' +
+      'disclosable（要不要告诉客户，true / false）、autoRelease（判断以后不用再确认的写 true，要再有人确认一次的写 false；不告诉客户时只能为 false）；要告诉客户时必填 content（文案），不告诉时不填。' +
       '同一版里同一客户、同一异常类型、同一可信度只能写一条。',
   ),
 };
@@ -165,12 +163,12 @@ export const registrationFormHints: Record<RuleBookRegistrableKind, string> = {
   MILESTONE_MAPPING:
     '各环节报上来的动态，归成客户看得懂的哪个状态。一版写全要用的条目，同一环节的同一动态只能写一条；要改就登新的一版，从起用时刻接替旧版。',
   TRIAGE_RULE:
-    '某类异常信号在某种可信度下怎么处理：自动立案、关联既有案件、进入人工复核或不立案；自动立案的可以指定负责团队。一版写全要用的条目，要改就登新的一版。',
+    '某类异常信号在某种可信度下怎么处理：自动立案、关联既有案件、进入人工复核或不立案；自动立案的要写明负责团队。一版写全要用的条目，要改就登新的一版。',
   CONFLICT_SIGNAL_RULE:
     '几方报上来的动态互相矛盾时，记成哪类异常信号、按什么可信度依据。每家公司只有一条：已经设定过时再提交会被退回，要换规则请联系管理员。',
   DEPARTURE_GATE_SIGNAL_RULE:
     '出发前的放行检查拦下一次出发时，记成哪类异常信号、按什么可信度依据。没有这条规则时，拦下的出发不会形成异常信号。每家公司只有一条：已经设定过时再提交会被退回，要换规则请联系管理员。',
-  NOTIFICATION_POLICY: '照某一版对客户显示规则通知客户时，经什么渠道、多久之内、怎样算通知到。要换时限就登一条新的，旧的仍保留。',
+  NOTIFICATION_POLICY: '照某一版异常告不告诉的规则通知客户时，经什么渠道、多久之内、怎样算通知到。一版只能写一次，要换就跟着新的一版再登。',
   DISCLOSURE_POLICY:
     '每个客户能看到什么：物流状态、预计送达、最终结果、备注四项各选显示、待确认或不显示，选显示的写上用哪一份文案。一版写全要管的客户，要改就登新的一版。',
   EXCEPTION_DISCLOSURE_RULE:
@@ -194,16 +192,17 @@ export const registrationOutcomeLabels: Record<string, string> = {
  */
 export const registrationRefusalReasonLabels: Record<string, string> = {
   SCOPE_MISSING:
-    '缺少对象：通知时限要写对应的显示规则版本（policy），其余规则按提示写客户或类型。',
+    '缺少对象：怎么通知要写跟着哪一版异常告不告诉（policy），其余规则按提示写客户或类型。',
   VERSION_MISSING: '缺少版本号（version），请给这一版起一个编号。',
   APPROVAL_MISSING: '缺少批准人（approvedBy），请写上谁批准了这份规则。',
   EFFECTIVE_RANGE_MISSING: '缺少起用时间（effectiveFrom），请写从什么时候开始用。',
   EFFECTIVE_RANGE_REVERSED: '起止时间写反了或首尾相同，请改成先起用、后截止。',
-  ENTRIES_MISSING: '一条都没写（条目为空），请至少写一条；索赔资格至少要覆盖一种索赔。',
-  ENTRY_INCOMPLETE: '有一条没写全；通知时限必须大于零，要告诉客户的异常必须带文案、不告诉的不能带。',
+  ENTRIES_MISSING: '一条都没写（条目为空），请至少写一条；一份合同至少要能索赔一种。',
+  ENTRY_INCOMPLETE: '有一条没写全；自动立案的必须写团队、别的不能写，多久之内必须大于零，要告诉客户的异常必须带文案、不告诉的不能带。',
   ENTRY_DUPLICATED: '同一版里有两条管的是同一件事，请删掉或合并其中一条。',
   VERSION_NOT_OVERWRITABLE: '这个版本号已经用过了，已有的不会被覆盖；请换一个新的版本号。',
   VERSION_OVERLAPS_EXISTING: '同一时间已经有另一版在用，请先核对已有的，再调整起用时间。',
+  REPLACED_VERSION_STALE: '要换下来的那一版已经不是现在在用的了，刚有人改过；请刷新看一遍再登。',
 };
 
 /**

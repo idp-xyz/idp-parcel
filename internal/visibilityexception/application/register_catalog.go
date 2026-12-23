@@ -50,6 +50,7 @@ const (
 	CatalogEntryDuplicated
 	CatalogVersionNotOverwritable
 	CatalogVersionOverlaps
+	CatalogReplacedVersionStale
 )
 
 func (reason CatalogRefusalReason) String() string {
@@ -74,6 +75,8 @@ func (reason CatalogRefusalReason) String() string {
 		return "VERSION_NOT_OVERWRITABLE"
 	case CatalogVersionOverlaps:
 		return "VERSION_OVERLAPS_EXISTING"
+	case CatalogReplacedVersionStale:
+		return "REPLACED_VERSION_STALE"
 	default:
 		return ""
 	}
@@ -462,6 +465,8 @@ func translateRegistryOutcome(outcome ports.CatalogRegistrationOutcome) (Registe
 		return refused(CatalogVersionNotOverwritable), nil
 	case ports.CatalogVersionOverlapsExisting:
 		return refused(CatalogVersionOverlaps), nil
+	case ports.CatalogReplacedVersionStale:
+		return refused(CatalogReplacedVersionStale), nil
 	default:
 		return RegisterCatalogResult{}, fmt.Errorf(
 			"visibility exception application: 未知目录登记结果 %d", outcome)

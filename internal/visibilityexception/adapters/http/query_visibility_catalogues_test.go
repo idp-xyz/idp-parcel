@@ -280,7 +280,9 @@ func TestVisibilityCataloguesListEachKindVerbatim(t *testing.T) {
 			EffectiveFrom: operationsBaseAt,
 			ApprovedBy:    "tracking-ops",
 			Entries: []ports.TriageRuleEntryRow{{
-				SignalKind: "DELIVERY_FAILED", Confidence: "CARRIER_CONFIRMED", Outcome: "AUTO_ESTABLISH",
+				SignalKind: "DELIVERY_FAILED", Confidence: "CARRIER_CONFIRMED", Outcome: "AUTO_ESTABLISH", Team: "team/delivery-desk",
+			}, {
+				SignalKind: "ETA_GAP", Confidence: "HEURISTIC", Outcome: "NO_CASE",
 			}},
 		}},
 		notifications: []ports.NotificationPolicyCatalogueRow{{
@@ -288,12 +290,16 @@ func TestVisibilityCataloguesListEachKindVerbatim(t *testing.T) {
 			Obligation: "ACK_REQUIRED", ApprovedBy: "tracking-ops",
 		}},
 		eligibilities: []ports.ClaimEligibilityCatalogueRow{{
-			Contract: "CONTRACT-01", Version: "claims/v1", ApprovedBy: "claims-ops",
-			CoveredKinds: []string{"DAMAGE", "LOSS"},
+			Contract: "CONTRACT-01", Customer: "CUST-01", Version: "claims/v2", ApprovedBy: "claims-ops",
+			CoveredKinds: []string{"DAMAGE", "LOSS"}, RegisteredAt: closedAt,
+			Earlier: []ports.ClaimEligibilityEarlierVersion{{
+				Version: "claims/v1", ApprovedBy: "claims-ops", CoveredKinds: []string{"LOSS"}, ReplacedAt: closedAt,
+			}},
 		}},
 		authorizations: []ports.ClaimAuthorizationCatalogueRow{{
-			Customer: "CUST-02", Version: "auth/v1", ApprovedBy: "claims-ops",
+			Customer: "CUST-02", Version: "auth/v2", ApprovedBy: "claims-ops",
 			Applicants: []string{},
+			Earlier: []ports.ClaimAuthorizationEarlierVersion{{Version: "auth/v1", ApprovedBy: "claims-ops", ReplacedAt: closedAt}},
 		}},
 		disclosures: []ports.DisclosurePolicyCatalogueRow{{
 			Version:       "disclose/v1",
@@ -365,17 +371,21 @@ func TestVisibilityCataloguesListEachKindVerbatim(t *testing.T) {
 		Version     string `json:"version"`
 		EffectiveTo any    `json:"effectiveTo"`
 		Entries     []struct {
-			SignalKind string `json:"signalKind"`
-			Confidence string `json:"confidence"`
-			Outcome    string `json:"outcome"`
+			SignalKind string  `json:"signalKind"`
+			Confidence string  `json:"confidence"`
+			Outcome    string  `json:"outcome"`
+			Team       *string `json:"team"`
 		} `json:"entries"`
 	}
 	if err := json.Unmarshal(triage.Catalogues[0], &triageBody); err != nil {
 		t.Fatalf("decode triage: %v", err)
 	}
 	if triageBody.Version != "triage/v1" || triageBody.EffectiveTo != nil ||
-		len(triageBody.Entries) != 1 || triageBody.Entries[0].Outcome != "AUTO_ESTABLISH" {
+		len(triageBody.Entries) != 2 || triageBody.Entries[0].Outcome != "AUTO_ESTABLISH" {
 		t.Fatalf("分诊行体走样（当前版不得带 effectiveTo）：%+v", triageBody)
+	}
+	if team := triageBody.Entries[0].Team; team == nil || *team != "team/delivery-desk" || triageBody.Entries[1].Team != nil {
+		t.Fatalf("负责团队应只随自动建案在场：%s", triage.Catalogues[0])
 	}
 
 	notification := decode(t, "NOTIFICATION_POLICY")
@@ -396,19 +406,36 @@ func TestVisibilityCataloguesListEachKindVerbatim(t *testing.T) {
 	eligibility := decode(t, "CLAIM_ELIGIBILITY")
 	var eligibilityBody struct {
 		Contract     string   `json:"contract"`
+		Customer     string   `json:"customer"`
 		CoveredKinds []string `json:"coveredKinds"`
+		RegisteredAt string   `json:"registeredAt"`
+		Earlier      []struct {
+			Version      string   `json:"version"`
+			CoveredKinds []string `json:"coveredKinds"`
+			ReplacedAt   string   `json:"replacedAt"`
+		} `json:"earlier"`
 	}
 	if err := json.Unmarshal(eligibility.Catalogues[0], &eligibilityBody); err != nil {
 		t.Fatalf("decode eligibility: %v", err)
 	}
-	if eligibilityBody.Contract != "CONTRACT-01" || len(eligibilityBody.CoveredKinds) != 2 {
+	if eligibilityBody.Contract != "CONTRACT-01" || eligibilityBody.Customer != "CUST-01" || len(eligibilityBody.CoveredKinds) != 2 ||
+		eligibilityBody.RegisteredAt != closedAt.Format(time.RFC3339Nano) {
 		t.Fatalf("资格行体走样：%+v", eligibilityBody)
+	}
+	if len(eligibilityBody.Earlier) != 1 || eligibilityBody.Earlier[0].Version != "claims/v1" || len(eligibilityBody.Earlier[0].CoveredKinds) != 1 ||
+		eligibilityBody.Earlier[0].ReplacedAt != closedAt.Format(time.RFC3339Nano) {
+		t.Fatalf("被换下的那一版走样：%+v", eligibilityBody.Earlier)
 	}
 
 	authorization := decode(t, "CLAIM_AUTHORIZATION")
 	var authorizationBody struct {
-		Customer   string   `json:"customer"`
-		Applicants []string `json:"applicants"`
+		Customer     string   `json:"customer"`
+		Applicants   []string `json:"applicants"`
+		RegisteredAt *string  `json:"registeredAt"`
+		Earlier      []struct {
+			Version    string   `json:"version"`
+			Applicants []string `json:"applicants"`
+		} `json:"earlier"`
 	}
 	if err := json.Unmarshal(authorization.Catalogues[0], &authorizationBody); err != nil {
 		t.Fatalf("decode authorization: %v", err)
@@ -417,6 +444,10 @@ func TestVisibilityCataloguesListEachKindVerbatim(t *testing.T) {
 	if authorizationBody.Customer != "CUST-02" || authorizationBody.Applicants == nil ||
 		len(authorizationBody.Applicants) != 0 {
 		t.Fatalf("授权行体走样（空名单应为 [] 而非 null）：%s", authorization.Catalogues[0])
+	}
+	// 0046 之前登的行没有登记时刻，这一格缺席；换下来的空名单同样是显式空数组。
+	if authorizationBody.RegisteredAt != nil || len(authorizationBody.Earlier) != 1 || authorizationBody.Earlier[0].Applicants == nil {
+		t.Fatalf("授权名单的历史走样：%s", authorization.Catalogues[0])
 	}
 
 	disclosure := decode(t, "DISCLOSURE_POLICY")

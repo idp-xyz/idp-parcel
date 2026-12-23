@@ -39,8 +39,7 @@ var _ ports.ExceptionDisclosureRuleView = (*ExceptionDisclosureRules)(nil)
 
 // RuleForSignal 取当前适用版本下（客户 + 类型 + 可信度）那一条。
 //
-// 适用版本取当前仍然有效的那一份（同分诊规则）：披露决定判的是手上这个活信号，库上的
-// 部分唯一索引担保未闭区间至多一份。目录已发布但这一键没有条目仍交回未配置——与 0012
+// 适用版本取此刻区间含得住的那一份（versionInForce，同分诊规则）：披露决定判的是手上这个活信号。目录已发布但这一键没有条目仍交回未配置——与 0012
 // 披露策略同一条理由：没有默认披露值可发明，「还没写到这个账户」不能读成「这个账户
 // 什么都不披露」。规则引用取版本号：决定带着它走，通知策略按它取渠道与时限。
 func (view *ExceptionDisclosureRules) RuleForSignal(
@@ -61,20 +60,12 @@ func (view *ExceptionDisclosureRules) RuleForSignal(
 		return ports.ExceptionDisclosureRule{}, false, fmt.Errorf("exception disclosure rule: %w", err)
 	}
 
-	var ruleVersion string
-	err = querier.QueryRow(ctx,
-		`SELECT rule_version
-		   FROM visibility_exception.exception_disclosure_rule_version
-		  WHERE tenant_id = $1
-		    AND effective_to IS NULL
-		    AND effective_from <= now()`,
-		view.tenant.String(),
-	).Scan(&ruleVersion)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ports.ExceptionDisclosureRule{}, false, nil
-	}
+	ruleVersion, inForce, err := versionInForce(ctx, querier, "visibility_exception.exception_disclosure_rule_version", "rule_version", view.tenant)
 	if err != nil {
 		return ports.ExceptionDisclosureRule{}, false, fmt.Errorf("exception disclosure rule: %w", err)
+	}
+	if !inForce {
+		return ports.ExceptionDisclosureRule{}, false, nil
 	}
 
 	var (

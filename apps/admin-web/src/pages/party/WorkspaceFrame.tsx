@@ -148,6 +148,7 @@ export function WorkspaceHead<View extends string = string>({
   views?: readonly WorkspaceView<View>[];
   view?: View;
   onView?: (view: View) => void;
+  /** 没什么可搜的那种看法给 null。 */
   search: {
     ref: RefObject<HTMLInputElement | null>;
     value: string;
@@ -159,7 +160,7 @@ export function WorkspaceHead<View extends string = string>({
     onDown?: () => void;
     /** 空着再按 Esc：光标还给页面。 */
     onQuit?: () => void;
-  };
+  } | null;
   onHelp: () => void;
   refresh: { run: () => void; busy: boolean; failure?: { message?: string } | null };
   children?: ReactNode;
@@ -180,37 +181,39 @@ export function WorkspaceHead<View extends string = string>({
           ))}
         </div>
       ) : null}
-      <label className="flex h-8 min-w-[10rem] max-w-sm flex-1 items-center gap-2 rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 type-body focus-within:border-idpxyz-accent">
-        <Search aria-hidden className="h-3.5 w-3.5 shrink-0 text-idpxyz-breadcrumb" />
-        <input
-          ref={search.ref}
-          value={search.value}
-          aria-label={search.label}
-          title={search.title}
-          placeholder={search.placeholder}
-          className="min-w-0 flex-1 text-ellipsis bg-transparent text-idpxyz-text outline-none"
-          onChange={(e) => search.onChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
-            if (e.key === 'Escape') {
-              e.preventDefault();
-              if (search.value) search.onChange('');
-              else if (search.onQuit) search.onQuit();
-              else e.currentTarget.blur();
-            } else if ((e.key === 'ArrowDown' || e.key === 'Enter') && search.onDown) {
-              e.preventDefault();
-              search.onDown();
-            }
-          }}
-        />
-        {search.value ? (
-          <button type="button" aria-label="清空检索" title="清空（Esc）" onClick={() => search.onChange('')}>
-            <X aria-hidden className="h-3.5 w-3.5 text-idpxyz-breadcrumb" />
-          </button>
-        ) : (
-          <Key>/</Key>
-        )}
-      </label>
+      {search ? (
+        <label className="flex h-8 min-w-[10rem] max-w-sm flex-1 items-center gap-2 rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 type-body focus-within:border-idpxyz-accent">
+          <Search aria-hidden className="h-3.5 w-3.5 shrink-0 text-idpxyz-breadcrumb" />
+          <input
+            ref={search.ref}
+            value={search.value}
+            aria-label={search.label}
+            title={search.title}
+            placeholder={search.placeholder}
+            className="min-w-0 flex-1 text-ellipsis bg-transparent text-idpxyz-text outline-none"
+            onChange={(e) => search.onChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                if (search.value) search.onChange('');
+                else if (search.onQuit) search.onQuit();
+                else e.currentTarget.blur();
+              } else if ((e.key === 'ArrowDown' || e.key === 'Enter') && search.onDown) {
+                e.preventDefault();
+                search.onDown();
+              }
+            }}
+          />
+          {search.value ? (
+            <button type="button" aria-label="清空检索" title="清空（Esc）" onClick={() => search.onChange('')}>
+              <X aria-hidden className="h-3.5 w-3.5 text-idpxyz-breadcrumb" />
+            </button>
+          ) : (
+            <Key>/</Key>
+          )}
+        </label>
+      ) : null}
       <div className="ml-auto flex items-center gap-1.5">
         <Button variant="ghost" size="icon" className="text-idpxyz-breadcrumb" aria-label="快捷键和拖动说明" title="快捷键和拖动说明（?）" onClick={onHelp}>
           <CircleHelp aria-hidden className="h-4 w-4" />

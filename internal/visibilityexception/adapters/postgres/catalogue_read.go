@@ -174,7 +174,8 @@ func (catalogue *OperationsCatalogue) ListTriageRules(
 				                json_build_object(
 				                    'signalKind', entry.signal_kind,
 				                    'confidence', entry.confidence_ref,
-				                    'outcome',    entry.outcome
+				                    'outcome',    entry.outcome,
+				                    'team',       COALESCE(entry.responsible_team, '')
 				                )
 				                ORDER BY entry.signal_kind, entry.confidence_ref
 				            ),
@@ -254,8 +255,15 @@ func (catalogue *OperationsCatalogue) ListClaimEligibilities(
 		pageSources{
 			count: source,
 			page:  source,
-			selection: `declaration.contract_scope_ref, declaration.rule_version,
-				declaration.approved_by,
+			selection: `declaration.contract_scope_ref, declaration.customer_ref, declaration.rule_version,
+				declaration.approved_by, declaration.registered_at,
+				(SELECT COALESCE(json_agg(json_build_object(
+				            'version', earlier.rule_version, 'approvedBy', earlier.approved_by,
+				            'items', earlier.covered_kinds, 'replacedAt', earlier.replaced_at)
+				          ORDER BY earlier.replaced_at DESC, earlier.rule_version), '[]'::json)
+				   FROM visibility_exception.claim_contract_scope_earlier AS earlier
+				  WHERE earlier.tenant_id          = declaration.tenant_id
+				    AND earlier.contract_scope_ref = declaration.contract_scope_ref),
 				(SELECT COALESCE(json_agg(kind.claim_kind_ref ORDER BY kind.claim_kind_ref), '[]'::json)
 				   FROM visibility_exception.claim_covered_kind AS kind
 				  WHERE kind.tenant_id          = declaration.tenant_id
@@ -263,9 +271,22 @@ func (catalogue *OperationsCatalogue) ListClaimEligibilities(
 		},
 		func(rows pgx.Rows) (ports.ClaimEligibilityCatalogueRow, error) {
 			var row ports.ClaimEligibilityCatalogueRow
-			var kindsJSON []byte
-			if err := rows.Scan(&row.Contract, &row.Version, &row.ApprovedBy, &kindsJSON); err != nil {
+			var kindsJSON, earlierJSON []byte
+			var registeredAt *time.Time
+			if err := rows.Scan(&row.Contract, &row.Customer, &row.Version, &row.ApprovedBy, &registeredAt, &earlierJSON, &kindsJSON); err != nil {
 				return ports.ClaimEligibilityCatalogueRow{}, err
+			}
+			if registeredAt != nil {
+				row.RegisteredAt = *registeredAt
+			}
+			earlier, err := decodeEarlierVersions(earlierJSON)
+			if err != nil {
+				return ports.ClaimEligibilityCatalogueRow{}, err
+			}
+			for _, version := range earlier {
+				row.Earlier = append(row.Earlier, ports.ClaimEligibilityEarlierVersion{
+					Version: version.Version, ApprovedBy: version.ApprovedBy, CoveredKinds: version.Items, ReplacedAt: version.ReplacedAt,
+				})
 			}
 			if err := json.Unmarshal(kindsJSON, &row.CoveredKinds); err != nil {
 				return ports.ClaimEligibilityCatalogueRow{}, fmt.Errorf("覆盖集解码：%w", err)
@@ -295,7 +316,14 @@ func (catalogue *OperationsCatalogue) ListClaimAuthorizations(
 		pageSources{
 			count: source,
 			page:  source,
-			selection: `catalogue.customer_ref, catalogue.rule_version, catalogue.approved_by,
+			selection: `catalogue.customer_ref, catalogue.rule_version, catalogue.approved_by, catalogue.registered_at,
+				(SELECT COALESCE(json_agg(json_build_object(
+				            'version', earlier.rule_version, 'approvedBy', earlier.approved_by,
+				            'items', earlier.applicants, 'replacedAt', earlier.replaced_at)
+				          ORDER BY earlier.replaced_at DESC, earlier.rule_version), '[]'::json)
+				   FROM visibility_exception.claim_authorization_earlier AS earlier
+				  WHERE earlier.tenant_id    = catalogue.tenant_id
+				    AND earlier.customer_ref = catalogue.customer_ref),
 				(SELECT COALESCE(json_agg(member.applicant_ref ORDER BY member.applicant_ref), '[]'::json)
 				   FROM visibility_exception.claim_authorized_applicant AS member
 				  WHERE member.tenant_id    = catalogue.tenant_id
@@ -303,9 +331,22 @@ func (catalogue *OperationsCatalogue) ListClaimAuthorizations(
 		},
 		func(rows pgx.Rows) (ports.ClaimAuthorizationCatalogueRow, error) {
 			var row ports.ClaimAuthorizationCatalogueRow
-			var applicantsJSON []byte
-			if err := rows.Scan(&row.Customer, &row.Version, &row.ApprovedBy, &applicantsJSON); err != nil {
+			var applicantsJSON, earlierJSON []byte
+			var registeredAt *time.Time
+			if err := rows.Scan(&row.Customer, &row.Version, &row.ApprovedBy, &registeredAt, &earlierJSON, &applicantsJSON); err != nil {
 				return ports.ClaimAuthorizationCatalogueRow{}, err
+			}
+			if registeredAt != nil {
+				row.RegisteredAt = *registeredAt
+			}
+			earlier, err := decodeEarlierVersions(earlierJSON)
+			if err != nil {
+				return ports.ClaimAuthorizationCatalogueRow{}, err
+			}
+			for _, version := range earlier {
+				row.Earlier = append(row.Earlier, ports.ClaimAuthorizationEarlierVersion{
+					Version: version.Version, ApprovedBy: version.ApprovedBy, Applicants: version.Items, ReplacedAt: version.ReplacedAt,
+				})
 			}
 			if err := json.Unmarshal(applicantsJSON, &row.Applicants); err != nil {
 				return ports.ClaimAuthorizationCatalogueRow{}, fmt.Errorf("名单解码：%w", err)
@@ -319,6 +360,22 @@ func (catalogue *OperationsCatalogue) ListClaimAuthorizations(
 		return cataloguepage.Result[ports.ClaimAuthorizationCatalogueRow]{}, fmt.Errorf("list claim authorizations: %w", err)
 	}
 	return page, nil
+}
+
+// earlierVersionDocument 是两本索赔前置册的历史版在 json_agg 里的临时词形；items 是可赔类型或代提名单。
+type earlierVersionDocument struct {
+	Version    string    `json:"version"`
+	ApprovedBy string    `json:"approvedBy"`
+	Items      []string  `json:"items"`
+	ReplacedAt time.Time `json:"replacedAt"`
+}
+
+func decodeEarlierVersions(raw []byte) ([]earlierVersionDocument, error) {
+	var versions []earlierVersionDocument
+	if err := json.Unmarshal(raw, &versions); err != nil {
+		return nil, fmt.Errorf("历史版解码：%w", err)
+	}
+	return versions, nil
 }
 
 // disclosureCellDocument 是披露条目一维在 json_agg 里的临时词形。content 用指针收

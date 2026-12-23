@@ -172,7 +172,7 @@ export function claimCheckText(check: ClaimCheckRecord, claim: Pick<ClaimItemRec
 const undecidedText: Readonly<Record<string, string>> = {
   CLAIM_STORE_UNAVAILABLE: '暂时读不到或存不下这项索赔，稍后再试。',
   ELIGIBILITY_RULES_UNAVAILABLE: '暂时读不到审核规则，稍后再试。',
-  ELIGIBILITY_CATALOGUE_NOT_CONFIGURED: '这份客户合同还没有登记可以索赔哪些类型，先到「索赔资格与授权」登记。',
+  ELIGIBILITY_CATALOGUE_NOT_CONFIGURED: '这份客户合同还没有登记可以索赔哪些类型，先到「索赔范围与申请人」登记。',
   ELIGIBILITY_FILING_DEADLINE_NOT_REGISTERED: '还没有判断是否按期提出：客户服务规则没有写索赔期限。',
   ELIGIBILITY_FILING_DEADLINE_UNDERIVABLE: '还没有判断是否按期提出：客户服务规则里的写法系统算不出截止日。',
   ELIGIBILITY_FILING_START_NOT_RECORDED: '还没有判断是否按期提出：起算的那件事没有记录。',

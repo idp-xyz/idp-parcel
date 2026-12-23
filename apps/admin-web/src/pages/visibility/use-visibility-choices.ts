@@ -8,12 +8,12 @@ import { claimKindOptions } from './claim-terms';
 import type { ContractChoice, VisibilityFormChoices } from './registration-forms';
 import { useClaimTerms } from './use-claim-terms';
 
-// 追踪与索赔各登记表单挑选框的候选：客户读客户账户，通知时限要对应的那几版「对客户显示」规则读那本册（走到末页）。
+// 追踪与索赔各登记表单挑选框的候选：客户读客户账户，怎么通知要跟着的那几版「异常告不告诉」规则读那本册（走到末页）。
 // 读不回的那一样是空表，格照样能手填。
 
-async function disclosureVersions(): Promise<string[]> {
+async function toldVersions(): Promise<string[]> {
   const answer = await everyPage(
-    (after) => listVisibilityCatalogues(visibilityCatalogueConditions('DISCLOSURE_POLICY'), after),
+    (after) => listVisibilityCatalogues(visibilityCatalogueConditions('EXCEPTION_DISCLOSURE_RULE'), after),
     (body) => body.catalogues,
   );
   return answer.kind === 'outcome' ? answer.body.map((catalogue) => catalogue.version) : [];
@@ -44,7 +44,7 @@ export function useVisibilityFormChoices(): VisibilityFormChoices {
   const [contracts, setContracts] = useState<ContractChoice[]>([]);
   useEffect(() => {
     let cancelled = false;
-    void disclosureVersions().then((loaded) => {
+    void toldVersions().then((loaded) => {
       if (!cancelled) setVersions(loaded);
     });
     void contractsInUse().then((loaded) => {
@@ -57,7 +57,7 @@ export function useVisibilityFormChoices(): VisibilityFormChoices {
   return useMemo(
     () => ({
       customers: [...customers.entries()].map(([value, label]) => ({ value, label })),
-      disclosurePolicies: versions.map((version) => ({ value: version, label: version })),
+      toldVersions: versions.map((version) => ({ value: version, label: version })),
       claimKinds: loading || unread ? [] : claimKindOptions(terms),
       contracts,
     }),

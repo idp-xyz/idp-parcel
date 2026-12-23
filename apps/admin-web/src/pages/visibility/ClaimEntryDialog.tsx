@@ -155,9 +155,9 @@ function ClaimEntryFields({ onClose, onRecorded }: { onClose: () => void; onReco
           <p>
             {names.account(options.customer) ?? options.customer}还没有登记哪份合同可以索赔什么，登进来也审不了。先到
             <a className="mx-0.5 text-[color:var(--ds-text-link-hover)] hover:underline" href="#/claim-prerequisites">
-              索赔资格与授权
+              索赔范围与申请人
             </a>
-            登记可索赔范围。
+            定好。
           </p>
         ) : null}
         {options && contracts.length > 0 ? (
@@ -198,7 +198,7 @@ function ClaimEntryFields({ onClose, onRecorded }: { onClose: () => void; onReco
               required
               hint={
                 options.applicantsRegistered
-                  ? '只列这个客户的代提名单。换了人，先到「索赔资格与授权」更新名单。'
+                  ? '只列这个客户的代提名单。换了人，先到「索赔范围与申请人」更新名单。'
                   : '这个客户还没有登记代提名单，审核时要有人核实这个人有权代提。'
               }
             >

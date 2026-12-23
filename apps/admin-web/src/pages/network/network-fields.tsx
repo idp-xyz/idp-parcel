@@ -1,5 +1,5 @@
 // 「网络与网点」几张表单共用的格子，和「登上去」那一套：取号、一步一步登、登到一半接着登。
-import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { X } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
@@ -118,12 +118,14 @@ export type NetworkWrite = ReturnType<typeof useNetworkWrite>;
 
 /** 右栏里的一张表单：上面填，底下「登记」。 */
 export function FormFrame({ icon, title, intro, write, submit, onSubmit, onClose, children }: { icon: LucideIcon; title: string; intro: string; write: Pick<NetworkWrite, 'form' | 'busy' | 'alarm'>; /** 现在办不了的给 null：只留关掉。 */ submit: string | null; onSubmit: () => void; onClose: () => void; children: ReactNode }) {
+  // 切走的标签页还挂在页面里：编号写死的话，这一颗「登记」提交的会是另一个标签里开着的那张。
+  const id = 'network-form' + useId();
   return (
     <>
       <Sheet icon={icon} title={title} intro={intro} onClose={onClose}>
         <form
           ref={write.form}
-          id="network-form"
+          id={id}
           noValidate
           className="pb-5"
           onSubmit={(e: FormEvent) => {
@@ -147,7 +149,7 @@ export function FormFrame({ icon, title, intro, write, submit, onSubmit, onClose
             {submit === null ? '关闭' : '取消'}
           </Button>
           {submit === null ? null : (
-            <Button type="submit" form="network-form" variant="default" size="sm" className={primaryActionClass} disabled={write.busy}>
+            <Button type="submit" form={id} variant="default" size="sm" className={primaryActionClass} disabled={write.busy}>
               {write.busy ? '正在登记…' : submit}
             </Button>
           )}

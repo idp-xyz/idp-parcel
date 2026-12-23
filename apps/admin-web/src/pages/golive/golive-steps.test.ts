@@ -190,8 +190,8 @@ test('第 6、7、8、9 步各补的判据：方案单版、金额取整与择�
   equal(stepNumbered(8).manual, undefined);
   deepEqual(labelsOf(9), [
     ['生效的状态归类收了主要动态', 'tracking-judgment-rules', false],
-    ['异常分流规则有一个版本正在生效', 'tracking-judgment-rules', false],
-    ['有生效合同的每个客户账户都在生效的对客披露规则里', 'disclosure-policies', false],
+    ['定好了出了异常怎么处理', 'tracking-judgment-rules', false],
+    ['有生效合同的每家客户都定了查件看得到什么', 'disclosure-policies', false],
     ['每份生效的客户合同都已设定可索赔范围', 'claim-prerequisites', false],
     ['合同保的每种索赔，在用的客户服务规则都写了怎么赔', 'commercial-policies', false],
     ['索赔从登记到核定赔付，每一步都有人能办', 'operator-access', false],
@@ -926,11 +926,14 @@ test('对客披露要把有生效合同的客户账户都收进生效版；可�
   deepEqual(disclosureCoverageVerdict([], ['ACCT-A'], now), { met: false, fact: '尚未登记' });
 
   const scopes = [
-    { contract: 'C-1', coveredKinds: ['LOSS', 'DAMAGE'] },
+    { contract: 'C-1', customer: 'ACCT-A', coveredKinds: ['LOSS', 'DAMAGE'] },
     { contract: 'C-2', coveredKinds: [] },
   ];
-  deepEqual(claimScopeVerdict(scopes, ['C-1', 'C-2', 'C-3']), { met: false, fact: '缺：C-2、C-3' });
-  deepEqual(claimScopeVerdict(scopes, ['C-1']), { met: true, fact: '1 份生效的客户合同均已齐备' });
+  const signed = (objectId: string, customerAccountId = 'ACCT-A') => ({ objectId, customerAccountId });
+  deepEqual(claimScopeVerdict(scopes, [signed('C-1'), signed('C-2'), signed('C-3')]), { met: false, fact: '缺：C-2、C-3' });
+  deepEqual(claimScopeVerdict(scopes, [signed('C-1'), { objectId: 'C-1' }]), { met: true, fact: '1 份生效的客户合同均已齐备' });
+  // 合同改挂到另一户：原来那份范围对不上，要重登。
+  deepEqual(claimScopeVerdict(scopes, [signed('C-1', 'ACCT-B')]), { met: false, fact: '缺：C-1' });
 });
 
 test('清关试跑按辖区与方向核：每个要立清关单的一侧都要有一票放行结果，经报关批次或整单对回清关单', () => {

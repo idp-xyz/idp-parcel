@@ -2,8 +2,11 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
@@ -252,8 +255,8 @@ func (registrar *CatalogRegistrar) RegisterNotificationPolicy(
 // 一段「声明已在、覆盖类型还没写」的窗口，那期间任一索赔都会被判成`不予受理`——ADR-0051
 // 的永久格，审过不再审。
 //
-// 撞既有声明落`已登记`而不是覆盖：表以（租户+合同范围）为键、版本存在列上，结构上一
-// 个范围只容一行，覆盖等于把一份已批准的声明连同它支撑过的永久判定一起换掉。
+// 撞既有声明落`已登记`而不是覆盖：没写换下哪一版的登记不顶替现行的一份。要改就指名换下的那一版（header.Replaces），
+// 原来的整份移进历史表（0046），据它作出过的永久判定仍追得回当时写了什么。
 func (registrar *CatalogRegistrar) RegisterClaimEligibility(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -263,11 +266,20 @@ func (registrar *CatalogRegistrar) RegisterClaimEligibility(
 	if err != nil {
 		return ports.CatalogRegistrationOutcomeInvalid, fmt.Errorf("register claim eligibility: %w", err)
 	}
-	tag, err := executor.Exec(ctx,
-		`INSERT INTO visibility_exception.claim_contract_scope
-			(tenant_id, contract_scope_ref, customer_ref, rule_version, approved_by)
-		 VALUES ($1, $2, $3, $4, $5)
-		 ON CONFLICT DO NOTHING`,
+	statement := `INSERT INTO visibility_exception.claim_contract_scope
+			(tenant_id, contract_scope_ref, customer_ref, rule_version, approved_by, registered_at)
+		 VALUES ($1, $2, $3, $4, $5, now())
+		 ON CONFLICT DO NOTHING`
+	if registration.Header.Replaces != "" {
+		outcome, err := registrar.retireRevision(ctx, executor, claimScopeRevisions, tenant, registration.Contract.String(), registration.Header)
+		if outcome != ports.CatalogVersionRegistered || err != nil {
+			return outcome, wrapRegister("register claim eligibility", err)
+		}
+		statement = `UPDATE visibility_exception.claim_contract_scope
+		    SET customer_ref = $3, rule_version = $4, approved_by = $5, registered_at = now()
+		  WHERE tenant_id = $1 AND contract_scope_ref = $2`
+	}
+	tag, err := executor.Exec(ctx, statement,
 		tenant.String(), registration.Contract.String(), registration.Customer.String(),
 		registration.Header.Version, registration.Header.ApprovedBy,
 	)
@@ -304,11 +316,20 @@ func (registrar *CatalogRegistrar) RegisterClaimAuthorization(
 	if err != nil {
 		return ports.CatalogRegistrationOutcomeInvalid, fmt.Errorf("register claim authorization: %w", err)
 	}
-	tag, err := executor.Exec(ctx,
-		`INSERT INTO visibility_exception.claim_authorization_catalogue
-			(tenant_id, customer_ref, rule_version, approved_by)
-		 VALUES ($1, $2, $3, $4)
-		 ON CONFLICT DO NOTHING`,
+	statement := `INSERT INTO visibility_exception.claim_authorization_catalogue
+			(tenant_id, customer_ref, rule_version, approved_by, registered_at)
+		 VALUES ($1, $2, $3, $4, now())
+		 ON CONFLICT DO NOTHING`
+	if registration.Header.Replaces != "" {
+		outcome, err := registrar.retireRevision(ctx, executor, claimAuthorizationRevisions, tenant, registration.Customer.String(), registration.Header)
+		if outcome != ports.CatalogVersionRegistered || err != nil {
+			return outcome, wrapRegister("register claim authorization", err)
+		}
+		statement = `UPDATE visibility_exception.claim_authorization_catalogue
+		    SET rule_version = $3, approved_by = $4, registered_at = now()
+		  WHERE tenant_id = $1 AND customer_ref = $2`
+	}
+	tag, err := executor.Exec(ctx, statement,
 		tenant.String(), registration.Customer.String(),
 		registration.Header.Version, registration.Header.ApprovedBy,
 	)
@@ -328,6 +349,89 @@ func (registrar *CatalogRegistrar) RegisterClaimAuthorization(
 			return ports.CatalogRegistrationOutcomeInvalid,
 				fmt.Errorf("register claim authorization: 名单成员 %s：%w", applicant, err)
 		}
+	}
+	return ports.CatalogVersionRegistered, nil
+}
+
+// revisionBook 是一册「现行一份、可改版」的目录怎么把旧版移走：锁现行行、查版本号用没用过、把整份抄进历史、清掉成员行。
+// 四句都以 $1 租户、$2 键为参数；后两个参数各句自己说。
+type revisionBook struct {
+	current string
+	used    string
+	archive string
+	clear   string
+}
+
+var claimScopeRevisions = revisionBook{
+	current: `SELECT rule_version FROM visibility_exception.claim_contract_scope
+	           WHERE tenant_id = $1 AND contract_scope_ref = $2 FOR UPDATE`,
+	used: `SELECT EXISTS (SELECT 1 FROM visibility_exception.claim_contract_scope_earlier
+	                       WHERE tenant_id = $1 AND contract_scope_ref = $2 AND rule_version = $3)`,
+	archive: `INSERT INTO visibility_exception.claim_contract_scope_earlier
+	              (tenant_id, contract_scope_ref, rule_version, customer_ref, approved_by, covered_kinds, registered_at, replaced_at, replaced_by)
+	          SELECT scope.tenant_id, scope.contract_scope_ref, scope.rule_version, scope.customer_ref, scope.approved_by,
+	                 ARRAY(SELECT kind.claim_kind_ref FROM visibility_exception.claim_covered_kind AS kind
+	                        WHERE kind.tenant_id = scope.tenant_id AND kind.contract_scope_ref = scope.contract_scope_ref
+	                        ORDER BY kind.claim_kind_ref),
+	                 scope.registered_at, now(), $3
+	            FROM visibility_exception.claim_contract_scope AS scope
+	           WHERE scope.tenant_id = $1 AND scope.contract_scope_ref = $2`,
+	clear: `DELETE FROM visibility_exception.claim_covered_kind WHERE tenant_id = $1 AND contract_scope_ref = $2`,
+}
+
+var claimAuthorizationRevisions = revisionBook{
+	current: `SELECT rule_version FROM visibility_exception.claim_authorization_catalogue
+	           WHERE tenant_id = $1 AND customer_ref = $2 FOR UPDATE`,
+	used: `SELECT EXISTS (SELECT 1 FROM visibility_exception.claim_authorization_earlier
+	                       WHERE tenant_id = $1 AND customer_ref = $2 AND rule_version = $3)`,
+	archive: `INSERT INTO visibility_exception.claim_authorization_earlier
+	              (tenant_id, customer_ref, rule_version, approved_by, applicants, registered_at, replaced_at, replaced_by)
+	          SELECT catalogue.tenant_id, catalogue.customer_ref, catalogue.rule_version, catalogue.approved_by,
+	                 ARRAY(SELECT member.applicant_ref FROM visibility_exception.claim_authorized_applicant AS member
+	                        WHERE member.tenant_id = catalogue.tenant_id AND member.customer_ref = catalogue.customer_ref
+	                        ORDER BY member.applicant_ref),
+	                 catalogue.registered_at, now(), $3
+	            FROM visibility_exception.claim_authorization_catalogue AS catalogue
+	           WHERE catalogue.tenant_id = $1 AND catalogue.customer_ref = $2`,
+	clear: `DELETE FROM visibility_exception.claim_authorized_applicant WHERE tenant_id = $1 AND customer_ref = $2`,
+}
+
+// retireRevision 把指名的那一版移进历史，好让新的一版接上；判定都排在第一笔写之前，理由同 admitVersion。现行行先锁住再比：
+// 两个人照同一版各改一份时，后到的那个会读到前一个登上的版本，答「换下的那一版已不是现行版」。
+func (registrar *CatalogRegistrar) retireRevision(
+	ctx context.Context,
+	executor bentopg.Executor,
+	book revisionBook,
+	tenant domain.TenantID,
+	key string,
+	header ports.CatalogApprovalHeader,
+) (ports.CatalogRegistrationOutcome, error) {
+	var current string
+	err := executor.QueryRow(ctx, book.current, tenant.String(), key).Scan(&current)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ports.CatalogReplacedVersionStale, nil
+	}
+	if err != nil {
+		return ports.CatalogRegistrationOutcomeInvalid, fmt.Errorf("锁现行版：%w", err)
+	}
+	if current == header.Version {
+		return ports.CatalogVersionAlreadyRegistered, nil
+	}
+	var used bool
+	if err := executor.QueryRow(ctx, book.used, tenant.String(), key, header.Version).Scan(&used); err != nil {
+		return ports.CatalogRegistrationOutcomeInvalid, fmt.Errorf("查版本号是否已占：%w", err)
+	}
+	if used {
+		return ports.CatalogVersionAlreadyRegistered, nil
+	}
+	if current != header.Replaces {
+		return ports.CatalogReplacedVersionStale, nil
+	}
+	if _, err := executor.Exec(ctx, book.archive, tenant.String(), key, header.Version); err != nil {
+		return ports.CatalogRegistrationOutcomeInvalid, fmt.Errorf("旧版移进历史：%w", err)
+	}
+	if _, err := executor.Exec(ctx, book.clear, tenant.String(), key); err != nil {
+		return ports.CatalogRegistrationOutcomeInvalid, fmt.Errorf("清掉旧版成员：%w", err)
 	}
 	return ports.CatalogVersionRegistered, nil
 }

@@ -1,4 +1,4 @@
-// 列表看法：一页里的几本册登过的每一条，翻着页看，能选列、存视图。检索由服务端按整本册找。「清关设置」「税费与扣货」共用。
+// 列表看法：一页里的几本册登过的每一条，翻着页看，能选列、存视图。检索由服务端按整本册找。清关和追踪、索赔的几页共用。
 import { useMemo, type ReactNode } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { moduleInfoById } from '../../navigation';
@@ -15,6 +15,7 @@ import { useOperatorNames } from '../operator-access/use-operator-names';
 import { operatorWords } from '../settlement/supplier-bills';
 import { useRefdataNames } from '../use-refdata-names';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
+import type { QueryDomain } from '../../query/resources';
 import { RowStatusPill } from '../visibility/ExceptionDetailPanel';
 import { customsAnswersDomain } from './use-customs-book';
 
@@ -39,6 +40,8 @@ export interface Book {
   columns: readonly (readonly [key: string, header: string])[];
   load: (conditions: CatalogueConditions, after: string | null) => Promise<ApiResult<{ page: CataloguePage }>>;
   rowsOf: (body: unknown, names: Names) => BookRow[];
+  /** 总数数的是什么；一版收好几条的册子数的是版。 */
+  totalNoun?: string;
 }
 export const book = <Body extends { page: CataloguePage }>(label: string, keyword: string, columns: Book['columns'], load: (conditions: CatalogueConditions, after: string | null) => Promise<ApiResult<Body>>, rowsOf: (body: Body, names: Names) => BookRow[]): Book => ({ label, keyword, columns, load, rowsOf: (body, names) => rowsOf(body as Body, names) });
 
@@ -64,6 +67,7 @@ export function BookRegister<Id extends string>({
   nameOf = (reference) => reference,
   whole = [],
   undated = [],
+  domain = customsAnswersDomain,
   id,
   onBook,
   search,
@@ -82,6 +86,8 @@ export function BookRegister<Id extends string>({
   whole?: readonly Id[];
   /** 登过就不能改的几册。 */
   undated?: readonly Id[];
+  /** 登了什么以后要重读。 */
+  domain?: QueryDomain;
   id: Id;
   onBook: (id: Id) => void;
   search: string;
@@ -96,7 +102,7 @@ export function BookRegister<Id extends string>({
   const ids = Object.keys(books) as Id[];
   const [selected, setSelected] = useTabViewState<string | null>(`${viewKey}.selected`, null, false);
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(customsAnswersDomain, conditions, spec.load, `${viewKey}.${id}`);
+  const { answer, pagination, retry } = useCatalogueCursor(domain, conditions, spec.load, `${viewKey}.${id}`);
   const places = usePlaceNames();
   const operators: OperatorNames = useOperatorNames();
   useRefdataNames();
@@ -126,7 +132,7 @@ export function BookRegister<Id extends string>({
       refreshing={answer === null}
       search={{ value: search, onChange: onSearch, placeholder: spec.keyword }}
       extraFilters={tabs}
-      pagination={whole.includes(id) ? undefined : pagination}
+      pagination={whole.includes(id) || !pagination ? undefined : { ...pagination, totalNoun: spec.totalNoun }}
       columns={columns}
       rows={rows}
       rowKey={(row) => row.key}

@@ -128,7 +128,7 @@ test('租户验收走查登过的几份经表单装回原样', () => {
   for (const [kind, label, snapshot] of walked) roundTrip(kind, snapshot, label);
 });
 
-test('没有种子的写法手搭一份：录入预计到达、自动发出的异常告知、带截止的一版', () => {
+test('没有种子的写法手搭一份：录入预计到达、不用再确认的异常告知、带截止的一版', () => {
   roundTrip(
     'ETA_ENTRY',
     {
@@ -154,7 +154,7 @@ test('没有种子的写法手搭一份：录入预计到达、自动发出的�
         { customer: 'SYN-ACCOUNT-01', signalKind: 'DELIVERY_FAILED', confidence: 'CARRIER_CONFIRMED', disclosable: true, autoRelease: true, content: 'SYN-VE-CONTENT-DELIVERY-FAILED-V1' },
       ],
     },
-    '自动发出的异常告知',
+    '不用再确认的异常告知',
   );
 });
 
