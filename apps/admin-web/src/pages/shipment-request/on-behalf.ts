@@ -2,7 +2,7 @@
 // 撤回页、取消页与运单详情标题区的动作共用这一份——该填什么、缺了怎么说、发出去的草案长什么样只有一处。
 // 只做类型导入，好让 run-tests 的 CommonJS 发射直接加载本文件。
 
-import type { CancellationDraft, OnBehalfShipmentRequestDraft, ShipmentCompletion, ShipmentRequestDraft, WithdrawalDraft } from './api';
+import type { CancellationDraft, ShipmentCompletion, WithdrawalDraft } from './api';
 
 /** 代录时人要填的两格：客户为什么要这么办、凭的是客户哪一份指令。 */
 export interface OnBehalfInstruction {
@@ -32,35 +32,6 @@ export function cancellationDraftOf(
     reason: instruction.reason.trim(),
     requestedAt: requestedAt.toISOString(),
     original: instruction.original.trim(),
-  };
-}
-
-/** 代录建单时在运单内容之外要填的两格：替哪个客户录、凭的是客户哪一份指令。 */
-export interface OnBehalfEnvelope {
-  customerAccountId: string;
-  original: string;
-}
-
-export const emptyEnvelope: OnBehalfEnvelope = { customerAccountId: '', original: '' };
-
-/** 两格缺哪一格说哪一格。键带 onBehalf 前缀：与运单表单自己的错并在一张表里，不撞名。 */
-export function envelopeProblems(envelope: OnBehalfEnvelope): Record<string, string> {
-  const problems: Record<string, string> = {};
-  if (envelope.customerAccountId.trim() === '') problems.onBehalfCustomer = '请选替哪个客户录。';
-  if (envelope.original.trim() === '') problems.onBehalfOriginal = '请填写客户指令的原件：没有原件的代录不受理。';
-  return problems;
-}
-
-/**
- * 运单草案配上代录那两格。请求标识取客户单号：同一个客户的同一张单再录一次，服务端认得出是同一次（答已有结果），
- * 不会建出第二票。
- */
-export function onBehalfSubmissionOf(draft: ShipmentRequestDraft, envelope: OnBehalfEnvelope): OnBehalfShipmentRequestDraft {
-  return {
-    ...draft,
-    accessRequestId: draft.customerShipmentReference,
-    customerAccountId: envelope.customerAccountId.trim(),
-    original: envelope.original.trim(),
   };
 }
 

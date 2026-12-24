@@ -96,6 +96,9 @@ test('认粘进来的尺寸', () => {
   deepEqual(sidesOf('40x30x20'), { length: '40', width: '30', height: '20' });
   deepEqual(sidesOf(' 40.5 × 30 * 20 厘米 '), { length: '40.5', width: '30', height: '20', lengthUnit: 'CM' });
   deepEqual(sidesOf('12*8*4in'), { length: '12', width: '8', height: '4', lengthUnit: 'IN' });
+  deepEqual(sidesOf('60cm*40cm*50cm/箱'), { length: '60', width: '40', height: '50', lengthUnit: 'CM' });
+  deepEqual(sidesOf('600 x 400 x 505 mm'), { length: '60', width: '40', height: '50.5', lengthUnit: 'CM' });
+  equal(sidesOf('60cm*40*50in'), null);
   equal(sidesOf('40x30'), null);
   equal(sidesOf('1.2'), null);
 });

@@ -3,11 +3,8 @@ import { deepEqual, equal } from 'node:assert/strict';
 import {
   cancellationDraftOf,
   detailOnBehalfActionOf,
-  envelopeProblems,
-  onBehalfSubmissionOf,
   withdrawalDraftOf,
 } from './on-behalf';
-import type { ShipmentRequestDraft } from './api';
 
 // 期望取 dox/decisions.md「运单代录」：每次必填客户指令的原件；页面只送内容，租户与代录人不在草案里。
 
@@ -27,19 +24,6 @@ test('取消草案指名一件包裹，带上确认那一刻定下的时刻', ()
     reason: '客户不寄了',
     requestedAt: '2026-12-01T08:00:00.000Z',
     original: 'SYN-TICKET-02',
-  });
-});
-
-test('代录建单：客户与原件缺哪一格说哪一格；草案配上这两格，请求标识取客户单号', () => {
-  deepEqual(Object.keys(envelopeProblems({ customerAccountId: ' ', original: '' })).sort(), ['onBehalfCustomer', 'onBehalfOriginal']);
-  deepEqual(envelopeProblems({ customerAccountId: 'SYN-ACCOUNT-01', original: 'SYN-MAIL-01' }), {});
-  const draft = { customerShipmentReference: 'SYN-CUSTREF-01', parcels: [] } as unknown as ShipmentRequestDraft;
-  deepEqual(onBehalfSubmissionOf(draft, { customerAccountId: ' SYN-ACCOUNT-01 ', original: ' SYN-MAIL-01 ' }), {
-    customerShipmentReference: 'SYN-CUSTREF-01',
-    parcels: [],
-    accessRequestId: 'SYN-CUSTREF-01',
-    customerAccountId: 'SYN-ACCOUNT-01',
-    original: 'SYN-MAIL-01',
   });
 });
 

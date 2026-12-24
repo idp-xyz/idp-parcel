@@ -3,10 +3,13 @@ import { deepEqual, equal } from 'node:assert/strict';
 import { emptyGoodsLine, type GoodsLineForm } from './goods-form';
 import {
   fillSameEachBox,
+  leftToPack,
   packingCheckOf,
   packingDraftsOf,
   packingErrorsOf,
   packingProblemsOf,
+  packedTotal,
+  sharedOut,
   withoutBlankGoodsLines,
   withoutPackingBox,
   withoutPackingLine,
@@ -42,9 +45,9 @@ test('报了装箱就要报全:逐行和对不上、没填数量的行、什么�
   const lines = [line('48'), line('')];
   const matrix = [['24', '1'], ['20'], [], ['0']];
   deepEqual(packingProblemsOf(lines, matrix, 4), [
-    '第 1 行报了 48,各箱加起来是 44',
-    '第 2 行没填数量,报了装箱就要填',
-    '第 3 箱、第 4 箱什么都没装;报了装箱,每箱至少装一行',
+    '第 1 行报了 48，各箱加起来是 44',
+    '第 2 行没填数量，要分到每箱就得填',
+    '第 3 箱、第 4 箱什么都没装，每箱至少要装一行',
   ]);
 });
 
@@ -58,7 +61,7 @@ test('格要填数字:格上标键,问题清单里点名第几箱第几行;去�
   const lines = [line('2'), line('3')];
   deepEqual(packingErrorsOf(lines, [['1x', '3']], 1), {
     'k0.0': '填数字',
-    packing: '第 1 箱第 1 行填的不是数字;第 1 行报了 2,各箱加起来是 0',
+    packing: '第 1 箱第 1 行填的不是数字；第 1 行报了 2，各箱加起来是 0',
   });
   deepEqual(withoutPackingBox([['1'], ['2'], ['3']], 1), [['1'], ['3']]);
   deepEqual(withoutPackingLine([['1', '2', '3'], ['4', '5']], 1), [['1', '3'], ['4']]);
@@ -74,4 +77,22 @@ test('提交前收掉空行,矩阵同步去掉那几列;一行都没填时留一
 
 test('快捷填法只改那一列的指定几箱,别的箱与别的行不动', () => {
   deepEqual(fillSameEachBox([['5', '1'], ['5']], 1, '2', 1, 2), [['5', '1'], ['5', '2'], ['', '2']]);
+});
+
+test('还剩多少没装：装多了、没报数量答空；平均分只落到空着的箱，零头在前几箱，合计对得上', () => {
+  const lines = [line('10'), line(''), line('1.2')];
+  const matrix = [['4', '', ''], ['', '', ''], ['', '', ''], ['', '', '']];
+  equal(leftToPack(lines, matrix, 4, 0), '6');
+  equal(leftToPack(lines, matrix, 4, 0, 0), '10');
+  equal(leftToPack(lines, matrix, 4, 1), '');
+  equal(leftToPack(lines, [['11']], 4, 0), '');
+  deepEqual(sharedOut(lines, matrix, 4, 0).map((row) => row[0]), ['4', '2', '2', '2']);
+  deepEqual(sharedOut([line('5')], [], 3, 0).map((row) => row[0]), ['2', '2', '1']);
+  deepEqual(sharedOut(lines, matrix, 4, 2).map((row) => row[2]), ['0.3', '0.3', '0.3', '0.3']);
+  deepEqual(packingProblemsOf([line('5')], sharedOut([line('5')], [], 3, 0), 3), []);
+});
+
+test('合计：空着的与不成数的不算，一个数都没有答空', () => {
+  equal(packedTotal(['1.50', '', '0.25', 'x']), '1.75');
+  equal(packedTotal(['', 'x']), '');
 });

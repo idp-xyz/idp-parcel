@@ -24,6 +24,8 @@ const problemMessages: Record<string, string> = {
   ACCESS_CHANNEL_NOT_CONFIGURED: '这台管理台还没接上操作者登录渠道，请部署的人配置后再试。',
 };
 
+export const hasProblemMessage = (code: string) => code in problemMessages;
+
 export function problemMessage(code: string): string {
   return problemMessages[code] ?? '请检查填写内容后再试；问题码见技术详情。';
 }

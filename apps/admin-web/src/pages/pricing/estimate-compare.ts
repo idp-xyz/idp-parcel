@@ -136,11 +136,4 @@ export function productsAskedFor(cards: readonly PriceCardRecord[], scope: strin
   return [...new Set(cards.filter((c) => c.direction === 'SELL' && c.scope === scope && priceCardStatus(c, at) === 'IN_FORCE').flatMap((c) => c.serviceProducts ?? []))];
 }
 
-/** 粘进来的一串尺寸：`40x30x20`、`40*30*20 cm`、`40×30×20厘米`。认不出答 null。 */
-export function sidesOf(pasted: string): { length: string; width: string; height: string; lengthUnit?: string } | null {
-  const found = /^\s*(\d+(?:\.\d+)?)\s*[x×*✕ ]\s*(\d+(?:\.\d+)?)\s*[x×*✕ ]\s*(\d+(?:\.\d+)?)\s*(cm|厘米|公分|in|inch|英寸|")?\s*$/i.exec(pasted);
-  if (!found) return null;
-  const [, length, width, height, unit = ''] = found;
-  const lengthUnit = /cm|厘米|公分/i.test(unit) ? 'CM' : unit ? 'IN' : undefined;
-  return { length, width, height, ...(lengthUnit ? { lengthUnit } : {}) };
-}
+export { sidesOf } from './pasted-sides';

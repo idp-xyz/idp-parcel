@@ -87,8 +87,6 @@ export const parcelNavigationSections: NavigationSection[] = [
       { id: 'shipment-request-inquiry', label: '运单', icon: 'shipment-request-inquiry' },
       { id: 'tracking-projection', label: '物流动态', icon: 'tracking-projection' },
       { id: 'shipment-request', label: '新建运单', icon: 'shipment-request' },
-      // FBA 货件与小包是同一个委托、同一个提交口（ADR-0374 决定三），入口按场景分：箱子成表、装箱成矩阵，与一两件小包的表单不是一个样子。
-      { id: 'fba-shipment', label: '新建平台货件', icon: 'fba-shipment' },
       { id: 'label-transactions', label: '面单', icon: 'label-transactions' },
       // 择优决定是 parcel-shipment 形成的只追加判断记录（票 label-channel/14），挨着消费它的面单；对象引用里的映射本体在
       // 「产品与渠道」页，这里只透引用。
@@ -284,7 +282,6 @@ export const sidebarIconMap: Record<string, ElementType> = {
   'group-legal-entities': Building2,
   'business-parties': UsersRound,
   'shipment-request': Send,
-  'fba-shipment': PackagePlus,
   'shipment-request-inquiry': PackageSearch,
   'label-transactions': Ticket,
   'channel-selection-decisions': Split,
@@ -391,13 +388,6 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
 
   // —— 运单（parcel-shipment）——
-  'fba-shipment': {
-    title: '新建平台货件',
-    summary: '送往电商平台仓的一个平台货件建一张运单：平台货件号、平台仓、每箱的箱标号与装箱。',
-    owner: '小包托运（parcel-shipment）',
-    source:
-      'docs/adr/0374-dedicated-line-fba-headhaul-is-an-ordinary-shipment-request-one-platform-shipment-one-request-one-carton-one-parcel.md 决定二、三；票 .scratch/declared-goods-lines/issues/05-admin-web-fba-shipment-and-multi-line-goods-entry.md',
-  },
   'shipment-request-inquiry': {
     title: '运单',
     summary: '客户下的每一票：几件、走到哪一步、停在谁那里；要复核、补资料、撤回取消、定去向的都在这里办。',

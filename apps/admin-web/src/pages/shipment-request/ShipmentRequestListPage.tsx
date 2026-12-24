@@ -1,5 +1,5 @@
 import { useRef, useState, type MouseEvent } from 'react';
-import { CircleHelp, Copy, ExternalLink, Eye, FilePenLine, MoreHorizontal, PackagePlus, PackageX, Pencil, Undo2, Warehouse } from 'lucide-react';
+import { CircleHelp, Copy, CopyPlus, ExternalLink, Eye, FilePenLine, PackageX, Pencil, Undo2 } from 'lucide-react';
 import { Button, Dialog, DialogContent } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
 import { moduleInfoById } from '../../navigation';
@@ -24,7 +24,7 @@ import { ShipmentDetail, ShipmentRequestDetailPage } from './ShipmentRequestDeta
 import { ShipmentFormSheet } from './ShipmentForms';
 import { shipmentStates, type ShipmentStateFilter } from './shipment-request-list';
 import { AllShipments, searchHint, TaskShipments, type Picked } from './ShipmentTables';
-import { shipmentHash, shipmentPage, shipmentTasks } from './shipment-address';
+import { intakeHash, shipmentHash, shipmentPage, shipmentTasks } from './shipment-address';
 import { dutyActions, dutyParcel, dutyShipment, dutySince, dutyText, dutyTitle, dutyWaitsFor, mayTake, taskLabel, taskWords, waitedText, type Duty, type DutyAction, type ShipmentForm } from './shipment-tasks';
 import { useAddressChoice } from './use-address-choice';
 import { useDutyNames } from './use-duty-names';
@@ -55,7 +55,6 @@ export function ShipmentRequestListPage() {
 }
 
 const info = moduleInfoById[shipmentPage];
-const newShipmentHash = '#/shipment-request';
 
 function ShipmentWorkspace() {
   const held = useHeldGrants();
@@ -115,6 +114,7 @@ function ShipmentWorkspace() {
     const sees: SupplyMenuEntry[] = [
       { icon: Eye, label: '看详情', hint: 'Enter', run: () => pick(from) },
       ...(shipment ? [{ icon: ExternalLink, label: '单独开一张标签', run: () => goNew(shipmentHash(number || shipment)) }] : []),
+      ...(shipment && mayRecord ? [{ icon: CopyPlus, label: '照它再录一票', run: () => goNew(intakeHash({ like: shipment })) }] : []),
       ...(number ? [{ icon: Copy, label: '复制运单号', run: () => copy('运单号', number) }] : []),
       ...(duty && dutyParcel(duty) ? [{ icon: Copy, label: '复制包裹号', run: () => copy('包裹号', dutyParcel(duty)) }] : []),
     ];
@@ -165,32 +165,9 @@ function ShipmentWorkspace() {
           }}
         >
           {mayRecord ? (
-            <>
-              <Button type="button" size="sm" variant="default" className={primaryActionClass} title="替客户录一票，直接寄给收件人" onClick={() => goNew(newShipmentHash)}>
-                新建运单
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                aria-label="别的建法"
-                title="别的建法"
-                onClick={(event) => {
-                  const [x, y] = under(event.currentTarget);
-                  setMenu({
-                    x,
-                    y,
-                    label: '新建',
-                    entries: [
-                      { icon: PackagePlus, label: '直接寄给收件人', run: () => goNew(newShipmentHash) },
-                      { icon: Warehouse, label: '送平台仓的货件', run: () => goNew('#/fba-shipment') },
-                    ],
-                  });
-                }}
-              >
-                <MoreHorizontal aria-hidden className="h-4 w-4" />
-              </Button>
-            </>
+            <Button type="button" size="sm" variant="default" className={primaryActionClass} title="照客户的指令替他录一票" onClick={() => goNew(intakeHash())}>
+              新建运单
+            </Button>
           ) : null}
         </WorkspaceHead>
         <TaskBar tasks={tasks} task={task} onTask={changeTask}>
@@ -216,7 +193,7 @@ function ShipmentWorkspace() {
               {...shared}
               state={state || 'ALL'}
               onState={(next) => setState(next === 'ALL' ? '' : next)}
-              create={mayRecord ? { label: '新建运单', onClick: () => goNew(newShipmentHash) } : undefined}
+              create={mayRecord ? { label: '新建运单', onClick: () => goNew(intakeHash()) } : undefined}
               head={(parts) => (
                 <ListBar parts={parts} input={searchRef}>
                   <span role="group" aria-label="运单状态" className="bp-seg type-body">

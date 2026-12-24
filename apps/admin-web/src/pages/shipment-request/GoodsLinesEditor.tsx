@@ -1,7 +1,7 @@
 import { contentCategoryOptions, type GoodsLineForm } from './goods-form';
 import { Field, inputClass } from './controls';
 
-// 委托级货物明细的录入(ADR-0373,票 declared-goods-lines/05),小包下单页与平台货件页共用。一行一种货;几件包裹共用这一份,
+// 委托级货物明细的录入(ADR-0373,票 declared-goods-lines/05),新建运单与补充资料共用。一行一种货;几件包裹共用这一份,
 // 每件装了哪几行在装箱矩阵里填。哪些格必填由服务产品的接单规则说,这里一格都不标必填。
 //
 // 增删行交给调用方:去掉一行时装箱矩阵要跟着去掉那一列,这份同步属于页面。

@@ -64,7 +64,7 @@ test('数量与金额不是数时在那一格标出,其余不拦', () => {
 });
 
 test('选了内件性质就至少要一行货,只有「文件」可以不填;什么都没选、没填就整段不报', () => {
-  equal(validateGoodsLines([{ ...emptyGoodsLine }], 'GIFT').contentCategory, '选了内件性质就至少填一行货;只有「文件」可以不填');
+  equal(validateGoodsLines([{ ...emptyGoodsLine }], 'GIFT').contentCategory, '选了内件性质就至少填一行货，只有「文件」可以不填');
   deepEqual(validateGoodsLines([{ ...emptyGoodsLine }], 'DOCUMENTS'), {});
   deepEqual(validateGoodsLines([{ ...emptyGoodsLine }], ''), {});
 });

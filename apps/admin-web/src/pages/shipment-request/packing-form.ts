@@ -2,8 +2,8 @@ import type { PackingDraft } from './api';
 import { emptyGoodsLine, nonBlankGoodsLineIndexes, type GoodsLineForm } from './goods-form';
 import { decimalShape } from './form-shapes';
 
-// 下单页的装箱矩阵(ADR-0373 决定三,票 declared-goods-lines/05):行 × 箱的数量,`matrix[箱下标][行下标]`,下标都是表单里的
-// 下标(含空行),交给服务端时再换成去空行之后的行号(nonBlankGoodsLineIndexes)。小包下单页的多件委托与平台货件页共用。
+// 装箱矩阵(ADR-0373 决定三,票 declared-goods-lines/05):行 × 箱的数量,`matrix[箱下标][行下标]`,下标都是表单里的
+// 下标(含空行),交给服务端时再换成去空行之后的行号(nonBlankGoodsLineIndexes)。新建运单与补充资料共用。
 //
 // 形状规则跟服务端走——要么不报、报就报全:每箱至少装一行、每行各箱之和等于这一行的数量、报了分配的行要有数量。页面先按同一条
 // 核一遍,免得一来一回才学到同一句话;服务端照样核,这里不是第二个权威。
@@ -107,6 +107,12 @@ function sumOf(values: Scaled[]): Scaled {
   return { digits: values.reduce((total, value) => total + rescale(value, scale), BigInt(0)), scale };
 }
 
+/** 几个数加起来；空着的与不成数的不算，一个数都没有答空串。 */
+export function packedTotal(values: readonly string[]): string {
+  const scaled = values.flatMap((value) => scaledOf(value.trim()) ?? []);
+  return scaled.length ? formatScaled(sumOf(scaled)) : '';
+}
+
 function sameAmount(left: Scaled, right: Scaled): boolean {
   const scale = Math.max(left.scale, right.scale);
   return rescale(left, scale) === rescale(right, scale);
@@ -154,6 +160,36 @@ export function packingCheckOf(lines: GoodsLineForm[], matrix: PackingMatrix, bo
   return { lines: checks, emptyBoxes };
 }
 
+/** 这一行货还剩多少没装（`except` 那一箱里已有的也算回来）；装多了、没报数量答空串。 */
+export function leftToPack(lines: GoodsLineForm[], matrix: PackingMatrix, boxCount: number, line: number, except = -1): string {
+  const declared = scaledOf(lines[line].quantity.trim());
+  if (!declared) return '';
+  const cells: Scaled[] = [];
+  for (let box = 0; box < boxCount; box += 1) {
+    const quantity = box === except ? undefined : cellQuantity(packingCell(matrix, box, line));
+    const scaled = quantity === undefined ? undefined : scaledOf(quantity);
+    if (scaled) cells.push(scaled);
+  }
+  const packed = sumOf(cells);
+  const scale = Math.max(declared.scale, packed.scale);
+  const left = rescale(declared, scale) - rescale(packed, scale);
+  return left > BigInt(0) ? formatScaled({ digits: left, scale }) : '';
+}
+
+/** 剩下的平均分到这一列还空着的各箱；除不尽的零头落在前几箱，合计照样对得上。没有空着的箱就不动。 */
+export function sharedOut(lines: GoodsLineForm[], matrix: PackingMatrix, boxCount: number, line: number): PackingMatrix {
+  const left = scaledOf(leftToPack(lines, matrix, boxCount, line));
+  const empty = Array.from({ length: boxCount }, (_, box) => box).filter((box) => cellQuantity(packingCell(matrix, box, line)) === undefined);
+  if (!left || !empty.length) return matrix;
+  const each = left.digits / BigInt(empty.length);
+  let spare = left.digits % BigInt(empty.length);
+  return empty.reduce((now, box) => {
+    const digits = spare > BigInt(0) ? each + BigInt(1) : each;
+    if (spare > BigInt(0)) spare -= BigInt(1);
+    return digits > BigInt(0) ? withPackingCell(now, box, line, formatScaled({ digits, scale: left.scale })) : now;
+  }, matrix);
+}
+
 /** 填的不是十进制数的格,`[箱下标, 行下标]`,按箱的次序。 */
 function malformedCellsOf(lines: GoodsLineForm[], matrix: PackingMatrix, boxCount: number): [number, number][] {
   const used = nonBlankGoodsLineIndexes(lines);
@@ -180,34 +216,35 @@ export function packingProblemsOf(
   matrix: PackingMatrix,
   boxCount: number,
   check: PackingCheck = packingCheckOf(lines, matrix, boxCount),
+  what = '箱',
 ): string[] {
   if (!packingFilled(lines, matrix, boxCount)) return [];
   const problems: string[] = [];
-  const malformed = malformedCellsOf(lines, matrix, boxCount).map(([box, line]) => `第 ${box + 1} 箱第 ${line + 1} 行`);
+  const malformed = malformedCellsOf(lines, matrix, boxCount).map(([box, line]) => `第 ${box + 1} ${what}第 ${line + 1} 行`);
   if (malformed.length > 0) problems.push(`${countedList(malformed, 5, '格')}填的不是数字`);
   for (const line of check.lines) {
     if (line.balanced) continue;
     problems.push(
       line.declared
-        ? `第 ${line.line + 1} 行报了 ${line.declared},各箱加起来是 ${line.packed}`
-        : `第 ${line.line + 1} 行没填数量,报了装箱就要填`,
+        ? `第 ${line.line + 1} 行报了 ${line.declared}，各${what}加起来是 ${line.packed}`
+        : `第 ${line.line + 1} 行没填数量，要分到每${what}就得填`,
     );
   }
   if (check.emptyBoxes.length > 0) {
-    const boxes = check.emptyBoxes.map((box) => `第 ${box + 1} 箱`);
-    problems.push(`${countedList(boxes, 5, '箱')}什么都没装;报了装箱,每箱至少装一行`);
+    const boxes = check.emptyBoxes.map((box) => `第 ${box + 1} ${what}`);
+    problems.push(`${countedList(boxes, 5, what)}什么都没装，每${what}至少要装一行`);
   }
   return problems;
 }
 
 /**
- * 两个下单页提交前对装箱矩阵的核对:数不成形的格各标一个键 `k{箱下标}.{行下标}`(格上标框),整体问题并成 `packing` 一句。
+ * 提交前对装箱矩阵的核对:数不成形的格各标一个键 `k{箱下标}.{行下标}`(格上标框),整体问题并成 `packing` 一句。
  */
-export function packingErrorsOf(lines: GoodsLineForm[], matrix: PackingMatrix, boxCount: number): Record<string, string> {
+export function packingErrorsOf(lines: GoodsLineForm[], matrix: PackingMatrix, boxCount: number, what = '箱'): Record<string, string> {
   const errors: Record<string, string> = {};
   for (const [box, line] of malformedCellsOf(lines, matrix, boxCount)) errors[`k${box}.${line}`] = '填数字';
-  const problems = packingProblemsOf(lines, matrix, boxCount);
-  if (problems.length > 0) errors.packing = problems.join(';');
+  const problems = packingProblemsOf(lines, matrix, boxCount, undefined, what);
+  if (problems.length > 0) errors.packing = problems.join('；');
   return errors;
 }
 

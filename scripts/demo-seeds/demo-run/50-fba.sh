@@ -149,4 +149,4 @@ PY
 
 printf '\nFBA 货件 运单号 %s（委托 %s，平台货件号 %s）；小包 运单号 %s（委托 %s）。\n' "$FBA_DOC" "$FBA_REQ" "$SHIPMENT_ID" "$SMALL_DOC" "$SMALL_REQ"
 printf '去管理台：#/shipment-request-inquiry/%s 看平台货件、货物明细与逐箱装箱；#/shipment-request-inquiry/%s 看两行货物。\n' "$FBA_DOC" "$SMALL_DOC"
-printf '同样的货件也可以在「新建平台货件」页（#/fba-shipment）手填提交。\n'
+printf '同样的货件也可以在「新建运单」页（#/shipment-request?to=warehouse）手填提交。\n'

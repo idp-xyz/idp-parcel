@@ -1,7 +1,7 @@
 import type { GoodsDraft, GoodsLineDraft } from './api';
 import { decimalShape } from './form-shapes';
 
-// 下单页货物明细行的表单状态与组装(ADR-0373,票 declared-goods-lines/05)。小包下单页与平台货件页共用。
+// 货物明细行的表单状态与组装(ADR-0373,票 declared-goods-lines/05)。新建运单与补充资料共用。
 //
 // 一行一种货;值原样交给服务端(两端空白去掉,这是页面输入框的常态,不是规范化客户的值)。页面只拦服务端必拒的形状——数量
 // 与金额要是十进制数——不发明必填:哪些格必填由接单规则包说。
@@ -132,11 +132,11 @@ export function validateGoodsLines(lines: GoodsLineForm[], contentCategory: stri
   lines.forEach((line, index) => {
     for (const field of ['quantity', 'unitValue', 'lineValue', 'netWeight'] as const) {
       const value = line[field].trim();
-      if (value && !decimalShape(value)) errors[`g${index}.${field}`] = '请填数字,如 48 或 3.20,不带单位与千分位';
+      if (value && !decimalShape(value)) errors[`g${index}.${field}`] = '填数字，如 48 或 3.20';
     }
   });
   if (contentCategory && contentCategory !== 'DOCUMENTS' && nonBlankGoodsLineIndexes(lines).length === 0) {
-    errors.contentCategory = '选了内件性质就至少填一行货;只有「文件」可以不填';
+    errors.contentCategory = '选了内件性质就至少填一行货，只有「文件」可以不填';
   }
   return errors;
 }

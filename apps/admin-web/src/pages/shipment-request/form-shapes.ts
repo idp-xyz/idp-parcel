@@ -1,6 +1,6 @@
 import { currentDisplayTimeZone, wallTimeToRfc3339 } from '../moment';
 
-// 下单页共用的几条形状,小包下单页与平台货件页都用。只拦服务端必拒的形状:接单规则才说哪些格必填。
+// 录运单的几条形状,新建运单与补充资料都用。只拦服务端必拒的形状:接单规则才说哪些格必填。
 
 /** 十进制数的形状:点两侧都要有数字、不收指数与符号。与领域 decimalShape 同一条。 */
 export function decimalShape(raw: string): boolean {
