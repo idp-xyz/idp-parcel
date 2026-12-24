@@ -66,6 +66,7 @@ func (views *ShipmentRequestViews) ListAwaitingAuthorizedDisposition(
 	records := make([]ports.AuthorizedDispositionQueueRecord, 0, len(summaries))
 	for index, summary := range summaries {
 		taskView := taskViews[index]
+		summary.Waiting = waitingRecord(sources[index].task, taskView, summary.SubmittedAt)
 		records = append(records, ports.AuthorizedDispositionQueueRecord{
 			ShipmentRequestSummaryRecord: summary,
 			HasAttempt:                   taskView.HasAttempt,

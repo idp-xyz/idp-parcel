@@ -4,20 +4,12 @@ import {
   cancellationDraftOf,
   detailOnBehalfActionOf,
   envelopeProblems,
-  instructionProblems,
   onBehalfSubmissionOf,
   withdrawalDraftOf,
 } from './on-behalf';
 import type { ShipmentRequestDraft } from './api';
 
 // 期望取 dox/decisions.md「运单代录」：每次必填客户指令的原件；页面只送内容，租户与代录人不在草案里。
-
-test('原因与原件缺哪一格说哪一格，只有空白也算缺', () => {
-  deepEqual(Object.keys(instructionProblems({ reason: '', original: ' ' }, '撤回')).sort(), ['original', 'reason']);
-  deepEqual(Object.keys(instructionProblems({ reason: '客户改期', original: '' }, '撤回')), ['original']);
-  deepEqual(instructionProblems({ reason: '客户改期', original: 'SYN-MAIL-01' }, '撤回'), {});
-  equal(instructionProblems({ reason: '', original: 'SYN-MAIL-01' }, '取消').reason, '请填写取消原因。');
-});
 
 test('撤回草案只有委托、原因与原件三格，两端空白去掉', () => {
   deepEqual(withdrawalDraftOf('SHR-SYN-01', { reason: ' 客户改期 ', original: ' SYN-MAIL-01 ' }), {

@@ -1,261 +1,284 @@
-import { useTabViewState } from '../../templates/workspace-view-state';
-import { useState } from 'react';
-import { useMayMakeDecision } from '../use-operator-grants';
-import { shipmentRecordOnBehalfDecision } from '../operator-grants';
-import { useOwnAddressChange } from '../../templates/use-own-address-change';
-import {
-  WorkbenchPageTemplate,
-  decodeHashSegment,
-  toggleWorkbenchSort,
-  useAddressKeyword,
-  useTabReturn,
-  type TemplateViewState,
-  type WorkbenchChip,
-  type WorkbenchColumn,
-  type WorkbenchSort,
-} from '../../templates';
+import { useRef, useState, type MouseEvent } from 'react';
+import { CircleHelp, Copy, ExternalLink, Eye, FilePenLine, MoreHorizontal, PackagePlus, PackageX, Pencil, Undo2, Warehouse } from 'lucide-react';
+import { Button, Dialog, DialogContent } from '@idpxyz/ui-primitives';
+import { primaryActionClass } from '../../components/primary-action';
 import { moduleInfoById } from '../../navigation';
-import { ShipmentStandingPill } from './ShipmentStandingPill';
+import { invalidateAnswers } from '../../query/answers';
+import { decodeHashSegment, useAddressKeyword, useTabReturn } from '../../templates';
+import { useOwnAddressChange } from '../../templates/use-own-address-change';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { labelFor } from '../../vocabulary/status';
-import { objectNouns } from '../../vocabulary/objects';
-import { catalogueConditionsNarrow } from '../catalogue-query';
-import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
-import { problemNote } from './presentation';
-import { listShipmentRequestViews, type ApiResult, type ShipmentRequestSummary, type ViewsListResponseBody } from './api';
-import { ShipmentRequestDetailPage } from './ShipmentRequestDetailPage';
-import { useCustomerNames } from './use-customer-names';
-import {
-  customerDisplayOf,
-  defaultShipmentSort,
-  shipmentListConditions,
-  shipmentNoMatchNote,
-  shipmentStates,
-  type CustomerNameIndex,
-  type ShipmentStateFilter,
-} from './shipment-request-list';
-import { formatInstant } from '../moment';
-import { shipmentDisplayNoOf } from './ref-no';
+import { mayMakeDecision, seesNoCustomer, shipmentRecordOnBehalfDecision } from '../operator-grants';
+import '../party/party-workspace.css';
+import '../party/rule-books.css';
+import '../party/supplier-workspace.css';
+import { KeyTable, Sheet, under, useCopy } from '../party/party-workspace-parts';
+import { SupplyMenu, type SupplyMenuEntry, type SupplyMenuState } from '../party/SupplyMenu';
+import { ListBar, TaskBar, useLeaveGuard, useSidePane, WorkspaceBody, WorkspaceHead } from '../party/WorkspaceFrame';
+import { useHeldGrants } from '../use-operator-grants';
+import type { ShipmentRequestSummary } from './api';
+import { detailOnBehalfActionOf } from './on-behalf';
+import { mayOfferSupplement } from './on-behalf-supplement';
+import { parcelNoOf, shipmentDisplayNoOf } from './ref-no';
+import { ShipmentDetail, ShipmentRequestDetailPage } from './ShipmentRequestDetailPage';
+import { ShipmentFormSheet } from './ShipmentForms';
+import { shipmentStates, type ShipmentStateFilter } from './shipment-request-list';
+import { AllShipments, searchHint, TaskShipments, type Picked } from './ShipmentTables';
+import { shipmentHash, shipmentPage, shipmentTasks } from './shipment-address';
+import { dutyActions, dutyParcel, dutyShipment, dutySince, dutyText, dutyTitle, dutyWaitsFor, mayTake, taskLabel, taskWords, waitedText, type Duty, type DutyAction, type ShipmentForm } from './shipment-tasks';
+import { useAddressChoice } from './use-address-choice';
+import { useDutyNames } from './use-duty-names';
+import { useSheetKeys } from './use-sheet-keys';
+import { useShipmentDone } from './use-shipment-done';
+import { useShipmentTallies } from './use-shipment-duties';
 
-// 页面标题、一句话与主责出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
-const info = moduleInfoById['shipment-request-inquiry'];
-
-// 运单（领域：委托查阅），对 GET /shipment-request-views 真实端点取数；改版第一步换成工作台形态（设计源「五、改版示意 · 运单」）：
-// 列只放人要看的——运单号（下一行客户单号）、客户（名称从参与方册转写）、件数、状态、提交时间；来源主体与各种 ID 进右栏
-// 详情底部的「技术详情」。运单号是委托的单据号（ADR-0355 决定十一），委托标识进技术详情；没有单据号的委托照旧显委托标识。
+// 运单（领域：委托查阅）。一处看、一处办：没点「要办的事」时是全部运单，点了哪一枚就换成那一队的货，点一行右边是同一份详情，
+// 要登的表单也开在右边。
 //
-// 两条查询语义红线（出处均为 CONTEXT.md）在接线后的落点：「授权查询作用域」——作用域整组由服务端接入面从认证与授权结果
-// 裁决，本页不送任何自报身份参数，也不自建跨客户查询层；「统一不可见结果」——列表的空结果是正常业务答案（LISTED + 空数组，
-// 不泄露任何存在性），单份的不可见由详情页按同一语义呈现。
+// 两条查询语义红线（CONTEXT.md）：作用域整组由服务端从认证与授权结果裁决，本页不送任何自报身份参数；列表的空结果是正常业务答案，
+// 单份的不可见由详情按同一语义呈现。检索词、状态、哪一队都在地址上，保存的视图与别的页带过来的链接认的是同一份。
 //
-// 栏目跟真实读模型走：读模型没有的字段（目的地、重量、收件人、预计送达）不虚构，设计源第八节记着要补的读口。
-//
-// 读口已迁到 ADR-0144，按游标翻页（翻页条在列表栏的底）。检索词（地址上的 `?q=`，停稳后）、状态胶囊与提交时间的先后下推成查询条件
-// （shipment-request-list 的 shipmentListConditions），不在答回来的那一页上再筛再排。客户名称不在读口检索的列里，检索框的
-// 提示因此不写客户；读口另有客户账户一维，本页没有对应的筛选条，不另加。状态胶囊不带计数、命令头不摆指标：一页之内数出来的
-// 不是各状态的总数，按状态的总数读口不给；当前条件下共几张由翻页条说。
-
-// 点一行，右栏就是这张运单的详情，不再经「打开详情」另开一页。选中态留在列表里，不写进地址：壳层拿 hash 前两段当标签 id，
-// 写上运单号会把详情开成另一张标签。
-//
-// 已经收藏的地址仍是 #/shipment-request-inquiry/<运单号>。第二段放屏上那个号（shipmentDisplayNoOf）而不是委托标识整串：
-// 壳层的标签名、状态栏位置与最近打开都按地址第二段写字（shell/workspace-state 的 tabForHash、pages/my-work/recent-objects
-// 的 recentObjectTitle），不为补名字发请求，写出来就与列表上那一格同字。有运单号是运单号——开立后不变（ADR-0355 决定三）；
-// 老运单是去前缀的委托标识。详情页按运单号与这个号可能对应的委托标识一起认（shipment-ref 的 shipmentDetailSourceOf），
-// 从前收藏的委托标识整串地址照样打得开。这种地址在壳层里仍是自己的一张标签，里面整页显示同一份详情。
+// 收藏的地址是 #/shipment-request-inquiry/<运单号>：第二段放屏上那个号而不是委托标识整串，壳层的标签名、状态栏位置与最近打开都按
+// 它写字。这种地址在壳层里是自己的一张标签，里面整页显示同一份详情；列表里点一行不改地址，否则会另开一张标签。
 function selectedRefFromHash(): string | null {
   const segments = window.location.hash.replace(/^#\/?/, '').split('/');
-  return segments[0] === 'shipment-request-inquiry' && segments[1] ? decodeHashSegment(segments[1]) : null;
-}
-
-// 表头只有提交时间一列可排：别的列在读口上没有对应的排序维，在答回来的一页里排只排得动这一页。
-//
-// 详情栏打开后列表栏可以很窄。运单号那一格吃剩下的宽度、放不下就截断（内层 w-0 min-w-full：格宽由表定，不由这两行字撑开——
-// 不然长的客户单号把这一列撑满，别的列被挤成一个字宽，客户名一字一行、行高跟着撑到一百多像素）。客户名不折行，栏窄到
-// 摆不下时整列收起，件数再窄一档收起：窄栏里留运单号与状态，客户在右边的详情标题下就有。
-function columnsOf(names: CustomerNameIndex): WorkbenchColumn<ShipmentRequestSummary>[] {
-  return [
-    {
-      key: 'shipment-id',
-      header: objectNouns.shipmentNumber,
-      render: (row) => (
-        <div className="min-w-[9rem]">
-          <div className="w-0 min-w-full">
-          {/* 标识取主题的链接色 text.link.hover：强调色落在画布与选中行上对比度不够（集团与法人页同一判据）。 */}
-          <div className="truncate font-mono font-medium text-[color:var(--ds-text-link-hover)]" title={shipmentDisplayNoOf(row)}>
-            {shipmentDisplayNoOf(row)}
-          </div>
-          <div className="truncate type-body text-idpxyz-breadcrumb" title={row.sourceRequestKey}>
-            {objectNouns.customerReference} <span className="font-mono">{row.sourceRequestKey}</span>
-          </div>
-          </div>
-        </div>
-      ),
-    },
-    {
-      key: 'customer',
-      header: objectNouns.customer,
-      minListWidth: 640,
-      render: (row) => {
-        const customer = customerDisplayOf(row, names);
-        return customer.isCode ? (
-          <span className="whitespace-nowrap font-mono text-idpxyz-text" title="参与方册上还没有这个账户的名称，显示的是账户编码">
-            {customer.text}
-          </span>
-        ) : (
-          <span className="whitespace-nowrap text-idpxyz-textBright">{customer.text}</span>
-        );
-      },
-    },
-    {
-      key: 'parcel-count',
-      header: objectNouns.parcelCount,
-      right: true,
-      width: '72px',
-      minListWidth: 440,
-      render: (row) => <span className="font-mono">{row.declaredParcelCount}</span>,
-    },
-    {
-      key: 'state',
-      header: objectNouns.status,
-      render: (row) => <ShipmentStandingPill row={row} />,
-    },
-    {
-      key: 'submitted-at',
-      header: objectNouns.submittedAt,
-      sortKey: 'submitted-at',
-      hideWhenDetailOpen: true,
-      render: (row) => (
-        <time className="font-mono text-idpxyz-breadcrumb" dateTime={row.submittedAt} title={row.submittedAt}>
-          {formatInstant(row.submittedAt)}
-        </time>
-      ),
-    },
-  ];
-}
-
-// 取数答案 → 模板页面态。空列表走空态而不是就绪态的空表格：模板明言不从 rows.length 推断，「还没有运单」这一业务事实要由本页
-// 说出来；带检索词或状态答出零行不是空态（narrowed，同 catalogue-view 的那一格）——留在就绪态，表格区另显 noMatchText。
-function viewStateOf(
-  answer: ApiResult<ViewsListResponseBody> | null,
-  rowCount: number,
-  retry: () => void,
-  narrowed: boolean,
-  mayRecordOnBehalf: boolean,
-): TemplateViewState {
-  if (answer === null) return { kind: 'loading', shape: 'table' };
-  switch (answer.kind) {
-    case 'outcome':
-      return rowCount === 0 && !narrowed
-        ? {
-            kind: 'empty',
-            title: '还没有运单',
-            description: '客户下单或工作人员代录后，运单会显示在这里。',
-            action: mayRecordOnBehalf
-              ? { label: '前往新建与撤回', onClick: () => { window.location.hash = '#/shipment-request'; } }
-              : undefined,
-          }
-        : { kind: 'ready' };
-    case 'unconfigured':
-      return {
-        kind: 'unconfigured',
-        title: '接入渠道未配置',
-        description: '运单查询的接入渠道还没配置好，这不是故障：重试不会改变结果，需要先完成渠道配置。',
-        facts: { owner: info.owner, source: info.source, endpoint: 'GET /shipment-request-views' },
-      };
-    case 'loginRequired':
-    case 'notGranted':
-      return { kind: answer.kind, facts: { owner: info.owner, source: info.source } };
-    case 'callerProblem':
-      return {
-        kind: 'error',
-        title: '这次查询没有被接受',
-        // 读口按 ADR-0144 拒掉的查询（集外的键、坏游标）随答一句理由散文，原样接在后面。
-        description: answer.detail === undefined ? problemNote(answer.code) : `${problemNote(answer.code)} ${answer.detail}`,
-        technical: [
-          { label: 'HTTP 状态', value: String(answer.status) },
-          { label: '问题码', value: answer.code },
-        ],
-      };
-    case 'noAnswer':
-      return {
-        kind: 'error',
-        title: '这次没有取到运单',
-        description: problemNote(answer.code),
-        onRetry: retry,
-        technical: [
-          { label: 'HTTP 状态', value: String(answer.status) },
-          { label: '问题码', value: answer.code },
-        ],
-      };
-    case 'transport':
-      return {
-        kind: 'error',
-        title: '连不上服务',
-        description: '请求没有到达后端；请确认网络与服务在运行后重试。',
-        onRetry: retry,
-        technical: [{ label: '传输层', value: answer.message }],
-      };
-  }
+  return segments[0] === shipmentPage && segments[1] ? decodeHashSegment(segments[1]) : null;
 }
 
 export function ShipmentRequestListPage() {
-  const mayRecordOnBehalf = useMayMakeDecision(shipmentRecordOnBehalfDecision);
-  // 检索词在地址里（`?q=`）：刷新、收藏打开都是新实例——检索词靠地址活下来。
-  const [search, setSearch] = useAddressKeyword();
   const tabReturn = useTabReturn();
-  // 地址第二段是收藏进来的整页详情，壳层把它开成自己的一张标签。列表里点一行不改地址，右栏直接显示同一份详情。
   const [detailRef, setDetailRef] = useState<string | null>(selectedRefFromHash);
-  const [state, setState] = useTabViewState<ShipmentStateFilter>('ShipmentRequestListPage.state', 'ALL');
-  const [sort, setSort] = useTabViewState<WorkbenchSort>('ShipmentRequestListPage.sort', defaultShipmentSort);
-  const [selectedKey, setSelectedKey] = useTabViewState<string | null>('ShipmentRequestListPage.selectedKey', null);
-  const conditions = shipmentListConditions(useSettledKeyword(search), state, sort);
-  // null 表示取数中；答案（含各种未形成）一律进 answer，页面不吞任何一格。换条件回第一页、翻页与重取都在 useCatalogueCursor 里。
-  const { answer, pagination, retry } = useCatalogueCursor('shipment-request', conditions, listShipmentRequestViews, 'listShipmentRequestViews');
-  const names = useCustomerNames();
-
   // 只认本标签名下的地址：列表与详情是两张标签，藏着的列表若照读详情标签的地址会自己翻成详情。
   useOwnAddressChange(() => setDetailRef(selectedRefFromHash()));
+  if (detailRef !== null) return <ShipmentRequestDetailPage key={detailRef} shipmentRef={detailRef} onBack={() => tabReturn.returnTo(shipmentPage)} />;
+  return <ShipmentWorkspace />;
+}
 
-  if (detailRef !== null) {
-    return <ShipmentRequestDetailPage shipmentRef={detailRef} onBack={() => tabReturn.returnTo('shipment-request-inquiry')} />;
-  }
+const info = moduleInfoById[shipmentPage];
+const newShipmentHash = '#/shipment-request';
 
-  const rows = answer?.kind === 'outcome' ? answer.body.requests : [];
-  const toggleState = (code: ShipmentStateFilter) => setState(state === code ? 'ALL' : code);
-  const statusChips: WorkbenchChip[] = [
-    { id: 'ALL', label: '全部', active: state === 'ALL', onClick: () => setState('ALL') },
-    ...shipmentStates.map((code) => ({ id: code, label: labelFor(code), active: state === code, onClick: () => toggleState(code) })),
-  ];
+function ShipmentWorkspace() {
+  const held = useHeldGrants();
+  const may = (decision: string) => mayMakeDecision(held, decision);
+  const mayRecord = may(shipmentRecordOnBehalfDecision);
+  const [form, setForm] = useState<{ form: ShipmentForm; key: number } | null>(null);
+  const serial = useRef(0);
+  const guard = useLeaveGuard(() => setForm(null));
+  const { leave } = guard;
+  const [search, setSearch] = useAddressKeyword();
+  const [picked, setPicked] = useTabViewState<Picked | null>('ShipmentRequestListPage.picked', null, false);
+  const [task, setTask] = useAddressChoice('task', shipmentTasks, (apply) =>
+    leave(() => {
+      apply();
+      setPicked(null);
+    }),
+  );
+  const [state, setState] = useAddressChoice('state', shipmentStates);
+  const [menu, setMenu] = useState<SupplyMenuState | null>(null);
+  const [helping, setHelping] = useState(false);
+  const { counts, unread, fetching } = useShipmentTallies();
+  const done = useShipmentDone();
+  const copy = useCopy();
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const changeTask = (next: typeof task) =>
+    leave(() => {
+      setTask(next);
+      setPicked(null);
+    });
+  const start = (next: ShipmentForm) => leave(() => setForm({ form: next, key: (serial.current += 1) }));
+  // 开着表单时点别处先问一句；点的就是手上这一行，只收起表单、回到它的详情。
+  const pick = (next: Picked | null) => leave(() => (form && !next ? undefined : setPicked(next)));
+  const take = (from: Picked, action: DutyAction) => {
+    if (action.hash) window.location.hash = action.hash;
+    else
+      leave(() => {
+        setPicked(from);
+        setForm(action.form ? { form: action.form, key: (serial.current += 1) } : null);
+      });
+  };
+  const goNew = (hash: string) => {
+    window.location.hash = hash;
+  };
+
+  const entriesOf = (from: Picked, row: ShipmentRequestSummary | null): SupplyMenuEntry[] => {
+    const { duty, shipment } = from;
+    const id = shipment ?? '';
+    const onBehalf = row && mayRecord ? detailOnBehalfActionOf(row) : null;
+    const known = row ?? (duty ? dutyShipment(duty) : null);
+    const number = known?.shipmentRequestId ? shipmentDisplayNoOf({ ...known, shipmentRequestId: known.shipmentRequestId }) : '';
+    const acts: SupplyMenuEntry[] = [
+      ...(duty ? dutyActions(duty).filter((action) => mayTake(duty, action, may)).map((action) => ({ icon: Pencil, label: action.label, run: () => take(from, action) })) : []),
+      ...(row && mayRecord && duty?.kind !== 'supplement' && mayOfferSupplement(row) ? [{ icon: FilePenLine, label: '补充资料', run: () => take(from, { label: '', title: '', form: { kind: 'supplement', shipmentRequestId: id } }) }] : []),
+      ...(onBehalf ? [{ icon: onBehalf === 'withdraw' ? Undo2 : PackageX, label: onBehalf === 'withdraw' ? '撤回运单' : '取消运单', run: () => take(from, { label: '', title: '', form: { kind: onBehalf, shipmentRequestId: id } }) }] : []),
+    ];
+    const sees: SupplyMenuEntry[] = [
+      { icon: Eye, label: '看详情', hint: 'Enter', run: () => pick(from) },
+      ...(shipment ? [{ icon: ExternalLink, label: '单独开一张标签', run: () => goNew(shipmentHash(number || shipment)) }] : []),
+      ...(number ? [{ icon: Copy, label: '复制运单号', run: () => copy('运单号', number) }] : []),
+      ...(duty && dutyParcel(duty) ? [{ icon: Copy, label: '复制包裹号', run: () => copy('包裹号', dutyParcel(duty)) }] : []),
+    ];
+    return acts.length ? [...acts, 'separator', ...sees] : sees;
+  };
+  const onMenu = (event: MouseEvent, from: Picked, row: ShipmentRequestSummary | null) => {
+    event.preventDefault();
+    setMenu({ x: event.clientX, y: event.clientY, label: '可以做的事', entries: entriesOf(from, row) });
+  };
+
+  const side = form ? (
+    <ShipmentFormSheet
+      key={form.key}
+      form={form.form}
+      onDirty={guard.onDirty}
+      onClose={() => leave(() => undefined)}
+      onDone={(said) => {
+        guard.settle();
+        done(form.form, said);
+      }}
+    />
+  ) : picked?.shipment ? (
+    <ShipmentDetail key={picked.shipment} shipmentRef={picked.shipment} onForm={start} onClose={() => setPicked(null)} />
+  ) : picked?.duty ? (
+    <LooseDuty duty={picked.duty} may={may} onClose={() => setPicked(null)} />
+  ) : null;
+  const pane = useSidePane('ShipmentRequestListPage.split.layout', { open: !!side, min: 440 });
+  useSheetKeys({ sheet: !!side, blocked: !!menu || helping || guard.asking, onClose: () => (form ? leave(() => undefined) : setPicked(null)), onHelp: () => setHelping(true) });
+
+  const tasks = shipmentTasks.filter((each) => each === task || (counts[each] ?? 0) > 0).map((each) => ({ task: each, text: taskLabel(each, counts[each]), why: taskWords[each].why }));
+  const shared = { search, onSearch: setSearch, picked, onPick: pick, aside: !!side, blind: seesNoCustomer(held), onMenu };
+  const states: readonly ShipmentStateFilter[] = ['ALL', ...shipmentStates];
 
   return (
-    <WorkbenchPageTemplate<ShipmentRequestSummary>
-      title={info.title}
-      subtitle={info.summary}
-      onRefresh={retry}
-      refreshing={answer === null}
-      search={{ value: search, onChange: setSearch, placeholder: '搜运单号、客户单号…' }}
-      statusChips={statusChips}
-      pagination={pagination}
-      columns={columnsOf(names)}
-      rows={rows}
-      rowKey={(row) => row.shipmentRequestId}
-      selectedKey={selectedKey}
-      onSelect={setSelectedKey}
-      sort={sort}
-      onSort={(key) => setSort(toggleWorkbenchSort(sort, key))}
-      noMatchText={shipmentNoMatchNote}
-      onClearFilters={() => {
-        setSearch('');
-        setState('ALL');
-      }}
-      renderDetail={(key) => {
-        const row = rows.find((item) => item.shipmentRequestId === key);
-        // 用委托标识取详情：行上已经有，不必再按屏上的运单号绕一圈。
-        return row ? (
-          <ShipmentRequestDetailPage shipmentRef={row.shipmentRequestId} panel={{ onClose: () => setSelectedKey(null) }} />
-        ) : null;
-      }}
-      viewState={viewStateOf(answer, rows.length, retry, catalogueConditionsNarrow(conditions), mayRecordOnBehalf)}
-    />
+    <>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-idpxyz-bg">
+        <WorkspaceHead
+          title={info.title}
+          hint={info.summary}
+          search={{ ref: searchRef, value: search, label: '检索运单', title: '号码输全了才认得出客户给的包裹号、渠道面单号', placeholder: searchHint(task), onChange: setSearch }}
+          onHelp={() => setHelping(true)}
+          refresh={{
+            run: () => {
+              invalidateAnswers(['shipment-request']);
+              invalidateAnswers(['visibility', 'shipment-steps']);
+            },
+            busy: fetching,
+          }}
+        >
+          {mayRecord ? (
+            <>
+              <Button type="button" size="sm" variant="default" className={primaryActionClass} title="替客户录一票，直接寄给收件人" onClick={() => goNew(newShipmentHash)}>
+                新建运单
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="别的建法"
+                title="别的建法"
+                onClick={(event) => {
+                  const [x, y] = under(event.currentTarget);
+                  setMenu({
+                    x,
+                    y,
+                    label: '新建',
+                    entries: [
+                      { icon: PackagePlus, label: '直接寄给收件人', run: () => goNew(newShipmentHash) },
+                      { icon: Warehouse, label: '送平台仓的货件', run: () => goNew('#/fba-shipment') },
+                    ],
+                  });
+                }}
+              >
+                <MoreHorizontal aria-hidden className="h-4 w-4" />
+              </Button>
+            </>
+          ) : null}
+        </WorkspaceHead>
+        <TaskBar tasks={tasks} task={task} onTask={changeTask}>
+          {unread.length ? <span role="status">{unread.map((each) => taskLabel(each, null)).join('、')}，这次没有读到，刷新再看</span> : null}
+        </TaskBar>
+        <WorkspaceBody pane={pane} label={form ? '登记' : '运单详情'} refreshing={false} side={side}>
+          {task ? (
+            <TaskShipments
+              key={task}
+              task={task}
+              {...shared}
+              may={may}
+              onTake={take}
+              onAll={() => changeTask('')}
+              head={(parts) => (
+                <ListBar parts={parts} input={searchRef}>
+                  <span className="type-body text-idpxyz-breadcrumb">{taskWords[task].why}</span>
+                </ListBar>
+              )}
+            />
+          ) : (
+            <AllShipments
+              {...shared}
+              state={state || 'ALL'}
+              onState={(next) => setState(next === 'ALL' ? '' : next)}
+              create={mayRecord ? { label: '新建运单', onClick: () => goNew(newShipmentHash) } : undefined}
+              head={(parts) => (
+                <ListBar parts={parts} input={searchRef}>
+                  <span role="group" aria-label="运单状态" className="bp-seg type-body">
+                    {states.map((code) => (
+                      <button key={code} type="button" aria-pressed={(state || 'ALL') === code} onClick={() => setState(code === 'ALL' ? '' : code)}>
+                        {code === 'ALL' ? '全部' : labelFor(code)}
+                      </button>
+                    ))}
+                  </span>
+                </ListBar>
+              )}
+            />
+          )}
+        </WorkspaceBody>
+      </div>
+      {menu ? <SupplyMenu menu={menu} onClose={() => setMenu(null)} /> : null}
+      {guard.dialog}
+      <Dialog open={helping} onOpenChange={setHelping}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto p-6" aria-label="快捷键">
+          <div className="space-y-4">
+            <h2 className="flex items-center gap-2 type-title font-semibold text-idpxyz-textBright">
+              <CircleHelp aria-hidden className="h-4 w-4 text-idpxyz-accent" />
+              快捷键
+            </h2>
+            <KeyTable
+              title="看"
+              lines={[
+                ['换上一票、下一票', '↑ ↓'],
+                ['检索', '/'],
+                ['更多操作', '右键'],
+                ['关闭右栏', 'Esc'],
+              ]}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+/** 认不出是哪一票的（集运单元、看不见的包裹）：没有详情可开，只说这件事。 */
+function LooseDuty({ duty, may, onClose }: { duty: Duty; may: (decision: string) => boolean; onClose: () => void }) {
+  const names = useDutyNames();
+  const actions = dutyActions(duty).filter((action) => mayTake(duty, action, may) && action.hash);
+  return (
+    <>
+      <Sheet icon={Eye} title={dutyTitle(duty)} intro={`${parcelNoOf(dutyParcel(duty))} · 等了 ${waitedText(dutySince(duty), Date.now())}`} onClose={onClose}>
+        <div className="space-y-3 pb-5 type-body text-idpxyz-text">
+          <p>{dutyText(duty, names)}</p>
+          <p className="text-idpxyz-breadcrumb">{dutyWaitsFor(duty)}</p>
+          <p className="text-idpxyz-breadcrumb">这一件认不出是哪一票：可能是几件并成的集运单元，或者不在你能看到的客户里。</p>
+        </div>
+      </Sheet>
+      {actions.length ? (
+        <div className="flex shrink-0 justify-end gap-2 border-t border-idpxyz-border px-5 py-3">
+          {actions.map((action) => (
+            <a key={action.label} href={action.hash} title={action.title} className="rounded border border-idpxyz-border bg-idpxyz-editor px-3 py-1.5 type-body text-idpxyz-text hover:border-idpxyz-accent">
+              {action.label}
+            </a>
+          ))}
+        </div>
+      ) : null}
+    </>
   );
 }

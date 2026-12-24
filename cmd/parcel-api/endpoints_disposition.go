@@ -18,8 +18,6 @@ func init() {
 			"/shipment-requests/authorized-dispositions": {method: http.MethodPost, face: decisionFace(accessidentity.DecisionAuthorizedDisposition)},
 		},
 		build: func(sources endpointSources) (dispositionWiring, error) {
-			// 授权处置编排（ADR-0132）：处置授权那一格今天如实未配置（PC 授权动作词汇没有这一格），接进装配后
-			// 停在`等待授权处置`的委托才有生产入口，停点从「没有入口」变成「说得出停在授权未配置」。
 			disposition, err := buildDispositionOrchestration(sources.db)
 			return dispositionWiring{disposition: disposition}, err
 		},

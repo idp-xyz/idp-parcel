@@ -440,3 +440,23 @@ func TestOperationsTransportGridsStayClosed(t *testing.T) {
 		t.Fatalf("reader down = %d %s; 故障不得伪装成业务答案", readerDown.Code, readerDown.Body.String())
 	}
 }
+
+// Covers: 点名几件包裹时答列表、把这几件带进查询；只点一件仍答那一件的当前版。
+func TestSeveralParcelsAreAnsweredAsAList(t *testing.T) {
+	reader := opsReader(t, operationsProjection(t))
+	response := opsServe(t, operationsIntakeDouble{query: operationsScope(t)}, reader,
+		http.MethodGet, "/tracking-projections?parcel=parcel-1&parcel=parcel-2")
+	var body struct {
+		Outcome     string           `json:"outcome"`
+		Projections []map[string]any `json:"projections"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if response.Code != http.StatusOK || body.Outcome != "PROJECTIONS_LISTED" || !reader.listCalled {
+		t.Fatalf("%d %s", response.Code, response.Body.String())
+	}
+	if asked := reader.listQuery.Filters["parcel"]; len(asked) != 2 || asked[0] != "parcel-1" || asked[1] != "parcel-2" {
+		t.Fatalf("带进查询的包裹 = %v", asked)
+	}
+}

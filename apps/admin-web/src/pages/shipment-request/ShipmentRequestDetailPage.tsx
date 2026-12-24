@@ -1,40 +1,38 @@
-import { useEffect, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
+import { invalidateAnswers } from '../../query/answers';
 import { StateSlot, type TemplateViewState } from '../../templates';
-import { useWithdrawMissingObject } from '../my-work/use-missing-object';
-import { ShipmentStandingPill } from './ShipmentStandingPill';
-import { objectNouns } from '../../vocabulary/objects';
-import { problemNote } from './presentation';
-import {
-  findShipmentRequestView,
-  findShipmentRequestViewsByDocumentNumber,
-  REQUEST_NOT_VISIBLE_CODE,
-  type ApiResult,
-  type ShipmentRequestDetail,
-  type ViewDetailResponseBody,
-} from './api';
-import { parcelJourneyOf } from './parcel-journey';
-import { useShipmentJourney } from './use-shipment-journey';
-import { shipmentDetailSourceOf, type ShipmentRef } from './shipment-ref';
-import { customerDisplayOf } from './shipment-request-list';
-import { useCustomerNames } from './use-customer-names';
-import { shipmentRequestIdsOfDisplay } from './ref-no';
 import { documentTypeWords } from '../../vocabulary/document-numbering';
-import { ShipmentNo } from './refs';
-import { ShipmentDetailBody } from './shipment-detail-body';
-import { detailOnBehalfActionOf } from './on-behalf';
-import { OnBehalfPanel, type OnBehalfTarget } from './OnBehalfPanel';
-import { mayOfferSupplement } from './on-behalf-supplement';
-import { OnBehalfSupplementPanel } from './OnBehalfSupplementPanel';
-import { shipmentRecordOnBehalfDecision } from '../operator-grants';
-import { useMayMakeDecision } from '../use-operator-grants';
+import { objectNouns } from '../../vocabulary/objects';
 import { currentDisplayTimeZone, zoneLabel } from '../moment';
+import { useWithdrawMissingObject } from '../my-work/use-missing-object';
+import { shipmentRecordOnBehalfDecision } from '../operator-grants';
 import { refHash } from '../party/ref-links';
+import { useLeaveGuard, useSidePane, WorkspaceBody } from '../party/WorkspaceFrame';
 import { countryLabel } from '../refdata-names';
+import { useMayMakeDecision } from '../use-operator-grants';
 import { useRefdataNames } from '../use-refdata-names';
-import { useServiceProductName } from './use-service-product-name';
+import { REQUEST_NOT_VISIBLE_CODE, type ApiResult, type ShipmentRequestDetail } from './api';
+import { nowViewOf } from './detail-now';
+import { detailOnBehalfActionOf } from './on-behalf';
+import { mayOfferSupplement } from './on-behalf-supplement';
+import { parcelJourneyOf } from './parcel-journey';
+import { problemNote } from './presentation';
+import { ShipmentNo } from './refs';
 import { selectedLabelHash } from './selected-label-link';
+import { ShipmentDutyCards } from './ShipmentDuties';
+import { ShipmentFormSheet } from './ShipmentForms';
+import { ShipmentStandingPill } from './ShipmentStandingPill';
+import { ShipmentDetailBody } from './shipment-detail-body';
+import { customerDisplayOf } from './shipment-request-list';
+import type { ShipmentForm } from './shipment-tasks';
+import { useCustomerNames } from './use-customer-names';
+import { useServiceProductName } from './use-service-product-name';
+import { useShipmentDetail, type DetailBody } from './use-shipment-detail';
+import { useShipmentDone } from './use-shipment-done';
+import { useShipmentDuties } from './use-shipment-duties';
+import { useShipmentJourney } from './use-shipment-journey';
 
 // 运单详情（领域：委托查阅），对 GET /shipment-request-views?shipmentRequestId=… 真实端点取数。地址第二段是屏上那个号——有运单号
 // 是运单号、老运单是去前缀的委托标识，壳层的标签、状态栏与最近打开照地址写字；打开时按运单号与这个号可能对应的委托标识一起
@@ -46,36 +44,22 @@ import { selectedLabelHash } from './selected-label-link';
 // 「统一不可见结果」（CONTEXT.md）：单份查阅的 404 SHIPMENT_REQUEST_NOT_VISIBLE 是终局业务答案，不存在、越权与其他租户对象同一
 // 语义——本页对它只说「找不到」，不按取数失败原因分辨呈现「不存在」与「无权查看」，也不提供重试。
 
-/** 打开详情读到的东西：详情答案，或地址里那个号对上了不止一张运单。 */
-type DetailLoad = { kind: 'detail'; answer: ApiResult<ViewDetailResponseBody> } | { kind: 'ambiguous'; candidates: ShipmentRef[] };
-
-async function loadShipmentDetail(shipmentRef: string): Promise<DetailLoad> {
-  const [byNumber, byIds] = await Promise.all([
-    findShipmentRequestViewsByDocumentNumber(shipmentRef),
-    Promise.all(shipmentRequestIdsOfDisplay(shipmentRef).map((id) => findShipmentRequestView(id))),
-  ]);
-  const source = shipmentDetailSourceOf(shipmentRef, byNumber, byIds);
-  if (source.kind === 'byId') return { kind: 'detail', answer: await findShipmentRequestView(source.shipmentRequestId) };
-  return source;
-}
-
 // 取数答案 → 页面态。不可见走空态（终局答案、无重试）；其余错误格与列表页同款。
-function viewStateOf(loaded: DetailLoad | null, shipmentRef: string, retry: () => void): TemplateViewState {
-  if (loaded === null) return { kind: 'loading', shape: 'detail' };
-  if (loaded.kind === 'ambiguous') {
+function viewStateOf(answer: ApiResult<DetailBody> | null, shipmentRef: string, retry: () => void): TemplateViewState {
+  if (answer === null) return { kind: 'loading', shape: 'detail' };
+  if (answer.kind === 'outcome' && answer.body.ambiguous) {
     return {
       kind: 'error',
       title: '对上了不止一张运单',
       description:
         `「${shipmentRef}」对上了不止一张运单（例如一张的${documentTypeWords.SHIPMENT.numberName}与另一张的委托标识写出来相同），没法替你选。` +
         '下面技术详情列出了这几张的完整委托标识（SHR- 开头）：把地址栏最后一段换成其中一个即可打开那一张。',
-      technical: loaded.candidates.map((candidate) => ({
+      technical: answer.body.ambiguous.map((candidate) => ({
         label: candidate.documentNumber ? `委托标识（${documentTypeWords.SHIPMENT.numberName} ${candidate.documentNumber}）` : '委托标识',
         value: candidate.shipmentRequestId,
       })),
     };
   }
-  const answer = loaded.answer;
   switch (answer.kind) {
     case 'outcome':
       return { kind: 'ready' };
@@ -108,7 +92,7 @@ function viewStateOf(loaded: DetailLoad | null, shipmentRef: string, retry: () =
     case 'noAnswer':
       return {
         kind: 'error',
-        title: '这次没有取到运单',
+        title: '这一票没有读到',
         description: problemNote(answer.code),
         onRetry: retry,
         technical: [
@@ -120,7 +104,7 @@ function viewStateOf(loaded: DetailLoad | null, shipmentRef: string, retry: () =
       return {
         kind: 'error',
         title: '连不上服务',
-        description: '请求没有到达后端；请确认网络与服务在运行后重试。',
+        description: '没有连上服务，检查网络后再试一次。',
         onRetry: retry,
         technical: [{ label: '传输层', value: answer.message }],
       };
@@ -128,49 +112,29 @@ function viewStateOf(loaded: DetailLoad | null, shipmentRef: string, retry: () =
 }
 
 /** 读到运单之后的正文。在途事实在这里读一次，正文各节共用同一份。 */
-function ReadyBody({ view }: { view: ShipmentRequestDetail }) {
-  const journey = useShipmentJourney(view);
+function ReadyBody({ view, round, onForm }: { view: ShipmentRequestDetail; round: number; onForm: (form: ShipmentForm) => void }) {
+  const journey = useShipmentJourney(view, round);
+  const found = useShipmentDuties(view);
   const now = new Date();
   const perParcel = view.declaredParcels.map((parcel) => parcelJourneyOf(parcel.parcelId, journey, now, parcel.cancelledAt));
-  return <ShipmentDetailBody view={view} journey={journey} perParcel={perParcel} now={now} />;
+  return (
+    <ShipmentDetailBody
+      view={view}
+      journey={journey}
+      perParcel={perParcel}
+      now={now}
+      round={round}
+      duties={<ShipmentDutyCards view={view} found={found} pending={nowViewOf(view.state, view.acceptanceTask)} onForm={onForm} />}
+    />
+  );
 }
 
-export function ShipmentRequestDetailPage({
-  shipmentRef,
-  onBack,
-  panel,
-}: {
-  /** 地址里带的号：有运单号是运单号，老运单是委托标识。本页自取数，号只定位对象，不单独证明查询权限。 */
-  shipmentRef: string;
-  onBack?: () => void;
-  /**
-   * 摆在运单列表右栏时给。栏里就是这份详情，不再另开一页。
-   * 不把运单号写进地址第二段：壳层把两段地址开成另一张标签，那是原来的「打开详情」。
-   */
-  panel?: { onClose: () => void };
-}) {
-  const [loaded, setLoaded] = useState<DetailLoad | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
-  // 正在办的代录动作。记的是打开那一刻的对象：办完重读运单时这一条照旧摆着，结果不随正文重挂被卸掉。
-  const [acting, setActing] = useState<OnBehalfTarget | null>(null);
-  // 正在办的代录补充。记的是打开那一刻读到的运单：它的当前提交版本是这次补充的基准，重读之后也不跟着换。
-  const [supplementing, setSupplementing] = useState<ShipmentRequestDetail | null>(null);
+/** 一票的详情。要登一笔时把表单交给外面摆：列表里换掉右栏，整页时开在右边。 */
+export function ShipmentDetail({ shipmentRef, onForm, onClose, onBack }: { /** 有运单号是运单号，老运单是委托标识；只定位对象，不单独证明查询权限。 */ shipmentRef: string; onForm: (form: ShipmentForm) => void; onClose?: () => void; onBack?: () => void }) {
+  const { answer, view, fetching, retry, round } = useShipmentDetail(shipmentRef);
   const mayRecordOnBehalf = useMayMakeDecision(shipmentRecordOnBehalfDecision);
   const names = useCustomerNames();
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoaded(null);
-    void loadShipmentDetail(shipmentRef).then((result) => {
-      if (!cancelled) setLoaded(result);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [shipmentRef, reloadToken]);
-
-  const view = loaded?.kind === 'detail' && loaded.answer.kind === 'outcome' ? loaded.answer.body.request : undefined;
-  const state = viewStateOf(loaded, shipmentRef, () => setReloadToken((token) => token + 1));
+  const state = viewStateOf(answer, shipmentRef, retry);
   useWithdrawMissingObject(state.kind === 'empty');
   const customer = view ? customerDisplayOf(view, names) : undefined;
   const productName = useServiceProductName(view?.requestedServiceProduct);
@@ -182,9 +146,9 @@ export function ShipmentRequestDetailPage({
   const toCountry = view?.destination?.countryCode;
   const lane = fromCountry && toCountry ? `${countryLabel(fromCountry, refdata)} → ${countryLabel(toCountry, refdata)}` : '';
   // 代录动作摆不摆只是呈现：撤不撤得了、哪一件取消得了照旧由服务端裁决（dox/decisions.md「运单代录」）。
-  const onBehalfAction = view && mayRecordOnBehalf ? detailOnBehalfActionOf(view) : null;
-  const offerSupplement = view !== undefined && mayRecordOnBehalf && mayOfferSupplement(view);
-  const idle = acting === null && supplementing === null;
+  const onBehalf = view && mayRecordOnBehalf ? detailOnBehalfActionOf(view) : null;
+  // 停在等客户补资料的，下面那张卡上已经有这一枚。
+  const supplement = view && mayRecordOnBehalf && mayOfferSupplement(view) && view.acceptanceTask.lastAttemptResumePath !== 'CUSTOMER_SUPPLEMENT';
   // 已受理、还有没取消的件时给「出面单」：去面单交易页按映射择优，各格由那一页预填（见 selectedLabelHash）。出不出得成由服务端答。
   const labelParcels = view?.state === 'ACCEPTED' ? view.declaredParcels.filter((parcel) => !parcel.cancelledAt).map((parcel) => parcel.parcelId) : [];
 
@@ -194,11 +158,7 @@ export function ShipmentRequestDetailPage({
         <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="type-section font-semibold text-idpxyz-textBright">{objectNouns.shipment}</span>
-            {view ? (
-              <ShipmentNo shipmentRequestId={view.shipmentRequestId} documentNumber={view.documentNumber} />
-            ) : (
-              <span className="font-mono type-body text-idpxyz-accent">{shipmentRef}</span>
-            )}
+            {view ? <ShipmentNo shipmentRequestId={view.shipmentRequestId} documentNumber={view.documentNumber} /> : <span className="font-mono type-body text-idpxyz-accent">{shipmentRef}</span>}
             {view ? <ShipmentStandingPill row={view} /> : null}
           </div>
           {customer ? (
@@ -211,11 +171,7 @@ export function ShipmentRequestDetailPage({
           {view ? (
             <p className="mt-0.5 type-caption text-idpxyz-textMuted">
               {view.requestedServiceProduct ? (
-                <a
-                  href={refHash('service-product', view.requestedServiceProduct)}
-                  title={view.requestedServiceProduct}
-                  className="text-idpxyz-accent hover:underline focus-visible:underline"
-                >
+                <a href={refHash('service-product', view.requestedServiceProduct)} title={view.requestedServiceProduct} className="text-idpxyz-accent hover:underline focus-visible:underline">
                   {productName ?? <span className="font-mono">{view.requestedServiceProduct}</span>}
                 </a>
               ) : (
@@ -229,7 +185,7 @@ export function ShipmentRequestDetailPage({
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {view && labelParcels.length > 0 && idle ? (
+          {view && labelParcels.length > 0 ? (
             <a
               href={selectedLabelHash({ liveParcelIds: labelParcels, commercialScope: view.commercialScope, product: view.requestedServiceProduct })}
               className="rounded border border-idpxyz-border bg-idpxyz-editor px-2.5 py-1 type-caption text-idpxyz-text hover:border-idpxyz-accent"
@@ -237,78 +193,75 @@ export function ShipmentRequestDetailPage({
               出面单
             </a>
           ) : null}
-          {view && offerSupplement && idle ? (
-            <Button variant="secondary" size="sm" onClick={() => setSupplementing(view)}>
+          {view && supplement ? (
+            <Button variant="outline" size="sm" className="whitespace-nowrap text-idpxyz-text" onClick={() => onForm({ kind: 'supplement', shipmentRequestId: view.shipmentRequestId })}>
               补充资料
             </Button>
           ) : null}
-          {view && onBehalfAction && idle ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() =>
-                setActing({
-                  action: onBehalfAction,
-                  ref: { shipmentRequestId: view.shipmentRequestId, documentNumber: view.documentNumber },
-                  // 已经取消或收寄后已申请停运的件不再摆出来勾：再提一次只会答已有结果。
-                  parcels: view.declaredParcels.filter((parcel) => !parcel.cancelledAt && !parcel.stopRequestedAt).map((parcel) => parcel.parcelId),
-                })
-              }
-            >
-              {onBehalfAction === 'withdraw' ? '撤回运单' : '取消运单'}
+          {view && onBehalf ? (
+            <Button variant="outline" size="sm" className="whitespace-nowrap text-idpxyz-text" onClick={() => onForm({ kind: onBehalf, shipmentRequestId: view.shipmentRequestId })}>
+              {onBehalf === 'withdraw' ? '撤回运单' : '取消运单'}
             </Button>
           ) : null}
           {/* 这一页在标签里留着不卸，货走了一程屏上还是打开时的样子：给一个重读的钮，运单与在途事实一起重取。 */}
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setReloadToken((token) => token + 1)}
-            disabled={loaded === null}
-            aria-label="刷新"
-            title="刷新：重新读这张运单与它的在途记录"
-          >
-            <RefreshCw className={`h-4 w-4 ${loaded === null ? 'animate-spin' : ''}`} aria-hidden="true" />
+          <Button variant="ghost" size="icon" disabled={fetching} aria-label="刷新" title="刷新：重新读这张运单与它的在途记录" onClick={() => invalidateAnswers(['shipment-request'])}>
+            <RefreshCw className={`h-4 w-4 ${fetching ? 'animate-spin' : ''}`} aria-hidden="true" />
           </Button>
-          {panel ? (
-            <Button variant="ghost" size="icon" onClick={panel.onClose} aria-label="关闭详情" title="关闭（Esc）">
+          {onClose ? (
+            <Button variant="ghost" size="icon" onClick={onClose} aria-label="关闭详情" title="关闭（Esc）">
               <X className="h-4 w-4" aria-hidden="true" />
             </Button>
           ) : onBack ? (
-            <button
-              type="button"
-              onClick={onBack}
-              className="shrink-0 rounded border border-idpxyz-border px-3 py-1.5 type-body text-idpxyz-textMuted hover:bg-idpxyz-hover"
-            >
+            <button type="button" onClick={onBack} className="shrink-0 rounded border border-idpxyz-border px-3 py-1.5 type-body text-idpxyz-textMuted hover:bg-idpxyz-hover">
               返回列表
             </button>
           ) : null}
         </div>
       </header>
-      {acting ? (
-        <OnBehalfPanel
-          key={`${acting.action}:${acting.ref.shipmentRequestId}`}
-          target={acting}
-          onClose={() => setActing(null)}
-          onDone={() => setReloadToken((token) => token + 1)}
-        />
-      ) : null}
-      {supplementing ? (
-        <OnBehalfSupplementPanel
-          key={`${supplementing.shipmentRequestId}:${supplementing.submissionVersionId}`}
-          view={supplementing}
-          onClose={() => setSupplementing(null)}
-          onDone={() => setReloadToken((token) => token + 1)}
-        />
-      ) : null}
-      {state.kind === 'ready' && view ? (
+      {view ? (
         <div className="min-h-0 flex-1 overflow-auto">
-          <ReadyBody key={`${view.shipmentRequestId}:${reloadToken}`} view={view} />
+          <ReadyBody key={view.shipmentRequestId} view={view} round={round} onForm={onForm} />
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto">
           <StateSlot state={state.kind === 'ready' ? { kind: 'loading', shape: 'detail' } : state} />
         </div>
       )}
+    </div>
+  );
+}
+
+/** 收藏进来的整页：左边是这一票，要登一笔时表单开在右边。 */
+export function ShipmentRequestDetailPage({ shipmentRef, onBack }: { shipmentRef: string; onBack: () => void }) {
+  const [form, setForm] = useState<{ form: ShipmentForm; key: number } | null>(null);
+  const guard = useLeaveGuard(() => setForm(null));
+  const serial = useRef(0);
+  const done = useShipmentDone();
+  const pane = useSidePane('ShipmentRequestDetailPage.split.layout', { open: !!form, min: 440 });
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-idpxyz-bg">
+      <WorkspaceBody
+        pane={pane}
+        label="登记"
+        refreshing={false}
+        side={
+          form ? (
+            <ShipmentFormSheet
+              key={form.key}
+              form={form.form}
+              onDirty={guard.onDirty}
+              onClose={() => guard.leave(() => undefined)}
+              onDone={(said) => {
+                guard.settle();
+                done(form.form, said);
+              }}
+            />
+          ) : null
+        }
+      >
+        <ShipmentDetail shipmentRef={shipmentRef} onBack={() => guard.leave(onBack)} onForm={(next) => guard.leave(() => setForm({ form: next, key: (serial.current += 1) }))} />
+      </WorkspaceBody>
+      {guard.dialog}
     </div>
   );
 }

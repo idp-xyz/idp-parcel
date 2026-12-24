@@ -36,7 +36,7 @@ test('结算的 `SA-` 停因：没有在用价卡、价卡适用冲突、申报�
 test('财务控制以外的未决原因照样译，不算财务控制那一步', () => {
   deepEqual(stallReasonOf('MANUAL_REVIEW_PENDING'), {
     code: 'MANUAL_REVIEW_PENDING',
-    text: '等人工复核',
+    text: '等人复核',
     known: true,
     financialControl: false,
   });

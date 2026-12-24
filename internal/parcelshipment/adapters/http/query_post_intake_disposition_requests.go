@@ -79,7 +79,7 @@ func NewQueryPostIntakeDispositionRequestsEndpoint(
 		}
 		bodies := make([]postIntakeDispositionRequestBody, 0, len(listed.Requests))
 		for _, entry := range listed.Requests {
-			bodies = append(bodies, postIntakeDispositionRequestBodyOf(entry))
+			bodies = append(bodies, postIntakeDispositionRequestBodyOf(entry, listed.Shipments))
 		}
 		writeJSON(response, http.StatusOK, postIntakeDispositionRequestsResponse{
 			Outcome:      outcomePostIntakeDispositionRequestsListed,
@@ -102,6 +102,7 @@ type postIntakeDispositionRequestsResponse struct {
 // postIntakeDispositionRequestBody 逐字段透出一份等回应的请求：决定命令要的几段（请求键、包裹、当前决定版本）原样给出；请求方、授权、原因与请求的业务时间
 // 在先于保全落下的待处置记录上为空，空串表示「当时没有保全」，不表示没有请求方。
 type postIntakeDispositionRequestBody struct {
+	parcelShipmentBody
 	RequestKey     string `json:"requestKey"`
 	ParcelID       string `json:"parcelId"`
 	Origin         string `json:"origin"`
@@ -115,8 +116,14 @@ type postIntakeDispositionRequestBody struct {
 	CurrentVersion int    `json:"currentVersion"`
 }
 
-func postIntakeDispositionRequestBodyOf(entry ports.PostIntakeDispositionRequest) postIntakeDispositionRequestBody {
+func postIntakeDispositionRequestBodyOf(
+	entry ports.PostIntakeDispositionRequest,
+	shipments map[domain.DeclaredParcelID]ports.ParcelShipment,
+) postIntakeDispositionRequestBody {
+	shipment, found := shipments[entry.Key.Parcel]
 	body := postIntakeDispositionRequestBody{
+		parcelShipmentBody: parcelShipmentBodyOf(shipment, found),
+
 		RequestKey:     entry.Key.RequestKey.String(),
 		ParcelID:       entry.Key.Parcel.String(),
 		Origin:         entry.Origin.String(),

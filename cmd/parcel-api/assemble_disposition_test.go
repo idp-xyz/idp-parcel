@@ -10,69 +10,92 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
 	shipmenthttp "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/http"
+	psparty "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/partycommercial"
 	pspostgres "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
 	shipmentapp "go.idp.xyz/idp-parcel/internal/parcelshipment/application"
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 	psports "go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
+	pcdomain "go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
 
-// Covers: 生产装配的实例半边形状（ADR-0132 越权风险点 2）——处置授权在 PC 授权动作词汇加格之前如实是
-// `授权规则未配置`：编排对一份`已提交`委托上的处置答 AUTHORITY_RULES_NOT_CONFIGURED，不落库、不签发决定标识、
-// 不释放，也不把它说成「你无权处置」或「没停在等处置」（授权先于一切判断）。谁把装配点上的未配置授权器换成
-// 一份「开发用」放行，这条会先红。
-func TestTheProductionDispositionAssemblyAnswersRulesNotConfigured(t *testing.T) {
-	pool := pgtest.Pool(t)
-	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
+// Covers: 生产装配的处置授权——付款检查没过、停在等处置的委托，这个范围一条授权都没登答`授权规则未配置`；只登了复核与拒绝
+// 的答`不允许`，处置权不由那两种权蕴含；登了 `AUTHORIZED_DISPOSITION` × 产品等级的授予，处置落库，决定上的授权引用是那一版
+// 规则。前两格什么也不落库。测试输入是合成数据，只记 `S`。
+func TestTheProductionDispositionAssemblyNeedsItsOwnGrantAtTheProductLevel(t *testing.T) {
+	db, err := bentopg.NewDB(pgtest.Pool(t), bentopg.WithSchema(migrate.SchemaBento))
 	if err != nil {
 		t.Fatalf("构造框架 DB：%v", err)
 	}
-
-	version := submittedRequestOnRealAssembly(t, db)
+	version := awaitingDispositionOnRealAssembly(t, db)
+	registerOperatorDecisionKey(t, db)
 	disposition, err := buildDispositionOrchestration(db)
 	if err != nil {
 		t.Fatalf("装配授权处置编排：%v", err)
 	}
-
-	command := submissionCommand(t)
-	result, err := disposition.Handle(t.Context(), shipmentapp.DisposeShipmentRequestCommand{
-		Identity:          command.Identity,
-		ShipmentRequestID: command.ShipmentRequestID,
-		SubmissionVersion: version,
-		Disposer:          mustValue(t, domain.NewDisposerReference, "syn-disposer-1"),
-		Choice:            domain.DisposeByRejection,
-		Reason:            mustValue(t, domain.NewDispositionReasonReference, "SYN-DISPOSITION-REASON-1"),
-		Evidence:          mustValue(t, domain.NewDispositionEvidenceReference, "syn-disposition-evidence-1"),
-	})
-	if err != nil {
-		t.Fatalf("处置：%v", err)
-	}
-	if got := result.Outcome(); got != shipmentapp.AuthorizedDispositionAuthorityRulesNotConfigured {
-		t.Fatalf("outcome = %q, want AUTHORITY_RULES_NOT_CONFIGURED", got)
-	}
-	if result.State() != domain.ShipmentRequestSubmitted {
-		t.Fatalf("state = %q, want SUBMITTED——未配置的授权不得改写任何东西", result.State())
-	}
-
 	requests, err := pspostgres.NewShipmentRequests(db)
 	if err != nil {
 		t.Fatalf("构造委托仓储：%v", err)
 	}
-	request, found, err := requests.FindBySourceIdentity(t.Context(), command.Identity)
-	if err != nil || !found {
-		t.Fatalf("读回委托：err=%v found=%v", err, found)
+	command := submissionCommand(t)
+	dispose := func() shipmentapp.DisposeShipmentRequestResult {
+		t.Helper()
+		result, err := disposition.Handle(t.Context(), shipmentapp.DisposeShipmentRequestCommand{
+			Identity:          command.Identity,
+			ShipmentRequestID: command.ShipmentRequestID,
+			SubmissionVersion: version,
+			Disposer:          mustValue(t, domain.NewDisposerReference, "syn-disposer-1"),
+			Choice:            domain.DisposeByRejection,
+			Reason:            mustValue(t, domain.NewDispositionReasonReference, "SYN-DISPOSITION-REASON-1"),
+			Evidence:          mustValue(t, domain.NewDispositionEvidenceReference, "syn-disposition-evidence-1"),
+		})
+		if err != nil {
+			t.Fatalf("处置：%v", err)
+		}
+		return result
 	}
-	if request.State() != domain.ShipmentRequestSubmitted {
-		t.Fatalf("库里 state = %q, want SUBMITTED", request.State())
+	stored := func() domain.ShipmentRequest {
+		t.Helper()
+		request, found, err := requests.FindBySourceIdentity(t.Context(), command.Identity)
+		if err != nil || !found {
+			t.Fatalf("读回委托：err=%v found=%v", err, found)
+		}
+		return request
 	}
-	if _, recorded := request.AcceptanceDecisionTask().AuthorizedDisposition(); recorded {
-		t.Fatal("没拿到授权的处置落了库")
+	untouched := func(when string) {
+		t.Helper()
+		request := stored()
+		if _, recorded := request.AcceptanceDecisionTask().AuthorizedDisposition(); recorded || request.State() != domain.ShipmentRequestSubmitted {
+			t.Fatalf("%s：库里 state = %q recorded=%v，没拿到授权的处置落了库", when, request.State(), recorded)
+		}
+	}
+
+	if got := dispose().Outcome(); got != shipmentapp.AuthorizedDispositionAuthorityRulesNotConfigured {
+		t.Fatalf("一条都没登时 outcome = %q，应为 AUTHORITY_RULES_NOT_CONFIGURED", got)
+	}
+	untouched("一条都没登")
+
+	seedSYNGrant(t, db, pcdomain.ManualReviewAction, psparty.OperationDecisionHolderLevel, synOperatorDecisionScope, synOperatorReviewRuleObject)
+	seedSYNGrant(t, db, pcdomain.ActiveRejectionAction, psparty.OperationDecisionHolderLevel, synOperatorDecisionScope, synOperatorRejectRuleObject)
+	if got := dispose().Outcome(); got != shipmentapp.AuthorizedDispositionNotAuthorized {
+		t.Fatalf("只登了复核与拒绝时 outcome = %q，应为 NOT_AUTHORIZED", got)
+	}
+	untouched("只登了复核与拒绝")
+
+	const ruleObject = "SYN-OPERATOR-DISPOSITION-RULE-1"
+	seedSYNGrant(t, db, pcdomain.AuthorizedDispositionAction, psparty.OperationDecisionHolderLevel, synOperatorDecisionScope, ruleObject)
+	if got := dispose(); got.Outcome() != shipmentapp.AuthorizedDispositionRecorded || got.State() != domain.ShipmentRequestRejected {
+		t.Fatalf("登了处置授予之后答 %q / %q，应为 RECORDED 的拒绝", got.Outcome(), got.State())
+	}
+	recorded, present := stored().AcceptanceDecisionTask().AuthorizedDisposition()
+	if !present || recorded.Authority().String() != ruleObject+"/"+synReviewRuleVersion {
+		t.Fatalf("落库的处置 present=%v 授权引用 %q，应为 %s/%s", present, recorded.Authority(), ruleObject, synReviewRuleVersion)
 	}
 }
 
-// synRDispositionAuthorizer 是处置授权口替身：一律已授权并签发固定的合成授权引用。PC 的授权动作词汇今天没有「授权
-// 处置」一格，真授权册登记不出处置授权，已授权之后那一段只能经它取证。
+// synRDispositionAuthorizer 是处置授权口替身：一律已授权并签发固定的合成授权引用。只证已授权之后那一段的
+// 用例用它，不必先把授权册与接单依据登齐。
 type synRDispositionAuthorizer struct{ t *testing.T }
 
 func (double synRDispositionAuthorizer) AuthorizeDisposition(

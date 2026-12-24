@@ -16,7 +16,7 @@ test('缺口摊成行:委托级在前、逐件按包裹号,同一件并成一行
     [
       { parcelId: '', missing: '装箱分配' },
       { parcelId: 'DPCL-1', missing: '平台箱标号、SYN_REASON_THE_PAGE_DOES_NOT_KNOW' },
-      { parcelId: 'DPCL-2', missing: '平台箱标号、判断能否送达所需的资料(通常是寄收两头的国家或地区与邮编)' },
+      { parcelId: 'DPCL-2', missing: '平台箱标号、判断能否送达所需的资料（通常是寄收两头的国家或地区与邮编）' },
     ],
   );
   deepEqual(supplementGapLinesOf(undefined), []);

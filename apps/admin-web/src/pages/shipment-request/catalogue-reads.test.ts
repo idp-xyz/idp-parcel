@@ -2,7 +2,6 @@ import { afterEach, test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import {
   findAcceptanceReviewCase,
-  findPostIntakeManualItemsOfParcel,
   findShipmentRequestView,
   findShipmentRequestViewsByDocumentNumber,
   findShipmentRequestViewsByIds,
@@ -80,7 +79,7 @@ test('筛选维按参数名下推，同一维多个值逐个带上', async () =>
   ]);
 });
 
-// Covers: 有界查找（按运单号、按一组标识、按标识取单份、复核单份、按包裹读回）不翻页，请求与迁移前一字不变。
+// Covers: 有界查找（按运单号、按一组标识、按标识取单份、复核单份）不翻页，请求与迁移前一字不变。
 test('有界查找的请求一字不变', async () => {
   const urls = captureRequests();
   await findShipmentRequestViewsByDocumentNumber('P20261102000001');
@@ -88,14 +87,12 @@ test('有界查找的请求一字不变', async () => {
   await findShipmentRequestView('SHR-1');
   await lookUpParcelNumbers(['P 1', 'DPCL-1']);
   await findAcceptanceReviewCase('SHR-1');
-  await findPostIntakeManualItemsOfParcel('DPCL-PARCEL1');
   deepEqual(urls, [
     '/shipment-request-views?documentNumber=P20261102000001',
     '/shipment-request-views?shipmentRequestIds=SHR-1,SHR-2',
     '/shipment-request-views?shipmentRequestId=SHR-1',
     '/shipment-parcel-numbers?numbers=P%201,DPCL-1',
     '/acceptance-review-queue?shipmentRequestId=SHR-1',
-    '/post-intake-disposition-manual-items?parcel=DPCL-PARCEL1',
   ]);
 });
 

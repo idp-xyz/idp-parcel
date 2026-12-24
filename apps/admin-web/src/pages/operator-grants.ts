@@ -112,6 +112,12 @@ export function mayActForCustomer(held: HeldGrants | undefined, customerAccountI
   return visibility.all || visibility.accounts.has(customerAccountId);
 }
 
+/** 明确知道一个客户都没授给这个人。没答出来时当不知道，不说看不见。 */
+export function seesNoCustomer(held: HeldGrants | undefined): boolean {
+  const visibility = held?.customerVisibility;
+  return visibility !== undefined && !held?.readProbeRefused && !visibility.all && visibility.accounts.size === 0;
+}
+
 /** 一行对照的判读；形状不对的那一行丢掉，那一口就当不知道、入口照摆。 */
 function entryGateOf(entry: unknown): EntryGate[] {
   if (typeof entry !== 'object' || entry === null) return [];

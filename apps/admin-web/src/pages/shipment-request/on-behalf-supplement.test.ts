@@ -5,6 +5,7 @@ import { emptyGoodsLine } from './goods-form';
 import {
   emptySupplementForm,
   mayOfferSupplement,
+  mayRestate,
   supplementDraftOf,
   supplementProblems,
   supplementSummaryOf,
@@ -49,6 +50,19 @@ test('只补收件邮编：草案里只有基准、原件和那一格，别的�
 test('原件必填；一格都没提到不受理', () => {
   deepEqual(Object.keys(supplementProblems(form({ original: ' ' }), parcels)).sort(), ['nothing', 'original']);
   deepEqual(Object.keys(supplementProblems(form(), parcels)), ['nothing']);
+});
+
+test('资料没变只请系统重判：照运单上现在的值原样重报一格，好让服务端立新的一版；另外又补了别的，就只送补的', () => {
+  const asked = form({ unchanged: true });
+  deepEqual(supplementProblems(asked, parcels), {});
+  const head = { shipmentRequestId: 'SHR-SYN-1', basisSubmissionVersionId: 'SUBV-SYN-3', original: 'SYN-TICKET-9' };
+  deepEqual(supplementDraftOf({ ...target, destination: { countryCode: 'SG' } }, asked), { ...head, recipient: { countryCode: 'SG' } });
+  deepEqual(supplementDraftOf(target, asked), { ...head, parcels: [{ parcelId: 'DPCL-SYN-0001', declaredWeightValue: '1.20', declaredWeightUnit: 'KG' }] });
+  deepEqual(supplementDraftOf({ ...target, destination: { countryCode: 'SG' } }, { ...asked, requestedServiceProduct: 'SYN-PROD' }), { ...head, requestedServiceProduct: 'SYN-PROD' });
+  const decided = { ...target, acceptanceTask: { disposition: { choice: 'CUSTOMER_SUPPLEMENT' } } };
+  ok(mayRestate(decided));
+  ok(!mayRestate({ ...target, acceptanceTask: {} }), '因为缺资料停下的不摆：补的是资料');
+  ok(!mayRestate({ ...decided, declaredParcels: [] }), '一格都没得重报的不摆，勾了也交不出去');
 });
 
 test('包裹按组补：毛重两格、外廓四格要填就填全；没报过毛重的件不能单补尺寸', () => {

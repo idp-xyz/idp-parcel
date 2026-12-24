@@ -13,12 +13,12 @@ import (
 // 各册的状态或封闭词表，q 覆盖册上列出的标识与名称（spec「可排维、筛选维从小放」）。按 registry 或 kind 分派的端点，选择器的
 // 每个取值各是一册、各有册名，选择器键登为 Selectors，不兼作筛选维（决定四）。
 
-// TrackingProjectionPages 是运营追踪投影查阅列表那一支（GET /tracking-projections，parcel 与 version 都不带）的声明；按包裹或
-// 按版本取单件的两支不经它。
+// TrackingProjectionPages 是运营追踪投影查阅列表那一支（GET /tracking-projections，不带 version、parcel 不带或带几个）的声明；
+// 按一件包裹或按版本取单件的两支不经它。
 //
 // 本册一个包裹一行（它的当前版），按包裹计量。缺省序是推导时刻倒序、同刻按包裹倒序，与迁移前同一口径。推导时刻随重推导前移：
 // 倒序翻页时，途中被重推导的包裹挪到已翻过的那头，本轮可能不再见到它；正序翻页时它挪到游标之后，可能在后面的页再出现一次。
-// 投影没有状态一格，不放筛选维；q 覆盖包裹与版本。
+// 投影没有状态一格；parcel 放出作筛选维，运单列表据它一次问清一页运单的各件走到哪一步。q 覆盖包裹与版本。
 var TrackingProjectionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "tracking-projections",
 	Sorts: []cataloguepage.SortDimension{
@@ -27,6 +27,7 @@ var TrackingProjectionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	},
 	DefaultSort: cataloguepage.Sort{Field: "derivedAt", Descending: true},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
+	Filters:     []cataloguepage.FilterDimension{{Name: "parcel"}},
 })
 
 // ExceptionCasePages 是异常案件查阅（GET /exception-case-records）的声明。

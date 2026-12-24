@@ -12,6 +12,7 @@ import {
   entryHint,
   entryGateFor,
   mayActForCustomer,
+  seesNoCustomer,
   groupedHiddenHints,
   hiddenEntryGateHint,
   mayCallEntry,
@@ -178,4 +179,10 @@ test('替客户录单只列看得见的客户；全部、点名、一笔没授�
   equal(mayActForCustomer(withVisibility(undefined), 'SYN-ACCT-01'), true);
   equal(mayActForCustomer(withVisibility({ all: 'yes' }), 'SYN-ACCT-01'), true);
   equal(mayActForCustomer(undefined, 'SYN-ACCT-01'), true);
+  // 空列表要说得出是没有还是看不见：只有明确答了一个客户都没授才算看不见。
+  equal(seesNoCustomer(withVisibility({ all: false, accounts: [] })), true);
+  equal(seesNoCustomer(named), false);
+  equal(seesNoCustomer(withVisibility({ all: true, accounts: [] })), false);
+  equal(seesNoCustomer(withVisibility(undefined)), false);
+  equal(seesNoCustomer(undefined), false);
 });

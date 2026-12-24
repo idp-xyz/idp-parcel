@@ -244,6 +244,7 @@ func NewQueryPostIntakeManualItemsEndpoint(
 		var listed []ports.PostIntakeManualItem
 		var page *cataloguepage.Page
 		pendingCount, truncated := 0, false
+		var shipments map[domain.DeclaredParcelID]ports.ParcelShipment
 		if raw := ofParcel; raw != "" {
 			parcel, err := domain.NewDeclaredParcelID(raw)
 			if err != nil {
@@ -267,6 +268,7 @@ func NewQueryPostIntakeManualItemsEndpoint(
 				return
 			}
 			listed, pendingCount, truncated = pending.Items, pending.Count, pending.Next != ""
+			shipments = pending.Shipments
 			spelled := cataloguepage.NewPage(query.Limit, pending.Next, pending.Total)
 			page = &spelled
 		}
@@ -285,7 +287,10 @@ func NewQueryPostIntakeManualItemsEndpoint(
 		}
 		bodies := make([]postIntakeManualItemBody, 0, len(listed))
 		for _, item := range listed {
-			bodies = append(bodies, postIntakeManualItemBodyOf(item, stays[item.Key.Parcel]))
+			body := postIntakeManualItemBodyOf(item, stays[item.Key.Parcel])
+			shipment, found := shipments[item.Key.Parcel]
+			body.parcelShipmentBody = parcelShipmentBodyOf(shipment, found)
+			bodies = append(bodies, body)
 		}
 		writeJSON(response, http.StatusOK, postIntakeManualItemsResponse{
 			Outcome: outcomePostIntakeManualItemsListed, PendingCount: pendingCount, Truncated: truncated, Items: bodies, Page: page,
@@ -305,6 +310,8 @@ type postIntakeManualItemsResponse struct {
 // postIntakeManualItemBody 逐字段透出一项：登记命令要的几段（包裹、决定版本、所有者、动作）原样给出，另带所属决定的去向、目的地与包裹决定链此刻的版本；
 // 结果在场时带结果、说明、操作者与处理时刻。
 type postIntakeManualItemBody struct {
+	// parcelShipmentBody 只在待登记清单那一支填：按包裹读回时调用方手里就是那件包裹。
+	parcelShipmentBody
 	ParcelID        string `json:"parcelId"`
 	DecisionVersion int    `json:"decisionVersion"`
 	Owner           string `json:"owner"`

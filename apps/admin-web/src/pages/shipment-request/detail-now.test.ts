@@ -40,8 +40,20 @@ test('停因只说等客户补充时，把缺的各项并进同一句', () => {
     )?.sentence,
     '等客户补收件人姓名与电话、DPCL-1 缺毛重',
   );
+  // 有权的人定了让客户补：处理记录还停在等人定，不能再说「等人定去向」。
+  equal(
+    nowViewOf(
+      'SUBMITTED',
+      running({
+        lastAttemptReason: 'AUTHORIZED_DISPOSITION_PENDING',
+        lastAttemptResumePath: 'AUTHORIZED_DISPOSITION',
+        disposition: { choice: 'CUSTOMER_SUPPLEMENT', disposer: 'iss#SYN-SUB', reason: '等客户还款', disposedAt: '2026-08-01T02:00:00Z' },
+      }),
+    )?.sentence,
+    '付款检查没过，定了让客户补：等客户还款',
+  );
   // 没有缺口可说时照旧只说停因。
-  equal(nowViewOf('SUBMITTED', running({ lastAttemptReason: 'CUSTOMER_SUPPLEMENT_PENDING' }))?.sentence, '等客户补充');
+  equal(nowViewOf('SUBMITTED', running({ lastAttemptReason: 'CUSTOMER_SUPPLEMENT_PENDING' }))?.sentence, '等客户补资料');
 });
 
 test('占用写成冻结、已释放或占用信用', () => {

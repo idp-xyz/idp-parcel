@@ -27,9 +27,11 @@ type PostIntakeManualItem struct {
 // 之下的总数；Count 是全部待登记的项数——队列的积压，不随筛选与 q 变（票 catalogue-read-pagination-rollout spec「已带计数与 truncated 的待办队列保留这两格」）。
 type PendingPostIntakeManualItems struct {
 	Items []PostIntakeManualItem
-	Next  string
-	Total int64
-	Count int
+	// Shipments 与 UnansweredPostIntakeDispositionRequests 的同名格同义。
+	Shipments map[domain.DeclaredParcelID]ParcelShipment
+	Next      string
+	Total     int64
+	Count     int
 }
 
 // PostIntakeManualRegistrationOutcome 是登记结果的封闭答案。

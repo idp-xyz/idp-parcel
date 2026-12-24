@@ -797,9 +797,11 @@ func TestViewsDetailSaysWhereTheGoodsDetailsComeFrom(t *testing.T) {
 }
 
 // Covers: ADR-0376 决定一——受理任务停在等待受控补充时，详情交出缺的各项（判组、包裹、原因），查阅的人看得到缺的是哪一条、
-// 哪几箱；不在等补充时整键缺席。
+// 哪几箱；不在等补充时整键缺席。付款检查没过、有权的人定了让客户补的，另带谁在什么时候凭什么定的；没定过整键缺席。
 func TestViewsDetailNamesWhatTheSupplementIsWaitingFor(t *testing.T) {
 	record := viewDetailRecord(t)
+	record.Task.Disposition = &ports.TaskDispositionViewRecord{Choice: "CUSTOMER_SUPPLEMENT", Disposer: "SYN-DISPOSER", Reason: "SYN-REASON",
+		DisposedAt: time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)}
 	record.Task.SupplementGaps = []ports.SupplementGapViewRecord{
 		{Group: domain.RequiredDocumentCheck, Parcel: "parcel-2", Reason: "EVERY_PARCEL_HAS_PLATFORM_BOX_LABEL"},
 		{Group: domain.RequiredDocumentCheck, Reason: "PACKING_DECLARED"},
@@ -810,6 +812,7 @@ func TestViewsDetailNamesWhatTheSupplementIsWaitingFor(t *testing.T) {
 		`"supplementGaps":[`,
 		`{"group":"` + domain.RequiredDocumentCheck.String() + `","parcelId":"parcel-2","reason":"EVERY_PARCEL_HAS_PLATFORM_BOX_LABEL"}`,
 		`{"group":"` + domain.RequiredDocumentCheck.String() + `","reason":"PACKING_DECLARED"}`,
+		`"disposition":{"choice":"CUSTOMER_SUPPLEMENT","disposer":"SYN-DISPOSER","reason":"SYN-REASON","disposedAt":"2026-12-01T08:00:00Z"}`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("缺 %s：%s", want, body)
@@ -817,8 +820,8 @@ func TestViewsDetailNamesWhatTheSupplementIsWaitingFor(t *testing.T) {
 	}
 	plain := getViews(t, &viewsIntakeDouble{scope: viewsScope(t)}, &viewsReaderDouble{detail: viewDetailRecord(t), found: true},
 		http.MethodGet, "/shipment-request-views?shipmentRequestId=REQ-1").Body.String()
-	if strings.Contains(plain, `"supplementGaps"`) {
-		t.Fatalf("不在等补充也带了缺口：%s", plain)
+	if strings.Contains(plain, `"supplementGaps"`) || strings.Contains(plain, `"disposition"`) {
+		t.Fatalf("不在等补充也带了缺口或去向：%s", plain)
 	}
 }
 

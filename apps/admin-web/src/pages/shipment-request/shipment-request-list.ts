@@ -28,7 +28,7 @@ export function customerNameIndexOf(answer: CatalogueApiResult<CustomerAccountLi
 }
 
 /** 列上「客户」那一格的字：有名称显名称，没有显编码。 */
-export function customerDisplayOf(row: ShipmentRequestSummary, names: CustomerNameIndex): { text: string; isCode: boolean } {
+export function customerDisplayOf(row: Pick<ShipmentRequestSummary, 'customerAccountId'>, names: CustomerNameIndex): { text: string; isCode: boolean } {
   const name = names.get(row.customerAccountId);
   return name !== undefined ? { text: name, isCode: false } : { text: row.customerAccountId, isCode: true };
 }

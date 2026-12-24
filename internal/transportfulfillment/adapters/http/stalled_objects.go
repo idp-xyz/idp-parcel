@@ -13,7 +13,7 @@ import (
 
 const outcomeStalledObjectsListed = "STALLED_OBJECTS_LISTED"
 
-// StalledObjectReader 是停滞清单消费的编排：两个截止时刻由编排算，端点只转交租户、客户范围与分页。
+// StalledObjectReader 是「停在路上」一队消费的编排：两个截止时刻由编排算，端点只转交租户、客户范围与分页。
 type StalledObjectReader interface {
 	ListStalledObjects(
 		ctx context.Context,

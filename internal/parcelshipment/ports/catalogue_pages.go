@@ -12,7 +12,8 @@ import (
 //
 // 缺省序是提交时刻倒序，与迁移前同一口径；委托没有另立登记时刻，提交时刻就是它进册的时刻。state 放出作筛选维（决定四），
 // 词表取自领域 ShipmentRequestState；customerAccountId 在授权作用域之内再收窄，作用域外的账户照旧答不出行。
-// hasCancelledParcel 是有没有一件被数成取消，与完成摘要的 cancelled 同一口径，上线向导据它数「取消过一件」。按单据号、
+// hasCancelledParcel 是有没有一件被数成取消，与完成摘要的 cancelled 同一口径，上线向导据它数「取消过一件」。waitingOn 是还没
+// 形成决定的委托在等谁，词表取自领域 ResumePath：等客户补资料与等运营登记没有自己的队列，运营凭它把那几票单独列出来。按单据号、
 // 按一组标识与按标识取单份的三条分支是有界查找，不走本声明。
 var ShipmentRequestViewPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "shipment-request-views",
@@ -26,6 +27,7 @@ var ShipmentRequestViewPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 		{Name: "state", Vocabulary: cataloguepage.Words[domain.ShipmentRequestState]()},
 		{Name: "customerAccountId"},
 		{Name: "hasCancelledParcel", Vocabulary: cataloguepage.BooleanVocabulary()},
+		{Name: "waitingOn", Vocabulary: cataloguepage.Words[domain.ResumePath]()},
 	},
 })
 

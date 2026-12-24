@@ -284,7 +284,7 @@ func TestControlledClosureAndReopeningAreTwoSeparateAuthorizedActions(t *testing
 	t.Run("neither can be handed out by a contract delegation", func(t *testing.T) {
 		// CONTEXT：两者都是运营侧凭授权规则形成的决定，合同委派不参与——客户只能委派自己拥有的决定。
 		contract := effectiveContract(t, "contract-1")
-		for _, action := range []domain.AuthorizedAction{domain.ControlledClosureAction, domain.ReopeningAction} {
+		for _, action := range []domain.AuthorizedAction{domain.ControlledClosureAction, domain.ReopeningAction, domain.AuthorizedDispositionAction} {
 			if _, err := domain.NewContractDelegation(
 				contract, accountDelegator(t, "account-1"), action,
 				commercialValue(t, domain.NewCommercialScopeReference, "scope-a"),
@@ -313,11 +313,11 @@ func TestControlledClosureAndReopeningAreTwoSeparateAuthorizedActions(t *testing
 
 // Covers: CONTEXT「两者都是运营侧凭授权规则形成的决定，合同委派不参与。」与 ADR-0275 决定一——货主经客户合同或明确
 // 授权直接形成关闭或重开的路规则上不存在：客户账户作请求方来请求关闭 / 重开，即便持有的等级命中一条 grant，也在领域
-// 里显式拒绝（Is ErrNotAuthorized），理由钉在领域而不是靠命不中。无规则时仍是未配置——拒绝不顶替租户尚未登记规则
+// 里显式拒绝（Is ErrNotAuthorized），理由钉在领域而不是靠命不中；授权处置同此，欠着款的客户不能给自己定去向。无规则时仍是未配置——拒绝不顶替租户尚未登记规则
 // 这一格。
 func TestACustomerAccountMayOnlyRequestClosureAndReopening(t *testing.T) {
 	customer := customerRequester(t, "account-1")
-	for _, action := range []domain.AuthorizedAction{domain.ControlledClosureAction, domain.ReopeningAction} {
+	for _, action := range []domain.AuthorizedAction{domain.ControlledClosureAction, domain.ReopeningAction, domain.AuthorizedDispositionAction} {
 		t.Run(action.String(), func(t *testing.T) {
 			grants := []domain.AuthorityGrant{
 				authorityGrant(t, "auth-"+action.String(), action, "level-commercial", "scope-a"),

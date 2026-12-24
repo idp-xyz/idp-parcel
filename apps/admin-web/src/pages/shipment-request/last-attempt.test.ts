@@ -176,7 +176,7 @@ test('等客户补充照旧：不另起续办那一句，也不接服务产品',
         lastAttemptServiceProduct: 'SYN-PROD-FBA-01',
       }),
     ),
-    { text: '等客户补充' },
+    { text: '等客户补资料' },
   );
 });
 
@@ -185,11 +185,11 @@ test('等人工复核与等授权处置：说由哪个角色动手，不接服�
     lastAttemptOf(
       running({ lastAttemptReason: 'MANUAL_REVIEW_PENDING', lastAttemptResumePath: 'MANUAL_REVIEW', lastAttemptServiceProduct: 'SYN-PROD-01' }),
     ),
-    { text: '等人工复核', resume: { path: 'MANUAL_REVIEW', text: '复核角色记下复核后续办' } },
+    { text: '等人复核', resume: { path: 'MANUAL_REVIEW', text: '有人复核过再接着办' } },
   );
   deepEqual(lastAttemptOf(running({ lastAttemptReason: 'AUTHORIZED_DISPOSITION_PENDING', lastAttemptResumePath: 'AUTHORIZED_DISPOSITION' })), {
-    text: '等授权处置',
-    resume: { path: 'AUTHORIZED_DISPOSITION', text: '授权处置角色选定去向后续办' },
+    text: '付款检查没过，等有权的人定去向',
+    resume: { path: 'AUTHORIZED_DISPOSITION', text: '定了去向再接着办' },
   });
 });
 
@@ -205,7 +205,7 @@ test('续办方只读落库的那一格：缺席或认不得都不说，也不�
     ),
     { text: '估价没形成：没有在用价卡', financialStall: '没有在用价卡' },
   );
-  deepEqual(lastAttemptOf(running({ lastAttemptReason: 'MANUAL_REVIEW_PENDING', lastAttemptResumePath: 'SOMEONE_NEW' })), { text: '等人工复核' });
+  deepEqual(lastAttemptOf(running({ lastAttemptReason: 'MANUAL_REVIEW_PENDING', lastAttemptResumePath: 'SOMEONE_NEW' })), { text: '等人复核' });
 });
 
 test('任务已完成或已停止：停因照留，不再说谁来续办', () => {

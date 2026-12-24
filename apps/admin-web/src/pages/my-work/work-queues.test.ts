@@ -5,6 +5,7 @@ import {
   acceptanceReviewTally,
   billingStallTally,
   byUrgency,
+  cancellationConflictTally,
   claimItemTally,
   compensationToPayTally,
   countText,
@@ -33,8 +34,8 @@ import {
   seriesReviewTally,
   stalledObjectTally,
   standingSentence,
-  undecidedRequestTally,
   waitIsLowerBound,
+  waitingShipmentTally,
   waitText,
   unagedCountOf,
   waitBucketCounts,
@@ -43,9 +44,10 @@ import {
 
 const now = Date.parse('2026-12-11T12:00:00Z');
 
-test('停滞清单两签：件数用读口给的总数，停在路上的第一行就是最久的', () => {
+test('运单页几队的件数用读口给的总数，停在路上的第一行就是最久的', () => {
   const at = '2026-12-01T00:00:00Z';
-  deepEqual(undecidedRequestTally({ page: { total: 70 }, entries: [{ waitingSince: at }] }), { total: 70, since: [at] });
+  deepEqual(waitingShipmentTally({ page: { total: 70 }, requests: [{ waitingSince: at, submittedAt: ago(1) }, { submittedAt: at }] }), { total: 70, since: [at, at] });
+  deepEqual(cancellationConflictTally({ unresolvedCount: 2, conflicts: [{ detectedAt: at }] }), { total: 2, since: [at] });
   deepEqual(stalledObjectTally({ page: { total: 3 }, objects: [{ since: at }] }), { total: 3, since: [at], oldestInHand: true });
 });
 const ago = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
@@ -70,8 +72,8 @@ test('没带时刻的行算件数、不算等待', () => {
   ok(waitIsLowerBound(reading));
 });
 
-// Covers: 待受理复核数的是等人复核的——总数里减掉这一页上已录完成的；总数缺席就数行。
-test('待受理复核不数已录完成的行', () => {
+// Covers: 等人复核那一队数的是还没复核的——总数里减掉这一页上已录完成的；总数缺席就数行。
+test('等人复核不数已录完成的行', () => {
   const entries = [
     { reviewCompleted: false, submittedAt: ago(3) },
     { reviewCompleted: true, submittedAt: ago(9) },

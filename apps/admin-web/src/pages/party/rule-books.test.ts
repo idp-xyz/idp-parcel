@@ -29,7 +29,7 @@ test('价格政策：正文范围空着跟业务范围，起止照抄；方向�
 });
 
 test('授权规则：动作带出等级，资料修订由公司自己定；只给价格政策授权的一版不用写谁能取消', () => {
-  deepEqual(['MANUAL_REVIEW', 'WAREHOUSE_FULFILLMENT_AGENCY', 'SOURCE_DATA_AMENDMENT'].map(levelFor), ['OPERATION_DECISION_HOLDER', 'WAREHOUSE_FULFILLMENT_AGENT', '']);
+  deepEqual(['MANUAL_REVIEW', 'AUTHORIZED_DISPOSITION', 'WAREHOUSE_FULFILLMENT_AGENCY', 'SOURCE_DATA_AMENDMENT'].map(levelFor), ['OPERATION_DECISION_HOLDER', 'OPERATION_DECISION_HOLDER', 'WAREHOUSE_FULFILLMENT_AGENT', '']);
   const draft = emptyAuthorizationRuleDraft();
   equal(Object.keys(authorizationBook.missing(draft)).length, 1);
   deepEqual(authorizationBook.missing({ ...draft, pricePolicy: 'SYN-PP-1' }), {});

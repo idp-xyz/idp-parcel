@@ -1,50 +1,14 @@
 import { test } from 'node:test';
-import { deepEqual, equal, match } from 'node:assert/strict';
+import { deepEqual, equal } from 'node:assert/strict';
 import { entryLinkOf } from '../../templates/entry-link';
-import { stalledGoodsHash, stalledHash, stalledTabOf } from './stalled-address';
-import type { StalledObjectRecord, UndecidedRequestEntry } from './api';
-import { sinceText, stalledObjectText, stalledObjectTurn, undecidedCause, undecidedTurn } from './stalled-work';
+import { stalledObjectText, stalledObjectTurn } from './stalled-goods';
+import type { StalledObjectRecord } from './stalled-goods-api';
 
 const names = { party: (code: string) => `〔${code}〕`, place: (code: string) => `〈${code}〉` };
-
-function request(over: Partial<UndecidedRequestEntry>): UndecidedRequestEntry {
-  return {
-    shipmentRequestId: 'SHR-SYN-1',
-    customerAccountId: 'SYN-ACC-1',
-    source: 'SYN',
-    sourceRequestKey: 'SYN-KEY',
-    state: 'SUBMITTED',
-    submissionVersionId: 'V1',
-    declaredParcelCount: 1,
-    submittedAt: '2026-08-01T00:00:00Z',
-    waitingSince: '2026-08-01T00:00:00Z',
-    ...over,
-  };
-}
 
 function goods(over: Partial<StalledObjectRecord>): StalledObjectRecord {
   return { kind: 'NO_NEWS_FROM_CARRIER', object: 'DPCL-SYN1', since: '2026-08-01T00:00:00Z', ...over };
 }
-
-test('久等不决：每种等待各归各的人，缺配置的不叫客服去催客户', () => {
-  equal(undecidedTurn(request({ waitingOn: 'CUSTOMER_SUPPLEMENT' })).who, '客服');
-  const config = undecidedTurn(request({ waitingOn: 'OPERATOR_REGISTRATION' }));
-  equal(config.who, '管配置的人');
-  match(config.todo, /不用找客户/);
-  equal(undecidedTurn(request({ waitingOn: 'MANUAL_REVIEW' })).hash, '#/acceptance-review');
-  equal(undecidedTurn(request({ waitingOn: 'AUTHORIZED_DISPOSITION' })).hash, '#/authorized-disposition');
-  for (const waitingOn of [undefined, 'INTERNAL_RETRY']) match(undecidedTurn(request({ waitingOn })).todo, /重新受理/);
-  equal(undecidedTurn(request({ waitingOn: 'SOMETHING_NEW' })).hash, '#/shipment-request-inquiry/SHR-SYN-1');
-});
-
-test('停在哪：结算答的细原因优先，一次都没记下的照实说', () => {
-  equal(undecidedCause(request({})), '没有留下原因');
-  equal(undecidedCause(request({ lastAttemptReason: 'REACHABILITY_AUTHORITY_UNAVAILABLE' })), '可达性判断调不通');
-  equal(
-    undecidedCause(request({ lastAttemptReason: 'FINANCIAL_CONTROL_NOT_FORMED', lastAttemptSettlementReason: 'ESTIMATE_PRICE_CARD_NOT_CONFIGURED' })),
-    '没有在用价卡',
-  );
-});
 
 test('停在路上的货：话里带承运商与目的地的名称，不带编码', () => {
   equal(
@@ -80,12 +44,4 @@ test('去办的那一页：表单带着这件货已知的几格，派送任务�
   const unformed = goods({ kind: 'DELIVERY_TASK_NOT_FORMED', missing: ['DELIVERY_WINDOW'] });
   equal(stalledObjectTurn(unformed, 'SHR-SYN-1').hash, '#/shipment-request-inquiry/SHR-SYN-1');
   equal(entryLinkOf(stalledObjectTurn(unformed).hash)?.targetId, 'dispatch-task');
-});
-
-test('停了多久与页内位置', () => {
-  const now = Date.parse('2026-08-05T00:00:00Z');
-  equal(sinceText('2026-08-01T00:00:00Z', now), '4 天');
-  equal(sinceText('读不懂', now), '说不出多久');
-  deepEqual([stalledTabOf('#/stalled-work'), stalledTabOf(stalledGoodsHash)], ['requests', 'goods']);
-  equal(stalledHash(stalledGoodsHash, 'requests'), '#/stalled-work');
 });

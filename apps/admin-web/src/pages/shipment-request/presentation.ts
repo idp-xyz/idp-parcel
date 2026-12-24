@@ -1,9 +1,5 @@
 import type {
-  AuthorizedDispositionChoice,
-  AuthorizedDispositionOutcome,
-  CancellationOutcome,
   SubmitOutcome,
-  WithdrawalOutcome,
 } from './api';
 import { documentNumberTooLongNote, documentTypeWords, numberingCollisionNote } from '../../vocabulary/document-numbering';
 
@@ -68,216 +64,11 @@ export const submitOutcomeViews: Record<SubmitOutcome, OutcomeView> = {
   },
 };
 
-export const withdrawalOutcomeViews: Record<WithdrawalOutcome, OutcomeView> = {
-  FORMED: {
-    label: '撤回已成立',
-    affirmative: true,
-    note: '整份待决委托已撤回。原始提交、提交版本与判断历史全部保留,撤回不是运营企业拒绝。',
-  },
-  NOT_AUTHORIZED: {
-    label: '未获授权',
-    note: '请求方没有本次撤回的有效授权,委托当前状态不变。',
-  },
-  DECISION_ALREADY_FORMED: {
-    label: '已有决定',
-    note: '接受或拒绝决定已先行成立,决定前撤回不再可用。请按已形成的决定选择对应的后续入口。',
-  },
-  UNDECIDED: {
-    label: '未决',
-    note: '本次未能形成撤回结果,不会被写成拒绝。已保留续办引用,可安全续办。',
-  },
-  SOURCE_CONFLICT: {
-    label: '来源冲突',
-    note: '相同撤回请求身份携带了不一致的内容,原撤回请求不被覆盖。',
-  },
-};
-
-// 代录补充的结果词表（dox/decisions.md「运单代录」）。只有立下新版本是这次动作成立；其余各格都是同等有效的业务答案，
-// 运单没有被这次请求改动。按结果码查，认不得的码由调用方照原码显示。
-export const supplementOutcomeViews: Record<string, OutcomeView> = {
-  SUPPLEMENT_RECORDED: {
-    label: '补充已记下',
-    affirmative: true,
-    note: '这票运单立了一个新的提交版本，受理判断按新版本重新来。没提到的格照原样带了过来，先前的版本都留着。',
-  },
-  SUPPLEMENT_ALREADY_HANDLED: {
-    label: '这份补充已经记过',
-    note: '同一份补充此前已经记下，这一次没有再立新版本。',
-  },
-  SUPPLEMENT_SOURCE_CONFLICT: {
-    label: '这一版上已经补过别的内容',
-    note: '你看着补的那一版上已有一份内容不同的代录补充，原来那份不被覆盖。刷新运单，对着当前内容再补。',
-  },
-  SUPPLEMENT_BASIS_STALE: {
-    label: '运单已经换了版本',
-    note: '你看着补的那一版已经不是当前版本，这次的内容没有记下。刷新运单，对着当前内容再补。',
-  },
-  SUPPLEMENT_BOUNDARY_CHANGED: {
-    label: '补充不能增减包裹',
-    note: '补充只改已有包裹的资料。包裹的增加、减少、拆分或合并要另建一票运单。',
-  },
-  SUPPLEMENT_DECISION_ALREADY_FORMED: {
-    label: '已有决定',
-    note: '受理或拒绝已经先行成立，不能再补充。请按已形成的决定选择对应的后续入口。',
-  },
-  SUPPLEMENT_UNDECIDED: {
-    label: '未决',
-    note: '这次没能记下补充，运单没有改动。已保留续办引用，可原样再提交一次。',
-  },
-};
-
-// UC-PS-006 接受后取消的结果词表。三种已提交走向(取消成立、待处置、拒绝)全是
-// 同等有效的业务答案:待处置与拒绝不是故障,不得画成错误;未决不是拒绝。
-export const cancellationOutcomeViews: Record<CancellationOutcome, OutcomeView> = {
-  PARCEL_CANCELLED: {
-    label: '包裹已取消',
-    affirmative: true,
-    note: '这件包裹不再寄送：占用的运费冻结随即释放，也不再排路线。运单与这件包裹的记录都保留；已经出过面单的，面单要另到渠道作废或申请退款，取消代替不了。',
-  },
-  DISPOSITION_PENDING: {
-    label: '待处置',
-    note: '这件包裹已经收寄，取消不了，已转到「运单 › 货物处置」，由运营决定继续、拦截、改送、退运还是终止。',
-  },
-  CANCELLATION_REFUSED: {
-    label: '取消被拒绝',
-    note: '按现行规则这件包裹不能取消：取消授权不允许，或承运商已经收件（依据随结果列出）。包裹状态不变。',
-  },
-  CANCELLATION_UNDECIDED: {
-    label: '未决',
-    note: '这次没定下来，不算拒绝：原因见下。缺的补上后，原样再提交一次即可，不会重复取消。',
-  },
-  EXISTING_RESULT: {
-    label: '已有结果',
-    note: '这件包裹已经按同一份指令提过取消，这里显示的是当时的结果，没有再取消一次。',
-  },
-  REQUEST_CONFLICT: {
-    label: '请求冲突',
-    // 一件包裹只有一个取消请求身份(原提交的来源身份加包裹),代录时换不出「新的请求身份」,所以这里不叫人换一个身份重提。
-    note: '这件包裹已经提过一次取消,这次填的原因或提出时刻与那次不一样。原来那次不被覆盖,结果以那次为准。',
-  },
-  REQUEST_NOT_ACCEPTED: {
-    label: '请求未受理',
-    note: '缺了包裹、原因或提出取消的时刻，没有受理。补齐后重新提交。',
-  },
-  REQUEST_ENDED: {
-    label: '委托已终结',
-    note: '这一票已被撤回或已被拒绝，本来就不会寄送，无事可做。没有记取消，包裹与运单都不变。',
-  },
-  REQUEST_AWAITING_DECISION: {
-    label: '委托待决定',
-    note: '这一票只是已提交，还没受理，取消只对已受理的运单开放。要停掉它请改用撤回（「运单 › 新建与撤回」）；没有记取消。',
-  },
-  FINAL_OUTCOME_STANDS: {
-    label: '已有终局',
-    note: '这件包裹已经有了结果（已签收、已取消或已终止），不能再取消。客户还要寄，请另建一票运单。',
-  },
-};
-
-export interface PendingReasonView {
-  label: string;
-  note: string;
-  /**
-   * 标为 true 的原因是实例参数未登记的「未配置态」:恢复动作是登记参数,重试、
-   * 改请求或修依赖都不会改变答案。它不是错误,也不是业务否定。
-   */
-  unconfigured?: boolean;
-}
-
-// 取消未决原因(CancelUndecidedReason 的字符串)。词表区分两类恢复动作:
-// AUTHORITY_UNCONFIGURED 是唯一的未配置态;其余 *_UNAVAILABLE 是依赖本次没答上,
-// 可稍后按续办引用续办。
-export const cancellationPendingReasonViews: Record<string, PendingReasonView> = {
-  REQUEST_UNAVAILABLE: {
-    label: '运单暂时读不到',
-    note: '这次没读到这一票，还没开始判断。稍后原样再提交一次。',
-  },
-  AUTHORITY_UNAVAILABLE: {
-    label: '取消授权暂时判不了',
-    note: '取消授权这次没给出答案，不是拒绝。稍后原样再提交一次。',
-  },
-  AUTHORITY_UNCONFIGURED: {
-    label: '取消授权规则未登记',
-    unconfigured: true,
-    note: '公司还没登记「谁可以取消」的授权规则，系统不替公司默认能或不能。请配置员在「客户 › 商业规则」登记取消的授权规则后再提交；重试本身不会改变答案。',
-  },
-  ADOPTION_STORE_UNAVAILABLE: {
-    label: '收寄记录暂时读不到',
-    note: '这次没读到这件包裹有没有收寄，判不了能不能取消。稍后原样再提交一次。',
-  },
-  CANCELLATION_STORE_UNAVAILABLE: {
-    label: '取消暂时没能记下',
-    note: '判断做完了，但这次没能记下。稍后原样再提交一次，不会取消两次。',
-  },
-  CANCELLATION_IDENTITY_UNAVAILABLE: {
-    label: '取消编号暂时没能签发',
-    note: '这次没能给取消记录编号，取消没有形成。稍后原样再提交一次。',
-  },
-  FINAL_OUTCOME_STORE_UNAVAILABLE: {
-    label: '包裹结果暂时读不到',
-    note: '这次没读到这件包裹是否已有结果，先不取消。稍后原样再提交一次。',
-  },
-  CARRIER_PICKUP_UNAVAILABLE: {
-    label: '承运商收件记录暂时读不到',
-    note: '这次没读到出面单的承运商有没有收件，先不取消。稍后原样再提交一次。',
-  },
-  CARRIER_PICKUP_PENDING: {
-    label: '承运商收件待确认',
-    note: '承运商收件的记录还待确认（来源对不上或承运商没登记），先不取消，等收件记录确认后再提交。',
-  },
-};
-
-// 授权处置的去向(domain.AuthorizedDispositionChoice 的字符串)。词取 ADR-0132 决定一原词:两个去向
-// 都是「决定去向」,不是对受限控制的表决;这张表没有也不会有「放行」——硬句「人工处理不得绕过
-// 硬规则或把缺少的权威结果改成通过」。
-export const dispositionChoiceLabels: Record<AuthorizedDispositionChoice, string> = {
-  REJECT: '拒绝',
-  CUSTOMER_SUPPLEMENT: '交客户补充',
-};
-
 // 策略正文登记的失败处置(ControlFailureDisposition 的字符串)。词取 PC CONTEXT「失败处置只回答委托的
 // 去向——按策略拒绝或进入授权处置」;它答的是委托去向,不拥有拒绝决定。
 export const controlFailureDispositionLabels: Record<string, string> = {
   REJECT: '按策略拒绝',
-  AUTHORIZED_DISPOSITION: '进入授权处置',
-};
-
-// 授权处置命令的结果词表(AuthorizedDispositionOutcome 的字符串)。分格照复核完成:`已记录`是本次动作
-// 成立;`已有处置`/`任务已完结`/`版本已换代`/`未停在等待授权处置`/`并发冲突`都是同等有效的业务答案,
-// 不画成错误;`未获授权`是确定的业务答案不是未决;`授权规则未登记`是唯一的未配置态。
-export const authorizedDispositionOutcomeViews: Record<AuthorizedDispositionOutcome, OutcomeView> = {
-  RECORDED: {
-    label: '已记录',
-    affirmative: true,
-    note: '处置已记录并在同一命令事务里收口:「拒绝」形成授权角色拒绝决定,「交客户补充」把任务转入等待受控补充;两个去向都释放本版本已成立项的占用。处置从不形成接受。',
-  },
-  ALREADY_DISPOSED: {
-    label: '已有处置',
-    note: '本提交版本已由先到的处置记录定了去向(一版至多一次,不覆盖),交回的是先到那一份的去向。',
-  },
-  TASK_ALREADY_CLOSED: {
-    label: '任务已完结',
-    note: '接受判断任务已由既有决定收口或已随撤回停止,去向没有可选的对象;交回既有决定,处置不再可用。',
-  },
-  VERSION_SUPERSEDED: {
-    label: '版本已换代',
-    note: '客户已形成新的提交版本,这一份版本上的等待态随之失效。处置不会签到新版本头上;请按当前版本重读队列。',
-  },
-  NOT_WAITING_ON_DISPOSITION: {
-    label: '未停在等待授权处置',
-    note: '该委托当前停在别的等待态或根本没停,处置在此刻没有对象;本次不形成处置。',
-  },
-  REVISION_CONFLICT: {
-    label: '并发冲突',
-    note: '委托在处置期间被另一次写入推进,本次未落地。重读后再处置,重放不会形成第二份处置。',
-  },
-  NOT_AUTHORIZED: {
-    label: '未获授权',
-    note: '处置人没有本次处置的有效授权(处置权与复核权、拒绝权互不蕴含),委托当前状态不变。这是确定的业务答案,不是未决。',
-  },
-  AUTHORITY_RULES_NOT_CONFIGURED: {
-    label: '授权规则未登记',
-    note: '租户尚未登记授权处置的授权规则(PAR-COM-14 实例半边;首发期 party-commercial 的授权动作词汇里还没有这一格),什么也不落库。系统不默认任何角色可处置,恢复动作是租户登记授权规则——重试或改请求都不会改变答案。',
-  },
+  AUTHORIZED_DISPOSITION: '由有权的人定去向',
 };
 
 /** 委托生命周期状态(domain.ShipmentRequestState 的字符串)。 */
@@ -320,16 +111,16 @@ export const acceptanceTaskStateLabels: Record<string, string> = {
 // 传输层错误码说明。它们不是业务原因目录:出现即表示应用层没答过,响应体也
 // 刻意不带自由文本(防泄露),所以措辞只指下一步动作。
 export const problemCodeNotes: Record<string, string> = {
-  METHOD_NOT_ALLOWED: '请求方法不被该端点允许。这是调用方式问题,不是业务答案。',
+  METHOD_NOT_ALLOWED: '请求方法不被该端点允许。这是调用方式问题，不是业务答案。',
   MALFORMED_REQUEST:
-    '请求构造不出命令,重发同样的内容不会改变结果。请检查填写内容后再提交。',
-  INTAKE_FAILED: '接入解析未能完成,本次没有形成任何业务答案,可稍后重试。',
-  NO_ANSWER_FORMED: '服务端处理未能完成,本次没有形成任何业务答案,可稍后重试。',
-  UNNAMED_OUTCOME: '服务端交回了无法命名的结果,已按未形成答案处理,可稍后重试。',
+    '请求构造不出命令，重发同样的内容不会改变结果。请检查填写内容后再提交。',
+  INTAKE_FAILED: '接入解析未能完成，本次没有形成任何业务答案，可稍后重试。',
+  NO_ANSWER_FORMED: '系统这会儿没有答上来，可以稍后再试。',
+  UNNAMED_OUTCOME: '服务端交回了无法命名的结果，已按未形成答案处理，可稍后重试。',
   SHIPMENT_REQUEST_NOT_VISIBLE:
-    '指名的委托或包裹在当前范围内查不到。统一不可见结果,不区分「不存在」与「客户不在数据可见范围内」,也不提示差在哪一段指名。请核对后再提交,重发同样的内容不会改变结果。',
-  CUSTOMER_ACCOUNT_NOT_VISIBLE: '指名的客户账户不在操作者的数据可见范围内。要替它办理,先登记这个客户的可见范围。',
-  SHIPMENT_REQUEST_NOT_YET_ACCEPTED: '委托尚未接受,资料修订不成立。决定前的纠错请走受控补充。',
+    '指名的委托或包裹在当前范围内查不到。统一不可见结果，不区分「不存在」与「客户不在数据可见范围内」，也不提示差在哪一段指名。请核对后再提交，重发同样的内容不会改变结果。',
+  CUSTOMER_ACCOUNT_NOT_VISIBLE: '指名的客户账户不在操作者的数据可见范围内。要替它办理，先登记这个客户的可见范围。',
+  SHIPMENT_REQUEST_NOT_YET_ACCEPTED: '委托尚未接受，资料修订不成立。决定前的纠错请走受控补充。',
 };
 
 export function problemNote(code: string): string {

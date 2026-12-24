@@ -131,7 +131,7 @@ test('目录页的未配置与两种错误：排查用的字放进 facts 与 tec
 
   const noAnswer = catalogueViewState({ kind: 'noAnswer', status: 502, code: 'NO_ANSWER_FORMED' }, 0, () => {}, options);
   ok(noAnswer.kind === 'error');
-  equal(noAnswer.title, '服务端没有形成答案');
+  equal(noAnswer.title, '没有读到数据');
   deepEqual(noAnswer.technical, [
     { label: 'HTTP 状态', value: '502' },
     { label: '问题码', value: 'NO_ANSWER_FORMED' },

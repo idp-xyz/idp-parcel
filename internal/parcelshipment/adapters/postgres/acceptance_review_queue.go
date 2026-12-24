@@ -81,6 +81,7 @@ func (views *ShipmentRequestViews) ListAwaitingManualReview(
 	records := make([]ports.AcceptanceReviewQueueRecord, 0, len(summaries))
 	for index, summary := range summaries {
 		taskView := taskViews[index]
+		summary.Waiting = waitingRecord(sources[index].task, taskView, summary.SubmittedAt)
 		records = append(records, ports.AcceptanceReviewQueueRecord{
 			ShipmentRequestSummaryRecord: summary,
 			HasAttempt:                   taskView.HasAttempt,

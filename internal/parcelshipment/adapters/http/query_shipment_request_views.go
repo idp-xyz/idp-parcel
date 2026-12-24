@@ -312,6 +312,38 @@ type requestSummaryBody struct {
 	SubmittedAt           string `json:"submittedAt"`
 	// Completion 是已接受委托按包裹结果派生的完成度；委托不是已接受时整键缺席。
 	Completion *completionBody `json:"completion,omitempty"`
+	// WaitingOn 到 LastAttemptSettlementReason 四格只在委托仍是已提交时可能在场：在等谁（续办方原词）、从什么时候等起、上一次停在哪。
+	// 有 waitingSince 而没有 waitingOn，即没有人在被等：受理停了，要人重新受理。
+	WaitingOn                   string `json:"waitingOn,omitempty"`
+	WaitingSince                string `json:"waitingSince,omitempty"`
+	LastAttemptReason           string `json:"lastAttemptReason,omitempty"`
+	LastAttemptSettlementReason string `json:"lastAttemptSettlementReason,omitempty"`
+}
+
+// parcelShipmentBody 是只带包裹号的待办行上的那几格：包裹在哪一票、谁家的。包裹不在任何已接受的委托里时各格都不出现；单据号的两格与
+// requestSummaryBody 同义。
+type parcelShipmentBody struct {
+	ShipmentRequestID     string `json:"shipmentRequestId,omitempty"`
+	DocumentNumber        string `json:"documentNumber,omitempty"`
+	DocumentNumberAbsence string `json:"documentNumberAbsence,omitempty"`
+	CustomerAccountID     string `json:"customerAccountId,omitempty"`
+}
+
+func parcelShipmentBodyOf(shipment ports.ParcelShipment, found bool) parcelShipmentBody {
+	if !found {
+		return parcelShipmentBody{}
+	}
+	body := parcelShipmentBody{
+		ShipmentRequestID: shipment.ShipmentRequestID.String(),
+		CustomerAccountID: shipment.CustomerAccountID.String(),
+	}
+	if number, numbered := shipment.DocumentNumbering.Number(); numbered {
+		body.DocumentNumber = number.String()
+	}
+	if absence, absent := shipment.DocumentNumbering.Absence(); absent {
+		body.DocumentNumberAbsence = absence.String()
+	}
+	return body
 }
 
 // completionBody 的 state 是委托完成度的封闭三值（NONE / PARTIAL / COMPLETE）。finalized 是已有结果的件数，取消也算；
@@ -391,7 +423,7 @@ type declaredParcelBody struct {
 	Packing              []packingViewBody `json:"packing,omitempty"`
 	// CancelledAt 只在这一件此刻算已取消时在场（有有效取消、没有当前终局），是取消决定的时刻。
 	CancelledAt string `json:"cancelledAt,omitempty"`
-	// StopRequestedAt 只在客户于收寄之后申请过取消（转成待处置）时在场；Disposition 只在这一件有收寄后处置决定时在场，是当前那一份。
+	// StopRequestedAt 只在客户的取消转成了待处置时在场；Disposition 只在这一件有收寄后处置决定时在场，是当前那一份。
 	StopRequestedAt string                 `json:"stopRequestedAt,omitempty"`
 	Disposition     *parcelDispositionBody `json:"disposition,omitempty"`
 }
@@ -427,6 +459,15 @@ type acceptanceTaskBody struct {
 	// SupplementGaps 是停在等待受控补充时缺的各项（ADR-0376 决定一）：查阅的人要知道缺的是哪一条、哪几箱，而不只是
 	// 「在等补充」。
 	SupplementGaps []supplementGapBody `json:"supplementGaps,omitempty"`
+	// Disposition 是付款检查没过时有权的人定下的去向（去向取处置口的原词），没定过即整键缺席。
+	Disposition *taskDispositionBody `json:"disposition,omitempty"`
+}
+
+type taskDispositionBody struct {
+	Choice     string `json:"choice"`
+	Disposer   string `json:"disposer"`
+	Reason     string `json:"reason"`
+	DisposedAt string `json:"disposedAt"`
 }
 
 type supplementGapBody struct {
@@ -478,6 +519,12 @@ func summaryBodyOf(record ports.ShipmentRequestSummaryRecord) requestSummaryBody
 			Total:     record.Completion.Total(),
 		}
 	}
+	if record.Waiting != nil {
+		body.WaitingOn = record.Waiting.On.String()
+		body.WaitingSince = record.Waiting.Since.UTC().Format(time.RFC3339Nano)
+		body.LastAttemptReason = record.Waiting.LastAttemptReason
+		body.LastAttemptSettlementReason = record.Waiting.LastAttemptSettlementReason
+	}
 	return body
 }
 
@@ -517,6 +564,14 @@ func detailBodyOf(record ports.ShipmentRequestDetailRecord) requestDetailBody {
 	for _, gap := range record.Task.SupplementGaps {
 		body.AcceptanceTask.SupplementGaps = append(body.AcceptanceTask.SupplementGaps,
 			supplementGapBody{Group: gap.Group.String(), ParcelID: gap.Parcel, Reason: gap.Reason})
+	}
+	if disposition := record.Task.Disposition; disposition != nil {
+		body.AcceptanceTask.Disposition = &taskDispositionBody{
+			Choice:     disposition.Choice,
+			Disposer:   disposition.Disposer,
+			Reason:     disposition.Reason,
+			DisposedAt: disposition.DisposedAt.UTC().Format(time.RFC3339Nano),
+		}
 	}
 	packing := packingViewBodiesByParcel(record.Goods)
 	for _, parcel := range record.DeclaredParcels {

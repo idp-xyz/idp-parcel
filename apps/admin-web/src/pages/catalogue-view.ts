@@ -70,7 +70,7 @@ export function catalogueViewState<Body>(
   if (answer.kind === 'noAnswer') {
     return {
       kind: 'error',
-      title: '服务端没有形成答案',
+      title: '没有读到数据',
       description: problemNote(answer.code),
       onRetry: retry,
       technical: httpRows(answer.status, answer.code),
@@ -96,7 +96,7 @@ function problemNote(code: string): string {
     case 'INTAKE_FAILED':
       return '接入面未能形成授权查询作用域；服务端未读取目录。';
     case 'NO_ANSWER_FORMED':
-      return '目录读取依赖未能形成答案，可稍后重试。';
+      return '系统这会儿没有答上来，可以稍后再试。';
     default:
       return `服务端问题码：${code}`;
   }

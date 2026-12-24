@@ -39,9 +39,18 @@ func NewShipmentRequestViews(db *bentopg.DB) (*ShipmentRequestViews, error) {
 
 var _ ports.ShipmentRequestViews = (*ShipmentRequestViews)(nil)
 
-// shipmentRequestKeyword 是委托查阅与各委托队列共用的 q 落列：委托号、单据号（运单号）与来源请求键上做字面包含——单据号可空，
-// 没有号的委托在 q 上只靠另两列命中。共用这一份，操作者在哪一页搜同一个号都命中同样的行。
-var shipmentRequestKeyword = []string{"shipment_request_id", "document_number", "source_request_key"}
+// shipmentRequestKeyword 是委托查阅与各委托队列共用的 q 落列：委托号、单据号（运单号）、来源请求键、名下各件包裹号，以及这些
+// 包裹上登过的外部号（客户包裹号、渠道包裹号、平台箱标）——做字面包含。单据号与外部号可空，空的那一格不命中。换过渠道、已作废的旧号
+// 照样找得到：客户手里拿的常是旧号。共用这一份，操作者在哪一页搜同一个号都命中同样的行。表不带别名，子查询里外层的列要写表名。
+var shipmentRequestKeyword = []string{
+	"shipment_request_id", "document_number", "source_request_key",
+	"array_to_string(declared_parcel_ids, ' ')",
+	`(SELECT string_agg(relation.identifier_number, ' ')
+	    FROM parcel_shipment.external_identifier_relation AS relation
+	   WHERE relation.tenant_id = shipment_request.tenant_id
+	     AND relation.object_kind = 'PARCEL'
+	     AND relation.object_ref = ANY(shipment_request.declared_parcel_ids))`,
+}
 
 // shipmentRequestViewPages 把 ports.ShipmentRequestViewPages 落到列上。state 落在存代码的 state 列。
 var shipmentRequestViewPages = ports.ShipmentRequestViewPages.MustBind(cataloguepage.Columns{
@@ -49,10 +58,21 @@ var shipmentRequestViewPages = ports.ShipmentRequestViewPages.MustBind(catalogue
 	Identity: []string{"shipment_request_id"},
 	Filters: map[string]string{
 		"state": "state", "customerAccountId": "customer_account_id", "hasCancelledParcel": hasCancelledParcel,
+		"waitingOn": waitingOn,
 	},
-	Codes:   map[string]func(string) (int64, error){"state": cataloguepage.Code[domain.ShipmentRequestState]},
+	Codes: map[string]func(string) (int64, error){
+		"state":     cataloguepage.Code[domain.ShipmentRequestState],
+		"waitingOn": cataloguepage.Code[domain.ResumePath],
+	},
 	Keyword: shipmentRequestKeyword,
 })
+
+// waitingOn 与 attachWaiting 同一口径：只有`已提交`的委托在等人，复核已录完成的不算在等复核人。写成 CASE 是为了只在等复核的那几行
+// 上打开快照。
+var waitingOn = fmt.Sprintf(`(CASE WHEN state <> %d THEN %[2]d
+	WHEN task_waiting_on = %[3]d AND snapshot #> '{acceptanceTask,reviewCompletion}' IS NOT NULL THEN %[2]d
+	ELSE task_waiting_on END)`,
+	domain.ShipmentRequestSubmitted, domain.ResumePathInvalid, domain.ResumeByManualReview)
 
 // hasCancelledParcel 与 attachCompletions 数取消同一口径：只看已接受的委托，有效取消、且这件没有当前终局。表不带别名，子查询
 // 里的列要写表名，否则 tenant_id 会落到里层的取消或终局表上。
@@ -110,7 +130,7 @@ func (views *ShipmentRequestViews) ListVisible(
 	if err != nil {
 		return fail(err)
 	}
-	if err := attachCompletions(ctx, querier, scope.TenantID(), records); err != nil {
+	if err := attachStanding(ctx, querier, scope.TenantID(), records); err != nil {
 		return fail(err)
 	}
 	page, err := cataloguepage.Finish(query, records, limit, total, summaryPosition)
@@ -159,7 +179,7 @@ func (views *ShipmentRequestViews) ListVisibleByDocumentNumber(
 	if err != nil {
 		return nil, fmt.Errorf("list shipment request views by document number: %w", err)
 	}
-	if err := attachCompletions(ctx, querier, scope.TenantID(), records); err != nil {
+	if err := attachStanding(ctx, querier, scope.TenantID(), records); err != nil {
 		return nil, fmt.Errorf("list shipment request views by document number: %w", err)
 	}
 	return records, nil
@@ -199,10 +219,112 @@ func (views *ShipmentRequestViews) ListVisibleByIDs(
 	if err != nil {
 		return nil, fmt.Errorf("list shipment request views by ids: %w", err)
 	}
-	if err := attachCompletions(ctx, querier, scope.TenantID(), records); err != nil {
+	if err := attachStanding(ctx, querier, scope.TenantID(), records); err != nil {
 		return nil, fmt.Errorf("list shipment request views by ids: %w", err)
 	}
 	return records, nil
+}
+
+// attachStanding 给一页概要挂上「走到哪一步」：已接受的挂完成摘要，还没决定的挂在等谁。
+func attachStanding(
+	ctx context.Context,
+	querier bentopg.Querier,
+	tenant domain.TenantID,
+	records []ports.ShipmentRequestSummaryRecord,
+) error {
+	if err := attachCompletions(ctx, querier, tenant, records); err != nil {
+		return err
+	}
+	return attachWaiting(ctx, querier, tenant, records)
+}
+
+// attachWaiting 给仍停在`已提交`的委托挂上在等谁。上一次停在哪读处理尝试表（taskViewRecords），与各委托队列同一个读法。
+func attachWaiting(
+	ctx context.Context,
+	querier bentopg.Querier,
+	tenant domain.TenantID,
+	records []ports.ShipmentRequestSummaryRecord,
+) error {
+	at := make(map[string]int, len(records))
+	var ids []string
+	for index, record := range records {
+		if record.State == domain.ShipmentRequestSubmitted {
+			at[record.ShipmentRequestID.String()] = index
+			ids = append(ids, record.ShipmentRequestID.String())
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT shipment_request_id, snapshot->'acceptanceTask'
+		   FROM parcel_shipment.shipment_request
+		  WHERE tenant_id = $1
+		    AND shipment_request_id = ANY($2::text[])`,
+		tenant.String(), ids)
+	if err != nil {
+		return fmt.Errorf("waiting: %w", err)
+	}
+	sources, err := waitingSources(rows, at, records)
+	if err != nil {
+		return fmt.Errorf("waiting: %w", err)
+	}
+	tasks, err := taskViewRecords(ctx, querier, tenant, sources)
+	if err != nil {
+		return fmt.Errorf("waiting: %w", err)
+	}
+	for position, source := range sources {
+		index := at[source.request.String()]
+		records[index].Waiting = waitingRecord(source.task, tasks[position], records[index].SubmittedAt)
+	}
+	return nil
+}
+
+// waitingRecord 由任务文档与任务视图得出在等谁、从什么时候等起。列表、单份与各委托队列都照它写，同一票在哪里看等的都是同样久。
+func waitingRecord(document taskDocument, task ports.AcceptanceTaskViewRecord, submittedAt time.Time) *ports.ShipmentWaitingRecord {
+	waiting := ports.ShipmentWaitingRecord{On: task.WaitingOn, Since: stalledSince(document)}
+	if task.ReviewCompleted && task.WaitingOn == domain.ResumeByManualReview {
+		waiting.On = domain.ResumePathInvalid
+	}
+	// 定了让客户补的，从定下那一刻起才等客户；之前等的是有权的人。
+	if task.Disposition != nil {
+		waiting.Since = task.Disposition.DisposedAt
+	}
+	if waiting.Since.IsZero() {
+		waiting.Since = submittedAt
+	}
+	if task.HasAttempt {
+		waiting.LastAttemptReason = task.LastAttemptReason
+		waiting.LastAttemptSettlementReason = task.LastAttemptSettlementReason
+	}
+	return &waiting
+}
+
+// waitingSources 读完并关掉游标：任务视图要另读处理尝试表，同一个执行器上不套第二个游标。
+func waitingSources(
+	rows pgx.Rows,
+	at map[string]int,
+	records []ports.ShipmentRequestSummaryRecord,
+) ([]taskViewSource, error) {
+	defer rows.Close()
+	var sources []taskViewSource
+	for rows.Next() {
+		var request string
+		var raw []byte
+		if err := rows.Scan(&request, &raw); err != nil {
+			return nil, err
+		}
+		index, known := at[request]
+		if !known {
+			continue
+		}
+		var task taskDocument
+		if err := json.Unmarshal(raw, &task); err != nil {
+			return nil, fmt.Errorf("快照不是本适配器写下的形状：%w", err)
+		}
+		sources = append(sources, taskViewSource{request: records[index].ShipmentRequestID, task: task})
+	}
+	return sources, rows.Err()
 }
 
 // attachCompletions 给已接受的委托挂上完成摘要。成员的结果来自两处，与终局形成时的派生同一口径（application 的
@@ -347,7 +469,7 @@ func (views *ShipmentRequestViews) FindVisibleByID(
 		return ports.ShipmentRequestDetailRecord{}, false, fmt.Errorf("find shipment request view: %w", err)
 	}
 	summaries := []ports.ShipmentRequestSummaryRecord{summary}
-	if err := attachCompletions(ctx, querier, scope.TenantID(), summaries); err != nil {
+	if err := attachStanding(ctx, querier, scope.TenantID(), summaries); err != nil {
 		return ports.ShipmentRequestDetailRecord{}, false, fmt.Errorf("find shipment request view: %w", err)
 	}
 	summary = summaries[0]
@@ -486,8 +608,9 @@ func attachParcelCancellations(
 	return rows.Err()
 }
 
-// attachParcelDispositions 给收寄后申请过停运的各件标上申请时刻，给有处置决定的各件标上当前那一份决定（版本最大的那一份，
-// 后一份决定取代前一份）。一件上有几份待处置的取消申请时取最早的那一份：客户最先开口要停的时刻。
+// attachParcelDispositions 给转成待处置的各件标上客户申请停下的时刻，给有处置决定的各件标上当前那一份决定（版本最大的那一份，
+// 后一份决定取代前一份）。哪些取消转成了待处置照 postIntakeRequestSource：收寄之后才申请的，与先后冲突裁定不成立的那一种都算。
+// 一件上有几份时取最早的那一份：客户最先开口要停的时刻。
 func attachParcelDispositions(
 	ctx context.Context,
 	querier bentopg.Querier,
@@ -505,9 +628,7 @@ func attachParcelDispositions(
 	}
 	rows, err := querier.Query(ctx,
 		`SELECT p.parcel_id,
-		        (SELECT min(c.decided_at)
-		           FROM parcel_shipment.parcel_cancellation c
-		          WHERE c.tenant_id = $1 AND c.parcel_id = p.parcel_id AND c.kind = 'DISPOSITION_PENDING'),
+		        (SELECT min(r.decided_at) FROM (`+postIntakeRequestSource+`) AS r WHERE r.parcel_id = p.parcel_id),
 		        d.direction, d.version, d.decided_at
 		   FROM unnest($2::text[]) AS p(parcel_id)
 		   LEFT JOIN LATERAL (
@@ -1051,6 +1172,14 @@ func taskViewRecord(document taskDocument, attempt lastAttemptRecord, attempted 
 		record.ReviewReviewer = document.ReviewCompletion.Reviewer
 		record.ReviewEvidence = document.ReviewCompletion.Evidence
 		record.ReviewCompletedAt = document.ReviewCompletion.CompletedAt
+	}
+	if disposition := document.AuthorizedDisposition; disposition != nil {
+		record.Disposition = &ports.TaskDispositionViewRecord{
+			Choice:     disposition.Choice,
+			Disposer:   disposition.Disposer,
+			Reason:     disposition.Reason,
+			DisposedAt: disposition.DisposedAt,
+		}
 	}
 	return record, nil
 }

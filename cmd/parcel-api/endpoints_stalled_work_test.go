@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 
-	"go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
-	"go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	tfdomain "go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
@@ -12,15 +10,7 @@ import (
 )
 
 func init() {
-	registerUnwired(stalledWorkWiring{undecided: unwiredUndecidedRequests{}, objects: unwiredStalledObjects{}})
-}
-
-type unwiredUndecidedRequests struct{}
-
-func (unwiredUndecidedRequests) ListUndecidedRequests(
-	context.Context, domain.ShipmentReadScope, int, cataloguepage.Query,
-) (cataloguepage.Result[ports.UndecidedRequestRecord], error) {
-	return cataloguepage.Result[ports.UndecidedRequestRecord]{}, errOrchestrationNotWired
+	registerUnwired(stalledWorkWiring{objects: unwiredStalledObjects{}})
 }
 
 type unwiredStalledObjects struct{}

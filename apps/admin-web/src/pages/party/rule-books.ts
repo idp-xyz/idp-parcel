@@ -109,7 +109,7 @@ export function openedFrom<D extends RuleShell>(draft: D, of: { scope: string; t
 }
 
 /** 哪个动作该由哪一级办：办的时候按这一级去对，写错一个字就对不上，所以选了动作就替人填好。资料修订由公司自己定。 */
-export const levelFor = (action: string) => (action === 'WAREHOUSE_FULFILLMENT_AGENCY' ? 'WAREHOUSE_FULFILLMENT_AGENT' : ['MANUAL_REVIEW', 'ACTIVE_REJECTION', 'CONTROLLED_CLOSURE', 'REOPENING'].includes(action) ? 'OPERATION_DECISION_HOLDER' : '');
+export const levelFor = (action: string) => (action === 'WAREHOUSE_FULFILLMENT_AGENCY' ? 'WAREHOUSE_FULFILLMENT_AGENT' : ['MANUAL_REVIEW', 'ACTIVE_REJECTION', 'AUTHORIZED_DISPOSITION', 'CONTROLLED_CLOSURE', 'REOPENING'].includes(action) ? 'OPERATION_DECISION_HOLDER' : '');
 export const authorizationBook: RuleBook<AuthorizationRuleDraft> = {
   kind: 'AUTHORIZATION_RULE',
   // 一个范围里只认一份「谁能取消」，写的是不是同一方都一样。

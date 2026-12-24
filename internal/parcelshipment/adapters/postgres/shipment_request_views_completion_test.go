@@ -187,7 +187,8 @@ func TestTheViewsCarryTheCompletionOfAnAcceptedRequest(t *testing.T) {
 }
 
 // Covers: 委托详情说得出客户收寄后要停的那一件和它当前的处置去向——申请时刻取最早那份待处置的取消，决定取版本最大的那一份
-// （后一份取代前一份）；没申请、没决定的件两格都空。
+// （后一份取代前一份）；没申请、没决定的件两格都空。取消与收寄撞了先后、裁定取消不成立的，那件不再算取消，改带客户当初要停的时刻：
+// 它已经列进等着定去向的那一队，运单上不能看不见。
 func TestTheDetailViewCarriesTheStopRequestAndTheCurrentDisposition(t *testing.T) {
 	pool := pgtest.Pool(t)
 	views, repository, transactor := newShipmentRequestViewsOn(t, pool)
@@ -251,6 +252,32 @@ func TestTheDetailViewCarriesTheStopRequestAndTheCurrentDisposition(t *testing.T
 			}
 		default:
 			t.Fatalf("意外的成员 %s", parcel.Parcel)
+		}
+	}
+
+	cancelledAt := requestedAt.Add(-time.Hour)
+	for _, statement := range []string{
+		`INSERT INTO parcel_shipment.parcel_cancellation
+		   (tenant_id, request_key, parcel_id, content_digest, kind, cancellation_id, requester_ref, authority_ref, reason_ref, requested_at, decided_at)
+		 VALUES ('tenant-1', 'cancel-1', 'parcel-1', 'digest-c', 'PARCEL_CANCELLED', 'CAN-1', 'SYN-REQUESTER', 'SYN-AUTHORITY', 'SYN-REASON', $1, $1)`,
+		`INSERT INTO parcel_shipment.cancellation_order_conflict
+		   (tenant_id, parcel_id, boundary_kind, boundary_ref, cancellation_id, cancelled_at, boundary_at, detected_at)
+		 VALUES ('tenant-1', 'parcel-1', 'NETWORK_INTAKE', 'NODE_INTAKE/v1', 'CAN-1', $1, $1::timestamptz - interval '1 hour', $1)`,
+		`INSERT INTO parcel_shipment.cancellation_order_conflict_decision
+		   (tenant_id, parcel_id, boundary_kind, boundary_ref, cancellation_id, decision_kind, decided_by, decision_basis, decided_at)
+		 VALUES ('tenant-1', 'parcel-1', 'NETWORK_INTAKE', 'NODE_INTAKE/v1', 'CAN-1', 'CANCELLATION_NOT_UPHELD', 'SYN-DECIDER', 'SYN-BASIS', $1::timestamptz + interval '1 hour')`,
+	} {
+		if _, err := pool.Exec(ctx, statement, cancelledAt); err != nil {
+			t.Fatalf("写裁定不成立的取消：%v", err)
+		}
+	}
+	detail, _, err = views.FindVisibleByID(ctx, scope, mustBuild(t, domain.NewShipmentRequestID, "REQ-D1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, parcel := range detail.DeclaredParcels {
+		if parcel.Parcel.String() == "parcel-1" && (parcel.Cancelled || !parcel.StopRequestedAt.Equal(cancelledAt)) {
+			t.Fatalf("取消裁定不成立的那一件：cancelled=%v 要停的时刻=%v，应为没取消、%v", parcel.Cancelled, parcel.StopRequestedAt, cancelledAt)
 		}
 	}
 }

@@ -221,6 +221,9 @@ func TestClosureAndReopeningGrantsRoundTripAndTheChecksHold(t *testing.T) {
 	mustSaveGrant(t, transactor, ctx, grants,
 		persistedGrant(t, "tenant-1", "auth-reopen", domain.ReopeningAction, "level-senior", "scope-a"))
 
+	mustSaveGrant(t, transactor, ctx, grants,
+		persistedGrant(t, "tenant-1", "auth-dispose", domain.AuthorizedDispositionAction, "level-commercial", "scope-a"))
+
 	loaded, err := grants.LoadEffectiveGrants(ctx, tenant, pcValue(t, domain.NewCommercialScopeReference, "scope-a"), grantJudgedAt)
 	if err != nil {
 		t.Fatalf("load: %v", err)
@@ -229,8 +232,9 @@ func TestClosureAndReopeningGrantsRoundTripAndTheChecksHold(t *testing.T) {
 	for _, grant := range loaded {
 		actions[grant.Action()] = grant.Version().ObjectID().String()
 	}
-	if len(loaded) != 2 || actions[domain.ControlledClosureAction] != "auth-close" || actions[domain.ReopeningAction] != "auth-reopen" {
-		t.Fatalf("loaded = %+v, want one CONTROLLED_CLOSURE and one REOPENING grant", loaded)
+	if len(loaded) != 3 || actions[domain.ControlledClosureAction] != "auth-close" || actions[domain.ReopeningAction] != "auth-reopen" ||
+		actions[domain.AuthorizedDispositionAction] != "auth-dispose" {
+		t.Fatalf("loaded = %+v, want one CONTROLLED_CLOSURE, one REOPENING and one AUTHORIZED_DISPOSITION grant", loaded)
 	}
 
 	handler := application.NewAdjudicateCommercialAuthorizationHandler(grants)
@@ -257,7 +261,7 @@ func TestClosureAndReopeningGrantsRoundTripAndTheChecksHold(t *testing.T) {
 	mustSaveDelegations(t, transactor, ctx, publications, delegationsOn(t, contract,
 		delegationRow(t, accountDelegatorRow(t, "account-1"), "level-commercial", "scope-1", delegationInterval(t)),
 	))
-	for _, action := range []string{"CONTROLLED_CLOSURE", "REOPENING", "WAREHOUSE_FULFILLMENT_AGENCY"} {
+	for _, action := range []string{"CONTROLLED_CLOSURE", "REOPENING", "WAREHOUSE_FULFILLMENT_AGENCY", "AUTHORIZED_DISPOSITION"} {
 		_, err := pool.Exec(ctx,
 			`INSERT INTO party_commercial.contract_delegation
 				(tenant_id, object_kind, object_id, version_label, action, scope_ref, authority_level,

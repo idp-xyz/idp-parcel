@@ -65,7 +65,7 @@ export function readingOf<Body>(answer: QueueAnswer<Body> | null, tally: (body: 
 }
 
 /**
- * 一行背后有两个读口的队列（待受理复核 = 等人复核的 + 受理没跑起来的）：两边都读到才有数；有一边还在读就还在读；
+ * 一行背后有两个读口的队列（路线规划 = 改路建议 + 成本并列的）：两边都读到才有数；有一边还在读就还在读；
  * 一边读不到按那一边答，不拿另一边的数冒充全部。
  */
 export function mergedReading(first: QueueReading, second: QueueReading): QueueReading {
@@ -96,7 +96,7 @@ function totalOf(body: PageOf, rows: readonly unknown[]): number {
 }
 
 /**
- * 待受理复核：复核已录完成、等下一轮判断的行照列不出队，不算「等人复核」。总数含这些行，所以从总数里减掉这一页上看得见的
+ * 等人复核：复核已录完成、等下一轮判断的行照列不出队，不算「等人复核」。总数含这些行，所以从总数里减掉这一页上看得见的
  * 已完成行；页外还有已完成行时会略多报，宁可多报不少报。
  */
 export function acceptanceReviewTally(body: PageOf & { entries: { reviewCompleted: boolean; submittedAt?: string }[] }): QueueTally {
@@ -109,27 +109,27 @@ export function stalledAcceptanceTally(body: PageOf & { entries: { waitingSince?
   return { total: totalOf(body, body.entries), since: body.entries.map((entry) => entry.waitingSince) };
 }
 
-/** 停滞清单的久等不决一签：按提交时刻正序给，提交最早的也等得最久。 */
-export function undecidedRequestTally(body: PageOf & { entries: { waitingSince?: string }[] }): QueueTally {
-  return { total: totalOf(body, body.entries), since: body.entries.map((entry) => entry.waitingSince) };
+/** 运单页的「等客户补资料」「缺登记」两队：从运单列表按在等谁筛出来，提交最早的在前。 */
+export function waitingShipmentTally(body: PageOf & { requests: { waitingSince?: string; submittedAt?: string }[] }): QueueTally {
+  return { total: totalOf(body, body.requests), since: body.requests.map((row) => row.waitingSince ?? row.submittedAt) };
 }
 
-/** 停滞清单的停在路上一签：读口按停住的时刻正序给，第一行就是最久的。 */
+/** 停在路上的货：读口按停住的时刻正序给，第一行就是最久的。 */
 export function stalledObjectTally(body: PageOf & { objects: { since?: string }[] }): QueueTally {
   return { total: totalOf(body, body.objects), since: body.objects.map((row) => row.since), oldestInHand: true };
 }
 
-/** 受限运单处置：队列里每一行都在等有权的人选去向。 */
+/** 付款检查没过：队列里每一行都在等有权的人选去向。 */
 export function authorizedDispositionTally(body: PageOf & { entries: { submittedAt?: string }[] }): QueueTally {
   return { total: totalOf(body, body.entries), since: body.entries.map((entry) => entry.submittedAt) };
 }
 
-/** 货物处置的请求：读口给了未决总数。 */
+/** 客户要停、等着定去向的货：读口给了未决总数。 */
 export function postIntakeRequestTally(body: { pendingCount: number; requests: { requestedAt?: string; recordedAt?: string }[] }): QueueTally {
   return { total: body.pendingCount, since: body.requests.map((row) => row.requestedAt ?? row.recordedAt) };
 }
 
-/** 货物处置里要人去办的项：已登结果的、被后一次决定盖掉的不在等。 */
+/** 去向定了、要人去办的项：已登结果的、被后一次决定盖掉的不在等。 */
 export function postIntakeManualItemTally(body: {
   pendingCount: number;
   items: { decidedAt?: string; supersededByLaterDecision?: boolean; result?: unknown }[];
@@ -138,9 +138,14 @@ export function postIntakeManualItemTally(body: {
   return { total: body.pendingCount, since: waiting.map((item) => item.decidedAt) };
 }
 
-/** 资金释放待处理：读口给了未处理总数。 */
+/** 占着没放的钱：读口给了未处理总数。 */
 export function controlReleaseTally(body: { unhandledCount: number; refusals: { recordedAt?: string }[] }): QueueTally {
   return { total: body.unhandledCount, since: body.refusals.map((row) => row.recordedAt) };
+}
+
+/** 取消和收寄撞了先后的：读口给了没定的总数。 */
+export function cancellationConflictTally(body: { unresolvedCount: number; conflicts: { detectedAt?: string }[] }): QueueTally {
+  return { total: body.unresolvedCount, since: body.conflicts.map((row) => row.detectedAt) };
 }
 
 interface AdmissionJudgement {

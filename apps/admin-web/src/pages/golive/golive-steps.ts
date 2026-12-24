@@ -1454,7 +1454,7 @@ const steps: GoLiveStep[] = [
     title: '异常与售后',
     goal: '把取消、拦截、异常与索赔各办理一次，确认每种情况都有人承接、有明确去向。',
     owner: '客服',
-    pages: ['exception-cases', 'cancel-parcel', 'claims-recovery'],
+    pages: ['shipment-request-inquiry', 'exception-cases', 'claims-recovery'],
     checks: [
       check({
         label: '至少一个异常案件已关闭',
@@ -1473,7 +1473,7 @@ const steps: GoLiveStep[] = [
       }),
       customerScoped(check({
         label: '至少取消过一件包裹',
-        page: 'cancel-parcel',
+        page: 'shipment-request-inquiry',
         optional: true,
         load: async () =>
           (await import('../shipment-request/api')).listShipmentRequestViews({
@@ -1488,7 +1488,7 @@ const steps: GoLiveStep[] = [
     ],
     manual: [
       '取消一件包裹后：运单详情有标注，冻结金额按件释放，该件不再参与路线规划',
-      '拦截或退运一件已收寄的包裹后：货物处置页有这次决定，运单详情写明货现在怎么办',
+      '拦截或退运一件已收寄的包裹后：运单详情顶上写着这次定的去向、还等谁去办',
     ],
   },
   {

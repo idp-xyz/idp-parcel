@@ -117,7 +117,7 @@ export function useNetworkWrite({ unsaved, onDirty, onDone }: { unsaved: boolean
 export type NetworkWrite = ReturnType<typeof useNetworkWrite>;
 
 /** 右栏里的一张表单：上面填，底下「登记」。 */
-export function FormFrame({ icon, title, intro, write, submit, onSubmit, onClose, children }: { icon: LucideIcon; title: string; intro: string; write: Pick<NetworkWrite, 'form' | 'busy' | 'alarm'>; /** 现在办不了的给 null：只留关掉。 */ submit: string | null; onSubmit: () => void; onClose: () => void; children: ReactNode }) {
+export function FormFrame({ icon, title, intro, write, submit, onSubmit, onClose, children }: { icon: LucideIcon; title: string; intro: string; write: Pick<NetworkWrite, 'form' | 'busy' | 'alarm'> & { /** 办着时按钮上写什么；不给就写「正在登记…」。 */ doing?: string }; /** 现在办不了的给 null：只留关掉。 */ submit: string | null; onSubmit: () => void; onClose: () => void; children: ReactNode }) {
   // 切走的标签页还挂在页面里：编号写死的话，这一颗「登记」提交的会是另一个标签里开着的那张。
   const id = 'network-form' + useId();
   return (
@@ -150,7 +150,7 @@ export function FormFrame({ icon, title, intro, write, submit, onSubmit, onClose
           </Button>
           {submit === null ? null : (
             <Button type="submit" form={id} variant="default" size="sm" className={primaryActionClass} disabled={write.busy}>
-              {write.busy ? '正在登记…' : submit}
+              {write.busy ? write.doing || '正在登记…' : submit}
             </Button>
           )}
         </div>

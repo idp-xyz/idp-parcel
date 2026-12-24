@@ -9,12 +9,12 @@ import (
 	pcdomain "go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 )
 
-// OperationDecisionHolderLevel 是操作者办的四种决定——人工复核、主动拒绝、受控关闭、重开——在 PC 授权判断里用的商业
-// 权限等级，产品常量、只在这一处定义。租户是否放行其中哪一件，由它在授权册里有没有登那个动作 × 本等级的授予来决定，四个
+// OperationDecisionHolderLevel 是操作者办的几种决定——人工复核、主动拒绝、授权处置、受控关闭、重开——在 PC 授权判断里用的
+// 商业权限等级，产品常量、只在这一处定义。租户是否放行其中哪一件，由它在授权册里有没有登那个动作 × 本等级的授予来决定，各个
 // 动作各登各的、互不蕴含；没登答`未配置`，登了而法人或范围对不上答`不允许`。产品不给默认授予。
 //
 // 「哪个人能办」不在这一格：PC 不存操作者、也不存操作者持哪一等级，那是接入身份里按人授予的运营决定加数据可见范围管的事，
-// 请求走到这里之前已经过了那两道。这一等级说的只是「持有该运营决定的操作者」这一类主体，所以四个动作共用一个等级而不各立
+// 请求走到这里之前已经过了那两道。这一等级说的只是「持有该运营决定的操作者」这一类主体，所以这些动作共用一个等级而不各立
 // 一个——分开它们的是授予上的动作。重开要比关闭更高的人来办，靠的是租户把「受控重开」这种运营决定授给谁，不靠这里再分
 // 等级。它不借直客自助与仓配代办的等级：那两个等级的主体是货主客户账户。
 const OperationDecisionHolderLevel = "OPERATION_DECISION_HOLDER"
@@ -59,7 +59,7 @@ func findOperatorDecisionScope(
 	return asked, true, nil
 }
 
-// operatorDecisionCoordinates 替复核与拒绝的授权询问折出提供方请求。
+// operatorDecisionCoordinates 替复核、拒绝与处置的授权询问折出提供方请求。
 type operatorDecisionCoordinates struct {
 	requests shipmentRequestFinder
 	keys     ResolutionKeyStore
@@ -78,7 +78,7 @@ func newOperatorDecisionCoordinates(
 	return operatorDecisionCoordinates{requests: requests, keys: keys, clock: clock}, nil
 }
 
-// form 把一次询问折成带 action 的提供方请求。请求方是提出这次决定的操作者、代的是委托身份上的那个客户账户：复核与拒绝
+// form 把一次询问折成带 action 的提供方请求。请求方是提出这次决定的操作者、代的是委托身份上的那个客户账户：这几件
 // 是运营侧自己拥有的动作，PC 解出的实际决定方就是这位请求方，合同委派不参与。时点取注入的时钟，不取载荷。
 func (coordinates operatorDecisionCoordinates) form(
 	ctx context.Context,
@@ -196,6 +196,39 @@ func (source *OperatorActiveRejectionRequestSource) FormAuthorizationRequest(
 		query.Decider.String(), query.Reason.String(), evidence)
 	if err != nil {
 		return pcdomain.AuthorizationRequest{}, false, fmt.Errorf("form active rejection request: %w", err)
+	}
+	return request, formed, nil
+}
+
+// OperatorAuthorizedDispositionRequestSource 实现 AuthorizedDispositionRequestSource：操作者给付款检查没过的委托定去向时的
+// 商业坐标映射。责任法人、商业范围、等级同 OperatorManualReviewRequestSource；原因与证据取询问里的，原样转写；请求方是询问
+// 里的处置人，代委托身份上的客户账户。
+type OperatorAuthorizedDispositionRequestSource struct {
+	coordinates operatorDecisionCoordinates
+}
+
+var _ AuthorizedDispositionRequestSource = (*OperatorAuthorizedDispositionRequestSource)(nil)
+
+func NewOperatorAuthorizedDispositionRequestSource(
+	requests shipmentRequestFinder,
+	keys ResolutionKeyStore,
+	clock psports.Clock,
+) (*OperatorAuthorizedDispositionRequestSource, error) {
+	coordinates, err := newOperatorDecisionCoordinates(requests, keys, clock)
+	if err != nil {
+		return nil, err
+	}
+	return &OperatorAuthorizedDispositionRequestSource{coordinates: coordinates}, nil
+}
+
+func (source *OperatorAuthorizedDispositionRequestSource) FormAuthorizationRequest(
+	ctx context.Context,
+	query psports.AuthorizedDispositionAuthorizationQuery,
+) (pcdomain.AuthorizationRequest, bool, error) {
+	request, formed, err := source.coordinates.form(ctx, pcdomain.AuthorizedDispositionAction, query.Identity,
+		query.Disposer.String(), query.Reason.String(), query.Evidence.String())
+	if err != nil {
+		return pcdomain.AuthorizationRequest{}, false, fmt.Errorf("form authorized disposition request: %w", err)
 	}
 	return request, formed, nil
 }

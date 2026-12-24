@@ -70,7 +70,9 @@ func NewEvidenceReference(value string) (EvidenceReference, error) {
 // 本上下文比较等级——谁可重开由登进 REOPENING 那一格的等级集合承担（CONTEXT Rules，
 // 票 party-commercial-context-gaps/13 裁决 ①）。
 // 撤回不在集内：一票一格，它归 `PAR-COM-14`「客户及其授权代表」那条线。
-// 仓配代办再占一格（ADR-0371）：实际决定方是货主客户账户，合同委派不挂它，与上面五格互不蕴含。
+// 仓配代办再占一格（ADR-0371）：实际决定方是货主客户账户，合同委派不挂它，与别的动作互不蕴含。
+// 授权处置也自占一格（ADR-0132）：付款检查没过、策略交给授权角色时对去向的决定。它的一个去向正是拒绝这一票，所以不能让
+// 只授了复核或拒绝的规则顶替。
 type AuthorizedAction uint8
 
 const (
@@ -81,25 +83,27 @@ const (
 	ControlledClosureAction
 	ReopeningAction
 	WarehouseFulfillmentAgencyAction
+	AuthorizedDispositionAction
 )
 
 func (action AuthorizedAction) valid() bool {
-	return action >= ManualReviewAction && action <= WarehouseFulfillmentAgencyAction
+	return action >= ManualReviewAction && action <= AuthorizedDispositionAction
 }
 
 // decidedByCustomer 回答这个动作的决定权归不归客户。资料修订改的是客户已接受委托的原始资料，
 // 决定权在客户：运营角色代录时必须经合同委派解出实际决定方，客户也只能委派自己拥有的决定。
-// 人工复核、主动拒绝、受控关闭与重开是运营侧凭授权规则自己作的决定，委派不参与。
+// 人工复核、主动拒绝、授权处置、受控关闭与重开是运营侧凭授权规则自己作的决定，委派不参与。
 func (action AuthorizedAction) decidedByCustomer() bool {
 	return action == SourceDataAmendmentAction
 }
 
 // formedOnlyByOperatorRole 回答这个动作是不是客户账户连「决定方 = 请求方」那一支都走不了的：受控关闭与重开
-// 「必须由运营企业责任法人授权的业务角色明确形成」，货主只能提出请求（PS CONTEXT Rules）。人工复核与主动拒绝
+// 「必须由运营企业责任法人授权的业务角色明确形成」，货主只能提出请求（PS CONTEXT Rules）；授权处置给欠着款的客户定去向，
+// 更不能由那个客户自己定。人工复核与主动拒绝
 // 虽也是运营侧的决定，但既有解法对客户账户请求方不设这道拒绝，本票不改它们（票 party-commercial-context-gaps/13
 // 「既有三格一字不动」）。
 func (action AuthorizedAction) formedOnlyByOperatorRole() bool {
-	return action == ControlledClosureAction || action == ReopeningAction
+	return action == ControlledClosureAction || action == ReopeningAction || action == AuthorizedDispositionAction
 }
 
 func (action AuthorizedAction) String() string {
@@ -116,6 +120,8 @@ func (action AuthorizedAction) String() string {
 		return "REOPENING"
 	case WarehouseFulfillmentAgencyAction:
 		return "WAREHOUSE_FULFILLMENT_AGENCY"
+	case AuthorizedDispositionAction:
+		return "AUTHORIZED_DISPOSITION"
 	default:
 		return ""
 	}
@@ -441,14 +447,14 @@ func Authorize(
 }
 
 // resolveDecider 按请求方解实际决定方：客户账户自己请求，决定方就是它；运营角色请求它自己
-// 拥有的动作（人工复核、主动拒绝、受控关闭、重开），决定方就是它；运营角色代客户请求决定权归客户
+// 拥有的动作（人工复核、主动拒绝、授权处置、受控关闭、重开），决定方就是它；运营角色代客户请求决定权归客户
 // 的动作，决定方是把这一决定委派给它所持等级的委派方——没有委派，登录操作人不能顶替。
 // 没带请求方（旧构造器）解不出决定方，交回零值，由 Authorization.Decider 报为「未指名」。
 //
 // 命中多条委派时只看委派方：委派方相同即同一个实际决定方（同一委派方在换版未收尾的两版合同上各声明
 // 一次），不算冲突；委派方不同答 ErrAuthorityApplicabilityConflict，不取首个（ADR-0261 决定三）。
 //
-// 客户账户请求只能由运营角色形成的动作（受控关闭、重开）在这里拒，不靠「客户不持等级、命不中 grant」
+// 客户账户请求只能由运营角色形成的动作（授权处置、受控关闭、重开）在这里拒，不靠「客户不持等级、命不中 grant」
 // 兜——那样理由就落在数据形状上而不在领域里；拒绝放在命中之后，规则缺席时照旧先答未配置。
 func resolveDecider(delegations []ContractDelegation, request AuthorizationRequest) (Decider, error) {
 	if !request.requester.valid() {

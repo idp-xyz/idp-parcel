@@ -466,7 +466,7 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   GOVERNANCE_CONFIRMATION: muted('确认治理登记'),
   GOVERNANCE_PROPOSAL_WITHDRAWAL: muted('撤回治理提议'),
   CLAIM_SUBMISSION: muted('索赔提交'),
-  // —— 接受判断(复核、授权处置页的已记录判断)· parcel-shipment ——
+  // —— 接受判断(运单上已记录的判断)· parcel-shipment ——
   REACHABLE: good('可送达'),
   UNREACHABLE: bad('不可送达'),
   INSUFFICIENT_EVIDENCE: warn('依据不足'),

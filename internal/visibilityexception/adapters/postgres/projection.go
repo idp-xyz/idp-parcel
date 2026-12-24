@@ -147,6 +147,7 @@ func (repository *Projections) LockCurrent(
 var trackingProjectionPages = ports.TrackingProjectionPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"derivedAt": "v.derived_at", "parcel": "v.parcel_ref"},
 	Identity: []string{"v.parcel_ref"},
+	Filters:  map[string]string{"parcel": "v.parcel_ref"},
 	Keyword:  []string{"v.parcel_ref", "v.version_id"},
 })
 

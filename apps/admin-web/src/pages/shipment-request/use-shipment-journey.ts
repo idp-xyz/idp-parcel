@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { listCustomsCases, listExternalResults, listSubmissionVersions } from '../customs/api';
 import { listInitialRoutes, type InitialRouteRecord } from '../network/api';
 import { labelFor } from '../../vocabulary/status';
@@ -74,7 +74,8 @@ export interface ShipmentJourneyData {
   participations: { rows: FulfillmentParticipationRecord[]; failed: boolean; truncated: boolean } | null;
 }
 
-export function useShipmentJourney(view: ShipmentRequestDetail): ShipmentJourneyData {
+/** `round` 变一次就重读一遍；同一票重读时先前那几节还摆着，换了一票才清空。 */
+export function useShipmentJourney(view: ShipmentRequestDetail, round = 0): ShipmentJourneyData {
   const parcelIds = view.declaredParcels.map((parcel) => parcel.parcelId);
   const [routes, setRoutes] = useState<ShipmentJourneyData['routes']>(null);
   const [tracking, setTracking] = useState<ShipmentJourneyData['tracking']>(null);
@@ -86,20 +87,24 @@ export function useShipmentJourney(view: ShipmentRequestDetail): ShipmentJourney
   const [exceptions, setExceptions] = useState<ShipmentJourneyData['exceptions']>(null);
   const [participations, setParticipations] = useState<ShipmentJourneyData['participations']>(null);
 
+  const shown = useRef('');
   useEffect(() => {
     let cancelled = false;
     const settle = <Value,>(set: (value: Value) => void) => (value: Value) => {
       if (!cancelled) set(value);
     };
-    setRoutes(null);
-    setTracking(null);
-    setIntakes(null);
-    setFacts(null);
-    setCustoms(null);
-    setEta(null);
-    setCharges(null);
-    setExceptions(null);
-    setParticipations(null);
+    if (shown.current !== view.shipmentRequestId) {
+      shown.current = view.shipmentRequestId;
+      setRoutes(null);
+      setTracking(null);
+      setIntakes(null);
+      setFacts(null);
+      setCustoms(null);
+      setEta(null);
+      setCharges(null);
+      setExceptions(null);
+      setParticipations(null);
+    }
     void listSegmentRecords(segmentConditions('fulfillment-participation', { filters: { object: parcelIds }, pageSize: 200 }))
       .then((answer) =>
         answer.kind === 'outcome'
@@ -156,7 +161,7 @@ export function useShipmentJourney(view: ShipmentRequestDetail): ShipmentJourney
     return () => {
       cancelled = true;
     };
-  }, [view.shipmentRequestId, parcelIds.join('\n')]);
+  }, [view.shipmentRequestId, parcelIds.join('\n'), round]);
 
   return {
     loading: routes === null || tracking === null || facts === null || customs === null || eta === null,

@@ -171,6 +171,19 @@ export interface ShipmentRequestSummary {
   submittedAt: string;
   /** 已受理的运单按包裹结果派生的完成度;没受理的整键缺席。 */
   completion?: ShipmentCompletion;
+  /** 还没受理的停在等谁(ResumePath 原词)、从何时起等、最近一次停在哪;有 waitingSince 而没有 waitingOn 的是没有人在被等。 */
+  waitingOn?: string;
+  waitingSince?: string;
+  lastAttemptReason?: string;
+  lastAttemptSettlementReason?: string;
+}
+
+/** 按包裹排的几支队列在行上带的那票运单;对不上运单的整组缺席。 */
+export interface ParcelShipmentRef {
+  shipmentRequestId?: string;
+  documentNumber?: string;
+  documentNumberAbsence?: DocumentNumberAbsence;
+  customerAccountId?: string;
 }
 
 /**
@@ -287,6 +300,15 @@ export interface AcceptanceTaskRecord {
   lastAttemptEstimateGapCodes?: string[];
   /** 受理停在等客户补充时缺的各项(ADR-0376 决定一);不在等补充时缺席。 */
   supplementGaps?: SupplementGapRecord[];
+  /** 付款检查没过时有权的人定下的去向;没定过、旧后端都缺席。「上次处理」那几格不跟着变,照旧停在等人定。 */
+  disposition?: TaskDispositionRecord;
+}
+
+export interface TaskDispositionRecord {
+  choice: AuthorizedDispositionChoice;
+  disposer: string;
+  reason: string;
+  disposedAt: string;
 }
 
 /** 一项受控补充缺口:判组与原因取服务端原词,包裹号缺席即委托级。 */
@@ -967,7 +989,6 @@ export interface ControlReleaseRefusalHandlingDraft {
   basis: string;
 }
 
-
 // ---- 收寄后处置(UC-PS-006;ADR-0332、ADR-0341) ----
 // 四个端点的响应形状镜像 internal/parcelshipment/adapters/http 的
 // query_post_intake_disposition_requests.go、decide_post_intake_disposition.go、post_intake_manual_items.go。
@@ -975,7 +996,7 @@ export interface ControlReleaseRefusalHandlingDraft {
 export type PostIntakeDirection = 'CONTINUE' | 'INTERCEPT' | 'REDIRECT' | 'RETURN' | 'TERMINATE_SERVICE';
 
 /** 等回应的停止请求。请求方、授权、原因与请求时间在先于保全落下的待处置记录上为空。 */
-export interface PostIntakeDispositionRequestRow {
+export interface PostIntakeDispositionRequestRow extends ParcelShipmentRef {
   requestKey: string;
   parcelId: string;
   origin: string;
@@ -1027,7 +1048,7 @@ export interface PostIntakeDispositionDecisionResponseBody {
 
 export type ManualItemOutcome = 'HANDLED' | 'UNABLE';
 
-export interface PostIntakeManualItemRow {
+export interface PostIntakeManualItemRow extends ParcelShipmentRef {
   parcelId: string;
   decisionVersion: number;
   owner: string;
@@ -1408,6 +1429,49 @@ export function completeManualReview(
     '/shipment-requests/manual-review-completions',
     draft,
   );
+}
+
+/** 取消与收寄(或承运商首次收件)撞了先后的一件:取消已经成立,随后到的那条事实却说货在取消之前就收了。 */
+export interface CancellationOrderConflictRow extends ParcelShipmentRef {
+  parcelId: string;
+  boundaryKind: string;
+  boundaryRef: string;
+  cancellation: string;
+  cancelledAt: string;
+  boundaryAt: string;
+  detectedAt: string;
+}
+
+export interface CancellationOrderConflictsResponseBody {
+  outcome: 'CANCELLATION_ORDER_CONFLICTS_LISTED';
+  unresolvedCount: number;
+  truncated: boolean;
+  conflicts: CancellationOrderConflictRow[];
+  page: CataloguePage;
+}
+
+export type CancellationOrderDecision = 'CANCELLATION_NOT_UPHELD' | 'BOUNDARY_FACT_REFERRED';
+
+export interface CancellationOrderDecisionResponseBody {
+  outcome: string;
+  decisionKind?: CancellationOrderDecision;
+  decidedAt?: string;
+}
+
+export function listCancellationOrderConflicts(
+  conditions: CatalogueConditions = {},
+  after: string | null = null,
+): Promise<ApiResult<CancellationOrderConflictsResponseBody>> {
+  return exchange<CancellationOrderConflictsResponseBody>(catalogueRequestPath('/cancellation-order-conflicts', conditions, after), { method: 'GET' });
+}
+
+export function decideCancellationOrderConflict(
+  row: CancellationOrderConflictRow,
+  decision: CancellationOrderDecision,
+  basis: string,
+): Promise<ApiResult<CancellationOrderDecisionResponseBody>> {
+  const { parcelId: parcel, boundaryKind, boundaryRef, cancellation } = row;
+  return post<CancellationOrderDecisionResponseBody>('/cancellation-order-conflict-decisions', { parcel, boundaryKind, boundaryRef, cancellation, decision, basis });
 }
 
 export function rejectShipmentRequest(

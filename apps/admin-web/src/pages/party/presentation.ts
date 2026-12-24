@@ -173,6 +173,7 @@ export const authorizedActionLabels: Record<string, string> = {
   CONTROLLED_CLOSURE: '受控关闭',
   REOPENING: '受控重开',
   WAREHOUSE_FULFILLMENT_AGENCY: '仓配代办',
+  AUTHORIZED_DISPOSITION: '付款检查没过时定去向',
 };
 
 // 下面四张身份族词表的键在类型上是封闭的（`as const` + `keyof typeof`，与 domain/status.tsx 的 domainStatusTones

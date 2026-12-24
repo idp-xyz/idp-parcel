@@ -72,7 +72,7 @@ const (
 // NewQueryTrackingProjectionsEndpoint 交回运营追踪查阅的 HTTP 入口
 // (GET /tracking-projections,ADR-0076)。
 //
-// 列表、单件当前版与按版本读回共用一个端点,按 `parcel` / `version` 查询参数分派。查询参数
+// 列表、单件当前版与按版本读回共用一个端点,按 `parcel` / `version` 查询参数分派;`parcel` 给了几个就是列表,只列这几件。查询参数
 // 一律在 Intake 之后才读,定位参数也不例外:未配置 Intake 对一切请求同答 403(ADR-0055 决定三),
 // 答复不随分支、也不随参数写对写错而变。两个定位参数同时在场按坏请求拒:选哪个都是替调用方猜。
 //
@@ -100,16 +100,15 @@ func NewQueryTrackingProjectionsEndpoint(
 			writePageQueryProblem(response, err)
 			return
 		}
-		hasParcel := values.Has("parcel")
 		hasVersion := values.Has("version")
-		if hasParcel && hasVersion {
+		if values.Has("parcel") && hasVersion {
 			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 			return
 		}
 		tenant := query.Scope.Tenant()
 
 		switch {
-		case hasParcel:
+		case len(values["parcel"]) == 1:
 			serveCurrentProjection(response, request, values, reader, tenant, query.Scope.Customers())
 		case hasVersion:
 			serveProjectionVersion(response, request, values, reader, tenant, query.Scope.Customers())

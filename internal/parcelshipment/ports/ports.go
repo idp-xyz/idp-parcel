@@ -1510,8 +1510,7 @@ type AuthorizedDispositionAuthorization struct {
 // 拒绝权在 PC CONTEXT 里互不蕴含，合成一个端口会让一份只授复核权或只授拒绝权的规则被读成处置权——而
 // 处置的一个去向正是形成拒绝决定，读错了就是让复核角色拒单。
 //
-// 答不出与答得出分属两回事：前者是错误，后者一律经 AuthorizationOutcome 交回，包括拒绝。PC 的授权动作
-// 词汇今天没有「授权处置」一格（ADR-0132 越权风险点 2，归 PC 另票），未加之前实现方如实答`授权规则未配置`。
+// 答不出与答得出分属两回事：前者是错误，后者一律经 AuthorizationOutcome 交回，包括拒绝。
 type AuthorizedDispositionAuthorizer interface {
 	AuthorizeDisposition(
 		ctx context.Context,
@@ -1742,6 +1741,24 @@ type ShipmentRequestSummaryRecord struct {
 	Completion       domain.ShipmentCompletionSummary
 	HasCompletion    bool
 	DeliveredParcels int
+	// Waiting 只在仍停在`已提交`的委托上在场：此刻在等谁、从什么时候等起、上一次停在哪。
+	Waiting *ShipmentWaitingRecord
+}
+
+// ShipmentWaitingRecord 是一份还没形成决定的委托此刻在等谁。On 是任务上记下的等待态；零值即没有人在被等——消费门停了，或复核已录
+// 完成而链没有接着走，要人点「重新受理」。Since 与 StalledAcceptanceRecord 的 WaitingSince 同一个起点。
+type ShipmentWaitingRecord struct {
+	On                          domain.ResumePath
+	Since                       time.Time
+	LastAttemptReason           string
+	LastAttemptSettlementReason string
+}
+
+// ParcelShipment 是一件包裹所在的那票委托：只带包裹号的待办行凭它说得出是哪一票、哪个客户的。
+type ParcelShipment struct {
+	ShipmentRequestID domain.ShipmentRequestID
+	CustomerAccountID domain.CustomerAccountID
+	DocumentNumbering domain.ShipmentDocumentNumbering
 }
 
 // DeclaredParcelViewRecord 是详情里的一件声明包裹。测量值保持客户引用原样的字符串
@@ -1766,14 +1783,14 @@ type DeclaredParcelViewRecord struct {
 	// 委托的完成摘要只说取消了几件，这一格说是哪几件。
 	Cancelled   bool
 	CancelledAt time.Time
-	// StopRequestedAt 是客户在这一件收寄之后申请取消、转成待处置的时刻，零值即没有这样的申请。Disposition 是这一件当前那一份
-	// 收寄后处置决定（决定链尾），没决定过为 nil。两格让客服在详情上答得出「客户要停，货现在怎么办」，不必另去货物处置页翻。
+	// StopRequestedAt 是客户申请取消、而那份取消转成了待处置的时刻（收寄之后才申请的，或先后冲突裁定取消不成立的），零值即没有。Disposition 是这一件当前那一份
+	// 收寄后处置决定（决定链尾），没决定过为 nil。两格让客服在详情上答得出「客户要停，货现在怎么办」，不必另去处置待办里翻。
 	StopRequestedAt time.Time
 	Disposition     *ParcelDispositionViewRecord
 }
 
 // ParcelDispositionViewRecord 是详情里一件包裹当前那一份收寄后处置决定的摘要：去向、第几次决定、何时决定。理由与待办不进读面，
-// 那是货物处置页的事。
+// 那是处置待办的事。
 type ParcelDispositionViewRecord struct {
 	Direction domain.PostIntakeDispositionDirection
 	Version   int
@@ -1828,6 +1845,17 @@ type AcceptanceTaskViewRecord struct {
 	ReviewCompletedAt           time.Time
 	// SupplementGaps 是停在等待受控补充时缺的各项（ADR-0376 决定一），不在等补充时为空。
 	SupplementGaps []SupplementGapViewRecord
+	// Disposition 是付款检查没过时有权的人定下的去向，没定过为 nil。「上次处理」那几格照旧停在「等授权处置」：处置不是一次处理
+	// 尝试，只看那几格会以为还在等人定。
+	Disposition *TaskDispositionViewRecord
+}
+
+// TaskDispositionViewRecord 是任务上那一份授权处置：去向取领域的原词。
+type TaskDispositionViewRecord struct {
+	Choice     string
+	Disposer   string
+	Reason     string
+	DisposedAt time.Time
 }
 
 // SupplementGapViewRecord 是一项受控补充缺口：判组与原因取领域的原词，包裹为空即委托级。

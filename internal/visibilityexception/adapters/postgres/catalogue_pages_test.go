@@ -206,7 +206,7 @@ func pagedProjection(t *testing.T, n int) domain.TrackingProjection {
 	return projection
 }
 
-// Covers: 追踪投影册——每包裹一行、按 derivedAt 新近在前；q 覆盖包裹与版本标识，不分大小写。
+// Covers: 追踪投影册——每包裹一行、按 derivedAt 新近在前；q 覆盖包裹与版本标识，不分大小写；parcel 点名几件就只列那几件。
 func TestTrackingProjectionPagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 	fixture := newProjectionFixture(t)
 	tenant := projectionTenant(t, "SYN-TENANT-01")
@@ -228,6 +228,7 @@ func TestTrackingProjectionPagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 			{params("q", "syn-parcel-3"), 1},
 			{params("q", "SYN-VERSION-2"), 1},
 			{params("q", "SYN-"), 5},
+			{params("parcel", "SYN-PARCEL-1", "parcel", "SYN-PARCEL-3", "parcel", "SYN-PARCEL-ELSEWHERE"), 2},
 		},
 		sorts: map[string][]string{
 			"derivedAt": numbered("SYN-PARCEL-", 1, 2, 3, 4, 5, 6),

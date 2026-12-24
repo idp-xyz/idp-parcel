@@ -55,9 +55,11 @@ type PostIntakeDispositionRequest struct {
 // 本次 q 之下的总数；Count 是全部等回应的行数——队列的积压，不随 q 变（票 catalogue-read-pagination-rollout spec「已带计数与 truncated 的待办队列保留这两格」）。
 type UnansweredPostIntakeDispositionRequests struct {
 	Requests []PostIntakeDispositionRequest
-	Next     string
-	Total    int64
-	Count    int
+	// Shipments 按包裹给出它所在的委托；包裹不在任何已接受的委托里时没有这一格。
+	Shipments map[domain.DeclaredParcelID]ParcelShipment
+	Next      string
+	Total     int64
+	Count     int
 }
 
 // PostIntakeDispositionRequests 读等回应的请求。租户条件进每条语句，否定结果不区分「没有」与「属于另一个租户」。

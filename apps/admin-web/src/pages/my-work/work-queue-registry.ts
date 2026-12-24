@@ -3,19 +3,16 @@ import { currentTenantKey } from '../../query/session';
 import { casesHash, unadmittedObjectsHash } from '../customs/cases-address';
 import { disputedStatementsHash } from '../settlement/reconciliation-address';
 import { settlementStallsHash } from '../settlement/parameters-address';
+import { shipmentPage, shipmentTaskHash, type ShipmentTask } from '../shipment-request/shipment-address';
 import type { ClaimStageCode } from '../visibility/claim-stages';
 import { claimsAtStageHash, compensationsAtHash, progressAwaitingPayment, progressToPay, recoveriesAtHash } from '../visibility/claims-address';
 import type { RecoveryStageCode } from '../visibility/recovery-stages';
-import { stalledGoodsHash } from '../stalled-work/stalled-address';
 import {
   abandonedDeliveryTally,
-  acceptanceReviewTally,
-  authorizedDispositionTally,
   billingStallTally,
   channelTieTally,
   claimItemTally,
   compensationToPayTally,
-  controlReleaseTally,
   customsHeldTally,
   customsNotConfiguredTally,
   disputedStatementTally,
@@ -29,8 +26,6 @@ import {
   ownPendingProposals,
   pendingCaseParcelTally,
   pendingEffectiveTimeTally,
-  postIntakeManualItemTally,
-  postIntakeRequestTally,
   priceApprovalTally,
   priceReleaseTally,
   proposalToConfirmTally,
@@ -40,9 +35,6 @@ import {
   segmentAwaitingClosureTally,
   seriesRegistrationTally,
   seriesReviewTally,
-  stalledAcceptanceTally,
-  stalledObjectTally,
-  undecidedRequestTally,
   type QueueDuty,
   type QueueReading,
 } from './work-queues';
@@ -50,8 +42,8 @@ import {
 // 产品里「在等人处理」的队列登记表：工作台与左栏的件数都从这里来，一支队列只在这里说一次——点进去去哪页、读哪个读口、
 // 办它要哪种授予。各域的 api 按队列动态引入：首页在入口块里，静态引会把它们钉回入口块。页名一律取导航，这里只给页 id。
 //
-// 一页上有几支各有主人的队列时各占一行（清关单的卡关与待建清关单）；背后是同一件事的两个读口合成一行（待受理复核、
-// 货物处置、路线规划）。没进表的队列是首页今天数不出来的，列在 uncountedQueuePages。
+// 一页上有几支各有主人的队列时各占一行（清关单的卡关与待建清关单）；背后是同一件事的两个读口合成一行（路线规划）。
+// 没进表的队列是首页今天数不出来的，列在 uncountedQueuePages。
 
 export interface WorkQueueSpec extends QueueDuty {
   /** 表里的键。 */
@@ -89,7 +81,7 @@ function once<Answer extends { kind: string }>(key: string, ask: () => Promise<A
 const unadmittedObjects = () => once('customs-cases', async () => (await import('../customs/api')).listUnadmittedObjects());
 const proposals = () => once('stage-admission', async () => (await import('../governance/registration-api')).listProposals());
 // 下面几支队列所在的册缺省是新的在前。首页要的是等得最久的那几件，所以点名按时刻正序取：件数超过一页时，手上那一页正是
-// 最久的一页，「最久的一件」才不是从最新的一页里挑出来的。缺省已是正序的册（待受理复核、卡关等）不必点名。
+// 最久的一页，「最久的一件」才不是从最新的一页里挑出来的。缺省已是正序的册（运单的几队、卡关等）不必点名。
 const openDrafts = () =>
   once('pending-publications', async () => (await import('../party/publication-draft-api')).listOpenPublicationDrafts({ sort: 'submittedAt', pageSize: 200 }));
 
@@ -126,61 +118,29 @@ const recoveriesAt = async (stage: RecoveryStageCode) => {
 
 const pendingBy = (sort: string) => ({ sort, filters: { state: ['PENDING'] } }) as const;
 
+/** 运单页「要办的事」里的一队：点进去就是筛好的那一队，件数与那一页的胶囊读的是同一份。 */
+const shipmentQueue = (task: ShipmentTask, duty: Pick<WorkQueueSpec, 'part' | 'waiting' | 'decisions' | 'registryWrite' | 'configuration'>): WorkQueueSpec => ({
+  key: `shipment-${task}`,
+  page: shipmentPage,
+  hash: shipmentTaskHash(task),
+  load: async () => (await import('../shipment-request/shipment-queues')).readShipmentQueue(task),
+  ...duty,
+});
+
 export const workQueues: readonly WorkQueueSpec[] = [
-  {
-    key: 'acceptance-review',
-    page: 'acceptance-review',
-    waiting: '运单等人工复核，或提交后受理没有跑起来',
-    decisions: ['MANUAL_REVIEW_COMPLETION', 'ACTIVE_REJECTION'],
-    load: async () => {
-      const [api, stalledApi] = await Promise.all([import('../shipment-request/api'), import('../shipment-request/stalled-acceptance')]);
-      const [review, stalled] = await Promise.all([api.listAcceptanceReviewQueue(), stalledApi.listStalledAcceptances()]);
-      return mergedReading(readingOf(review, acceptanceReviewTally), readingOf(stalled, stalledAcceptanceTally));
-    },
-  },
-  {
-    key: 'authorized-disposition',
-    page: 'authorized-disposition',
-    waiting: '运单受限，等有权的同事决定去向',
-    decisions: ['AUTHORIZED_DISPOSITION'],
-    load: async () => readingOf(await (await import('../shipment-request/api')).listAuthorizedDispositionQueue(), authorizedDispositionTally),
-  },
-  {
-    key: 'post-intake-disposition',
-    page: 'post-intake-disposition',
-    waiting: '已收寄的货等决定继续、拦截、改址或退运，或决定了等人去办',
-    decisions: ['POST_INTAKE_SERVICE_DISPOSITION', 'POST_INTAKE_MANUAL_ITEM_HANDLING'],
-    load: async () => {
-      const api = await import('../shipment-request/api');
-      const [requests, items] = await Promise.all([api.listPostIntakeDispositionRequests(), api.listPostIntakeManualItems()]);
-      return mergedReading(readingOf(requests, postIntakeRequestTally), readingOf(items, postIntakeManualItemTally));
-    },
-  },
-  {
-    key: 'undecided-requests',
-    page: 'stalled-work',
-    part: '久等不决的运单',
-    waiting: '提交超过一天还没有受理结果，清单上写着该谁处理',
-    decisions: ['MANUAL_REVIEW_COMPLETION', 'AUTHORIZED_DISPOSITION'],
-    registryWrite: true,
-    load: async () => readingOf(await (await import('../stalled-work/api')).listUndecidedRequests(), undecidedRequestTally),
-  },
-  {
-    key: 'stalled-goods',
-    page: 'stalled-work',
-    part: '停在路上的货',
-    hash: stalledGoodsHash,
+  shipmentQueue('review', { part: '等人复核', waiting: '规则要求人看过才能受理', decisions: ['MANUAL_REVIEW_COMPLETION', 'ACTIVE_REJECTION'] }),
+  shipmentQueue('restricted', { part: '付款检查没过', waiting: '预付的钱不够、信用超了额度这一类，等有权的人定', decisions: ['AUTHORIZED_DISPOSITION'] }),
+  shipmentQueue('stalled', { part: '受理没跑起来', waiting: '提交以后没有结果，也没在等谁', decisions: ['MANUAL_REVIEW_COMPLETION'] }),
+  shipmentQueue('supplement', { part: '等客户补资料', waiting: '客户补来以后，照他的原件替他填上', decisions: ['SHIPMENT_REQUEST_RECORD_ON_BEHALF'] }),
+  shipmentQueue('stop', { part: '客户要停', waiting: '货已经收寄，等定继续送、拦下、改送、退运还是终止', decisions: ['POST_INTAKE_SERVICE_DISPOSITION'] }),
+  shipmentQueue('items', { part: '处置等人去办', waiting: '去向定了，等人去扣件、装车、规划退运路线，办完登一笔', decisions: ['POST_INTAKE_MANUAL_ITEM_HANDLING'] }),
+  shipmentQueue('conflict', { part: '取消和收寄撞了', waiting: '取消成立以后才传来收寄记录，等定哪一头算数', decisions: ['CANCELLATION_ORDER_CONFLICT_RESOLUTION'] }),
+  shipmentQueue('goods', {
+    part: '停在路上',
     waiting: '承运商三天没有动静、派送时间已过，或末端接了货却没建起派送任务',
     decisions: ['MANUAL_TRANSPORT_FACT_ENTRY', 'DISPATCH_TASK_REGISTRATION'],
-    load: async () => readingOf(await (await import('../stalled-work/api')).listStalledObjects(), stalledObjectTally),
-  },
-  {
-    key: 'control-release-refusals',
-    page: 'control-release-refusals',
-    waiting: '占用的资金没能自动释放，等人核对',
-    decisions: ['CONTROL_RELEASE_REFUSAL_HANDLING'],
-    load: async () => readingOf(await (await import('../shipment-request/api')).listControlReleaseRefusals(), controlReleaseTally),
-  },
+  }),
+  shipmentQueue('release', { part: '占着的钱没放', waiting: '运单撤回、拒绝以后，占着的余额或额度没放掉', decisions: ['CONTROL_RELEASE_REFUSAL_HANDLING'] }),
   {
     key: 'route-plans',
     page: 'route-plans',
@@ -430,6 +390,7 @@ export const workQueues: readonly WorkQueueSpec[] = [
     decisions: ['ENVELOPE_REDELIVERY'],
     load: async () => readingOf(await (await import('../event-deliveries/api')).readParkedDeliveries(['ABANDONED']), abandonedDeliveryTally),
   },
+  shipmentQueue('registration', { part: '缺登记', waiting: '受理停在缺的那一项配置上，登上以后系统接着办', registryWrite: true, configuration: true }),
   {
     key: 'customs-not-configured',
     page: 'customs-cases',

@@ -171,7 +171,7 @@ var cancellationOrderConflictPages = ports.CancellationOrderConflictPages.MustBi
 	Sorts:    map[string]string{"detectedAt": "c.detected_at"},
 	Identity: []string{"c.parcel_id", "c.boundary_kind", "c.boundary_ref", "c.cancellation_id"},
 	Filters:  map[string]string{"boundaryKind": "c.boundary_kind"},
-	Keyword:  []string{"c.parcel_id", "c.boundary_ref", "c.cancellation_id"},
+	Keyword:  []string{"c.parcel_id", "c.boundary_ref", "c.cancellation_id", shipmentWordsOfParcel("c")},
 })
 
 // scannedCancellationOrderConflict 带着取页读回的键列原值：游标位置从它取，与 ORDER BY 用的是同一份。
@@ -258,8 +258,14 @@ func (catalogue *CancellationOrderConflictCatalogue) ListUnresolvedCancellationO
 		Total:     page.Total,
 		Count:     backlog,
 	}
-	for _, row := range page.Rows {
+	parcels := make([]domain.DeclaredParcelID, len(page.Rows))
+	for index, row := range page.Rows {
 		listed.Conflicts = append(listed.Conflicts, row.entry)
+		parcels[index] = row.entry.Parcel
+	}
+	rows.Close()
+	if listed.Shipments, err = shipmentsOfParcels(ctx, querier, tenant, parcels); err != nil {
+		return fail(err)
 	}
 	return listed, nil
 }

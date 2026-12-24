@@ -76,12 +76,12 @@ const (
 )
 
 // postIntakeManualItemPages 把 ports.PostIntakeManualItemPages 落到列上。决定时刻落在项上的 created_at：写入时取自所属决定，与
-// 答复里的 decidedAt 同值，而索引在项上；q 在包裹上做字面包含。
+// 答复里的 decidedAt 同值，而索引在项上；q 在包裹与它所在委托的单据号、委托号上做字面包含。
 var postIntakeManualItemPages = ports.PostIntakeManualItemPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"decidedAt": "i.created_at"},
 	Identity: []string{"i.parcel_id", "i.decision_version", "i.owner", "i.action"},
 	Filters:  map[string]string{"owner": "i.owner", "action": "i.action"},
-	Keyword:  []string{"i.parcel_id"},
+	Keyword:  []string{"i.parcel_id", shipmentWordsOfParcel("i")},
 })
 
 // withTrailing 在一行既有的扫描目标之后多接几格：取页那一句在共用的选择列后面多取了游标要的列，扫描函数照旧只认共用那几格。
@@ -217,8 +217,14 @@ func (items *PostIntakeManualItems) ListPendingPostIntakeManualItems(
 		Items: make([]ports.PostIntakeManualItem, 0, len(page.Rows)),
 		Next:  page.Next, Total: page.Total, Count: backlog,
 	}
-	for _, row := range page.Rows {
+	parcels := make([]domain.DeclaredParcelID, len(page.Rows))
+	for index, row := range page.Rows {
 		listed.Items = append(listed.Items, row.item)
+		parcels[index] = row.item.Key.Parcel
+	}
+	rows.Close()
+	if listed.Shipments, err = shipmentsOfParcels(ctx, querier, scope.TenantID(), parcels); err != nil {
+		return fail(err)
 	}
 	return listed, nil
 }

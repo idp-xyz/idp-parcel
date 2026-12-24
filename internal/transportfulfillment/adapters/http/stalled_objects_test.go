@@ -26,7 +26,7 @@ func (stub stubStalledObjects) ListStalledObjects(
 	_ context.Context, _ domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.StalledObjectRow], error) {
 	if stub.unreachable != nil {
-		stub.unreachable.Fatal("未配置的渠道不该读到停滞清单")
+		stub.unreachable.Fatal("未配置的渠道不该读到停在路上的货")
 	}
 	if stub.err != nil {
 		return cataloguepage.Result[ports.StalledObjectRow]{}, stub.err

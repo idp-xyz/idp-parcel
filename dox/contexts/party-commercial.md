@@ -70,7 +70,7 @@
 | 信用比例基数 | `POSTED_BALANCE` `PRIOR_PERIOD_CONFIRMED_CHARGES` |
 | 接受前控制种类 | `PREPAID_FREEZE` `CREDIT_CHECK` |
 | 控制失败处置 / 共同通过条件 | `REJECT` `AUTHORIZED_DISPOSITION` / `ALL_CONTROLS_PASS` |
-| 授权动作 | `MANUAL_REVIEW` `ACTIVE_REJECTION` `SOURCE_DATA_AMENDMENT` `CONTROLLED_CLOSURE` `REOPENING` `WAREHOUSE_FULFILLMENT_AGENCY` |
+| 授权动作 | `MANUAL_REVIEW` `ACTIVE_REJECTION` `AUTHORIZED_DISPOSITION` `SOURCE_DATA_AMENDMENT` `CONTROLLED_CLOSURE` `REOPENING` `WAREHOUSE_FULFILLMENT_AGENCY` |
 | 资料修订阶段 | `ACCEPTED_NOT_YET_RECEIVED` `RECEIVED_OR_MEASURED` `LABELLED_OR_BAGGED` `CUSTOMS_DATA_FORMING_NOT_SUBMITTED` `CUSTOMS_SUBMITTED` `CASE_CLOSED_OR_SERVICE_COMPLETED` |
 | 修订意图 / 允许性 | `SUPPLEMENT` `CORRECTION` `EXPLICIT_CLEAR` / `NOT_DECLARED` `ALLOWED` `DISALLOWED` |
 | 可声明终局的责任结果 | `EFFECTIVE_DELIVERY` `RETURN_COMPLETED` `SERVICE_TERMINATED` `REGULATORY_DISPOSITION` `LABEL_SERVICE_COMPLETED` `LABEL_SERVICE_FAILED` `PARCEL_LOST` |
@@ -116,7 +116,7 @@
 - 普通合作在起点必须至少有一方是本租户生效的公司主体。按起点的公司身份区分直接合作、内部合作。历史外部关系保留查询和终止，不能再批准或续期。代送授权独立按客户账户办理。单位名录的角色、合作统计与关系图只计普通合作，客户账户仍可独立确定客户身份。关系须有双方、角色、范围、依据和有效区间。待确认的没生效过，不能撤销、登记到期或替代，只能更正与确认；有一方停用了的，页面不再催人确认。到期、撤销或替代只影响此后的新决定；约定的结束时间过了、还没登记到期的，状态仍是生效中，但不再计入在用的合作，可以续期或登记到期。授权交付方的适用范围是客户账户加可选的节点，进授权判断；其余角色的适用范围是登记的一句说明，不进任何判断。其余五个角色只是「它是我们的什么」这一句分类，起作用的在别的册上：客户向我们买服务，接单看客户账户；转售商买了再卖给它自己的客户，照客户办；供应商是我们向它买服务，承运商代理是替某家承运商卖运力或开账号的中间方，两者的成本与对账都看供应商协议；渠道账号持有方是承运商账号登在它名下的那一方，能不能用看渠道账号使用授权。
 - 候选关系批准前各格都可更正。已生效之后，新一版修订须带批准，且不改持有方、相对方、角色、有效区间起点与授权交付方的适用范围；终点、依据与其余角色的适用范围可随新一版变，续期与按期结束走这条路。要换别的，结束这一段另登一段。已结束的关系不再收新修订，要恢复就登一段新关系。替代只换持有方，并在同一笔里登记接替关系。
 - 渠道账号使用授权必须显式、可撤销，持有人没同意就不登；账号连不连得通不在登记时问，归渠道端点与真实调用，也不能顶替持有人同意。
-- 人工复核、主动拒绝、资料修订、受控关闭、重开、仓配代办是六个分开的授权动作，各按责任法人、等级、范围和有效期间授予，互不蕴含。仓配代办的等级常量是 `WAREHOUSE_FULFILLMENT_AGENT`，实际决定方是货主客户账户，合同委派不挂它。操作者办的人工复核、主动拒绝、受控关闭与重开共用等级常量 `OPERATION_DECISION_HOLDER`，法人与范围取客户账户接单依据此刻在用的那一版，四个动作各登各的授予；哪个人能办由接入身份的运营决定授予管，本上下文不存。受控关闭与重开的实际决定方是责任法人名下持有该运营决定的那一类操作者，不是登录操作人。没授予答未配置。
+- 人工复核、主动拒绝、授权处置、资料修订、受控关闭、重开、仓配代办是分开的授权动作，各按责任法人、等级、范围和有效期间授予，互不蕴含。仓配代办的等级常量是 `WAREHOUSE_FULFILLMENT_AGENT`，实际决定方是货主客户账户，合同委派不挂它。操作者办的人工复核、主动拒绝、授权处置（付款检查没过时定去向）、受控关闭与重开共用等级常量 `OPERATION_DECISION_HOLDER`，法人与范围取客户账户接单依据此刻在用的那一版，各登各的授予；哪个人能办由接入身份的运营决定授予管，本上下文不存。受控关闭与重开的实际决定方是责任法人名下持有该运营决定的那一类操作者，不是登录操作人。没授予答未配置。
 - 运营角色代客户请求资料修订时，实际决定方由合同委派解出；没有委派即无权，登录操作人不能顶替。
 - 同一请求同一刻被多条授予允许，或被委派方不同的多条委派命中，答适用冲突。
 - 授予随所挂授权规则版本、委派随所挂合同版本的收尾离开新的裁定。某个范围没有现行授权规则，答未配置，不答拒绝。

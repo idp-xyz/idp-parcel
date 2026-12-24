@@ -85,7 +85,7 @@ func NewQueryCancellationOrderConflictsEndpoint(
 		// 空列表交回空数组而不是 null：调用方判「没有积压」不该先判「有没有字段」。
 		bodies := make([]cancellationOrderConflictBody, 0, len(listed.Conflicts))
 		for _, entry := range listed.Conflicts {
-			bodies = append(bodies, cancellationOrderConflictBodyOf(entry))
+			bodies = append(bodies, cancellationOrderConflictBodyOf(entry, listed.Shipments))
 		}
 		writeJSON(response, http.StatusOK, cancellationOrderConflictsResponse{
 			Outcome:         outcomeCancellationOrderConflictsListed,
@@ -108,6 +108,7 @@ type cancellationOrderConflictsResponse struct {
 // cancellationOrderConflictBody 逐字段透出册上一行：决定命令要的几段（包裹、边界种类、边界那一代、取消）原样给出，两边的业务时间与发现时间一并给出，让决定人
 // 看得到谁在先、差多少。
 type cancellationOrderConflictBody struct {
+	parcelShipmentBody
 	ParcelID     string `json:"parcelId"`
 	BoundaryKind string `json:"boundaryKind"`
 	BoundaryRef  string `json:"boundaryRef"`
@@ -117,8 +118,14 @@ type cancellationOrderConflictBody struct {
 	DetectedAt   string `json:"detectedAt"`
 }
 
-func cancellationOrderConflictBodyOf(entry ports.CancellationOrderConflictEntry) cancellationOrderConflictBody {
+func cancellationOrderConflictBodyOf(
+	entry ports.CancellationOrderConflictEntry,
+	shipments map[domain.DeclaredParcelID]ports.ParcelShipment,
+) cancellationOrderConflictBody {
+	shipment, found := shipments[entry.Parcel]
 	return cancellationOrderConflictBody{
+		parcelShipmentBody: parcelShipmentBodyOf(shipment, found),
+
 		ParcelID:     entry.Parcel.String(),
 		BoundaryKind: entry.Boundary.Kind.String(),
 		BoundaryRef:  entry.Boundary.Reference.String(),

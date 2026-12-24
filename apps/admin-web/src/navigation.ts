@@ -22,9 +22,7 @@ import {
   Handshake,
   Hash,
   History,
-  Hourglass,
   LayoutDashboard,
-  Landmark,
   Library,
   LineChart,
   ListTree,
@@ -35,7 +33,6 @@ import {
   PackageOpen,
   PackagePlus,
   PackageSearch,
-  PackageCheck,
   PackageX,
   Radar,
   Receipt,
@@ -46,7 +43,6 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
-  Signpost,
   SlidersHorizontal,
   Split,
   Stamp,
@@ -90,20 +86,9 @@ export const parcelNavigationSections: NavigationSection[] = [
     items: [
       { id: 'shipment-request-inquiry', label: '运单', icon: 'shipment-request-inquiry' },
       { id: 'tracking-projection', label: '物流动态', icon: 'tracking-projection' },
-      // 跨上下文的一页：久等不决的委托与停在路上的货，各自的主责上下文在行上写明；它只列、不办，办的动作仍在各自的页上。
-      { id: 'stalled-work', label: '停滞清单', icon: 'stalled-work' },
-      { id: 'shipment-request', label: '新建与撤回', icon: 'shipment-request' },
+      { id: 'shipment-request', label: '新建运单', icon: 'shipment-request' },
       // FBA 货件与小包是同一个委托、同一个提交口（ADR-0374 决定三），入口按场景分：箱子成表、装箱成矩阵，与一两件小包的表单不是一个样子。
       { id: 'fba-shipment', label: '新建平台货件', icon: 'fba-shipment' },
-      { id: 'acceptance-review', label: '待受理复核', icon: 'acceptance-review' },
-      // 处置紧挨复核：同是接受判断任务上的等待态与续办角色（ADR-0132 决定二），但决定集不同——复核完成后决定可以是接受，
-      // 处置只能选去向；两页分开，不让一项`业务限制`借复核那条路走到接受。
-      { id: 'authorized-disposition', label: '受限运单处置', icon: 'authorized-disposition' },
-      // 释放拒收处理处理的是已越过业务决定的资金占用（ADR-0293），不是对委托的判断，与处置分页、授予也分开。
-      { id: 'control-release-refusals', label: '资金释放待处理', icon: 'control-release-refusals' },
-      { id: 'cancel-parcel', label: '取消运单', icon: 'cancel-parcel' },
-      // 收寄后处置的运营一侧：客户渠道的取消签在上一页，这里是有权主体形成处置决定、登记待人工处理项（ADR-0332、ADR-0341）。
-      { id: 'post-intake-disposition', label: '货物处置', icon: 'post-intake-disposition' },
       { id: 'label-transactions', label: '面单', icon: 'label-transactions' },
       // 择优决定是 parcel-shipment 形成的只追加判断记录（票 label-channel/14），挨着消费它的面单；对象引用里的映射本体在
       // 「产品与渠道」页，这里只透引用。
@@ -301,14 +286,8 @@ export const sidebarIconMap: Record<string, ElementType> = {
   'shipment-request': Send,
   'fba-shipment': PackagePlus,
   'shipment-request-inquiry': PackageSearch,
-  'acceptance-review': ClipboardCheck,
-  'authorized-disposition': Signpost,
-  'control-release-refusals': Landmark,
-  'stalled-work': Hourglass,
   'label-transactions': Ticket,
   'channel-selection-decisions': Split,
-  'cancel-parcel': PackageX,
-  'post-intake-disposition': PackageCheck,
   'party-contracts': Handshake,
   'service-products': Boxes,
   'supplier-workspace': Waypoints,
@@ -421,42 +400,9 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   'shipment-request-inquiry': {
     title: '运单',
-    summary: '查看全部运单：谁下的单、几件、现在到哪一步。',
+    summary: '客户下的每一票：几件、走到哪一步、停在谁那里；要复核、补资料、撤回取消、定去向的都在这里办。',
     owner: '小包托运（parcel-shipment）',
     source: 'docs/domain/parcel-shipment/CONTEXT.md 委托生命周期与「授权查询作用域」「统一不可见结果」',
-  },
-  'acceptance-review': {
-    title: '待受理复核',
-    summary: '需要人工判断才能受理的运单，在这里完成复核。',
-    owner: '小包托运（parcel-shipment）',
-    source: 'docs/domain/parcel-shipment/CONTEXT.md「适用规则显式要求人工业务判断」',
-  },
-  'authorized-disposition': {
-    title: '受限运单处置',
-    summary: '被规则拦下的运单，由有权限的人决定去向：拒绝，或退回客户补充。',
-    owner: '小包托运（parcel-shipment）',
-    source:
-      'docs/domain/parcel-shipment/CONTEXT.md「授权处置」与`等待授权处置`；docs/adr/0132-authorized-disposition-decides-the-destination-of-a-restricted-request-as-its-own-wait-state-and-never-passes.md 决定一（去向封闭两值，放行不在集内）',
-  },
-  'stalled-work': {
-    title: '停滞清单',
-    summary: '没有人推、自己不会往前走的运单与货：停了多久、停在哪、该谁处理。',
-    owner: '小包托运（parcel-shipment）、运输履约（transport-fulfillment）',
-    source: 'dox/contexts/parcel-shipment.md「久等不决」；dox/contexts/transport-fulfillment.md「停滞的货」',
-  },
-  'control-release-refusals': {
-    title: '资金释放待处理',
-    summary: '预付冻结没能自动释放的运单，核对后在结算侧释放，或标记已处理。',
-    owner: '小包托运（parcel-shipment）',
-    source:
-      'docs/adr/0282-a-control-release-the-provider-refuses-is-registered-for-handling-instead-of-compensated.md 决定二（释放未受理册）；docs/adr/0293-a-refused-control-release-is-handled-by-releasing-at-settlement-or-marking-handled-and-the-handling-resumes-the-acceptance-chain.md',
-  },
-  'post-intake-disposition': {
-    title: '货物处置',
-    summary: '已收寄后客户要求停止服务的包裹，决定退运、改派或继续，并跟进待办。',
-    owner: '小包托运（parcel-shipment）',
-    source:
-      'docs/application/parcel-shipment/UC-PS-006-CANCEL-PARCEL-OR-COORDINATE-POST-INTAKE-DISPOSITION.md；docs/adr/0332-a-post-intake-service-disposition-is-an-append-only-per-parcel-decision-chain-that-asks-object-owners-for-scoped-requests-through-an-outbox-envelope.md；docs/adr/0341-system-executable-disposition-requests-run-in-the-owners-consumers-and-the-rest-become-manual-items-that-parcel-shipment-holds-and-operators-register-results-for.md',
   },
   'label-transactions': {
     title: '面单',
@@ -471,13 +417,6 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
     owner: '小包托运（parcel-shipment）',
     source:
       'docs/product/PILOT-PARAMETER-REGISTER.md PAR-NET-16 择优逐次留痕、并列冲突交人工裁决；docs/domain/CONTEXT-MAP.md「具体渠道选择」归 parcel-shipment；票 label-channel/14 裁决——择优决定作为只追加的决定记录落 PS 侧，引用候选与出局因由、不拷内容',
-  },
-  'cancel-parcel': {
-    title: '取消运单',
-    summary: '客户或运营要求取消某件包裹时，在这里发起。',
-    owner: '小包托运（parcel-shipment）',
-    source:
-      'docs/application/parcel-shipment/UC-PS-006-CANCEL-PARCEL-OR-COORDINATE-POST-INTAKE-DISPOSITION.md 与 CONTEXT.md「包裹取消决定」「收寄后服务处置决定」',
   },
 
   // —— 客户 / 合作伙伴（party-commercial）——
@@ -929,7 +868,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
 
 export const pageTitleById: Record<string, string> = {
   workbench: '工作台',
-  'shipment-request': '新建与撤回',
+  'shipment-request': '新建运单',
   'template-preview': '演示',
   ...Object.fromEntries(
     Object.entries(moduleInfoById).map(([id, info]) => [id, info.title]),

@@ -95,6 +95,30 @@
           "effectiveStartsAt": "2026-01-01T00:00:00Z"
         }
       }
+    },
+    {
+      "tenantId": "SYN-TENANT-01",
+      "kind": "AUTHORIZATION_RULE",
+      "objectId": "SYN-AUTH-AUTHORIZED-DISPOSITION-01",
+      "version": "v1",
+      "scope": "SYN-SCOPE-01",
+      "contentDigest": "sha256:syn-SYN-AUTH-AUTHORIZED-DISPOSITION-01-v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "approval": {
+        "reference": "SYN-APPROVAL-2026-047",
+        "source": "SYN-SOURCE-DEMO-BATCH-2026-01",
+        "approvedAt": "2025-12-15T00:00:00Z"
+      },
+      "approvalRoleStanding": "CONFIRMED",
+      "declarations": {
+        "authorityGrant": {
+          "action": "AUTHORIZED_DISPOSITION",
+          "legalEntity": "SYN-LE-01",
+          "level": "OPERATION_DECISION_HOLDER",
+          "scope": "SYN-SCOPE-01",
+          "effectiveStartsAt": "2026-01-01T00:00:00Z"
+        }
+      }
     }
   ]
 }

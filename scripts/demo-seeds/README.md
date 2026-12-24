@@ -67,9 +67,8 @@ C 字典序逐个 `source`。步骤文件里直接写 `"$BIN/<CLI>" … "$SEEDS/
    这几口授予齐备也答 403 `OUTSIDE_ADMISSION_SCOPE`；设了，种子里演示租户的准入范围对照（`data/access/03`）与
    `data/governance/` 里能力为 `OPERATION_DECISION`、`EXTERNAL_FACT`、`CUSTOMER_COMMAND` 的权威区间才认得上。取值与隔离形态的权威串同串，
    隔离写开关开着而两值不等进程启动即拒。隔离写开关不放行任何命令面（提交口已换首方客户渠道，票 first-party-api/00），
-   运营决定各口都只能经这一件认区间。管理台上提交运营决定的页面，如「接受前人工复核」（`AcceptanceReviewPage`：复核完成、
-   主动拒绝）、「授权处置」（`AuthorizedDispositionPage`）、「外部轨迹有效时间判断」（`EffectiveTimeJudgmentPage`），不设
-   这一件时提交答的就是 `OUTSIDE_ADMISSION_SCOPE`；管理台上没有页面的运营决定口只能直接调 API。
+   运营决定各口都只能经这一件认区间。管理台上提交运营决定的地方，如「运单」（复核、拒绝、付款检查没过时定去向）、
+   「外部轨迹时间确认」，不设这一件时提交答的就是 `OUTSIDE_ADMISSION_SCOPE`；管理台上没有页面的运营决定口只能直接调 API。
 
    三件的取值只属这个演示部署，产品侧不给缺省值：三件都不设，操作者族整族答 403 `ACCESS_CHANNEL_NOT_CONFIGURED`；
    只设一部分，进程启动即拒。发行方地址与 Dex 发现文档里的 `issuer` 逐字相同——`parcel-api` 逐字比较 `iss`，多一个
@@ -94,7 +93,7 @@ C 字典序逐个 `source`。步骤文件里直接写 `"$BIN/<CLI>" … "$SEEDS/
 授权处置按委托标识查，受控关闭与重开按包裹查它当前`已接受`的委托（ADR-0183 决定一）；查不到与看不见同答 404
 `SHIPMENT_REQUEST_NOT_VISIBLE`，没有这一种决定的授予才答 403 `OPERATOR_NOT_GRANTED`。本包只灌主数据、不造委托，所以只灌种子时打这几口看到的是
 `SHIPMENT_REQUEST_NOT_VISIBLE`；`submit-one-shipment.sh` 落下一笔`已提交`委托之后，按委托标识寻址的口查得到它，受控关闭与
-重开要等那一笔成了`已接受`才查得到。查得到之后，复核完成、主动拒绝、受控关闭与重开按步骤 120 登的授予获准（`data/commercial/publish-operator-decision-authority.json`）；授权处置仍停在它自己的授权缺口上（ADR-0151 决定七）。
+重开要等那一笔成了`已接受`才查得到。查得到之后，复核完成、主动拒绝、授权处置、受控关闭与重开按步骤 120 登的授予获准（`data/commercial/publish-operator-decision-authority.json`）。
 
 配置员另持运营决定「运输收费发生项登记」（ADR-0207；`data/access/02` 的授予、`03` 的对照与 `data/governance/25` 的
 权威区间各一行）。种子不登任何发生项：发生项是对已发生履约事实的一次采购判断，要等干线段的参与结束之后经
@@ -179,7 +178,7 @@ C 字典序逐个 `source`。步骤文件里直接写 `"$BIN/<CLI>" … "$SEEDS/
 
 配置员另持运营决定「释放拒收处理」（ADR-0293 决定三；票 docs-consistency/code/95），与授权处置是两种授予：授予、对照与权威区间另起
 `steps/480-access-control-release-refusal-handling.sh` 一节，数据是 `data/access/20`、`21` 与 `data/governance/58`。种子不记任何释放拒收、不作任何
-处理：册上的行由撤回、拒绝、授权处置等路遇到结算确定不受理时自己落，列在 `GET /control-release-refusals`（管理台「释放拒收处理」页），运维经
+处理：册上的行由撤回、拒绝、授权处置等路遇到结算确定不受理时自己落，列在 `GET /control-release-refusals`（管理台「运单」的「占着的钱没放」），运维经
 `POST /control-release-refusal-handlings` 核对后在结算侧释放或标记已处理。查阅员没有这一种，处理口答 403 `OPERATOR_NOT_GRANTED`。证据只记 `S`。
 
 配置员另持运营决定「揽收尝试结果认定」与「派送尝试结果认定」（ADR-0297 决定二；票 docs-consistency/code/90），各是一种授予，与建派送任务、终止参与、承运商
@@ -222,7 +221,7 @@ C 字典序逐个 `source`。步骤文件里直接写 `"$BIN/<CLI>" … "$SEEDS/
 | `data/commercial/publish-rule-package-reissue.json`、`data/commercial/close-rule-package-reissue.json` | `cmd/parcel-commercial publish` 与 `register-version-closures`（步骤 111） | 快递接单规则包 `SYN-RULEPKG-01` 同起点重发 `v2`：照 `v1` 原样、只去掉正文里绑的合同 `SYN-CONTRACT-01`，成了快递产品的默认规则包，再按 ADR-0233 决定三把 `v1` 让位给 `v2`。规则包先找合同层、绑别家合同的两层都不进，`v1` 绑着合同 01 时 `SYN-ACCOUNT-02`、`-21`、`-22`、`-23` 的委托答无适用依据、停在受理之前。合成取值，证据记 S |
 | `data/commercial/publish-credit-policy-reissue.json`、`data/commercial/close-credit-policy-reissue.json` | `cmd/parcel-commercial publish` 与 `register-version-closures`（步骤 115） | 信用政策 `SYN-CREDIT-01` 同起点重发 `v2`，额度由 500000 调到 20000000（分），再按 ADR-0233 决定三把 `v1` 让位给 `v2`：一票三十来箱的 FBA 货件按演示售价卡两万多元，旧额度下信用检查答额度不足（票 declared-goods-lines/08）。`v2` 单放一份批而不并进首发那份，首发批的逐项回显被受控发布口的测试逐字钉着。合成取值，证据记 S |
 | `data/commercial/publish-fba-product.json`、`data/commercial/close-fba-contract-reissue.json`、`data/commercial/register-products-fba.json` | `cmd/parcel-commercial publish`、`register-version-closures` 与 `register-products`（步骤 116） | FBA 头程（票 declared-goods-lines/12，ADR-0376）：服务产品 `SYN-PROD-CN-SG-FBA`（交付条件照快递产品）；它自己的接单规则包 `SYN-RULEPKG-FBA-01`——壳指名该产品，适用组在 `SYN-RULEPKG-01` 那几组之外加「必要资料」，`CROSS_FIELD_CONDITION` 一类引用 `REFCFG-1:parcel-shipment/submission-conditions/FBA-HEADHAUL@1`（决定一），其余类别同快递规则包；按产品的客户服务规则 `SYN-SERVICE-RULE-FBA-01`（解析键要它，指名快递产品的那条对 FBA 不适用）；客户合同 `SYN-CONTRACT-01` 同起点重发 `v2`、壳与正文都不再指名规则包（决定三，票 11），结算政策 `SYN-SETTLEMENT-PREPAID-01` 随之重发 `v2`——正文指名合同版本（ADR-0080）；两份 `v1` 按 ADR-0233 决定三让位给 `v2`；产品—渠道映射 `SYN-MAP-CN-SG-FBA-01` 的渠道引用同快递产品。FBA 产品的售价卡另由步骤 170 登（见 `price-card-cn-sg-fba.json` 那一行）。单放一份批的理由同步骤 115。合成取值，证据记 S |
-| `data/commercial/publish-operator-decision-authority.json` | `cmd/parcel-commercial publish`（步骤 120） | 操作者决定的商业授权：四条授权规则 `SYN-AUTH-MANUAL-REVIEW-01`、`SYN-AUTH-ACTIVE-REJECTION-01`、`SYN-AUTH-CONTROLLED-CLOSURE-01`、`SYN-AUTH-REOPENING-01` 各带一条授予（动作 × 产品等级 `OPERATION_DECISION_HOLDER`，法人 `SYN-LE-01`、范围 `SYN-SCOPE-01`）。操作者办人工复核、主动拒绝、受控关闭、重开时商业权威按它们裁定，不登答授权规则未配置；放不放行是租户取值，这里是演示租户的合成取值 |
+| `data/commercial/publish-operator-decision-authority.json` | `cmd/parcel-commercial publish`（步骤 120） | 操作者决定的商业授权：授权规则 `SYN-AUTH-MANUAL-REVIEW-01`、`SYN-AUTH-ACTIVE-REJECTION-01`、`SYN-AUTH-CONTROLLED-CLOSURE-01`、`SYN-AUTH-REOPENING-01`、`SYN-AUTH-AUTHORIZED-DISPOSITION-01` 各带一条授予（动作 × 产品等级 `OPERATION_DECISION_HOLDER`，法人 `SYN-LE-01`、范围 `SYN-SCOPE-01`）。操作者办人工复核、主动拒绝、授权处置、受控关闭、重开时商业权威按它们裁定：范围内一条授权规则都没有答授权规则未配置，有规则而缺这一种动作答未获授权；放不放行是租户取值，这里是演示租户的合成取值 |
 | `data/commercial/register-approval-duty-rule.json` | `cmd/parcel-commercial register-approval-duty-rule` | 商业发布审批职责规则（`PAR-COM-18`，ADR-0362）：演示租户一条合成取值——录入者与批准者可为同一主体、不要求等级；不登时管理台的批准一律答未配置 |
 | `data/commercial/publish-buy-direction.json`（`steps/145-commercial-buy-direction.sh`） | `cmd/parcel-commercial publish` | 买入方向（步骤 145，排在计价登记 150 之前）：价格规则 `SYN-PRICE-RULE-CN-SG-BUY` v1 方向 `BUY`，方案引用已有的成本方案 `SYN-PLAN-CN-SG-COST-01`，不写金额、不写口径；授权规则 `SYN-AUTH-COST-DIR-01` v2 指名这份规则。首发批里的 v1 仍是壳，壳上指名服务产品，价卡入册前的方向核对读不出买入。v2 单放一份批，首发批的逐项回显不被这一笔改动。合成取值，证据记 S |
 | `data/pricing/` | `cmd/parcel-pricing-register` | 两张价卡（SELL 首重续重 / BUY 重量段）+ 两条参考序列（燃油、汇率）+ 一条参考复核职责规则（演示租户要求复核者不同于登记者、不要求授予，是租户取值；人工复核按它判，没登时答未配置，所以在复核之前登，ADR-0262）+ 两份序列复核 + 一份分区参考目录与其复核（不复核不在用，ADR-0099 / ADR-0109）；售价卡绑燃油序列与这本分区目录，成本卡也绑这本分区目录（票 demo-chain-gaps/43，同样就地改 v1）；两张卡都声明金额取整（合计点 0.01 CNY 四舍五入），成本卡这一格是就地改 v1，不另发 v2（两版同时在用，在用解析答适用冲突）——由 `seedgen` 生成，勿手改 |

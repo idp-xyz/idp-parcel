@@ -1068,6 +1068,7 @@ func authorizedActionFrom(name string) (pcdomain.AuthorizedAction, error) {
 		pcdomain.ControlledClosureAction,
 		pcdomain.ReopeningAction,
 		pcdomain.WarehouseFulfillmentAgencyAction,
+		pcdomain.AuthorizedDispositionAction,
 	} {
 		if action.String() == name {
 			return action, nil

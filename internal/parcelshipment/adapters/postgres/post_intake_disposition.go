@@ -308,11 +308,11 @@ const unansweredPostIntakeRequest = `NOT EXISTS (
 	            WHERE f.tenant_id = r.tenant_id AND f.parcel_id = r.parcel_id AND f.is_current)`
 
 // postIntakeDispositionRequestPages 把 ports.PostIntakeDispositionRequestPages 落到来源 r 导出的列上；q 在请求键、包裹与取消上做
-// 字面包含（取消可空，待处置那一路的行只靠另两列命中）。
+// 字面包含（取消可空，待处置那一路的行靠其余各格命中），另认包裹所在委托的单据号与委托号。
 var postIntakeDispositionRequestPages = ports.PostIntakeDispositionRequestPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"recordedAt": "r.decided_at"},
 	Identity: []string{"r.request_key", "r.parcel_id"},
-	Keyword:  []string{"r.request_key", "r.parcel_id", "r.cancellation_id"},
+	Keyword:  []string{"r.request_key", "r.parcel_id", "r.cancellation_id", shipmentWordsOfParcel("r")},
 })
 
 const postIntakeCurrentVersion = `COALESCE((SELECT max(d.version)
@@ -415,6 +415,14 @@ func (requests *PostIntakeDispositionRequests) ListUnansweredPostIntakeDispositi
 	}
 	if listed.Requests == nil {
 		listed.Requests = []ports.PostIntakeDispositionRequest{}
+	}
+	parcels := make([]domain.DeclaredParcelID, len(listed.Requests))
+	for index, request := range listed.Requests {
+		parcels[index] = request.Key.Parcel
+	}
+	rows.Close()
+	if listed.Shipments, err = shipmentsOfParcels(ctx, querier, tenant, parcels); err != nil {
+		return fail(err)
 	}
 	return listed, nil
 }

@@ -16,8 +16,9 @@ export function nowViewOf(state: string, task: AcceptanceTaskRecord): NowView | 
   if (state === 'ACCEPTED' || state === 'REJECTED' || state === 'WITHDRAWN') return null;
   const gaps = supplementGapLinesOf(task.supplementGaps);
   const missing = gaps.map((line) => (line.parcelId ? `${line.parcelId} 缺${line.missing}` : line.missing)).join('、');
+  if (task.disposition) return { sentence: `付款检查没过，定了让客户补：${task.disposition.reason}` };
   const attempt = lastAttemptOf(task);
-  // 停因只有「等客户补充」四个字时，缺的各项在补充缺口上：并成一句，看的人不必再去别处找缺什么。
+  // 停因只有「等客户补资料」这几个字时，缺的各项在补充缺口上：并成一句，看的人不必再去别处找缺什么。
   // 受理前估价那一路的停因自己已经逐条列了缺项，照它的原句说。
   if (attempt && task.lastAttemptReason === 'CUSTOMER_SUPPLEMENT_PENDING' && gaps.length > 0) {
     return { sentence: `等客户补${missing}` };

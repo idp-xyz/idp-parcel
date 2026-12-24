@@ -15,6 +15,8 @@ import (
 	pssettlement "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/settlementaccounting"
 	shipmentapp "go.idp.xyz/idp-parcel/internal/parcelshipment/application"
 	psports "go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
+	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
+	pcapplication "go.idp.xyz/idp-parcel/internal/partycommercial/application"
 	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	saapplication "go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 )
@@ -53,17 +55,34 @@ func (disposition transactionalDisposition) Handle(
 // （票 sa-preacceptance-policy-view/04；ADR-0132）。
 //
 // 机制半边接真：委托仓储、判断读口与决定标识走 PS 真库口，占用释放经 settlementaccounting 适配器接 SA
-// 释放编排与真两账本。处置授权那一格如实是**未配置**：party-commercial 的授权动作词汇今天没有「授权处置」
-// 一格（ADR-0132 越权风险点 2，归 PC 另票），一份处置授权规则登记不出来，翻译适配器的动作守卫也无物可比
-// 对——装配 UnconfiguredAuthorizedDispositionAuthorizer，编排对每一次处置答`授权规则未配置`、什么也不落库，
-// 不判处置人越权也不放行。PC 那一格立起之后在这里换成翻译适配器，其余不动。释放照主动拒绝那一路
-// 不接作用域源，按施加时随控制结果存下的那一份作用域认领（ADR-0282 决定四）。
+// 释放编排与真两账本；处置授权经 AuthorizedDispositionAuthorizationAdapter 接 PC 裁定编排与真授权册，请求映射的取法同
+// buildManualReviewOrchestration：这个范围一条授权规则都没有时答`授权规则未配置`，有规则而没有
+// `AUTHORIZED_DISPOSITION` × psparty.OperationDecisionHolderLevel 的授予时答
+// `未获授权`，都不落库。释放照主动拒绝那一路不接作用域源，按施加时随控制结果存下的那一份作用域认领
+// （ADR-0282 决定四）。
 func buildDispositionOrchestration(db *bentopg.DB) (shipmenthttp.AuthorizedDispositionHandler, error) {
-	return dispositionOrchestrationWith(db, psparty.UnconfiguredAuthorizedDispositionAuthorizer{})
+	keys, err := pspostgres.NewCommercialResolutionKeyStore(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: resolution key store: %w", err)
+	}
+	requests, err := pspostgres.NewShipmentRequests(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: shipment requests: %w", err)
+	}
+	grants, err := pcpostgres.NewAuthorityGrants(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: authority grants: %w", err)
+	}
+	asked, err := psparty.NewOperatorAuthorizedDispositionRequestSource(requests, keys, systemClock{})
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: authorized disposition request source: %w", err)
+	}
+	return dispositionOrchestrationWith(db, psparty.NewAuthorizedDispositionAuthorizationAdapter(
+		pcapplication.NewAdjudicateCommercialAuthorizationHandler(grants), asked))
 }
 
-// dispositionOrchestrationWith 是 buildDispositionOrchestration 的全部实现，处置授权器作入参：PC 那一格立起之前
-// 真授权册登记不出处置授权，装配测试要证已授权之后那一段，只能从这一格递进合成授权器。生产入口只传未配置授权器。
+// dispositionOrchestrationWith 是 buildDispositionOrchestration 的全部实现，处置授权器作入参：只证已授权之后那一段的装配
+// 测试从这一格递进合成授权器，不必先把授权册与接单依据登齐。
 func dispositionOrchestrationWith(
 	db *bentopg.DB,
 	authorizer psports.AuthorizedDispositionAuthorizer,

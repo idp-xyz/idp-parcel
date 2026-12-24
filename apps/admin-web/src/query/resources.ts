@@ -14,7 +14,7 @@ const resources = {
   governance: ['admission', 'governance'],
   network: ['network', 'route'],
   'channel-selection': ['channel-selection'],
-  'shipment-request': ['acceptance', 'authorized', 'control', 'label', 'post-intake', 'shipment', 'stalled'],
+  'shipment-request': ['acceptance', 'authorized', 'cancellation', 'control', 'label', 'post-intake', 'shipment', 'stalled'],
   collection: ['collection'],
   settlement: ['settlement'],
   'event-deliveries': ['event'],

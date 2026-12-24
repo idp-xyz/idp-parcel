@@ -92,6 +92,8 @@ type CancellationOrderConflictDecisions interface {
 // spec「已带计数与 truncated 的待办队列保留这两格」）。
 type UnresolvedCancellationOrderConflicts struct {
 	Conflicts []CancellationOrderConflictEntry
+	// Shipments 与 UnansweredPostIntakeDispositionRequests 的同名格同义。
+	Shipments map[domain.DeclaredParcelID]ParcelShipment
 	Next      string
 	Total     int64
 	Count     int

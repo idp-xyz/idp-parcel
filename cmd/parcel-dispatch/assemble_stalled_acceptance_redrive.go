@@ -23,7 +23,7 @@ type stalledAcceptanceAdvancer interface {
 }
 
 // stalledAcceptanceRedriveBeat 在每一拍派发之后，把受理没有跑起来的委托拿同一只链处理方再驱一次（dox/contexts/parcel-shipment.md
-// 「受理没有跑起来」）。到期由读口答：运营在待受理复核页请求过重新受理的立即到期，其余静默满 quiet 才到期。
+// 「受理没有跑起来」）。到期由读口答：运营在运单页请求过重新受理的立即到期，其余静默满 quiet 才到期。
 //
 // 恢复放在这里而不是信封上，理由与 caseNumberingRedriveBeat 同：派发框架每认领一次就记一次尝试，到 MaxAttempts 落 ABANDONED，
 // 没有让信封不耗预算地重投、也没有把 ABANDONED 的信封重新入队的口。内部续办那一停本意是「依赖到位就自愈」，靠信封重投时预算按秒

@@ -1,5 +1,5 @@
 import { labelFor } from '../../vocabulary/status';
-import type { ReviewControlItemRecord, ReviewFinancialControlRecord } from './api';
+import type { RestrictedControlItemRecord, ReviewControlItemRecord, ReviewFinancialControlRecord } from './api';
 import { controlFailureDispositionLabels } from './presentation';
 
 // 接受前财务控制结论的屏上写法。委托详情与复核队列交的是同一份结论、同一个编码函数（票 declared-goods-lines/20），控制项的
@@ -19,6 +19,11 @@ export const knownRestrictionReasonCodes: readonly string[] = Object.keys(restri
 
 export function restrictionReasonText(code: string): string {
   return restrictionReasonWords[code] ?? code;
+}
+
+/** 等人定去向的那一项：哪项检查没过、为什么、责任在谁。责任没登过就不写——写「无」会读成查过、答案是没有。 */
+export function restrictedItemText(item: RestrictedControlItemRecord): string {
+  return `${labelFor(item.kind)}没过${item.basis ? `：${restrictionReasonText(item.basis)}` : ''}${item.responsibility ? `（责任方 ${item.responsibility}）` : ''}`;
 }
 
 /**

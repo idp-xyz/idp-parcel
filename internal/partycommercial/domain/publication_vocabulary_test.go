@@ -237,7 +237,7 @@ func TestAuthorizationRuleVocabularyMatchesItsConstructorGate(t *testing.T) {
 	if got := strings.Join(sets[0].Codes, ","); got != "CUSTOMER,OPERATIONS" {
 		t.Fatalf("party = %q", got)
 	}
-	if got := strings.Join(sets[1].Codes, ","); got != "MANUAL_REVIEW,ACTIVE_REJECTION,SOURCE_DATA_AMENDMENT,CONTROLLED_CLOSURE,REOPENING,WAREHOUSE_FULFILLMENT_AGENCY" {
+	if got := strings.Join(sets[1].Codes, ","); got != "MANUAL_REVIEW,ACTIVE_REJECTION,SOURCE_DATA_AMENDMENT,CONTROLLED_CLOSURE,REOPENING,WAREHOUSE_FULFILLMENT_AGENCY,AUTHORIZED_DISPOSITION" {
 		t.Fatalf("action = %q", got)
 	}
 }

@@ -286,6 +286,7 @@ func authorizedActionFrom(raw string) (domain.AuthorizedAction, error) {
 		domain.ControlledClosureAction,
 		domain.ReopeningAction,
 		domain.WarehouseFulfillmentAgencyAction,
+		domain.AuthorizedDispositionAction,
 	} {
 		if action.String() == raw {
 			return action, nil

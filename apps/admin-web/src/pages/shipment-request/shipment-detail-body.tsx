@@ -19,7 +19,7 @@ import type { CustomerChargeRecord } from '../settlement/api';
 import { feeItemLabel } from '../settlement/ops-refs';
 import { useRefdataNames } from '../use-refdata-names';
 import type { ShipmentRequestDetail } from './api';
-import { nowViewOf, parcelFactLine } from './detail-now';
+import { parcelFactLine } from './detail-now';
 import { contentCategoryDisplayOf, foldedRowsOf, goodsLineRowsOf } from './goods-view';
 import { majorUnitMoney } from './major-unit-money';
 import { chargesInForce, chargeTotalOf, currentRouteOf, exceptionAlertOf, historyItemsOf, type ParcelJourney } from './parcel-journey';
@@ -30,13 +30,12 @@ import {
   segmentHash,
   unplannedLabels,
 } from '../operations/segment-records';
+import { parcelStopLineOf } from './post-intake-disposition';
 import { PreAcceptanceFinancialControl } from './PreAcceptanceFinancialControl';
 import { documentNumberAbsenceNoteOf } from './ref-no';
 import { deliveryPlaceReferenceWords, manualDispatchGuideOf, manualDispatchTaskHash, manualDispatchTaskPrefillOf } from './manual-dispatch-link';
 import { rejectionReasonsOf } from './rejection-reasons';
 import { ParcelNo } from './refs';
-import { parcelStopLineOf } from './post-intake-disposition';
-import { parcelNoOf } from './ref-no';
 import {
   JourneyAlert,
   JourneyHistory,
@@ -78,12 +77,18 @@ export function ShipmentDetailBody({
   journey,
   perParcel,
   now,
+  round,
+  duties,
 }: {
   view: ShipmentRequestDetail;
   /** 在途事实由外面读一次、与标题区的动作共用，这里不再各读一遍。 */
   journey: ShipmentJourneyData;
   perParcel: readonly ParcelJourney[];
   now: Date;
+  /** 每重读一次运单加一：自己取数的那一节照它跟着重取。 */
+  round: number;
+  /** 这一票要办的几张卡。 */
+  duties: ReactNode;
 }) {
   const [hold, setHold] = useState<string | null>(null);
   const onHold = useCallback((phrase: string | null) => setHold(phrase), []);
@@ -106,8 +111,6 @@ export function ShipmentDetailBody({
           ? '包裹已取消'
           : `${perParcel.length} 件都已取消`
         : undefined;
-  const pending = nowViewOf(view.state, view.acceptanceTask);
-  const parcelIds = view.declaredParcels.map((parcel) => parcel.parcelId);
   const charges = journey.charges ? chargesInForce(journey.charges.rows) : [];
   const chargeTotal = chargeTotalOf(charges);
   const scaleOf = (currency: string) => currencyMinorScale(currency, refdata);
@@ -134,12 +137,6 @@ export function ShipmentDetailBody({
   const exceptionAlert = journey.exceptions ? exceptionAlertOf(journey.exceptions.cases, journey.exceptions.signals) : undefined;
   const openCases = (journey.exceptions?.cases ?? []).some((item) => !item.closedAt);
   const rejectionReasons = rejectionReasonsOf(view.decision);
-  // 收寄后客户要停的各件：去向由货物处置页定，详情顶上说一句，不然退运或拦下的货在这里看起来照常在走。
-  const stopLines = view.declaredParcels.flatMap((parcel) => {
-    const line = parcelStopLineOf(parcel, shortInstant);
-    return line ? [{ parcelId: parcel.parcelId, line }] : [];
-  });
-
   const steps = progressSteps({
     requestState: view.state,
     decidedAt: view.decision?.decidedAt,
@@ -163,6 +160,7 @@ export function ShipmentDetailBody({
           guides={rejectionReasons.map((text, index) => ({ code: `rejection-${index}`, text, onServiceProduct: false }))}
         />
       ) : null}
+      {duties}
       {missing.length > 0 ? (
         <JourneyAlert
           title={dispatchGapSentence(missing)}
@@ -174,19 +172,6 @@ export function ShipmentDetailBody({
           ]}
           serviceProductHref={view.requestedServiceProduct ? refHash('service-product', view.requestedServiceProduct) : undefined}
           action={manualDispatch ? { href: manualDispatchTaskHash(manualDispatch), label: '手工建派送任务' } : undefined}
-        />
-      ) : pending ? (
-        <JourneyAlert title={pending.sentence} guides={[]} resume={pending.resume} />
-      ) : null}
-      {stopLines.length > 0 ? (
-        <JourneyAlert
-          title={stopLines.length === 1 && view.declaredParcels.length === 1 ? stopLines[0].line : `${stopLines.length} 件客户要停`}
-          guides={
-            stopLines.length === 1 && view.declaredParcels.length === 1
-              ? []
-              : stopLines.map((item) => ({ code: item.parcelId, text: `${parcelNoOf(item.parcelId)}：${item.line}`, onServiceProduct: false }))
-          }
-          action={{ href: '#/post-intake-disposition', label: '去货物处置' }}
         />
       ) : null}
       {exceptionAlert ? (
@@ -257,7 +242,7 @@ export function ShipmentDetailBody({
                   <CustomerCharges charges={journey.charges} inForce={charges} scaleOf={scaleOf} accepted={accepted} ended={ended} />
                   <div>
                     <p className="mb-1 type-caption text-idpxyz-textMuted">受理前估价与占用</p>
-                    <PreAcceptanceFinancialControl view={view} onHold={onHold} />
+                    <PreAcceptanceFinancialControl key={round} view={view} onHold={onHold} />
                   </div>
                 </div>
               </Fold>

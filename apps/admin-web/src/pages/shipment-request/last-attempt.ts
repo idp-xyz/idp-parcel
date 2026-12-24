@@ -72,9 +72,9 @@ function resumeNoteOf(task: AcceptanceTaskRecord, priceCardSide: boolean, cardRe
     case 'INTERNAL_RETRY':
       return { path, text: '系统会自动重试' };
     case 'MANUAL_REVIEW':
-      return { path, text: '复核角色记下复核后续办' };
+      return { path, text: '有人复核过再接着办' };
     case 'AUTHORIZED_DISPOSITION':
-      return { path, text: '授权处置角色选定去向后续办' };
+      return { path, text: '定了去向再接着办' };
     case 'CUSTOMER_SUPPLEMENT':
       return undefined;
   }

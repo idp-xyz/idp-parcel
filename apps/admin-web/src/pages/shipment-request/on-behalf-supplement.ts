@@ -2,7 +2,7 @@
 // 缺的那几格补上。只送客户这次补的那几格——没提到的由服务端照当前提交版本原样带过来，页面不把查阅面读回的内容再抄一遍
 // 送回去（查阅面不带关系、目的范围这几格，抄一个来回会把它们抄丢）。
 
-import type { DeclaredParcelRecord, OnBehalfParcelPatch, OnBehalfPlacePatch, OnBehalfSupplementDraft } from './api';
+import type { AddressPlaceRecord, DeclaredParcelRecord, OnBehalfParcelPatch, OnBehalfPlacePatch, OnBehalfSupplementDraft } from './api';
 import { positiveDecimal } from './form-shapes';
 import { emptyGoodsLine, goodsDraftOfLines, validateGoodsLines, type GoodsLineForm } from './goods-form';
 import { packingDraftsOf, packingErrorsOf, type PackingMatrix } from './packing-form';
@@ -33,6 +33,10 @@ export interface ParcelPatchForm {
 
 export interface SupplementForm {
   original: string;
+  /**
+   * 资料一格没变，只请系统重新判断。付款检查没过而定了让客户补的，那一版不会再判：钱到账以后也要交来新的一版才重判。
+   */
+  unchanged: boolean;
   requestedServiceProduct: string;
   sender: PlacePatchForm;
   recipient: PlacePatchForm;
@@ -73,6 +77,7 @@ export const emptyParcelPatch: ParcelPatchForm = {
 export function emptySupplementForm(parcelCount: number): SupplementForm {
   return {
     original: '',
+    unchanged: false,
     requestedServiceProduct: '',
     sender: emptyPlacePatch,
     recipient: emptyPlacePatch,
@@ -177,7 +182,7 @@ export function supplementProblems(form: SupplementForm, parcels: readonly Decla
     }
   }
 
-  if (supplementSummaryOf(form, parcels, (parcelId) => parcelId).length === 0) problems.nothing = '一格都没填：客户这次补了什么，就填什么。';
+  if (!form.unchanged && supplementSummaryOf(form, parcels, (parcelId) => parcelId).length === 0) problems.nothing = '一格都没填：客户这次补了什么，就填什么。';
   return problems;
 }
 
@@ -191,12 +196,20 @@ function placePatchOf(place: PlacePatchForm): OnBehalfPlacePatch | undefined {
   return Object.keys(patch).length > 0 ? patch : undefined;
 }
 
+export interface SupplementTarget {
+  shipmentRequestId: string;
+  submissionVersionId: string;
+  declaredParcels: readonly DeclaredParcelRecord[];
+  destination?: AddressPlaceRecord;
+  requestedServiceProduct?: string;
+}
+
 /**
  * 组装代录补充的草案。各格两端空白去掉；没填的格与没提到的段整键缺席——缺席即「不改」。基准版本是打开表单那一刻运单上的
  * 当前提交版本：之后运单又换了版，服务端答基准过期，不会把这次的内容盖到没看过的版本上。先过 supplementProblems。
  */
 export function supplementDraftOf(
-  target: { shipmentRequestId: string; submissionVersionId: string; declaredParcels: readonly DeclaredParcelRecord[] },
+  target: SupplementTarget,
   form: SupplementForm,
 ): OnBehalfSupplementDraft {
   const draft: OnBehalfSupplementDraft = {
@@ -240,5 +253,18 @@ export function supplementDraftOf(
     draft.platformShipment = { platform: form.platform.trim(), shipmentId: form.shipmentId.trim() };
     if (filled(form.referenceId)) draft.platformShipment.referenceId = form.referenceId.trim();
   }
-  return draft;
+  const nothing = supplementSummaryOf(form, target.declaredParcels, (parcelId) => parcelId).length === 0;
+  return form.unchanged && nothing ? { ...draft, ...restated(target) } : draft;
 }
+
+/** 服务端要看到提了哪一格才立新的一版：照运单上现在的值原样重报一格，内容不变。运单上一格都没有可报的就交不了。 */
+function restated({ destination, declaredParcels, requestedServiceProduct }: SupplementTarget): Pick<OnBehalfSupplementDraft, 'recipient' | 'parcels' | 'requestedServiceProduct'> {
+  if (destination?.countryCode) return { recipient: { countryCode: destination.countryCode } };
+  const weighed = declaredParcels.find((parcel) => parcel.declaredWeightValue && parcel.declaredWeightUnit);
+  if (weighed) return { parcels: [{ parcelId: weighed.parcelId, declaredWeightValue: weighed.declaredWeightValue, declaredWeightUnit: weighed.declaredWeightUnit }] };
+  return requestedServiceProduct ? { requestedServiceProduct } : {};
+}
+
+/** 只为重判交的那一版：定了让客户补的那一票才摆，别的停法补的是资料。 */
+export const mayRestate = (view: { acceptanceTask: { disposition?: { choice: string } } } & SupplementTarget): boolean =>
+  view.acceptanceTask.disposition?.choice === 'CUSTOMER_SUPPLEMENT' && Object.keys(restated(view)).length > 0;
