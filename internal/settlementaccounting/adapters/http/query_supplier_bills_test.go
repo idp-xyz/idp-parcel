@@ -184,7 +184,7 @@ func TestAuditedPayablesQueryTranscribesNumbersAndPassesFilters(t *testing.T) {
 	stub := &stubAuditedPayables{rows: []ports.AuditedPayableCatalogueRow{
 		{Payable: "PAYABLE-1", DocumentNumber: "AP-202608-00001", Claim: "SYN-SUP-01/INV-1", Line: "1", ExpectedVersion: "SYN-EXP-1",
 			Supplier: "SYN-SUP-01", Period: "2026-08", LegalEntity: "SYN-LE-01", Account: "SYN-ACC-PAYABLE", Currency: "CNY",
-			AmountMinor: 1000, AuditorRef: "SYN-AUDITOR-ROLE", OperationEvidence: "OPERATOR/syn#auditor",
+			AmountMinor: 1000, PaidMinor: 1000, AuditorRef: "SYN-AUDITOR-ROLE", OperationEvidence: "OPERATOR/syn#auditor",
 			AuditedAt: catalogueBaseAt, RecordedAt: catalogueBaseAt},
 		{Payable: "PAYABLE-2", DocumentNumberAbsence: "ISSUED_BEFORE_NUMBERING", Claim: "SYN-SUP-01/INV-0", Line: "1",
 			ExpectedVersion: "SYN-EXP-0", Supplier: "SYN-SUP-01", Period: "2026-07", LegalEntity: "SYN-LE-01", Account: "SYN-ACC-PAYABLE",
@@ -206,9 +206,9 @@ func TestAuditedPayablesQueryTranscribesNumbersAndPassesFilters(t *testing.T) {
 		t.Fatalf("检索维没原样交给读口：%+v", stub.gotFilter)
 	}
 	var body struct {
-		Outcome   string              `json:"outcome"`
-		Truncated *bool               `json:"truncated"`
-		Payables  []map[string]string `json:"payables"`
+		Outcome   string           `json:"outcome"`
+		Truncated *bool            `json:"truncated"`
+		Payables  []map[string]any `json:"payables"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
@@ -223,6 +223,9 @@ func TestAuditedPayablesQueryTranscribesNumbersAndPassesFilters(t *testing.T) {
 	}
 	if _, present := numbered["documentNumberAbsence"]; present {
 		t.Fatalf("有号就不出无号原因：%v", numbered)
+	}
+	if numbered["paidAmount"] != "1000" || numbered["settled"] != true || before["paidAmount"] != "0" || before["settled"] != false {
+		t.Fatalf("已付与付足没有走样：%v / %v", numbered, before)
 	}
 	if before["documentNumberAbsence"] != "ISSUED_BEFORE_NUMBERING" {
 		t.Fatalf("没号要说原因：%v", before)

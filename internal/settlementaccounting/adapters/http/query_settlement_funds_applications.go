@@ -91,16 +91,29 @@ func externalFundsFactBodyOf(row ports.ExternalFundsFactCatalogueRow) externalFu
 			Target:     mapping.Target,
 			Basis:      mapping.Basis,
 			MappedAt:   rfc3339(mapping.MappedAt),
+			Party:      mapping.Party,
+			Number:     mapping.Number,
 		})
 	}
 	applications := make([]settlementApplicationBody, 0, len(row.Applications))
 	for _, application := range row.Applications {
+		allocations := make([]settlementAllocationBody, 0, len(application.Allocations))
+		for _, allocation := range application.Allocations {
+			allocations = append(allocations, settlementAllocationBody{
+				Mapping:    allocation.Mapping,
+				TargetKind: allocation.TargetKind,
+				Target:     allocation.Target,
+				Direction:  allocation.Direction,
+				Amount:     minorAmount(allocation.AmountMinor),
+			})
+		}
 		applications = append(applications, settlementApplicationBody{
 			Application:     application.Application,
 			AppliedAmount:   minorAmount(application.AppliedMinor),
 			Basis:           application.Basis,
 			AppliedAt:       rfc3339(application.AppliedAt),
 			AllocationCount: application.AllocationCount,
+			Allocations:     allocations,
 			ReversalBasis:   application.ReversalBasis,
 			ReversedAt:      optionalInstant(application.ReversedAt),
 		})
@@ -108,6 +121,9 @@ func externalFundsFactBodyOf(row ports.ExternalFundsFactCatalogueRow) externalFu
 	return externalFundsFactBody{
 		Fact:              row.Fact,
 		Source:            row.Source,
+		Payer:             row.Payer,
+		Settled:           row.Settled,
+		VoidedStatements:  row.VoidedStatements,
 		Kind:              row.Kind,
 		Currency:          row.Currency,
 		Amount:            minorAmount(row.AmountMinor),
@@ -146,12 +162,17 @@ type externalFundsFactListResponse struct {
 //
 // operationEvidence 只在链头那一版记了提交方时在场（ADR-0236 决定三）：缺席是「那一路不记」，不写空串冒充「无人提交」。
 //
+// payer 缺席是来源没写付款人。settled 是这笔钱没有要再分的（ports.ExternalFundsFactCatalogueRow.Settled），同名筛选维读的是同一格。
+//
 // customerScopes 是这条事实经对账单或账户映射落到的客户应收作用域个数；大于 1 时它按核销记入各作用域的入账余额，
 // unscopedUnappliedAmount 是还没分到任何一个作用域头上的累计未分配——收款的这一截不计入任何作用域，退回的这一截在
 // 每个作用域都先扣（ADR-0283）。两格总在场：0 个作用域与 1 个作用域是两种照实的状态，不靠缺席表达。
 type externalFundsFactBody struct {
 	Fact              string                      `json:"fact"`
 	Source            string                      `json:"source"`
+	Payer             string                      `json:"payer,omitempty"`
+	Settled           bool                        `json:"settled"`
+	VoidedStatements  []string                    `json:"voidedStatements,omitempty"`
 	Kind              string                      `json:"kind"`
 	Currency          string                      `json:"currency"`
 	Amount            string                      `json:"amount"`
@@ -172,24 +193,35 @@ type externalFundsFactBody struct {
 
 // fundsMappingBody 逐字段透出一条真实收付映射。映射不是核销——事实接收、金额责任
 // 确认、真实到账与核销是不同结果（CONTEXT「真实收付映射」词条），所以映射与核销
-// 分两个数组，不合成一格。
+// 分两个数组，不合成一格。party 与 number 是目标那一头的往来单位与给人看的号，读不到时缺席。
 type fundsMappingBody struct {
 	Mapping    string `json:"mapping"`
 	TargetKind string `json:"targetKind"`
 	Target     string `json:"target"`
 	Basis      string `json:"basis"`
 	MappedAt   string `json:"mappedAt"`
+	Party      string `json:"party,omitempty"`
+	Number     string `json:"number,omitempty"`
 }
 
-// settlementApplicationBody 逐字段透出一次核销。allocationCount 是带方向分配片段的
-// **片段数**，片段明细属详情面。reversalBasis 与 reversedAt 成对缺席表示未撤销——
-// 撤销形成可追溯的反向关系，不删除原核销历史。
+// settlementApplicationBody 逐字段透出一次核销，allocations 是它分到的各处，allocationCount 是份数。reversalBasis 与 reversedAt
+// 成对缺席表示未撤销——撤销形成可追溯的反向关系，不删除原核销历史。
 type settlementApplicationBody struct {
-	Application     string `json:"application"`
-	AppliedAmount   string `json:"appliedAmount"`
-	Basis           string `json:"basis"`
-	AppliedAt       string `json:"appliedAt"`
-	AllocationCount int64  `json:"allocationCount"`
-	ReversalBasis   string `json:"reversalBasis,omitempty"`
-	ReversedAt      string `json:"reversedAt,omitempty"`
+	Application     string                     `json:"application"`
+	AppliedAmount   string                     `json:"appliedAmount"`
+	Basis           string                     `json:"basis"`
+	AppliedAt       string                     `json:"appliedAt"`
+	AllocationCount int64                      `json:"allocationCount"`
+	Allocations     []settlementAllocationBody `json:"allocations"`
+	ReversalBasis   string                     `json:"reversalBasis,omitempty"`
+	ReversedAt      string                     `json:"reversedAt,omitempty"`
+}
+
+// settlementAllocationBody 是一次核销分给一处目标的那一份，方向照实透出：冲减 DEBIT，加回 CREDIT。
+type settlementAllocationBody struct {
+	Mapping    string `json:"mapping"`
+	TargetKind string `json:"targetKind"`
+	Target     string `json:"target"`
+	Direction  string `json:"direction"`
+	Amount     string `json:"amount"`
 }

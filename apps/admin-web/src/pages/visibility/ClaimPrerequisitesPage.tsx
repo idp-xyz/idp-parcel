@@ -274,7 +274,7 @@ export function ClaimPrerequisitesPage() {
         })),
         ...peopleChanges.map((change) => ({ key: `people ${change.key}`, label: `谁能替${nameOf(change.key)}提索赔`, before: peopleText(change.before), after: peopleText(change.after), clash: peopling.clashes.has(change.key), drop: () => peopling.drop([change.key]) })),
       ]}
-      go={({ approvedBy }) => scoping.sending(() => peopling.sending(async () => ({ issue: await runRules(steps(approvedBy), progress.current) })))}
+      go={({ approvedBy, going }) => scoping.sending(() => peopling.sending(async () => ({ issue: await runRules(steps(approvedBy), progress.current, going) })))}
       onDirty={stage.onDirty}
       onClose={() => stage.leave(() => undefined)}
       onDone={() => {

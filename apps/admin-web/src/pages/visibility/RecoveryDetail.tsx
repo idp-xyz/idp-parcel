@@ -12,6 +12,7 @@ import { labelFor } from '../../vocabulary/status';
 import type { ApiResult } from '../catalogue-api';
 import { formatInstant } from '../moment';
 import { recoveryClosureDecision, recoveryHandlingDecision } from '../operator-grants';
+import { fundsHash } from '../settlement/funds-address';
 import { formatMoney } from '../settlement/money';
 import type { PartyNames } from '../settlement/party-names';
 import { Field, inputClass } from '../shipment-request/controls';
@@ -644,10 +645,10 @@ function CollectionBlock({ matter, open }: { matter: RecoveryDescriptionRecord; 
       {open && stillOwed(matter) ? (
         <p className="text-idpxyz-text">
           对方付来的钱，或从它的账单里扣下来的，都到
-          <a className="mx-0.5 text-[color:var(--ds-text-link-hover)] hover:underline" href="#/settlement-application">
+          <a className="mx-0.5 text-[color:var(--ds-text-link-hover)] hover:underline" href={fundsHash(matter.matterId)}>
             收付款核销
           </a>
-          登记，核到这一项（编号 <span className="font-mono">{matter.matterId}</span>）。核了几次、收了多少，会回到这里。
+          登记，核到这一项。核了几次、收了多少，会回到这里。
         </p>
       ) : null}
     </Block>

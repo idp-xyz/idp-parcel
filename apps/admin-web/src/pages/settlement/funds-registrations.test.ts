@@ -86,14 +86,14 @@ test('更正：回指与新版本由那笔钱当前的版本算出；金额没�
   deepEqual(fundsCorrectionPrefill(undefined), {});
 });
 
-// Covers: 往小里更正一笔已经核过的钱：多核的照主单位说、说去哪里撤；账对不平的账户逐个点名，不断言余额已经重算。两格缺席或为零就不说。
+// Covers: 往小里更正一笔已经核过的钱：多核的照主单位说、说要撤哪一次；账对不平的账户逐个点名，不断言余额已经重算。两格缺席或为零就不说。
 test('更正成立之后要收拾的事：多核了多少、哪几个账户的余额没有跟着算', () => {
   const answer = { outcome: 'FUNDS_FACT_ADOPTED' };
   deepEqual(fundsCorrectionWarnings(answer, 'CNY', names), []);
   deepEqual(fundsCorrectionWarnings({ ...answer, overAppliedMinor: 0, unreconciledScopes: [] }, 'CNY', names), []);
   const [excess] = fundsCorrectionWarnings({ ...answer, overAppliedMinor: 7100 }, 'CNY', names);
   match(excess, /多出 71\.00 CNY/);
-  match(excess, /「核销」里撤销/);
+  match(excess, /撤掉核多了的那一次核销/);
   const [unmoved] = fundsCorrectionWarnings(
     {
       ...answer,

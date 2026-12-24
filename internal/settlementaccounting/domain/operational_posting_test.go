@@ -55,3 +55,26 @@ func TestAFinalOutcomeCreditOnAPaidChargeBecomesBalance(t *testing.T) {
 		}
 	}
 }
+
+// Covers: 一张对账单收到总额为止，要退给客户的抵到总额为止；作废的不再收；往回挪的放行，已经收多了的也能往回挪。
+func TestAStatementTakesNoMoreThanItsTotal(t *testing.T) {
+	for _, probe := range []struct {
+		standing domain.CustomerStatementStanding
+		net      int64
+		admitted bool
+	}{
+		{domain.CustomerStatementStanding{TotalMinor: 100, AppliedMinor: 60}, 40, true},
+		{domain.CustomerStatementStanding{TotalMinor: 100, AppliedMinor: 60}, 41, false},
+		{domain.CustomerStatementStanding{TotalMinor: 100, AppliedMinor: 200}, -100, true},
+		{domain.CustomerStatementStanding{TotalMinor: 100, AppliedMinor: 60}, -61, false},
+		{domain.CustomerStatementStanding{TotalMinor: -100}, -100, true},
+		{domain.CustomerStatementStanding{TotalMinor: -100, AppliedMinor: -60}, -41, false},
+		{domain.CustomerStatementStanding{TotalMinor: -100}, 1, false},
+		{domain.CustomerStatementStanding{TotalMinor: 100, Voided: true}, 1, false},
+		{domain.CustomerStatementStanding{TotalMinor: 100, AppliedMinor: 60, Voided: true}, -60, true},
+	} {
+		if got := probe.standing.Admits(probe.net); got != probe.admitted {
+			t.Errorf("%+v 再分 %d = %v，要 %v", probe.standing, probe.net, got, probe.admitted)
+		}
+	}
+}

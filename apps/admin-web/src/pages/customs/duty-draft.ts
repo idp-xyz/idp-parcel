@@ -281,8 +281,9 @@ export function newId(prefix: string, now: Date, random: () => number = Math.ran
 }
 export type Landed = Map<number, { content: string; pressed: string; done: boolean }>;
 /** 按先后办；全办成答空串，没办成的说停在哪、为什么。办成的不重复办，没等到答复的照原样重交。 */
-export async function runDuty(jobs: readonly DutyJob[], pressed: string, landed: Landed): Promise<string> {
+export async function runDuty(jobs: readonly DutyJob[], pressed: string, landed: Landed, going: () => boolean = () => true): Promise<string> {
   for (const [i, job] of jobs.entries()) {
+    if (!going()) return '停下了';
     const content = JSON.stringify(job.content);
     const before = landed.get(i);
     const same = before?.content === content;

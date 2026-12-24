@@ -263,6 +263,12 @@ func (idleReceiptBooks) CustomerStatementScope(
 	return domain.SettlementScope{}, false, nil
 }
 
+func (idleReceiptBooks) CustomerStatementStanding(
+	context.Context, domain.TenantID, string,
+) (domain.CustomerStatementStanding, bool, error) {
+	return domain.CustomerStatementStanding{}, false, nil
+}
+
 func (idleReceiptBooks) ReceivableAccountScope(
 	context.Context, domain.TenantID, string,
 ) (domain.SettlementScope, bool, error) {

@@ -90,7 +90,7 @@ function useDutyWrite({ unsaved, onDirty, onDone }: { unsaved: boolean; onDirty:
     }
     running.current = true;
     setState({ busy: true, alarm: '', tried: true });
-    const issue = await runDuty(jobs, new Date().toISOString(), landed.current);
+    const issue = await runDuty(jobs, new Date().toISOString(), landed.current, () => live.current);
     running.current = false;
     if (!live.current) return;
     if (issue) {

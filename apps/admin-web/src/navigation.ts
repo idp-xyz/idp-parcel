@@ -812,7 +812,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   'settlement-application': {
     title: '收付款核销',
-    summary: '把实际收到或付出的钱核到对账单与账户上。',
+    summary: '把实际收到或付出的钱核到对账单、应付、赔付和追偿上，或者先记到客户账上。',
     owner: '结算与经营核算（settlement-accounting）',
     source:
       'docs/application/settlement-accounting/UC-SA-005-MAP-EXTERNAL-FUNDS-AND-APPLY-SETTLEMENT.md 与 CONTEXT.md「核销」「真实收付映射」',

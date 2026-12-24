@@ -75,6 +75,7 @@ export function BookRegister<Id extends string>({
   aside,
   frame,
   editOf,
+  opened,
 }: {
   books: Readonly<Record<Id, Book>>;
   title: string;
@@ -97,6 +98,8 @@ export function BookRegister<Id extends string>({
   frame: (parts: WorkbenchHeadParts, filters?: ReactNode) => ReactNode;
   /** 这一条改起来开哪张表单；登了不能改的答空。 */
   editOf: (id: Id, row: BookRow) => { label: string; run: () => void } | undefined;
+  /** 这一条在页里有自己的右栏时，点一下开那一张，不摆这里的详情。 */
+  opened?: { subject: string | null; open: (row: BookRow | null) => void };
 }) {
   const spec = books[id];
   const ids = Object.keys(books) as Id[];
@@ -110,7 +113,7 @@ export function BookRegister<Id extends string>({
   const dates = spec.columns.some(([key]) => key === 'period');
   const statuses = dates || rows.some((row) => row.status);
   const columns = useMemo(() => columnsOf(spec, statuses), [spec, statuses]);
-  const tabs = (
+  const tabs = ids.length < 2 ? null : (
     <span role="group" aria-label="哪本册" className="flex flex-wrap gap-1">
       <SectionTabs
         sections={ids.map((each) => ({ id: each, label: books[each].label }))}
@@ -131,14 +134,14 @@ export function BookRegister<Id extends string>({
       onRefresh={retry}
       refreshing={answer === null}
       search={{ value: search, onChange: onSearch, placeholder: spec.keyword }}
-      extraFilters={tabs}
+      extraFilters={tabs ?? undefined}
       pagination={whole.includes(id) || !pagination ? undefined : { ...pagination, totalNoun: spec.totalNoun }}
       columns={columns}
       rows={rows}
       rowKey={(row) => row.key}
       aside={aside}
-      selectedKey={aside ? null : selected}
-      onSelect={setSelected}
+      selectedKey={opened ? (rows.find((row) => row.subject === opened.subject)?.key ?? null) : aside ? null : selected}
+      onSelect={opened ? (key) => opened.open(rows.find((row) => row.key === key) ?? null) : setSelected}
       renderDetail={(key) => {
         const row = rows.find((r) => r.key === key);
         const edit = row && editOf(id, row);

@@ -176,6 +176,14 @@ function register(drop = -1) {
   return { store, tools };
 }
 
+// Covers: 登到一半关了表单选「停下」，后面的几步不再登。
+test('停下就真的停下', async () => {
+  const { store, tools } = register();
+  const plan = nodePlan({ ...nodeDraftOf(undefined, 'UTC'), name: '丁仓', processing: { value: '4', unit: 'HOUR' } }, undefined, 'SYN-N9', now);
+  equal(await runPlan(plan, since, new Map(), tools, () => !store.length), '停下了');
+  deepEqual(store.map((r) => r.family), ['node']);
+});
+
 // Covers: 登到一半断了，再按一次接着登没登的，登上了的不重复；中途改了内容，接着自己那一版往下排。
 test('断了接着登', async () => {
   const { store, tools } = register(1);

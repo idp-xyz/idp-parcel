@@ -70,6 +70,54 @@ func (repository *CustomerReceiptPostings) CustomerStatementScope(
 	return scope, true, nil
 }
 
+func (repository *CustomerReceiptPostings) CustomerStatementStanding(
+	ctx context.Context,
+	tenant domain.TenantID,
+	statement string,
+) (domain.CustomerStatementStanding, bool, error) {
+	fail := func(err error) (domain.CustomerStatementStanding, bool, error) {
+		return domain.CustomerStatementStanding{}, false, fmt.Errorf("customer statement standing: %w", err)
+	}
+	querier, err := repository.db.ReadExecutor(ctx)
+	if err != nil {
+		return fail(err)
+	}
+	var (
+		standing domain.CustomerStatementStanding
+		currency string
+	)
+	err = querier.QueryRow(ctx,
+		`SELECT s.currency, s.total_minor, s.voided_at IS NOT NULL,
+		        COALESCE((
+		            SELECT SUM(CASE elem->>'direction'
+		                           WHEN 'DEBIT' THEN (elem->>'amountMinor')::bigint
+		                           WHEN 'CREDIT' THEN -(elem->>'amountMinor')::bigint
+		                           ELSE 0
+		                       END)
+		              FROM settlement_accounting.settlement_application AS app
+		             CROSS JOIN LATERAL jsonb_array_elements(app.allocations) AS elem
+		             WHERE app.tenant_id = s.tenant_id
+		               AND app.reversal_basis IS NULL
+		               AND elem->>'targetKind' = 'STATEMENT'
+		               AND elem->>'target' = s.statement_number), 0)::bigint
+		   FROM settlement_accounting.customer_statement AS s
+		  WHERE s.tenant_id = $1
+		    AND s.statement_number = $2`,
+		tenant.String(),
+		statement,
+	).Scan(&currency, &standing.TotalMinor, &standing.Voided, &standing.AppliedMinor)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.CustomerStatementStanding{}, false, nil
+	}
+	if err != nil {
+		return fail(err)
+	}
+	if standing.Currency, err = domain.NewCurrencyCode(currency); err != nil {
+		return fail(err)
+	}
+	return standing, true, nil
+}
+
 func (repository *CustomerReceiptPostings) ReceivableAccountScope(
 	ctx context.Context,
 	tenant domain.TenantID,

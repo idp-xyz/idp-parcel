@@ -213,11 +213,17 @@ type SubsequentInclusionEntry struct {
 // VoidBasis 与 VoidedAt 成对为空表示未作废。作废不删行不改总额，替代单用新单号，
 // 所以`已作废`是这一行上的留痕而不是它的消失。
 type CustomerStatementCatalogueRow struct {
-	StatementNumber      string
-	Account              string
-	Period               string
-	Currency             string
-	TotalMinor           int64
+	StatementNumber string
+	Account         string
+	// LegalEntity 与 Counterparty 照结算账户册上那一户转写；册上没有这个账户时两格为空。
+	LegalEntity  string
+	Counterparty string
+	Period       string
+	Currency     string
+	TotalMinor   int64
+	// ReceivedMinor 是没撤销的核销分到这张单上的净额，冲减为正、加回为负，与求作用域已核销同一口径。单上总额为负的（退给客户的）
+	// 要在别的单收钱时加回来抵掉，抵完它也是负的。
+	ReceivedMinor        int64
 	LineCount            int64
 	AdjustmentCount      int64
 	CompensationCount    int64
@@ -389,18 +395,30 @@ type FundsMappingEntry struct {
 	Target     string
 	Basis      string
 	MappedAt   time.Time
+	// Party 是目标那一头的往来单位，Number 是目标给人看的号（应付单号、索赔单据号、包裹号）。对账单与账户的标识本身就是给人看的，
+	// 没有 Number。目标读不到时两格为空。
+	Party  string
+	Number string
 }
 
-// SettlementApplicationEntry 是一次核销，照 settlement_application 转写。
-// AllocationCount 是带方向分配片段的**片段数**；片段明细（目标身份、借贷方向、
-// 带方向金额）属详情面。ReversalBasis 与 ReversedAt 成对为空表示未撤销——撤销形成
-// 可追溯的反向关系，不删除原核销历史。
+// SettlementAllocationEntry 是一次核销里分给一处目标的那一份。
+type SettlementAllocationEntry struct {
+	Mapping     string
+	TargetKind  string
+	Target      string
+	Direction   string
+	AmountMinor int64
+}
+
+// SettlementApplicationEntry 是一次核销，照 settlement_application 转写。Allocations 是它分到的各处，AllocationCount 是份数。
+// ReversalBasis 与 ReversedAt 成对为空表示未撤销——撤销形成可追溯的反向关系，不删除原核销历史。
 type SettlementApplicationEntry struct {
 	Application     string
 	AppliedMinor    int64
 	Basis           string
 	AppliedAt       time.Time
 	AllocationCount int64
+	Allocations     []SettlementAllocationEntry
 	ReversalBasis   string
 	ReversedAt      *time.Time
 }
@@ -418,8 +436,10 @@ type SettlementApplicationEntry struct {
 // 事实种类照实转写不译成收付方向：kind 的封闭集是 domain.FundsFactKind，收到了钱与付出了钱各只有一格，折成收/付两向
 // 会把「付款失败」与「资金退回」也压进去。
 type ExternalFundsFactCatalogueRow struct {
-	Fact        string
-	Source      string
+	Fact   string
+	Source string
+	// Payer 是来源写明的付款人，照原样转写；来源没写的为空。
+	Payer       string
 	Kind        string
 	Currency    string
 	AmountMinor int64
@@ -439,9 +459,14 @@ type ExternalFundsFactCatalogueRow struct {
 	// 而且哪个作用域都没记它」续办不同，后者要人先把钱分到作用域上，余额才放行。
 	CustomerScopeCount     int64
 	UnscopedUnappliedMinor int64
-	ApplicationCount       int64
-	Mappings               []FundsMappingEntry
-	Applications           []SettlementApplicationEntry
+	// Settled 说这笔钱已经没有要再分的：全核完了，付款失败没有钱动过，整笔认作代收本金，或退给客户的已经记到它同币种的那一个账户上。
+	// 核过头的、分到的对账单作废了的不算，那要人去撤；退款认到几个账户的也不算，没分清之前每个账户都按全额扣着。
+	Settled bool
+	// VoidedStatements 是没撤销的核销分到、而已经作废的那几张对账单：钱挂在作废的单上，替代单照旧显示一分没收。
+	VoidedStatements []string
+	ApplicationCount int64
+	Mappings         []FundsMappingEntry
+	Applications     []SettlementApplicationEntry
 }
 
 // FundsApplicationCatalogueRead 是收付款核销页的伴生列表读端口。行对象是已采用的

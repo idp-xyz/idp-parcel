@@ -24,6 +24,8 @@ export interface TreeColumn {
   key: string;
   header: string;
   width: number;
+  /** 金额这类靠右摆的列，列头跟着靠右。 */
+  end?: boolean;
 }
 export interface LineLook {
   kind: string;
@@ -118,7 +120,7 @@ export function WorkspaceTree<Row extends TreePlace>({
               {heading}
             </div>
             {columns.map((c) => (
-              <div key={c.key} role="columnheader" className="truncate">
+              <div key={c.key} role="columnheader" className={'truncate' + (c.end ? ' text-right' : '')}>
                 {c.header}
               </div>
             ))}

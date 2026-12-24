@@ -121,7 +121,7 @@ export function fundsCorrectionWarnings(answer: FundsCorrectionAnswer, currency:
   const warnings: string[] = [];
   if (answer.overAppliedMinor !== undefined && answer.overAppliedMinor > 0) {
     const excess = formatMoney(String(answer.overAppliedMinor), currency, currency, names);
-    warnings.push(`已经核销的比更正后的金额多出 ${excess}。到「核销」里撤销核多了的那一笔，再按新金额重新核。`);
+    warnings.push(`已经核销的比更正后的金额多出 ${excess}。撤掉核多了的那一次核销，再按新金额重新核。`);
   }
   const scopes = answer.unreconciledScopes ?? [];
   if (scopes.length > 0) {

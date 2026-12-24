@@ -57,7 +57,8 @@ var SupplierExpectedCostPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 //
 // 缺省序是单号正序，与迁移前同一口径；另放发布时刻 publishedAt。voided 是状态维：单据状态「已发布 → 已作废」（CONTEXT 生命周期
 // 「对账单」）在册上就是这一行作废留痕两格的在场，读面在 SQL 里由本行导出；词即答复体里 voided 那个布尔的两种写法。「已替代」
-// 不另成一词：替代单用新单号另成一行，本册的行上没有替代关系可读。对账状态与结清状态分别表达（CONTEXT），不并进这一维。q 覆盖
+// 不另成一词：替代单用新单号另成一行，本册的行上没有替代关系可读。settled 是另一维：没撤销的核销分到
+// 单上的净额等于总额，或单已作废——收付款核销据它只列还没结清的单，不必整册搬回来算。对账状态与结清分别表达（CONTEXT）。q 覆盖
 // 单号、结算账户、账期与单上各项争议的争议号——客户报来的常是争议号，争议挂在单上、不另成一册。
 var CustomerStatementPages = cataloguepage.MustCatalogue(customerStatementSpec("customer-statements", "registry"))
 
@@ -75,8 +76,11 @@ func customerStatementSpec(name string, selectors ...string) cataloguepage.Spec 
 		},
 		DefaultSort: cataloguepage.Sort{Field: "statementNumber"},
 		Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
-		Filters:     []cataloguepage.FilterDimension{{Name: "voided", Vocabulary: cataloguepage.BooleanVocabulary()}},
-		Selectors:   selectors,
+		Filters: []cataloguepage.FilterDimension{
+			{Name: "voided", Vocabulary: cataloguepage.BooleanVocabulary()},
+			{Name: "settled", Vocabulary: cataloguepage.BooleanVocabulary()},
+		},
+		Selectors: selectors,
 	}
 }
 
@@ -104,7 +108,7 @@ var SupplierBillReceptionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 //
 // 缺省序是资金事实标识正序，与迁移前同一口径；另放发生时刻 occurredAt。一笔事实只列链头那一版，行标识仍取主键的（事实、版本）
 // 两段。kind 放出作筛选维，词表取自领域 FundsFactKind；applied 是这笔事实上还有没撤销的核销，上线向导据它数「收款已核到账单
-// 上」，不必逐页扫。q 覆盖事实标识与来源登记。
+// 上」，不必逐页扫；settled 是这笔钱没有要再分的（ExternalFundsFactCatalogueRow.Settled）。q 覆盖事实标识、来源登记与付款人。
 var ExternalFundsFactPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "external-funds-facts",
 	Sorts: []cataloguepage.SortDimension{
@@ -116,6 +120,7 @@ var ExternalFundsFactPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Filters: []cataloguepage.FilterDimension{
 		{Name: "kind", Vocabulary: cataloguepage.Words[domain.FundsFactKind]()},
 		{Name: "applied", Vocabulary: cataloguepage.BooleanVocabulary()},
+		{Name: "settled", Vocabulary: cataloguepage.BooleanVocabulary()},
 	},
 })
 
@@ -157,12 +162,13 @@ var CostAllocationPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 //
 // 缺省序是审核时刻倒序，与迁移前同一口径：新形成的应付在前。同刻的决胜键应付标识改为与排序同向倒序。应付单号可缺（记无号
 // 原因），不放作可排维（该票 spec「可排维与行标识的列必须非空」）。q 覆盖应付标识、应付单号、主张身份、账单号、供应商与账期。documentNumber、claim、supplier
-// 是精确检索的参数，登为选择器（见文件头注）。
+// 是精确检索的参数，登为选择器（见文件头注）。settled 是已经付足：没撤销的核销付到它上面的净额不少于审核通过的金额。
 var AuditedPayablePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name:        "audited-payables",
 	Sorts:       []cataloguepage.SortDimension{{Name: "auditedAt", Kind: cataloguepage.Instant}},
 	DefaultSort: cataloguepage.Sort{Field: "auditedAt", Descending: true},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
+	Filters:     []cataloguepage.FilterDimension{{Name: "settled", Vocabulary: cataloguepage.BooleanVocabulary()}},
 	Selectors:   []string{"documentNumber", "claim", "supplier"},
 })
 

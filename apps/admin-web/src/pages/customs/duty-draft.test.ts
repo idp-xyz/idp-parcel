@@ -106,6 +106,12 @@ test('没等到答复再按：没改内容的照头一回那个时刻重交，�
   deepEqual(sent, ['"a" T1', '"b" T1', '"b" T1']);
 });
 
+test('办到一半关了表单选「停下」，后面的不再登', async () => {
+  const sent: string[] = [];
+  equal(await runDuty([job('a', ['OK'], sent), job('b', ['OK'], sent)], 'T1', new Map(), () => !sent.length), '停下了');
+  equal(sent.length, 1);
+});
+
 test('没等到答复以后改了内容，撞上的说清是自己刚才那一次', async () => {
   const landed: Landed = new Map();
   await runDuty([job('b', ['lost'], [])], 'T1', landed);

@@ -93,6 +93,13 @@ function shelf(answers: (string | null)[] = []) {
 }
 const portStep = (name: string, seen?: string): CustomsStep => ({ kind: 'candidate-port', what: `口岸「${name}」`, payload: { portRef: 'SYN-P', displayName: name, country: 'CN' }, versioned: { subject: 'SYN-P', seen } });
 
+test('登到一半关了表单选「停下」，后面的几条不再登', async () => {
+  const { tools, rows } = shelf([]);
+  const zone: CustomsStep = { kind: 'node-zone', what: '网点', payload: { nodeRef: 'SYN-N', zoneRef: 'CN' }, versioned: { subject: 'SYN-N' } };
+  equal(await runCustoms([portStep('甲'), zone], { pressed: '2026-12-23T08:00:00Z' }, new Map(), tools, () => !rows.length), '停下了');
+  equal(rows.length, 1);
+});
+
 test('没等到答复再按一次照原来的起点重交，登上过的不多出一版', async () => {
   const landed: LandedCustoms = new Map();
   const { tools, rows } = shelf(['landed but unheard']);

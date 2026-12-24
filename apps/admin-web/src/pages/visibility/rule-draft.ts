@@ -174,8 +174,9 @@ export interface RuleStep {
 export type RuleProgress = Map<string, 'asked' | 'done'>;
 
 /** 一步一步登，登过的不再登；停下时答一句为什么，全登上是空串。 */
-export async function runRules(steps: readonly RuleStep[], progress: RuleProgress): Promise<string> {
+export async function runRules(steps: readonly RuleStep[], progress: RuleProgress, going: () => boolean = () => true): Promise<string> {
   for (const step of steps) {
+    if (!going()) return '停下了';
     if (progress.get(step.key) === 'done') continue;
     if (progress.get(step.key) === 'asked') {
       const there = await step.landed();

@@ -115,6 +115,12 @@ test('一步一步登：停下的再按一次从那一步接着，登过的不�
   deepEqual([a.calls, b.calls], [['post'], ['post', 'post']]);
 });
 
+test('登到一半关了表单选「停下」，后面的几步不再登', async () => {
+  const [a, b] = [step('甲', []), step('乙', [])];
+  equal(await runRules([a.it, b.it], new Map(), () => !a.calls.length), '停下了');
+  deepEqual([a.calls, b.calls], [['post'], []]);
+});
+
 test('没等到答复的再按一次先去查：登上了就算，没登上重送，查不到停下', async () => {
   const landed = step('甲', [lost], true);
   let progress: RuleProgress = new Map();

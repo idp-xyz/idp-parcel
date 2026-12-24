@@ -70,7 +70,7 @@ export function voucherGapAdvice(gap: VoucherGapRecord): VoucherGapAdvice {
         link: { href: '#/business-parties', label: '往来单位' },
       };
     case 'FUNDS_UNMAPPED':
-      return { title: '收付款还没指到对账单、账户或应付', how: '先映射，才知道是谁的、哪家公司的', link: funds };
+      return { title: '收付款还没指到对账单、账户或应付', how: '先核到单上，或者记到客户账上，才知道是谁的、哪家公司的', link: funds };
     case 'FUNDS_SPLIT_ACROSS_PARTIES':
       return { title: '一笔收付款指到了几家往来单位，没核销的部分说不出记谁名下', how: '核销完再出', link: funds };
     case 'FUNDS_COLLECTED_PRINCIPAL':

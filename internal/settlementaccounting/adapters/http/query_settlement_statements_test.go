@@ -259,6 +259,9 @@ func TestCustomerStatementQueryKeepsVoidedStatementsInPlace(t *testing.T) {
 			t.Fatalf("未作废单不该带 %q：%s", absent, response.Body.String())
 		}
 	}
+	if string(voided["settled"]) != "true" || string(live["settled"]) != "false" || string(live["receivedAmount"]) != `"0"` {
+		t.Fatalf("作废的单不再要人收，没收过的单还没结清：%s", response.Body.String())
+	}
 	if string(voided["voided"]) != "true" || string(live["voided"]) != "false" {
 		t.Fatalf("voided 要恒在场、作废单为 true、未作废单为 false：%s", response.Body.String())
 	}

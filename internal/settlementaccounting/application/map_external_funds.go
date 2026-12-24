@@ -1203,9 +1203,9 @@ func (handler *MapExternalFundsHandler) applicationScopes(
 	return scopes, nil
 }
 
-// admitApplicationScopes 按键序逐个锁住本次核销要重算的作用域，在指向对账单的那几个上按账判这一笔落下之后已确认未结
-// 会不会为负：会就答`未受理`、什么都不落——分给对账单的钱超出了该作用域已确认的应收，这是分配写错了，改分配才行，
-// 重交同一份永远同一个结果。第三值为真即已作答。
+// admitApplicationScopes 按键序逐个锁住本次核销要重算的作用域，再判这一笔落不落得下：每张对账单收不收得下分给它的那份
+// （domain.CustomerStatementStanding），落下之后指向对账单的那几个作用域已确认未结会不会为负。落不下就答`未受理`、什么都不落——
+// 这是分配写错了，改分配才行，重交同一份永远同一个结果。第三值为真即已作答。
 func (handler *MapExternalFundsHandler) admitApplicationScopes(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -1218,6 +1218,9 @@ func (handler *MapExternalFundsHandler) admitApplicationScopes(
 	}
 	if err := handler.lockScopes(ctx, tenant, scopes); err != nil {
 		return nil, FundsResult{}, false, err
+	}
+	if refused, stop, err := handler.admitStatements(ctx, tenant, application); err != nil || stop {
+		return nil, refused, stop, err
 	}
 	for _, scope := range scopes {
 		if !scope.statement {
@@ -1233,6 +1236,47 @@ func (handler *MapExternalFundsHandler) admitApplicationScopes(
 		}
 	}
 	return scopes, FundsResult{}, false, nil
+}
+
+// admitStatements 逐张判本次核销分到对账单上的净额收不收得下；不在册的单没有总额可比，照旧放行。
+func (handler *MapExternalFundsHandler) admitStatements(
+	ctx context.Context,
+	tenant domain.TenantID,
+	application domain.SettlementApplication,
+) (FundsResult, bool, error) {
+	nets := map[string]int64{}
+	var statements []string
+	for _, allocation := range application.Allocations() {
+		if allocation.TargetKind != domain.TargetStatement {
+			continue
+		}
+		statement := allocation.Target.String()
+		if _, seen := nets[statement]; !seen {
+			statements = append(statements, statement)
+		}
+		if allocation.Direction == domain.AllocationDebit {
+			nets[statement] += allocation.AmountMinor
+		} else {
+			nets[statement] -= allocation.AmountMinor
+		}
+	}
+	for _, statement := range statements {
+		standing, found, err := handler.deps.Books.CustomerStatementStanding(ctx, tenant, statement)
+		if err != nil {
+			return FundsResult{}, false, err
+		}
+		switch {
+		case !found:
+		case standing.Currency != application.Currency():
+			return FundsResult{outcome: CrossCurrencyOutcome}, true, nil
+		case standing.Admits(nets[statement]):
+		case standing.Voided:
+			return fundsRefused(fmt.Sprintf("对账单 %s 已经作废，核到替代它的那一张上", statement)), true, nil
+		default:
+			return fundsRefused(fmt.Sprintf("对账单 %s 没结的不够这么多：多半是别人刚核过它，照它现在还差的再分", statement)), true, nil
+		}
+	}
+	return FundsResult{}, false, nil
 }
 
 // lockScopes 按交来的次序（applicationScopes 已排好键序）取作用域咨询锁。

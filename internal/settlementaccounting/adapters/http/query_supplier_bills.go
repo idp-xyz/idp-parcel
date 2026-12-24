@@ -202,8 +202,8 @@ type auditedPayableListResponse struct {
 
 // auditedPayableBody 逐字段透出一笔审核应付。documentNumber 与 documentNumberAbsence 恰出其一，理由同 supplierBillPayableBody；
 // payable 是调用方生成的应付标识（幂等键，也是形成它的那份审核决定的标识），给技术详情，不当应付单号给人看。rangeFrom、rangeTo
-// 是它通过的那一段，resolvesDispute 是它解的争议（ADR-0357）；读不到那份决定时两段都缺席。没有付款、收款或净额字段：审核应付不表示供应商
-// 已付款或已收款，贷项也不净入它（UC-SA-004 结果语义）。
+// 是它通过的那一段，resolvesDispute 是它解的争议（ADR-0357）；读不到那份决定时两段都缺席。paidAmount 是真实付款核销到它上面的净额，
+// settled 是付足了没有：它们说的是核销，不改 amount，贷项也不净入 amount（UC-SA-004 结果语义）。
 type auditedPayableBody struct {
 	Payable               string `json:"payable"`
 	DocumentNumber        string `json:"documentNumber,omitempty"`
@@ -217,6 +217,8 @@ type auditedPayableBody struct {
 	Account               string `json:"account"`
 	Currency              string `json:"currency"`
 	Amount                string `json:"amount"`
+	PaidAmount            string `json:"paidAmount"`
+	Settled               bool   `json:"settled"`
 	Auditor               string `json:"auditor"`
 	OperationEvidence     string `json:"operationEvidence,omitempty"`
 	AuditedAt             string `json:"auditedAt"`
@@ -266,6 +268,7 @@ func NewQueryAuditedPayablesEndpoint(intake CatalogueQueryIntake, reader Audited
 				Payable: row.Payable, DocumentNumber: row.DocumentNumber, DocumentNumberAbsence: row.DocumentNumberAbsence,
 				Claim: row.Claim, Line: row.Line, ExpectedVersion: row.ExpectedVersion, Supplier: row.Supplier, Period: row.Period,
 				LegalEntity: row.LegalEntity, Account: row.Account, Currency: row.Currency, Amount: minorAmount(row.AmountMinor),
+				PaidAmount: minorAmount(row.PaidMinor), Settled: row.PaidMinor >= row.AmountMinor,
 				Auditor: row.AuditorRef, OperationEvidence: row.OperationEvidence,
 				AuditedAt: rfc3339(row.AuditedAt), RecordedAt: rfc3339(row.RecordedAt),
 				RangeFrom: optionalMinor(row.RangeFromMinor), RangeTo: optionalMinor(row.RangeToMinor),

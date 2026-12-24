@@ -27,15 +27,18 @@ function trouble(answer: ApiResult<unknown>, what: string): string {
       return `${what}没有登上，刷新以后再试。`;
   }
 }
-/** 全登上答空串；没登上的说停在哪一步、为什么。`at` 是这一次起用的时刻，几步同一刻。 */
-export async function runPlan(plan: Plan, at: string, landed: Landed, tools: RunTools = live): Promise<string> {
+const stopped = '停下了';
+/** 全登上答空串；没登上的说停在哪一步、为什么。`at` 是这一次起用的时刻，几步同一刻；`going` 答不接着办了，后面的几步就不再登。 */
+export async function runPlan(plan: Plan, at: string, landed: Landed, tools: RunTools = live, going: () => boolean = () => true): Promise<string> {
   let line = 0;
   for (const step of plan.records) {
+    if (!going()) return stopped;
     const done = await runRecord(step, at, landed, tools);
     if (typeof done === 'string') return done;
     if (step.family === 'line') line = done;
   }
   if (!plan.zones) return '';
+  if (!going()) return stopped;
   const { what, line: code, zones } = plan.zones;
   const held = await tools.versions({ family: 'line', subject: { code } });
   if (held.kind !== 'outcome') return trouble(held, what);

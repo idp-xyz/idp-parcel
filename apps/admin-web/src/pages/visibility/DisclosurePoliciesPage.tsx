@@ -481,6 +481,7 @@ function ToldForm({
               },
             })),
             progress.current,
+            when.going,
           );
           return { ...landed, issue };
         });

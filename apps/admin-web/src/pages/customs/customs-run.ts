@@ -84,11 +84,12 @@ async function settledAlready(steps: readonly CustomsStep[], when: When, landed:
   return `${[...new Set(held.map((one) => one.what))].join('、')}刚才那一次已经登上了，${moment(held[0].at)} 起用，时间改不了。${held.length < steps.length ? '再按一次，剩下的照新时间登。' : '取消后刷新看看。'}`;
 }
 
-/** 全登上答空串；没登上的说停在哪一条、为什么。 */
-export async function runCustoms(steps: readonly CustomsStep[], when: When, landed: LandedCustoms, tools: CustomsRunTools = live): Promise<string> {
+/** 全登上答空串；没登上的说停在哪一条、为什么。`going` 答不接着办了，后面的几条就不再登。 */
+export async function runCustoms(steps: readonly CustomsStep[], when: When, landed: LandedCustoms, tools: CustomsRunTools = live, going: () => boolean = () => true): Promise<string> {
   const settled = await settledAlready(steps, when, landed, tools);
   if (settled) return settled;
   for (const step of steps) {
+    if (!going()) return '停下了';
     const key = stepKey(step);
     const payload = JSON.stringify(step.payload);
     const asked = askedFor(step, when);

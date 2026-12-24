@@ -96,7 +96,7 @@ export function useNetworkWrite({ unsaved, onDirty, onDone }: { unsaved: boolean
     const steps = plan(codes);
     if (!steps.records.length && !steps.zones) return stop(start.mode === 'now' ? '没有改动，不用登记。' : '内容没变，只改时间不起作用：在用的这一版到那天以前照旧用着。要先停下来，用「停运」。');
     const at = start.mode === 'now' ? new Date().toISOString() : (readWall(start.at) ?? '');
-    const issue = await runPlan(steps, at, landed.current);
+    const issue = await runPlan(steps, at, landed.current, undefined, () => live.current);
     if (!live.current) return;
     if (issue) {
       // 没登成多半是册上变了：左边先重读，取消了再打开照的就是新的。这张表单照谁改的早已定下，不跟着变。

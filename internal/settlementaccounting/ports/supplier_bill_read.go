@@ -116,14 +116,16 @@ type AuditedPayableCatalogueRow struct {
 	Account               string
 	Currency              string
 	AmountMinor           int64
-	AuditorRef            string
-	OperationEvidence     string
-	AuditedAt             time.Time
-	RecordedAt            time.Time
-	RangeFromMinor        *int64
-	RangeToMinor          *int64
-	ResolvesDispute       string
-	SupplierBillNumber    string
+	// PaidMinor 是没撤销的核销付到这一笔上的净额，供应商退回来的先减掉，与核销时判上限同一口径。
+	PaidMinor          int64
+	AuditorRef         string
+	OperationEvidence  string
+	AuditedAt          time.Time
+	RecordedAt         time.Time
+	RangeFromMinor     *int64
+	RangeToMinor       *int64
+	ResolvesDispute    string
+	SupplierBillNumber string
 }
 
 // AuditedPayableFilter 是审核应付册的检索维：应付单号、主张身份、供应商，各自精确相等；空串即不按这一维筛，几维同给取交集。

@@ -24,7 +24,7 @@ import (
 //
 // 事实面、两笔核销求和与两个挂册**一条语句取回**：ReadExecutor 不保证两条语句同一
 // 快照，分次取会拼出从未同时存在的账面状态——与核销并发登记时尤甚（判据同
-// ChargeCatalogue）。求和走 LATERAL 一次扫过该事实的全部核销，映射与核销明细各走
+// ChargeCatalogue）。求和按事实聚成一份再连上，筛「没分完的」也用它；映射与核销明细各走
 // 一个相关子查询 json_agg，各聚各的。按 ports.ExternalFundsFactPages 取页时总数另数
 // 一句，与取页不在同一快照里，是此刻的大概。
 //
@@ -52,16 +52,26 @@ type fundsMappingDocument struct {
 	Target     string    `json:"target"`
 	Basis      string    `json:"basis"`
 	MappedAt   time.Time `json:"mappedAt"`
+	Party      *string   `json:"party"`
+	Number     *string   `json:"number"`
+}
+
+type settlementAllocationDocument struct {
+	Mapping     string `json:"mapping"`
+	TargetKind  string `json:"targetKind"`
+	Target      string `json:"target"`
+	Direction   string `json:"direction"`
+	AmountMinor int64  `json:"amountMinor"`
 }
 
 type settlementApplicationDocument struct {
-	Application     string     `json:"application"`
-	AppliedMinor    int64      `json:"appliedMinor"`
-	Basis           string     `json:"basis"`
-	AppliedAt       time.Time  `json:"appliedAt"`
-	AllocationCount int64      `json:"allocationCount"`
-	ReversalBasis   *string    `json:"reversalBasis"`
-	ReversedAt      *time.Time `json:"reversedAt"`
+	Application   string                         `json:"application"`
+	AppliedMinor  int64                          `json:"appliedMinor"`
+	Basis         string                         `json:"basis"`
+	AppliedAt     time.Time                      `json:"appliedAt"`
+	Allocations   []settlementAllocationDocument `json:"allocations"`
+	ReversalBasis *string                        `json:"reversalBasis"`
+	ReversedAt    *time.Time                     `json:"reversedAt"`
 }
 
 // externalFundsFactPages 把资金事实册的声明落到列上。固定条件只留链头那一版，总数与取页同一个条件。
@@ -73,12 +83,100 @@ var externalFundsFactPages = ports.ExternalFundsFactPages.MustBind(cataloguepage
 		// 与读面上 applied_minor 同一口径：撤销了的核销不算。
 		"applied": `(EXISTS (SELECT 1 FROM settlement_accounting.settlement_application AS live
 		                     WHERE live.tenant_id = f.tenant_id AND live.fact_id = f.fact_id AND live.reversed_at IS NULL))::text`,
+		"settled": fundsFactSettledSQL + "::text",
 	},
-	Keyword: []string{"f.fact_id", "f.source_ref"},
+	Keyword: []string{"f.fact_id", "f.source_ref", "f.payer_ref"},
 })
 
+// fundsFactSettledSQL 见 ports.ExternalFundsFactCatalogueRow.Settled。退给客户的映射到它的应收账户就从那个账户上扣掉了，不再另行核销；
+// 供应商退回来的要核到应付上才算完，所以只认账户这一格。
+const fundsFactSettledSQL = `(orphaned.fact_id IS NULL
+		    AND (f.kind = 'PAYMENT_FAILED'
+		        OR f.amount_minor = COALESCE(applied.applied_minor, 0)
+		        OR EXISTS (
+		            SELECT 1
+		              FROM settlement_accounting.funds_mapping AS placed
+		             WHERE placed.tenant_id = f.tenant_id
+		               AND placed.fact_id = f.fact_id
+		               AND (placed.target_kind = 'COLLECTED_PRINCIPAL'
+		                    OR (f.kind = 'FUNDS_RETURNED'
+		                        AND placed.target_kind = 'ACCOUNT'
+		                        AND f.amount_minor > COALESCE(applied.applied_minor, 0)
+		                        AND (SELECT COUNT(DISTINCT mapped.account_id) = 1 AND bool_and(mapped.currency = f.currency)
+		                               FROM (` + mappingReceivableScopesSQL + `) AS mapped
+		                              WHERE mapped.fact_id = f.fact_id))))))`
+
+// mappingPartySQL 与 mappingNumberSQL 交回映射 m 指的那一头是谁、那张单给人看的号。目标标识多半是系统生成的一串，财务认的是往来单位
+// 与单据号；应付的供应商只在它那份账单的接收记录上，取法同 auditedPayableSource。
 const (
-	externalFundsFactTable     = `settlement_accounting.external_funds_fact_version AS f`
+	mappingPartySQL = `CASE m.target_kind
+		WHEN 'STATEMENT' THEN (
+		    SELECT a.counterparty_id
+		      FROM settlement_accounting.customer_statement AS s
+		      JOIN settlement_accounting.settlement_account AS a ON a.tenant_id = s.tenant_id AND a.account_id = s.account_id
+		     WHERE s.tenant_id = m.tenant_id AND s.statement_number = m.target_ref)
+		WHEN 'ACCOUNT' THEN (
+		    SELECT a.counterparty_id
+		      FROM settlement_accounting.settlement_account AS a
+		     WHERE a.tenant_id = m.tenant_id AND a.account_id = m.target_ref)
+		WHEN 'PAYABLE' THEN (
+		    SELECT b.supplier_ref
+		      FROM settlement_accounting.audited_payable AS p
+		      JOIN settlement_accounting.supplier_bill_reception AS b ON b.tenant_id = p.tenant_id AND b.claim_id = p.claim_id
+		     WHERE p.tenant_id = m.tenant_id AND p.payable_id = m.target_ref
+		     ORDER BY b.recorded_at, b.claim_version
+		     LIMIT 1)
+		WHEN 'CUSTOMER_COMPENSATION' THEN (
+		    SELECT a.counterparty_id
+		      FROM settlement_accounting.claim_compensation AS c
+		      JOIN settlement_accounting.settlement_account AS a ON a.tenant_id = c.tenant_id AND a.account_id = c.account_id
+		     WHERE c.tenant_id = m.tenant_id AND c.compensation_id = m.target_ref)
+		WHEN 'RECOVERY_ACKNOWLEDGEMENT' THEN (
+		    SELECT k.counterparty_ref
+		      FROM settlement_accounting.recovery_acknowledgement AS k
+		     WHERE k.tenant_id = m.tenant_id AND k.acknowledgement_id = m.target_ref)
+	END`
+	mappingNumberSQL = `CASE m.target_kind
+		WHEN 'PAYABLE' THEN (
+		    SELECT p.document_number
+		      FROM settlement_accounting.audited_payable AS p
+		     WHERE p.tenant_id = m.tenant_id AND p.payable_id = m.target_ref)
+		WHEN 'CUSTOMER_COMPENSATION' THEN (
+		    SELECT c.claim_reference
+		      FROM settlement_accounting.claim_compensation AS c
+		     WHERE c.tenant_id = m.tenant_id AND c.compensation_id = m.target_ref)
+		WHEN 'RECOVERY_ACKNOWLEDGEMENT' THEN (
+		    SELECT k.parcel_id
+		      FROM settlement_accounting.recovery_acknowledgement AS k
+		     WHERE k.tenant_id = m.tenant_id AND k.acknowledgement_id = m.target_ref)
+	END`
+)
+
+const (
+	externalFundsFactTable = `settlement_accounting.external_funds_fact_version AS f
+		   LEFT JOIN (
+		        SELECT a.fact_id,
+		               COALESCE(SUM(a.applied_minor) FILTER (WHERE a.reversed_at IS NULL), 0)::bigint AS applied_minor,
+		               COALESCE(SUM(a.applied_minor) FILTER (WHERE a.reversed_at IS NOT NULL), 0)::bigint AS reversed_minor,
+		               COUNT(*)::bigint AS application_count
+		          FROM settlement_accounting.settlement_application AS a
+		         WHERE a.tenant_id = $1
+		         GROUP BY a.fact_id
+		       ) AS applied ON applied.fact_id = f.fact_id
+		   LEFT JOIN (
+		        SELECT split.fact_id, json_agg(DISTINCT split.statement_number ORDER BY split.statement_number) AS statements
+		          FROM settlement_accounting.customer_statement AS voided
+		          JOIN (
+		               SELECT app.fact_id, CASE elem->>'targetKind' WHEN 'STATEMENT' THEN elem->>'target' END AS statement_number
+		                 FROM settlement_accounting.settlement_application AS app
+		                CROSS JOIN LATERAL jsonb_array_elements(app.allocations) AS elem
+		                WHERE app.tenant_id = $1
+		                  AND app.reversal_basis IS NULL
+		               ) AS split ON split.statement_number = voided.statement_number
+		         WHERE voided.tenant_id = $1
+		           AND voided.voided_at IS NOT NULL
+		         GROUP BY split.fact_id
+		       ) AS orphaned ON orphaned.fact_id = f.fact_id`
 	externalFundsFactCondition = `f.tenant_id = $1
 		    AND NOT EXISTS (
 		        SELECT 1
@@ -118,9 +216,10 @@ func (catalogue *FundsApplicationCatalogue) ListExternalFundsFacts(
 	// SUM(bigint) 在 PG 里是 numeric，显式收窄回 bigint——金额语义就是最小单位整数，
 	// 让类型在语句里说这句话，超界在库内报错而不是静默进小数。
 	rows, err := querier.Query(ctx, plan.PageSQL(
-		`f.fact_id, f.source_ref, f.kind, f.currency, f.amount_minor, f.version,
+		`f.fact_id, f.source_ref, f.payer_ref, f.kind, f.currency, f.amount_minor, f.version,
 		        f.occurred_at, f.corrects, f.corrected_at, f.operation_evidence,
-		        applied.applied_minor, applied.reversed_minor, applied.application_count,
+		        COALESCE(applied.applied_minor, 0), COALESCE(applied.reversed_minor, 0), COALESCE(applied.application_count, 0),
+		        `+fundsFactSettledSQL+`, COALESCE(orphaned.statements, '[]'::json),
 		        (SELECT COUNT(DISTINCT mapped.account_id)
 		           FROM (`+mappingReceivableScopesSQL+`) AS mapped
 		          WHERE mapped.fact_id = f.fact_id),
@@ -131,7 +230,9 @@ func (catalogue *FundsApplicationCatalogue) ListExternalFundsFacts(
 		                            'targetKind', m.target_kind,
 		                            'target',     m.target_ref,
 		                            'basis',      m.basis,
-		                            'mappedAt',   m.mapped_at
+		                            'mappedAt',   m.mapped_at,
+		                            'party',      `+mappingPartySQL+`,
+		                            'number',     `+mappingNumberSQL+`
 		                        )
 		                        ORDER BY m.mapping_id
 		                    ),
@@ -147,7 +248,7 @@ func (catalogue *FundsApplicationCatalogue) ListExternalFundsFacts(
 		                            'appliedMinor',    a.applied_minor,
 		                            'basis',           a.basis,
 		                            'appliedAt',       a.applied_at,
-		                            'allocationCount', jsonb_array_length(a.allocations),
+		                            'allocations',     a.allocations,
 		                            'reversalBasis',   a.reversal_basis,
 		                            'reversedAt',      a.reversed_at
 		                        )
@@ -158,18 +259,7 @@ func (catalogue *FundsApplicationCatalogue) ListExternalFundsFacts(
 		           FROM settlement_accounting.settlement_application AS a
 		          WHERE a.tenant_id = f.tenant_id
 		            AND a.fact_id = f.fact_id)`,
-		externalFundsFactTable+`
-		   LEFT JOIN LATERAL (
-		        SELECT
-		            COALESCE(SUM(a.applied_minor) FILTER (WHERE a.reversed_at IS NULL),
-		                     0)::bigint AS applied_minor,
-		            COALESCE(SUM(a.applied_minor) FILTER (WHERE a.reversed_at IS NOT NULL),
-		                     0)::bigint AS reversed_minor,
-		            COUNT(*)::bigint AS application_count
-		          FROM settlement_accounting.settlement_application AS a
-		         WHERE a.tenant_id = f.tenant_id
-		           AND a.fact_id = f.fact_id
-		   ) AS applied ON true`), plan.PageArgs...)
+		externalFundsFactTable), plan.PageArgs...)
 	if err != nil {
 		return fail(err)
 	}
@@ -180,20 +270,23 @@ func (catalogue *FundsApplicationCatalogue) ListExternalFundsFacts(
 		var (
 			row              ports.ExternalFundsFactCatalogueRow
 			occurredAt       time.Time
+			payer            *string
 			corrects         *string
 			correctedAt      *time.Time
 			evidence         *string
+			voidedJSON       []byte
 			mappingsJSON     []byte
 			applicationsJSON []byte
 		)
 		if err := rows.Scan(
-			&row.Fact, &row.Source, &row.Kind, &row.Currency, &row.AmountMinor, &row.Version,
+			&row.Fact, &row.Source, &payer, &row.Kind, &row.Currency, &row.AmountMinor, &row.Version,
 			&occurredAt, &corrects, &correctedAt, &evidence,
-			&row.AppliedMinor, &row.ReversedMinor, &row.ApplicationCount, &row.CustomerScopeCount,
+			&row.AppliedMinor, &row.ReversedMinor, &row.ApplicationCount, &row.Settled, &voidedJSON, &row.CustomerScopeCount,
 			&mappingsJSON, &applicationsJSON,
 		); err != nil {
 			return fail(err)
 		}
+		row.Payer = catalogueText(payer)
 		row.OccurredAt = occurredAt.UTC()
 		row.Corrects = catalogueText(corrects)
 		row.CorrectedAt = catalogueInstant(correctedAt)
@@ -207,6 +300,9 @@ func (catalogue *FundsApplicationCatalogue) ListExternalFundsFacts(
 			row.UnscopedUnappliedMinor = row.UnappliedMinor
 		}
 
+		if err := json.Unmarshal(voidedJSON, &row.VoidedStatements); err != nil {
+			return fail(fmt.Errorf("作废的对账单解码：%w", err))
+		}
 		var mappingDocuments []fundsMappingDocument
 		if err := json.Unmarshal(mappingsJSON, &mappingDocuments); err != nil {
 			return fail(fmt.Errorf("映射集解码：%w", err))
@@ -219,6 +315,8 @@ func (catalogue *FundsApplicationCatalogue) ListExternalFundsFacts(
 				Target:     document.Target,
 				Basis:      document.Basis,
 				MappedAt:   document.MappedAt.UTC(),
+				Party:      catalogueText(document.Party),
+				Number:     catalogueText(document.Number),
 			})
 		}
 		row.Mappings = mappings
@@ -229,12 +327,17 @@ func (catalogue *FundsApplicationCatalogue) ListExternalFundsFacts(
 		}
 		applications := make([]ports.SettlementApplicationEntry, 0, len(applicationDocuments))
 		for _, document := range applicationDocuments {
+			allocations := make([]ports.SettlementAllocationEntry, 0, len(document.Allocations))
+			for _, allocation := range document.Allocations {
+				allocations = append(allocations, ports.SettlementAllocationEntry(allocation))
+			}
 			applications = append(applications, ports.SettlementApplicationEntry{
 				Application:     document.Application,
 				AppliedMinor:    document.AppliedMinor,
 				Basis:           document.Basis,
 				AppliedAt:       document.AppliedAt.UTC(),
-				AllocationCount: document.AllocationCount,
+				AllocationCount: int64(len(allocations)),
+				Allocations:     allocations,
 				ReversalBasis:   catalogueText(document.ReversalBasis),
 				ReversedAt:      catalogueInstant(document.ReversedAt),
 			})

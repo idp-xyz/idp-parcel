@@ -99,7 +99,8 @@ export function RuleForm({
   extraWrong?: boolean;
   submit?: string;
   /** 登上去；没登成的 `issue` 是一句为什么。`at` 是定下的起用时刻，「登记后马上」的是按下的这一刻。 */
-  go: (when: { at: string; now: boolean; approvedBy: string }) => Promise<{ issue: string; note?: string }>;
+  /** 办到一半关了表单的，`going` 就答不接着办了。 */
+  go: (when: { at: string; now: boolean; approvedBy: string; going: () => boolean }) => Promise<{ issue: string; note?: string }>;
   onDirty: (dirty: boolean, running: boolean) => void;
   onClose: () => void;
   /** `note` 是登上了、可是和刚才填的有出入，要告诉人的一句。 */
@@ -130,7 +131,7 @@ export function RuleForm({
     }
     setState({ busy: true, alarm: '', tried: true });
     const at = fromStart ? fromTheStart : start.mode === 'now' ? new Date().toISOString() : (readWall(start.at) ?? '');
-    const { issue, note } = await go({ at, now: start.mode === 'now', approvedBy });
+    const { issue, note } = await go({ at, now: start.mode === 'now', approvedBy, going: () => live.current });
     if (!live.current) return;
     invalidateAnswers([visibilityAnswersDomain]);
     if (issue) return setState({ busy: false, alarm: issue, tried: true });

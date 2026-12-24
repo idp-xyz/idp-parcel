@@ -30,10 +30,10 @@ const settlementStallWords: Record<string, StallWords> = {
   'SA-CREDIT_STANDING_UNAVAILABLE': financial('信用状况读不到'),
   // 从没登过与读不到分开：要等钱进来，账户级映射同时立起余额与信用状况；立起来时结算交信，委托自己续办，不用人再点一次。
   'SA-BALANCE_NOT_REGISTERED': financial(
-    '这个结算账户还没有到过账：在「收付款核销」把客户的预付款登进来并映射到这个账户后自动续办',
+    '这个结算账户还没有到过账：在「收付款核销」把客户的预付款登进来、记到这个账户上以后自动续办',
   ),
   'SA-CREDIT_STANDING_NOT_REGISTERED': financial(
-    '这个结算账户还没有信用状况：在「收付款核销」把客户的款项映射到这个账户后会立起来，随后自动续办',
+    '这个结算账户还没有信用状况：在「收付款核销」把客户的款项记到这个账户上以后会立起来，随后自动续办',
   ),
   'SA-EXPOSURE_LEDGER_UNAVAILABLE': financial('信用占用账本读写不通'),
   'SA-CREDIT_BASIS_UNAVAILABLE': financial('授信依据读不到'),

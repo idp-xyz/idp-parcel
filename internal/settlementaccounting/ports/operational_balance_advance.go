@@ -46,6 +46,14 @@ type CustomerReceiptBooks interface {
 		statement string,
 	) (domain.SettlementScope, bool, error)
 
+	// CustomerStatementStanding 交回一张对账单此刻的总额与已核净额，在锁住它的作用域之后读，并发核同一张单的后一笔才看得到前一笔。
+	// found 为 false：没有这张单。
+	CustomerStatementStanding(
+		ctx context.Context,
+		tenant domain.TenantID,
+		statement string,
+	) (domain.CustomerStatementStanding, bool, error)
+
 	// ReceivableAccountScope 把一个结算账户收成应收方向的作用域。
 	// found 为 false：没有这个账户，或它不是应收。
 	ReceivableAccountScope(

@@ -147,9 +147,13 @@ func customerStatementBodyOf(row ports.CustomerStatementCatalogueRow) customerSt
 	return customerStatementBody{
 		StatementNumber:      row.StatementNumber,
 		Account:              row.Account,
+		LegalEntity:          row.LegalEntity,
+		Counterparty:         row.Counterparty,
 		Period:               row.Period,
 		Currency:             row.Currency,
 		TotalAmount:          minorAmount(row.TotalMinor),
+		ReceivedAmount:       minorAmount(row.ReceivedMinor),
+		Settled:              row.VoidedAt != nil || row.ReceivedMinor == row.TotalMinor,
 		LineCount:            row.LineCount,
 		AdjustmentCount:      row.AdjustmentCount,
 		CompensationCount:    row.CompensationCount,
@@ -244,12 +248,19 @@ type customerStatementListResponse struct {
 // voidBasis 与 voidedAt 成对缺席表示未作废。作废不删行不改总额，替代单用新单号，
 // 所以「已作废」是这一行上的留痕而不是它的消失。voided 恒在场，与作废两格在场与否同说一件事：
 // 它是两册状态维的名字（ports.CustomerStatementPages），筛选维名只取答复体的字段名（ADR-0144 决定四）。
+//
+// receivedAmount 是核到这张单上的净额，不改单的总额；settled 是两者相等或单已作废，同是筛选维。legalEntity 与 counterparty 照结算账户册，
+// 册上没有这个账户时缺席。
 type customerStatementBody struct {
 	StatementNumber      string                    `json:"statementNumber"`
 	Account              string                    `json:"account"`
+	LegalEntity          string                    `json:"legalEntity,omitempty"`
+	Counterparty         string                    `json:"counterparty,omitempty"`
 	Period               string                    `json:"period"`
 	Currency             string                    `json:"currency"`
 	TotalAmount          string                    `json:"totalAmount"`
+	ReceivedAmount       string                    `json:"receivedAmount"`
+	Settled              bool                      `json:"settled"`
 	LineCount            int64                     `json:"lineCount"`
 	AdjustmentCount      int64                     `json:"adjustmentCount"`
 	CompensationCount    int64                     `json:"compensationCount"`

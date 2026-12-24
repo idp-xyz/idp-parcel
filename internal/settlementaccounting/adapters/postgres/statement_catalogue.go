@@ -73,7 +73,8 @@ type subsequentInclusionDocument struct {
 
 // customerStatementColumns 是对账单册一行的列：单面、三个行数、发布与作废留痕、异议集与后续纳入集。对账单册与
 // 挂着未了结争议的单两口同列同解码，同一张单两口读出来必须一样。
-const customerStatementColumns = `s.statement_number, s.account_id, s.period_ref, s.currency, s.total_minor,
+const customerStatementColumns = `s.statement_number, s.account_id, account.legal_entity_id, account.counterparty_id,
+		        s.period_ref, s.currency, s.total_minor, COALESCE(received.received_minor, 0),
 		        jsonb_array_length(s.lines)::bigint,
 		        jsonb_array_length(s.adjustment_lines)::bigint,
 		        jsonb_array_length(s.compensation_lines)::bigint,
@@ -133,8 +134,11 @@ const statementDisputeNumbers = `(SELECT string_agg(d.document_number, E'\n')
 var customerStatementPageColumns = cataloguepage.Columns{
 	Sorts:    map[string]string{"statementNumber": "s.statement_number", "publishedAt": "s.published_at"},
 	Identity: []string{"s.statement_number"},
-	Filters:  map[string]string{"voided": "(s.voided_at IS NOT NULL)::text"},
-	Keyword:  []string{"s.statement_number", "s.account_id", "s.period_ref", statementDisputeNumbers},
+	Filters: map[string]string{
+		"voided":  "(s.voided_at IS NOT NULL)::text",
+		"settled": "(s.voided_at IS NOT NULL OR s.total_minor = COALESCE(received.received_minor, 0))::text",
+	},
+	Keyword: []string{"s.statement_number", "s.account_id", "s.period_ref", statementDisputeNumbers},
 }
 
 var (
@@ -142,7 +146,24 @@ var (
 	disputedCustomerStatementPages = ports.DisputedCustomerStatementPages.MustBind(customerStatementPageColumns)
 )
 
-const customerStatementTable = `settlement_accounting.customer_statement AS s`
+// customerStatementTable 是对账单连同它的结算账户与已收净额。已收按单聚成一份再连上：逐张各查一遍时，筛「还没结清的」要把全部核销
+// 按单数扫那么多遍。目标种类写在 FILTER 里而不写在 WHERE 里：写在 WHERE 里时库估这一份只有一行，几万张单就逐张比过去。方向的取法同 CustomerDirectionNets 的 W。
+const customerStatementTable = `settlement_accounting.customer_statement AS s
+		   LEFT JOIN settlement_accounting.settlement_account AS account
+		     ON account.tenant_id = s.tenant_id AND account.account_id = s.account_id
+		   LEFT JOIN (
+		        SELECT elem->>'target' AS statement_number,
+		               (SUM(CASE elem->>'direction'
+		                       WHEN 'DEBIT' THEN (elem->>'amountMinor')::bigint
+		                       WHEN 'CREDIT' THEN -(elem->>'amountMinor')::bigint
+		                       ELSE 0
+		                   END) FILTER (WHERE elem->>'targetKind' = 'STATEMENT'))::bigint AS received_minor
+		          FROM settlement_accounting.settlement_application AS app
+		         CROSS JOIN LATERAL jsonb_array_elements(app.allocations) AS elem
+		         WHERE app.tenant_id = $1
+		           AND app.reversal_basis IS NULL
+		         GROUP BY elem->>'target'
+		       ) AS received ON received.statement_number = s.statement_number`
 
 // customerStatementPosition 给出对账单一行的位置，两册共用。
 func customerStatementPosition(row ports.CustomerStatementCatalogueRow, sortField string) cataloguepage.Position {
@@ -282,6 +303,8 @@ func (catalogue *StatementCatalogue) ListDisputedCustomerStatements(
 func scanCustomerStatement(scan func(dest ...any) error) (ports.CustomerStatementCatalogueRow, error) {
 	var (
 		row            ports.CustomerStatementCatalogueRow
+		legalEntity    *string
+		counterparty   *string
 		publishedAt    time.Time
 		voidBasis      *string
 		voidedAt       *time.Time
@@ -289,13 +312,15 @@ func scanCustomerStatement(scan func(dest ...any) error) (ports.CustomerStatemen
 		inclusionsJSON []byte
 	)
 	if err := scan(
-		&row.StatementNumber, &row.Account, &row.Period, &row.Currency, &row.TotalMinor,
+		&row.StatementNumber, &row.Account, &legalEntity, &counterparty,
+		&row.Period, &row.Currency, &row.TotalMinor, &row.ReceivedMinor,
 		&row.LineCount, &row.AdjustmentCount, &row.CompensationCount,
 		&publishedAt, &voidBasis, &voidedAt,
 		&disputesJSON, &inclusionsJSON,
 	); err != nil {
 		return ports.CustomerStatementCatalogueRow{}, err
 	}
+	row.LegalEntity, row.Counterparty = catalogueText(legalEntity), catalogueText(counterparty)
 	row.PublishedAt = publishedAt.UTC()
 	row.VoidBasis = catalogueText(voidBasis)
 	row.VoidedAt = catalogueInstant(voidedAt)

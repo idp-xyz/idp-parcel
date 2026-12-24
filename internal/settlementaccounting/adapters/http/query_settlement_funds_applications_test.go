@@ -71,6 +71,7 @@ func TestExternalFundsFactQuerySplitsAppliedFromReversed(t *testing.T) {
 			{
 				Fact:             "SYN-FACT-01",
 				Source:           "SYN-SRC-01",
+				Payer:            "SYN-PAYER-01",
 				Kind:             "RECEIPT_CONFIRMED",
 				Currency:         "SYN-CUR-01",
 				AmountMinor:      100000,
@@ -87,6 +88,7 @@ func TestExternalFundsFactQuerySplitsAppliedFromReversed(t *testing.T) {
 						Target:     "SYN-STMT-01",
 						Basis:      "SYN-MAP-BASIS-01",
 						MappedAt:   catalogueBaseAt.Add(time.Hour),
+						Party:      "SYN-CUST-01",
 					},
 				},
 				Applications: []ports.SettlementApplicationEntry{
@@ -96,6 +98,9 @@ func TestExternalFundsFactQuerySplitsAppliedFromReversed(t *testing.T) {
 						Basis:           "SYN-APP-BASIS-01",
 						AppliedAt:       catalogueBaseAt.Add(2 * time.Hour),
 						AllocationCount: 3,
+						Allocations: []ports.SettlementAllocationEntry{
+							{Mapping: "SYN-MAP-01", TargetKind: "STATEMENT", Target: "SYN-STMT-01", Direction: "DEBIT", AmountMinor: 60000},
+						},
 					},
 					{
 						Application:     "SYN-APP-REVERSED",
@@ -130,6 +135,8 @@ func TestExternalFundsFactQuerySplitsAppliedFromReversed(t *testing.T) {
 		Facts   []struct {
 			Fact             string                       `json:"fact"`
 			Source           string                       `json:"source"`
+			Payer            string                       `json:"payer"`
+			Settled          *bool                        `json:"settled"`
 			Kind             string                       `json:"kind"`
 			Currency         string                       `json:"currency"`
 			Amount           string                       `json:"amount"`
@@ -151,6 +158,9 @@ func TestExternalFundsFactQuerySplitsAppliedFromReversed(t *testing.T) {
 	}
 	fact := body.Facts[0]
 	// kind 照实透出不译成收付方向：三格里只有一格是「收到了钱」。
+	if fact.Payer != "SYN-PAYER-01" || fact.Settled == nil || *fact.Settled {
+		t.Fatalf("付款人与还有没有要再分的走样：%s", response.Body.String())
+	}
 	if fact.Fact != "SYN-FACT-01" || fact.Source != "SYN-SRC-01" ||
 		fact.Kind != "RECEIPT_CONFIRMED" || fact.Currency != "SYN-CUR-01" ||
 		fact.Amount != "100000" || fact.Version != "V1" ||
@@ -170,8 +180,12 @@ func TestExternalFundsFactQuerySplitsAppliedFromReversed(t *testing.T) {
 	if string(mapping["mapping"]) != `"SYN-MAP-01"` ||
 		string(mapping["targetKind"]) != `"STATEMENT"` ||
 		string(mapping["target"]) != `"SYN-STMT-01"` ||
+		string(mapping["party"]) != `"SYN-CUST-01"` ||
 		string(mapping["basis"]) != `"SYN-MAP-BASIS-01"` {
 		t.Fatalf("映射转写走样：%s", response.Body.String())
+	}
+	if _, present := mapping["number"]; present {
+		t.Fatalf("对账单映射没有另外的号，不该出空串：%s", response.Body.String())
 	}
 	// 映射不是核销：两者分两个数组，不合成一格。
 	if _, present := mapping["appliedAmount"]; present {
@@ -184,6 +198,11 @@ func TestExternalFundsFactQuerySplitsAppliedFromReversed(t *testing.T) {
 	live := fact.Applications[0]
 	if string(live["appliedAmount"]) != `"60000"` || string(live["allocationCount"]) != "3" {
 		t.Fatalf("未撤销核销转写走样：%s", response.Body.String())
+	}
+	if string(live["allocations"]) !=
+		`[{"mapping":"SYN-MAP-01","targetKind":"STATEMENT","target":"SYN-STMT-01","direction":"DEBIT","amount":"60000"}]` ||
+		string(fact.Applications[1]["allocations"]) != `[]` {
+		t.Fatalf("核销逐份转写走样：%s", response.Body.String())
 	}
 	for _, absent := range []string{"reversalBasis", "reversedAt"} {
 		if _, present := live[absent]; present {

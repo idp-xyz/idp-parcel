@@ -10,6 +10,7 @@ import type { OperatorNames } from '../operator-access/operator-names';
 import { DetailRow } from '../party/detail-primitives';
 import { linkClass } from '../party/party-workspace-parts';
 import type { ExternalFundsFactRecord } from '../settlement/api';
+import { fundsHash } from '../settlement/funds-address';
 import { technicalRows } from '../settlement/ops-ui';
 import { operatorWords } from '../settlement/supplier-bills';
 import type { ExternalResultBody } from './api';
@@ -207,7 +208,9 @@ export function DutySheet({ batch, duty, nameOf, facts, onOpen, ...rest }: Sheet
                 <li key={check.version} className={'type-body ' + (i ? 'text-idpxyz-breadcrumb' : '')}>
                   <span className="block break-words">{checkText(check)}</span>
                   <span className="block break-words text-idpxyz-breadcrumb">
-                    {fact ? fundsText(fact) : `付款流水 ${check.funds}`}
+                    <a className={linkClass + ' !whitespace-normal'} href={fundsHash(check.funds)}>
+                      {fact ? fundsText(fact) : `付款流水 ${check.funds}`}
+                    </a>
                     <br />
                     凭：{check.basis}
                     <br />

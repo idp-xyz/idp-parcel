@@ -43,3 +43,25 @@ func (nets CustomerDirectionNets) PostedAndUnsettled() (posted, unsettled int64,
 	offset := min(nets.Compensated, unsettled)
 	return posted + nets.Compensated - offset, unsettled - offset, nil
 }
+
+// CustomerStatementStanding 是一张对账单此刻收到哪里：总额、没撤销的核销分到它上面的净额（冲减为正，加回为负）、作废了没有。
+type CustomerStatementStanding struct {
+	Currency     CurrencyCode
+	TotalMinor   int64
+	AppliedMinor int64
+	Voided       bool
+}
+
+// Admits 判再分 netMinor 上去收不收得下：冲减不越过应收的总额，加回不越过要退给客户的总额；作废的单两头都是零，只收往回挪的。
+// 账户的已确认未结挡不住这一格：账户上还有别的未结单时，一张单收两遍也不会让它为负。
+func (standing CustomerStatementStanding) Admits(netMinor int64) bool {
+	total := standing.TotalMinor
+	if standing.Voided {
+		total = 0
+	}
+	after := standing.AppliedMinor + netMinor
+	if netMinor > 0 {
+		return after <= max(total, 0)
+	}
+	return after >= min(total, 0)
+}

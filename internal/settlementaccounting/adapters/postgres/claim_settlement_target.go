@@ -145,14 +145,17 @@ func appliedToClaimTargetSQL(tenant, kind, target string) string {
 	       AND elem->>'target' = ` + target + `), 0)::bigint`
 }
 
-// paidOnPayableSQL 求一笔审核应付已经付掉多少：没撤销的核销借减贷，供应商退回来的那些反过来减。退得比付的多时算没付。
-var paidOnPayableSQL = `GREATEST(COALESCE((
-	    SELECT SUM((elem->>'amountMinor')::bigint
+// signedOnPayableSQL 是核销 app 的一份分配 elem 对那笔应付付掉多少的带号金额：借减贷，供应商退回来的那些反过来减。
+var signedOnPayableSQL = `(elem->>'amountMinor')::bigint
 	               * CASE WHEN elem->>'direction' = '` + domain.AllocationCredit.String() + `' THEN -1 ELSE 1 END
 	               * CASE WHEN EXISTS (
 	                          SELECT 1 FROM settlement_accounting.external_funds_fact_version AS fact
 	                           WHERE fact.tenant_id = app.tenant_id AND fact.fact_id = app.fact_id
-	                             AND fact.kind = '` + domain.FundsReturned.String() + `') THEN -1 ELSE 1 END)
+	                             AND fact.kind = '` + domain.FundsReturned.String() + `') THEN -1 ELSE 1 END`
+
+// paidOnPayableSQL 求一笔审核应付已经付掉多少：没撤销的核销按 signedOnPayableSQL 相加。退得比付的多时算没付。
+var paidOnPayableSQL = `GREATEST(COALESCE((
+	    SELECT SUM(` + signedOnPayableSQL + `)
 	      FROM settlement_accounting.settlement_application AS app
 	     CROSS JOIN LATERAL jsonb_array_elements(app.allocations) AS elem
 	     WHERE app.tenant_id = $1

@@ -255,6 +255,11 @@ export interface CustomerStatementRecord {
   adjustmentCount: number;
   compensationCount: number;
   publishedAt: string;
+  legalEntity?: string;
+  counterparty?: string;
+  /** 已经核到这张单上的净额；退给客户的单上是负数。 */
+  receivedAmount?: string;
+  settled?: boolean;
   voidBasis?: string;
   voidedAt?: string;
   disputes: StatementDisputeRecord[];
@@ -407,10 +412,22 @@ export interface FundsMappingRecord {
   target: string;
   basis: string;
   mappedAt: string;
+  /** 目标那一头的往来单位，和那张单给人看的号；查不到的缺席。 */
+  party?: string;
+  number?: string;
+}
+
+/** 一次核销分给一处的那一份：冲减 DEBIT，加回 CREDIT。 */
+export interface SettlementAllocationRecord {
+  mapping: string;
+  targetKind: string;
+  target: string;
+  direction: string;
+  amount: string;
 }
 
 /**
- * 一次核销。allocationCount 是带方向分配片段的片段数，片段明细属详情面。
+ * 一次核销，allocations 是它分到的各处。
  * reversalBasis 与 reversedAt 成对缺席表示未撤销——撤销形成可追溯的反向关系，不删除原核销历史。
  */
 export interface SettlementApplicationRecord {
@@ -419,6 +436,7 @@ export interface SettlementApplicationRecord {
   basis: string;
   appliedAt: string;
   allocationCount: number;
+  allocations?: SettlementAllocationRecord[];
   reversalBasis?: string;
   reversedAt?: string;
 }
@@ -433,6 +451,12 @@ export interface SettlementApplicationRecord {
 export interface ExternalFundsFactRecord {
   fact: string;
   source: string;
+  /** 来源没写付款人的缺席。 */
+  payer?: string;
+  /** 没有要再分的了：核完的、付款没成的、整笔替客户保管的、退给客户已经记到账上的。 */
+  settled?: boolean;
+  /** 没撤销的核销分到、而已经作废的那几张对账单。 */
+  voidedStatements?: string[];
   /** 封闭集是 domain.FundsFactKind；词表在 vocabulary/status.ts。 */
   kind: string;
   currency: string;
@@ -680,7 +704,7 @@ export const fundsRegistrationEndpoints: Record<FundsRegistrationKind, string> =
  * （外部更正走更正口回指链头，不在采用口顶替），受理门拒绝要改内容，重放则什么都不用做。
  */
 export const fundsRegistrationOutcomeLabels: Record<string, string> = {
-  FUNDS_FACT_ADOPTED: '已登记。它还没有核到任何地方，接着在「核销」里认定它付的是什么。',
+  FUNDS_FACT_ADOPTED: '已登记。它还没有核到任何地方，接着核销，说清它付的是什么。',
   EXISTING_FUNDS_FACT: '这笔收付款之前已经登记过，内容一样，没有重复登记。',
   FUNDS_FACT_CONFLICT: '同一笔收付款已经登记过，但内容不一样；请先核对已登记的那笔，金额要改请用「更正」。',
   SOURCE_NOT_ACCEPTED: '没有登记：金额要大于零；更正时这笔钱若刚被别人更正过，重新打开这一页再改。',
@@ -944,6 +968,9 @@ export interface AuditedPayableRecord {
   account: string;
   currency: string;
   amount: string;
+  /** 已经付掉的，供应商退回来的减掉了。 */
+  paidAmount?: string;
+  settled?: boolean;
   auditor: string;
   operationEvidence?: string;
   auditedAt: string;

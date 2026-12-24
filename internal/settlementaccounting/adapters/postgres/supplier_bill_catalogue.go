@@ -212,10 +212,12 @@ func valueOr(value *int64) int64 {
 var auditedPayablePages = ports.AuditedPayablePages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"auditedAt": "p.audited_at"},
 	Identity: []string{"p.payable_id"},
+	Filters:  map[string]string{"settled": "(COALESCE(paid.paid_minor, 0) >= p.amount_minor)::text"},
 	Keyword:  []string{"p.payable_id", "p.document_number", "p.claim_id", "n.bill_number", "r.supplier_ref", "r.period_ref"},
 })
 
-const auditedPayableSource = `settlement_accounting.audited_payable AS p
+// auditedPayableSource 里的已付按应付聚成一份再连上，理由同 customerStatementTable；口径同 paidOnPayableSQL。
+var auditedPayableSource = `settlement_accounting.audited_payable AS p
 		   LEFT JOIN settlement_accounting.supplier_bill_audit_decision AS d
 		     ON d.tenant_id = p.tenant_id AND d.decision_id = p.payable_id
 		   LEFT JOIN settlement_accounting.supplier_bill_number AS n
@@ -227,7 +229,16 @@ const auditedPayableSource = `settlement_accounting.audited_payable AS p
 		           AND b.claim_id = p.claim_id
 		         ORDER BY b.recorded_at, b.claim_version
 		         LIMIT 1
-		       ) AS r ON true`
+		       ) AS r ON true
+		   LEFT JOIN (
+		        SELECT elem->>'target' AS payable_id,
+		               GREATEST(SUM(` + signedOnPayableSQL + `) FILTER (WHERE elem->>'targetKind' = 'PAYABLE'), 0)::bigint AS paid_minor
+		          FROM settlement_accounting.settlement_application AS app
+		         CROSS JOIN LATERAL jsonb_array_elements(app.allocations) AS elem
+		         WHERE app.tenant_id = $1
+		           AND app.reversal_basis IS NULL
+		         GROUP BY elem->>'target'
+		       ) AS paid ON paid.payable_id = p.payable_id`
 
 // ListAuditedPayables 上列审核应付的一页，缺省新形成的在前。供应商与账期取这份主张最早落库的那一版接收记录（见
 // ports.AuditedPayableCatalogueRow）；一笔应付找不到它的接收记录就是册上矛盾——审核只从接收记录起步——答错误，不把它当作
@@ -267,7 +278,7 @@ func (catalogue *StatementCatalogue) ListAuditedPayables(
 	}
 	rows, err := querier.Query(ctx, plan.PageSQL(
 		`p.payable_id, p.document_number, p.document_number_absence, p.claim_id, p.line_ref, p.expected_version,
-		        r.supplier_ref, r.period_ref, p.legal_entity, p.account_id, p.currency, p.amount_minor,
+		        r.supplier_ref, r.period_ref, p.legal_entity, p.account_id, p.currency, p.amount_minor, COALESCE(paid.paid_minor, 0),
 		        p.auditor_ref, p.operation_evidence, p.audited_at, p.recorded_at,
 		        d.range_from_minor, d.range_to_minor, d.resolves_decision, n.bill_number`,
 		auditedPayableSource), plan.PageArgs...)
@@ -288,7 +299,7 @@ func (catalogue *StatementCatalogue) ListAuditedPayables(
 		)
 		if err := rows.Scan(
 			&row.Payable, &number, &absence, &row.Claim, &row.Line, &row.ExpectedVersion,
-			&supplier, &period, &row.LegalEntity, &row.Account, &row.Currency, &row.AmountMinor,
+			&supplier, &period, &row.LegalEntity, &row.Account, &row.Currency, &row.AmountMinor, &row.PaidMinor,
 			&row.AuditorRef, &evidence, &auditedAt, &recorded,
 			&row.RangeFromMinor, &row.RangeToMinor, &resolves, &billNo,
 		); err != nil {

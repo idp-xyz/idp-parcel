@@ -436,6 +436,12 @@ func (double *scopeBooksDouble) CustomerStatementScope(
 	return scope, found, nil
 }
 
+func (*scopeBooksDouble) CustomerStatementStanding(
+	context.Context, domain.TenantID, string,
+) (domain.CustomerStatementStanding, bool, error) {
+	return domain.CustomerStatementStanding{}, false, nil
+}
+
 func (double *scopeBooksDouble) ReceivableAccountScope(
 	_ context.Context, _ domain.TenantID, account string,
 ) (domain.SettlementScope, bool, error) {
