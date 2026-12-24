@@ -41,7 +41,7 @@ const stepLabels: Record<ChannelStepKey, string> = {
   mapping: '产品渠道设置',
   authorization: '账号授权',
   agreement: '供应商协议',
-  sourcing: '择优取数',
+  sourcing: '参加比价',
 };
 
 /** 一笔授权在时点 at 上用得了：没到撤销的时刻，且在有效期里。 */
@@ -81,22 +81,22 @@ function buyPlanProblem(candidate: ChannelCandidateSourcingRecord, pricingScope:
       card.scope === pricingScope &&
       priceCardStatus(card, at) === 'IN_FORCE',
   );
-  return usable ? null : `取数指着的价格表 ${named} 没有在用的版本，算不出价`;
+  return usable ? null : `比价用的价格表 ${named} 没有在用的版本，算不出价`;
 }
 
 function sourcingStep(channel: ChannelProductRecord, registers: ChannelRegisters, names: Names, at: Date): Omit<ChannelStep, 'key' | 'label'> {
-  if (registers.sourcings === null) return { state: 'unread', text: '没能读到择优取数' };
+  if (registers.sourcings === null) return { state: 'unread', text: '没能读到「渠道怎么选」' };
   const entries = registers.sourcings.flatMap((row) =>
     row.candidates
       .filter((candidate) => candidate.candidate === channel.channelProductId)
       .map((candidate) => ({ scope: names.scopes.get(row.scope) ?? row.scope, pricingScope: row.pricingScope, candidate })),
   );
-  if (entries.length === 0) return { state: 'missing', text: '还没有登记取数，比价时不知道按哪笔授权、哪份协议、哪张价格表算' };
+  if (entries.length === 0) return { state: 'missing', text: '还没列进「面单 › 渠道怎么选」，出面单时选不到它' };
   const problems = entries.flatMap(({ scope, pricingScope, candidate }) => {
     const found: string[] = [];
     const use = registers.uses?.find((row) => row.authorizationId === candidate.authorization);
     if (registers.uses !== null && (use === undefined || use.channel !== channel.channelProductId || !accountUseInForce(use, at))) {
-      found.push(`${scope}：取数指着的授权 ${candidate.authorization} 用不了`);
+      found.push(`${scope}：比价用的授权 ${candidate.authorization} 用不了`);
     }
     if (registers.agreements !== null) {
       const live = registers.agreements.filter(
@@ -106,8 +106,8 @@ function sourcingStep(channel: ChannelProductRecord, registers: ChannelRegisters
           agreementInForce(row, at),
       );
       const named = candidate.agreementVersion ? `${candidate.agreement} ${candidate.agreementVersion}` : candidate.agreement;
-      if (live.length === 0) found.push(`${scope}：取数指着的协议 ${named} 没有在用的版本`);
-      else if (!live.some((row) => row.supplier === channel.providerPartyId)) found.push(`${scope}：取数指着的协议 ${named} 不是和这个服务方签的`);
+      if (live.length === 0) found.push(`${scope}：比价用的协议 ${named} 没有在用的版本`);
+      else if (!live.some((row) => row.supplier === channel.providerPartyId)) found.push(`${scope}：比价用的协议 ${named} 不是和这个服务方签的`);
     }
     const card = registers.cards === null ? null : buyPlanProblem(candidate, pricingScope, registers.cards, at);
     if (card !== null) found.push(`${scope}：${card}`);
@@ -116,8 +116,8 @@ function sourcingStep(channel: ChannelProductRecord, registers: ChannelRegisters
   if (problems.length > 0) return { state: 'missing', text: problems.join('；') };
   // 授权与协议没读到各自那一步已经说了，价格表没有自己的一步，在这里说。
   return registers.cards === null
-    ? { state: 'unread', text: '已登记，但没能读到价格表，取数用的价格表还在不在用没有核对' }
-    : { state: 'ready', text: `已登记：${entries.map((entry) => entry.scope).join('、')}` };
+    ? { state: 'unread', text: '参加了比价，但没能读到价格表，用的那张还在不在用没有核对' }
+    : { state: 'ready', text: `参加了：${entries.map((entry) => entry.scope).join('、')}` };
 }
 
 /** 四样各是什么情形。还没开始的渠道看它开始那一刻：现在就说缺，等到那天可能已经齐了。 */
@@ -176,11 +176,11 @@ export function revocationImpact(
   sourcings: readonly ChannelSelectionSourcingRecord[] | null,
   names: Names,
 ): string[] {
-  if (sourcings === null) return ['没能读到择优取数，哪些比价正用着这笔授权没有核对。'];
+  if (sourcings === null) return ['没能读到「渠道怎么选」，哪些比价正用着这笔授权没有核对。'];
   const scopes = sourcings
     .filter((row) => row.candidates.some((candidate) => candidate.authorization === use.authorizationId))
     .map((row) => names.scopes.get(row.scope) ?? row.scope);
   return scopes.length === 0
-    ? ['没有择优取数在用这笔授权。']
-    : [`「${scopes.join('」「')}」的择优取数正用着它：撤销后这个渠道不再参加比价，直到取数改指另一笔有效的授权。`];
+    ? ['没有哪个业务范围的比价在用这笔授权。']
+    : [`「${scopes.join('」「')}」的比价正用着它：撤销后这个渠道不再参加比价，直到在「面单 › 渠道怎么选」里换成另一笔有效的授权。`];
 }

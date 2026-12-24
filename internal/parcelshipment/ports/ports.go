@@ -2249,6 +2249,13 @@ type LabelTransactionParcelRow struct {
 	// 「没有人作过决定」那一句的载体）。为假时 ContinuedAttemptOpen 的开放只来自「无生效关闭且无
 	// 当前有效终局」，不来自任何人的判断。
 	ContinuedAttemptDecided bool
+	// Shipment 是这一件所在的那票已接受的委托；不在任何一票里即 HasShipment 为假。
+	Shipment    ParcelShipment
+	HasShipment bool
+	// Manifest 是列着这张面单、没被拒绝的那张交接清单，没列过即空。Manifestable 说它还能不能列进一张清单：受理了没作废没被替代、
+	// 没列在别的清单上，这一件也还在走。
+	Manifest     string
+	Manifestable bool
 }
 
 // LabelTransactionRecord 是面单交易查阅的一笔。

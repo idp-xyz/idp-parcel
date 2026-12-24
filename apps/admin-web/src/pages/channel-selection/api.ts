@@ -151,6 +151,15 @@ export function listChannelSelectionSourcings(): Promise<ApiResult<ChannelSelect
   return exchangeMasterData<ChannelSelectionSourcingsResponseBody>('/channel-selection-sourcings');
 }
 
+/** 一件包裹历次怎么比的，新的在前，不翻页。 */
+export interface ChannelSelectionDecisionsOfParcelResponseBody {
+  outcome: 'CHANNEL_SELECTION_DECISIONS_OF_PARCEL';
+  decisions: ChannelSelectionDecisionRecord[];
+}
+export function listChannelSelectionDecisionsOfParcel(parcel: string): Promise<ApiResult<ChannelSelectionDecisionsOfParcelResponseBody>> {
+  return exchangeMasterData<ChannelSelectionDecisionsOfParcelResponseBody>(`/channel-selection-decisions?parcel=${encodeURIComponent(parcel)}`);
+}
+
 /** 按标识取一条。找不到是 404 CHANNEL_SELECTION_DECISION_NOT_VISIBLE，终局答案不是故障，由页面专门呈现。 */
 export function findChannelSelectionDecision(
   decisionId: string,

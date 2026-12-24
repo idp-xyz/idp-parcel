@@ -2,6 +2,7 @@ import { useId, useRef, useState, type ClipboardEvent, type ReactNode } from 're
 import { Check, CircleAlert, CircleCheck, CircleX } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import { invalidateAnswers } from '../../query/answers';
+import { serverNow } from '../../query/server-clock';
 import { inputClass } from '../party/party-workspace-parts';
 import { Hint, Slot } from '../party/PublicationRun';
 import { registrationGroup } from '../party/unsaved-guard';
@@ -14,8 +15,8 @@ import { runShipmentJobs, type Settled, type ShipmentJob } from './shipment-draf
 export interface SheetForm {
   onDirty: (dirty: boolean, running?: boolean) => void;
   onClose: () => void;
-  /** 办成了，交回一句怎么说。 */
-  onDone: (said: string) => void;
+  /** 办成了，交回一句怎么说，与各件办得怎样。 */
+  onDone: (said: string, results: readonly Settled[]) => void;
 }
 
 /** 几件一起办的，结果一样的合成一句。 */
@@ -26,7 +27,7 @@ export function sumUp(results: readonly Settled[]): string {
   return [...words].map(([text, names]) => `${names.length === results.length ? `${names.length} 件` : names.join('、')}：${text}`).join('；');
 }
 
-export function useShipmentWrite({ unsaved, onDirty, onDone }: { unsaved: boolean } & Pick<SheetForm, 'onDirty' | 'onDone'>) {
+export function useShipmentWrite({ unsaved, unit = '件', onDirty, onDone }: { unsaved: boolean; /** 几样一起办时按什么数。 */ unit?: string } & Pick<SheetForm, 'onDirty' | 'onDone'>) {
   const [state, setState] = useState({ busy: false, doing: '', alarm: '', tried: false, results: [] as Settled[] });
   const { form, live, point, finish } = useSheetForm(registrationGroup('shipment-request'), { unsaved: unsaved || state.busy, running: state.busy, onDirty });
   const landed = useRef(new Map<string, Settled>());
@@ -39,18 +40,20 @@ export function useShipmentWrite({ unsaved, onDirty, onDone }: { unsaved: boolea
     }
     running.current = true;
     setState((now) => ({ ...now, busy: true, alarm: '', tried: true }));
-    const halted = await runShipmentJobs(jobs, new Date().toISOString(), landed.current, () => live.current, (at) => jobs.length > 1 && setState((now) => ({ ...now, doing: `正在办第 ${at} 件，共 ${jobs.length} 件` })));
+    const halted = await runShipmentJobs(jobs, serverNow().toISOString(), landed.current, () => live.current, (at) => jobs.length > 1 && setState((now) => ({ ...now, doing: `正在办第 ${at} ${unit}，共 ${jobs.length} ${unit}` })));
     running.current = false;
     if (!live.current) return;
     const results = jobs.flatMap((job) => landed.current.get(job.key) ?? []);
     const failed = results.filter((result) => !result.done);
     if (!halted && !failed.length) {
       finish();
-      return onDone(sumUp(results));
+      // 办完以后留着给人看结果的表单，不能还停在「正在办」：一按就关的那些随后就不在了。
+      setState({ busy: false, doing: '', alarm: '', tried: false, results });
+      return onDone(sumUp(results), results);
     }
     // 没等到答复的那一件可能已经登上了：别的页手里的旧答案一并作废。
     invalidateAnswers(['shipment-request']);
-    setState({ busy: false, doing: '', tried: true, results, alarm: halted || (jobs.length === 1 ? failed[0].text : `${failed.length} 件没办成，原因写在各件后面。`) });
+    setState({ busy: false, doing: '', tried: true, results, alarm: halted || (jobs.length === 1 ? failed[0].text : `${failed.length} ${unit}没办成，原因写在各${unit}后面。`) });
   };
   return { ...state, form, write, edited: () => setState((now) => (now.alarm ? { ...now, alarm: '' } : now)) };
 }

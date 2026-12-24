@@ -59,7 +59,7 @@ step "登记渠道端点（指向合成 USPS 对端）" "$OP" POST /label-channe
   "$(pj channelAccount="$ACCOUNT" kind=USPS endpoint="$IDP_PARCEL_DEMO_USPS_PEER" credentialVar=IDP_PARCEL_LABEL_SYN_TENANT_01__USPS timeoutMs:=5000 \
       settings:='{"mailClass":"USPS_GROUND_ADVANTAGE","rateIndicator":"SP","processingCategory":"MACHINABLE","CRID":"SYN-CRID-01","MID":"SYN-MID-01","accountType":"EPS","accountNumber":"SYN-EPS-01"}')" \
   201:REGISTERED endpoint.channelAccount endpoint.kind endpoint.revision
-# 管理台面单页「渠道端点」签读的就是这一口：每个账号只列最新一条，凭据只有变量名。
+# 管理台面单页「渠道怎么选」读的就是这一口：每个账号只列最新一条，凭据只有变量名。
 step "渠道端点查看" "$OP" GET /label-channel-endpoints - 200:LABEL_CHANNEL_ENDPOINTS_LISTED
 _expect "查看口上这个账号的凭据变量名" "$(jsel "$LAST" rows channelAccount "$ACCOUNT" credentialVar)" IDP_PARCEL_LABEL_SYN_TENANT_01__USPS
 
@@ -100,7 +100,7 @@ _expect "清单状态" "$(jget "$LAST" manifest.state)" ACCEPTED
 _filled "渠道给的清单号" "$(jget "$LAST" manifest.channelReference)"
 _filled "清单文件摘要" "$(jget "$LAST" manifest.documentDigest)"
 MANIFEST_NUMBER="$(jget "$LAST" manifest.channelReference)"
-# 管理台面单页「交接清单」签读的就是这一口。
+# 管理台面单页「交接清单」读的就是这一口。
 step "交接清单查看" "$OP" GET /label-manifests - 200:LABEL_MANIFESTS_LISTED
 _expect "查看口上这张清单的清单号" "$(jsel "$LAST" rows manifest "$MANIFEST" channelReference)" "$MANIFEST_NUMBER"
 

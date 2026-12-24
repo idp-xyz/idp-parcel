@@ -46,6 +46,7 @@ import type { ClosureTarget } from './version-closure';
 import { VersionDetailPanel, type DetailColumn } from './VersionDetailPanel';
 import { versionHistoryOf } from './version-history';
 import { versionInUse } from './version-in-use';
+import { labelHash } from '../shipment-request/label-address';
 import { versionObjectHash } from './version-object-address';
 import { periodWords, versionPeriodText, versionStanding } from './version-period';
 import type { NextStep } from './WorkspaceTree';
@@ -357,7 +358,7 @@ const stepWord = { ready: '有了', missing: '还差', unread: '没读到' } as 
 const stepLink = (step: ChannelStep, channel: ChannelLine) => {
   if (step.state !== 'ready') return null;
   if (step.key === 'agreement') return { label: '看协议', hash: supplierWorkspaceHash(channel.providerId) };
-  return step.key === 'sourcing' ? { label: '看取数', hash: '#/channel-selection-decisions' } : null;
+  return step.key === 'sourcing' ? { label: '看怎么选', hash: labelHash({ show: 'channels', keyword: channel.id }) } : null;
 };
 
 /** 出面单要的四样逐条摆：有没有、是什么，缺的那一样给一个去补的地方。 */

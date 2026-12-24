@@ -60,6 +60,7 @@ import {
   type CardDocument,
 } from './golive-verdicts';
 import { channelViewHash } from '../party/channel-workspace-address';
+import { labelHash, labelPage } from '../shipment-request/label-address';
 import { coreFacts, customsReleaseFact } from '../visibility/core-facts';
 
 // 上线向导的 16 步：每步的目标、做完的标志（判据）与去哪一页补。步与标志照新租户上线操作手册（第 0 步开通到第 15 步权限复核），
@@ -264,10 +265,11 @@ const accountUseCheck: GoLiveCheck = {
   },
 };
 
-// 择优取数要指名一张采购价卡，排在第 6 步成本价卡发布之后；登在渠道择优页。
+// 择优取数要指名一张采购价卡，排在第 6 步成本价卡发布之后；登在面单页的「渠道怎么选」。
 const sourcingCheck: GoLiveCheck = {
-  label: '产品渠道设置中的每个渠道都已列为择优取数的候选',
-  page: 'channel-selection-decisions',
+  label: '产品能走的每个渠道都已参加比价',
+  page: labelPage,
+  hash: labelHash({ show: 'channels' }),
   judge: async () => {
     const mappings = channelMappings();
     const api = await import('../channel-selection/api');
@@ -1244,7 +1246,7 @@ const steps: GoLiveStep[] = [
     title: '价格与报价',
     goal: '备齐计价所需的汇率、售价与成本价，使每一票都能算出应收与成本。',
     owner: '业务配置员',
-    pages: ['reference-series', 'price-card-catalog', 'channel-selection-decisions', 'pricing-estimate', 'quotation-sends'],
+    pages: ['reference-series', 'price-card-catalog', labelPage, 'pricing-estimate', 'quotation-sends'],
     checks: [
       check({
         label: '汇率已登记',

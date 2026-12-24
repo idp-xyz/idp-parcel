@@ -23,7 +23,6 @@ function domain<Module>(importer: () => Promise<Module>): DomainLoader<Module> {
 
 const loadMyWork = domain(() => import('./pages/my-work'));
 const loadShipmentRequest = domain(() => import('./pages/shipment-request'));
-const loadChannelSelection = domain(() => import('./pages/channel-selection'));
 const loadTemplatePreview = domain(() => import('./pages/template-preview'));
 const loadGovernance = domain(() => import('./pages/governance'));
 const loadGoLive = domain(() => import('./pages/golive'));
@@ -45,7 +44,6 @@ const loadWarehouse = domain(() => import('./pages/warehouse'));
 const domainLoaders = [
   loadMyWork,
   loadShipmentRequest,
-  loadChannelSelection,
   loadTemplatePreview,
   loadGovernance,
   loadGoLive,
@@ -97,8 +95,7 @@ export const pageById: Record<string, ComponentType> = {
   'saved-views': page(loadMyWork, (m) => m.SavedViewsPage),
   'shipment-request': page(loadShipmentRequest, (m) => m.ShipmentRequestPage),
   'shipment-request-inquiry': page(loadShipmentRequest, (m) => m.ShipmentRequestListPage),
-  'label-transactions': page(loadShipmentRequest, (m) => m.LabelTransactionsPage),
-  'channel-selection-decisions': page(loadChannelSelection, (m) => m.ChannelSelectionDecisionsPage),
+  'label-transactions': page(loadShipmentRequest, (m) => m.LabelsPage),
   'template-preview': page(loadTemplatePreview, (m) => m.TemplatePreviewPage),
   'exception-triage': page(loadVisibility, (m) => m.ExceptionTriagePage),
   reconciliation: page(loadSettlement, (m) => m.ReconciliationPage),
@@ -223,7 +220,6 @@ export const liveIds: ReadonlySet<string> = new Set([
   'exception-cases',
   'claims-recovery',
   'label-transactions',
-  'channel-selection-decisions',
   'work-devices',
   'operator-access',
   'approval-rules',

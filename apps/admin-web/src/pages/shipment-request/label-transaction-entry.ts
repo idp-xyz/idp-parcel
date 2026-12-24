@@ -1,16 +1,16 @@
-import { shortPrincipalRef } from '../../components/principal-ref';
 import type { RegistrationResponseBody, RegistrationTarget } from '../../components/registration';
 import { postMasterData, type ApiResult } from '../catalogue-api';
 import { channelBasisStopText } from './channel-basis-stop';
 import { exclusionWithAdvice } from '../channel-selection/channel-selection-decisions';
+import { labelHash } from './label-address';
 import { labelTransactionEntryForm } from './label-transaction-forms';
 
 /**
  * 面单交易的经办入口（dox/decisions.md「产品形态」），两条路进同一套交易：没有接渠道连接器的租户，操作员照合同手工指名
  * 渠道依据建立交易、在渠道门户上下单后标成已提交、再照渠道的回执或邮件录入结果；渠道账号登了渠道端点的，建立之后
  * 「发往渠道」由系统去买面单并记下结果，「查渠道结果」「在渠道上作废」同走连接器。各口都是逐格表单
- * （label-transaction-forms.ts）；选口即换表单。按映射择优建立与并列裁决也在这一组里：这个商业范围没登渠道择优取数时
- * 择优如实答停下，最低价并列时答并列、由持并列裁决授予的人裁。
+ * （label-transaction-forms.ts）；选口即换表单。比价选渠道与几家一样便宜时定一家也在这一组里：这个业务范围没定渠道时
+ * 如实答停下，几家一样便宜时停给人定。平常用的是面单页上的几张表单，这里是「其他登法」里逐格填写的那一套。
  */
 
 export const labelTransactionEntryEndpoints = {
@@ -27,7 +27,7 @@ export const labelTransactionEntryEndpoints = {
   channelEndpoint: '/label-channel-endpoint-registrations',
 } as const;
 
-const transactionHint = 'transaction 是这笔面单交易的标识，在「面单交易」签的交易列里。';
+const transactionHint = 'transaction 是这笔面单交易的标识，点开面单，在右栏的技术详情里。';
 
 /** 六口共用的答案代数（应用层 LabelTransactionOutcome 原名）。 */
 export const labelTransactionOutcomeLabels: Record<string, string> = {
@@ -43,16 +43,16 @@ export const labelTransactionOutcomeLabels: Record<string, string> = {
 /** 择优建立口的答案代数（应用层 SelectedLabelTransactionOutcome 原名），连同建立一步那几格（见 establishmentAnswer）。 */
 export const selectedLabelTransactionOutcomeLabels: Record<string, string> = {
   ...labelTransactionOutcomeLabels,
-  ESTABLISHED: '择优落定并建立了交易',
-  SELECTION_TIED: '候选并列，择优已记下待人裁，没有建立交易；由持「裁决渠道并列」授予的人在「裁决并列」里点名一个',
-  NO_QUALIFIED_CANDIDATE: '一个渠道都没选出来，没有建立交易；每个渠道为什么出局、该去补什么列在下面，补齐之后再出一次面单',
-  RULING_WITHOUT_TIE: '这一次没有并列（已经选得出唯一一个，或没有合格的候选），裁决没有可裁的东西，没有建立交易；请改用「建立（按映射择优）」',
-  RULED_CANDIDATE_NOT_TIED: '点名的渠道不在这一次并列的候选之中，没有建立交易；请到「渠道择优」页看并列的是哪几个',
+  ESTABLISHED: '选出了渠道，面单交易建好了',
+  SELECTION_TIED: '几家一样便宜，没有建立交易；请有「裁决渠道并列」授予的人在「定一家」里点名一个',
+  NO_QUALIFIED_CANDIDATE: '一家都用不了，没有建立交易；每家为什么用不了、该去补什么列在下面，补齐之后再出一次面单',
+  RULING_WITHOUT_TIE: '这一次选得出唯一一家，或一家都用不了，不用人来定，没有建立交易；请改用「建立（系统比价选渠道）」',
+  RULED_CANDIDATE_NOT_TIED: '点名的渠道不在一样便宜的那几家里，没有建立交易；请看这一次一样便宜的是哪几家',
 };
 
 /** 发往渠道口的答案代数（应用层 LabelDispatchOutcome 原名）。 */
 export const labelDispatchOutcomeLabels: Record<string, string> = {
-  RESULT_RECORDED: '渠道答了，结果已记在交易上；买到的面单在「面单交易」签的面单文件一列（被渠道拒绝的也在这一格，交易结果是失败）',
+  RESULT_RECORDED: '渠道答了，结果已记在交易上；点开这笔面单看文件（渠道没收的也在这一格，交易结果是失败）',
   RESULT_UNCERTAIN: '渠道没答清楚，交易已标成结果不确定；不要重发，用「查渠道结果」问，或照渠道门户录入结果。答复的 evidence 里若列了面单号，那几张已经买到',
   CHANNEL_NOT_CONFIGURED:
     '渠道连接器还没配好，什么也没发出去：这笔交易的渠道账号没登记渠道端点（或登的那家连接器产品里没有）；答复的 missing 若列了项，是端点上缺的固定取值（setting）或服务器上还没配值的凭据变量（credential variable）。补齐后再发，或改走手工标成已提交',
@@ -63,24 +63,6 @@ export const labelDispatchOutcomeLabels: Record<string, string> = {
     '覆盖的包裹里有的已经有一张还算数的面单，或它所在的另一笔交易渠道结果还没定（答复的 missing 逐件列出是哪一笔），什么也没发出去。' +
     '重试请只覆盖没买到的那几件；要换单请建「替代」关系的交易，或先在渠道上作废原面单',
 };
-
-/** 面单交易上由人经手的那两步，屏上的叫法。 */
-export const labelManualEntryStepLabels: Record<string, string> = {
-  ESTABLISHMENT: '建立',
-  CHANNEL_RESULT: '渠道结果',
-};
-
-/**
- * 「录入」一格的每一行：哪一步是谁录的、凭哪份原件。没有留痕的交易答空——建立是择优出来的、结果是连接器交来的，
- * 页面据此说「不是人录的」，不由交易标识的样子去猜。
- */
-export function labelManualEntryLines(entries: readonly { step: string; enteredBy: string; original?: string }[] | undefined): string[] {
-  return (entries ?? []).map((entry) => {
-    const who = shortPrincipalRef(entry.enteredBy.startsWith('OPERATOR/') ? entry.enteredBy.slice('OPERATOR/'.length) : entry.enteredBy);
-    const original = entry.original && entry.original.trim() !== '' ? `，原件：${entry.original}` : '';
-    return `${labelManualEntryStepLabels[entry.step] ?? entry.step} · ${who}${original}`;
-  });
-}
 
 /** 查渠道结果口的答案代数（应用层 LabelSettlementOutcome 原名）。 */
 export const labelSettlementOutcomeLabels: Record<string, string> = {
@@ -127,24 +109,24 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
   {
     id: 'selected-establishment',
     form: labelTransactionEntryForm('selected-establishment'),
-    label: '建立（按映射择优）',
-    title: '按产品—渠道映射择优建立面单交易',
+    label: '建立（系统比价选渠道）',
+    title: '由系统比价选出渠道，建立面单交易',
     endpoint: `POST ${labelTransactionEntryEndpoints.selectedEstablishment}`,
     snapshotHint:
-      '请填 transaction、parcels（同手工建立）、scope（商业范围引用）、mapping（产品—渠道映射标识）；重试或替代时成对填 priorTransaction 与 priorLink。' +
-      '渠道由系统按映射与成本卡择优选出；这个商业范围还没登渠道择优取数时会答「择优停下」，请改走手工指名或先登取数。需要持有「经办面单交易」的授予。',
+      '请填 transaction、parcels（同手工建立）、scope（业务范围编号）、mapping（产品与渠道的映射编号）；重试或替代时成对填 priorTransaction 与 priorLink。' +
+      '系统按各家的采购价选最便宜的一家；这个业务范围还没定从哪几家里选时比不了价，请改走手工指名，或先到「渠道怎么选」定下。需要持有「经办面单交易」的授予。',
     submit: (snapshot) => submitEstablishment(labelTransactionEntryEndpoints.selectedEstablishment, snapshot),
     outcomeLabels: selectedLabelTransactionOutcomeLabels,
   },
   {
     id: 'tie-ruling',
     form: labelTransactionEntryForm('tie-ruling'),
-    label: '裁决并列',
-    title: '择优并列时点名一个渠道并建立面单交易',
+    label: '定一家',
+    title: '几家一样便宜时点名一家，建立面单交易',
     endpoint: `POST ${labelTransactionEntryEndpoints.tieRuling}`,
     snapshotHint:
-      '请填 transaction、parcels、scope、mapping（同按映射择优）、candidate（裁给哪个渠道，必须是并列的候选之一）、basis（裁决依据，必填）；重试或替代时成对填 priorTransaction 与 priorLink。' +
-      '系统会重比一遍：并列仍在、点名的在并列之中才按它建立；裁的人由系统按登录身份记下。需要持有「裁决渠道并列」的授予。',
+      '请填 transaction、parcels、scope、mapping（同系统比价那一项）、candidate（定给哪个渠道，必须是一样便宜的几家之一）、basis（凭什么定它，必填）；重试或替代时成对填 priorTransaction 与 priorLink。' +
+      '系统会重比一遍：仍是几家一样便宜、点名的在其中，才按它建立；谁定的由系统按登录身份记下。需要持有「裁决渠道并列」的授予。',
     submit: (snapshot) => submitEstablishment(labelTransactionEntryEndpoints.tieRuling, snapshot),
     outcomeLabels: selectedLabelTransactionOutcomeLabels,
   },
@@ -249,19 +231,19 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
 /** 这一组口自己的错误说明：页面上别的口的说明讲的是别的字段。 */
 export function labelTransactionEntryProblemNote(code: string, reason?: string): string {
   if (code === 'MALFORMED_REQUEST') {
-    return '内容格式不对：请核对 basis 七格是否填齐、original 是否填了（录结果必填）、裁决依据是否填了、时间是否不晚于现在（北京时间请写 +08:00，不要写 Z）；登记渠道端点时另核对 endpoint 是否 https、credentialVar 是否是 IDP_PARCEL_LABEL_<本公司租户标识>__<名字> 的形状。';
+    return '内容格式不对：请核对必填的各格是否填齐（建立面单交易的 basis 七格、录结果的 original、定一家的 basis）、时间是否不晚于现在（北京时间请写 +08:00，不要写 Z）；登记渠道端点时另核对 endpoint 是否 https、credentialVar 是否是 IDP_PARCEL_LABEL_<本公司租户标识>__<名字> 的形状；定渠道时另核对许用的渠道与约束对不对得上、有没有重复的渠道。';
   }
   if (code === 'OPERATOR_NOT_GRANTED') {
-    return '你没有这一口需要的授予（经办面单交易 / 录入面单渠道结果 / 登记渠道端点 / 裁决渠道并列）。';
+    return '你没有这一口需要的授予（经办面单交易 / 录入面单渠道结果 / 登记渠道端点 / 裁决渠道并列 / 登记渠道择优取数）。';
   }
   if (code === 'SHIPMENT_REQUEST_NOT_VISIBLE') {
-    return '这一步动到的包裹里有你办不了的：填的包裹不在本公司已接受的委托里，或它的客户不在你的数据可见范围里；指名一笔交易时，这笔交易不存在或它覆盖的包裹里有你看不见的客户的。请核对标识，或请管理员在「操作者与授予」里核对你的数据可见范围。';
+    return '这一步动到的包裹里有你办不了的：填的包裹不在本公司已接受的委托里，或它的客户不在你的数据可见范围里；指名一笔交易或一张清单时，它不存在，或它上面有你看不见的客户的包裹。请核对标识，或请管理员在「操作者与授予」里核对你的数据可见范围。';
   }
   if (code === 'LABEL_CHANNEL_CALL_FAILED') {
-    return '向渠道的这次调用没有进行到拿回答复。发往渠道时交易已经停在「已提交渠道」：不要再发，到渠道门户核对之后标成结果不确定或照回执录入结果。';
+    return '向渠道的这次调用没有进行到拿回答复。发往渠道时这一笔（或这张清单）已经停在「已提交渠道」：不要再发，到渠道门户核对之后标成结果不确定或照回执录入结果。';
   }
   if (code === 'CHANNEL_SELECTION_STOPPED') {
-    return '择优停下了：这个商业范围还没登渠道择优取数，或包裹没申报重量、收件邮编，或成本卡要的分区目录此刻读不回。补齐之后再试，也可以改走「建立（手工指名渠道）」。';
+    return '没比成价：这个业务范围还没定从哪几家渠道里选（到面单的「渠道怎么选」定），或包裹没报重量、收件邮编，或采购价卡要的分区表这会儿读不到。补齐之后再试，也可以改走「建立（手工指名渠道）」。';
   }
   if (code === 'CHANNEL_BASIS_TRANSLATION_STOPPED') {
     return channelBasisStopText(reason);
@@ -279,15 +261,10 @@ type EstablishmentBody = RegistrationResponseBody & {
   selectionDecision?: SelectionDecisionSummary;
 };
 
-/** 择优停在并列或没选出时答复带的那条决定摘要（服务端 selectionDecisionSummaryBody 的镜像）。 */
+/** 停在几家一样便宜或一家都用不了时答复带的那条决定摘要（服务端 selectionDecisionSummaryBody 的镜像）。 */
 interface SelectionDecisionSummary {
   decisionId?: unknown;
   candidates?: unknown;
-}
-
-/** 择优决定页上打开某一条的地址：页面把地址上的检索词当决定号。 */
-export function channelSelectionDecisionHash(decisionId: string): string {
-  return `#/channel-selection-decisions?q=${encodeURIComponent(decisionId)}`;
 }
 
 /**
@@ -304,8 +281,8 @@ export function unselectedCandidateLines(summary: SelectionDecisionSummary | und
 }
 
 /**
- * 建立类三口的答复整成面板读得懂的一格。择优与裁决外层答 `ESTABLISHED` 只说择优走完了，建立一步答的是什么在内层：内层没落下
- * （包裹不开放、同标识先前建过……）时按内层那一格示出，不让「择优落定并建立了交易」盖住它。拒在包裹不开放时点名是哪几件——
+ * 建立类三口的答复整成面板读得懂的一格。比价与定一家外层答 `ESTABLISHED` 只说选渠道走完了，建立一步答的是什么在内层：内层没落下
+ * （包裹不开放、同标识先前建过……）时按内层那一格示出，不让「选出了渠道，面单交易建好了」盖住它。拒在包裹不开放时点名是哪几件——
  * 只说「有的」，操作员得一件件去查。
  */
 export function establishmentAnswer(body: RegistrationResponseBody): RegistrationResponseBody {
@@ -317,11 +294,11 @@ export function establishmentAnswer(body: RegistrationResponseBody): Registratio
       : raw;
   const decisionId = typeof raw.selectionDecision?.decisionId === 'string' ? raw.selectionDecision.decisionId : '';
   if ((answered.outcome === 'NO_QUALIFIED_CANDIDATE' || answered.outcome === 'SELECTION_TIED') && decisionId !== '') {
-    // 没选出的逐个渠道写出局因由与续办；并列的只给去处，并列的是哪几家在那条决定上看、在那里裁。
+    // 没选出的逐个渠道写出局因由与续办；几家一样便宜的只给去处，是哪几家在那一次比价上看、在那里定。
     return {
       ...answered,
       pageLines: answered.outcome === 'NO_QUALIFIED_CANDIDATE' ? unselectedCandidateLines(raw.selectionDecision) : undefined,
-      pageLinks: [{ label: `看这次择优（决定 ${decisionId}）`, href: channelSelectionDecisionHash(decisionId) }],
+      pageLinks: [{ label: '看这一次怎么比的', href: labelHash({ decision: decisionId }) }],
     };
   }
   const closed = Array.isArray(answered.closedParcels)

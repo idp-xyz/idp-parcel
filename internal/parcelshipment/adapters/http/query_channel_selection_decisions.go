@@ -55,6 +55,12 @@ type ChannelSelectionDecisionsReader interface {
 		scope domain.ShipmentReadScope,
 		id domain.ChannelSelectionDecisionID,
 	) (domain.ChannelSelectionDecision, bool, error)
+	ListChannelSelectionDecisionsOfParcel(
+		ctx context.Context,
+		scope domain.ShipmentReadScope,
+		parcel domain.DeclaredParcelID,
+		limit int,
+	) ([]domain.ChannelSelectionDecision, error)
 	ListChannelTieRulings(
 		ctx context.Context,
 		tenant domain.TenantID,
@@ -85,6 +91,7 @@ const (
 	outcomeTiedChannelSelectionDecisionsListed       = "TIED_CHANNEL_SELECTION_DECISIONS_LISTED"
 	outcomeUnselectedChannelSelectionDecisionsListed = "UNSELECTED_CHANNEL_SELECTION_DECISIONS_LISTED"
 	outcomeChannelSelectionDecision                  = "CHANNEL_SELECTION_DECISION"
+	outcomeChannelSelectionDecisionsOfParcel         = "CHANNEL_SELECTION_DECISIONS_OF_PARCEL"
 )
 
 // codeChannelSelectionDecisionNotVisible 是`统一不可见结果`的传输层表达：单一 code、无自由文本，对象存在与否、
@@ -107,7 +114,7 @@ const (
 // 传输形状，先于 Intake；读它不构成读业务内容——未配置 Intake 对两条分支同答 403，分支选择不泄露任何东西。
 //
 // 列表分支：`view` 必备，取 `awaiting`、`tied` 或 `unselected`；`scope` 与 `mapping` 要么都给（按对象收窄）、要么都不给，只给一半是说不清对象的
-// 请求。不做任何按时间的隐式截断（票 label-channel/23「先答再开工」里「保留期与读面」）：窄口由查询参数显式给，今天只有对象一维。
+// 请求。带 `parcel` 时是第三条分支：这件包裹比过的各次，不论结论，最近的在前，不翻页。不做任何按时间的隐式截断（票 label-channel/23「先答再开工」里「保留期与读面」）：窄口由查询参数显式给，今天只有对象一维。
 func NewQueryChannelSelectionDecisionsEndpoint(
 	intake ChannelSelectionDecisionQueryIntake,
 	reader ChannelSelectionDecisionsReader,
@@ -121,6 +128,10 @@ func NewQueryChannelSelectionDecisionsEndpoint(
 		// 分派先于 Intake，只能照 URL.Query() 宽松地看键在不在，理由在 cataloguepage.ParseQuery 头注。
 		if request.URL.Query().Has("decisionId") {
 			serveChannelSelectionDecision(response, request, intake, reader)
+			return
+		}
+		if request.URL.Query().Has("parcel") {
+			serveChannelSelectionDecisionsOfParcel(response, request, intake, reader)
 			return
 		}
 		serveTiedChannelSelectionDecisions(response, request, intake, reader)
@@ -270,6 +281,53 @@ func serveChannelSelectionDecision(
 		Outcome:  outcomeChannelSelectionDecision,
 		Decision: &body,
 	})
+}
+
+// serveChannelSelectionDecisionsOfParcel 列比的是这件包裹的各条决定。包裹看不见与没比过同答空数组。
+func serveChannelSelectionDecisionsOfParcel(
+	response http.ResponseWriter,
+	request *http.Request,
+	intake ChannelSelectionDecisionQueryIntake,
+	reader ChannelSelectionDecisionsReader,
+) {
+	query, err := intake.IntakeChannelSelectionDecisionQuery(request.Context(), request)
+	if err != nil {
+		writeIntakeProblem(response, err)
+		return
+	}
+	parcel, err := domain.NewDeclaredParcelID(strings.TrimSpace(request.URL.Query().Get("parcel")))
+	if err != nil {
+		writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
+		return
+	}
+	decisions, err := reader.ListChannelSelectionDecisionsOfParcel(request.Context(), query.Scope, parcel, query.Limit)
+	if err != nil {
+		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+		return
+	}
+	after, err := channelTieAftermathOf(request.Context(), reader, query.Scope.TenantID(), decisions)
+	if err != nil {
+		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+		return
+	}
+	bodies := make([]channelSelectionDecisionBody, 0, len(decisions))
+	for _, decision := range decisions {
+		body, err := channelSelectionDecisionBodyOf(decision, after)
+		if err != nil {
+			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+			return
+		}
+		bodies = append(bodies, body)
+	}
+	writeJSON(response, http.StatusOK, channelSelectionDecisionsOfParcelResponse{
+		Outcome:   outcomeChannelSelectionDecisionsOfParcel,
+		Decisions: bodies,
+	})
+}
+
+type channelSelectionDecisionsOfParcelResponse struct {
+	Outcome   string                         `json:"outcome"`
+	Decisions []channelSelectionDecisionBody `json:"decisions"`
 }
 
 type channelSelectionDecisionsListResponse struct {

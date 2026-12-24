@@ -168,7 +168,7 @@ test('第 6、7、8、9 步各补的判据：方案单版、金额取整与择�
   deepEqual(labelsOf(6).slice(4, 7), [
     ['同一价格方案没有两个版本同时在用', 'price-card-catalog', false],
     ['每张在用的价卡都已声明金额取整', 'price-card-catalog', false],
-    ['产品渠道设置中的每个渠道都已列为择优取数的候选', 'channel-selection-decisions', false],
+    ['产品能走的每个渠道都已参加比价', 'label-transactions', false],
   ]);
   deepEqual(labelsOf(7).slice(4), [
     ['每项服务都定了怎么选线路，而且只有一份', 'network-catalog', false],

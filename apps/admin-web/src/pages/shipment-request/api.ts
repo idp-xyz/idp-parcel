@@ -662,6 +662,15 @@ export interface LabelTransactionRow {
   labelDocuments: LabelDocumentRow[];
   /** 这笔交易上由人经手的那两步的留痕(交易级)。空即建立与结果都不是人录的(择优建立、连接器交来的结果)。 */
   manualEntries?: LabelManualEntryRow[];
+  /** 这件包裹属于哪一票、谁家的;认不出是哪一票的缺席。 */
+  shipmentRequestId?: string;
+  documentNumber?: string;
+  documentNumberAbsence?: string;
+  customerAccountId?: string;
+  /** 这一张列在哪张没被拒绝的交接清单上。 */
+  manifest?: string;
+  /** 这一张还能不能列进交接清单。 */
+  manifestable?: boolean;
 }
 
 /** 一条留痕:哪一步(ESTABLISHMENT 建立 / CHANNEL_RESULT 渠道结果)、谁、凭哪份原件、何时。手工建立可以没有原件。 */
@@ -1361,6 +1370,45 @@ export function listLabelTransactions(
     catalogueRequestPath('/label-transactions', conditions, after),
     { method: 'GET' },
   );
+}
+
+/** 还要出面单的一件:它最近那一笔面单交易与最近一次择优,都没有过即缺席。 */
+export interface UnlabelledParcelRow {
+  parcelId: string;
+  customerParcelNumber?: string;
+  /** 客户要停、还没定去向的那一刻。 */
+  stopRequestedAt?: string;
+  lastTransaction?: {
+    transactionId: string;
+    transactionResult: string;
+    channelAccount: string;
+    establishedAt: string;
+    parcelAccepted: boolean;
+    parcelIdentifier?: string;
+    parcelResultReason?: string;
+    followUpKinds: string[];
+  };
+  lastSelection?: { decisionId: string; conclusion: string; mapping: string; decidedAt: string };
+}
+
+/** 还有件要出面单的一票;parcels 只有还要出的那几件。 */
+export interface UnlabelledShipmentRow extends ShipmentRequestSummary {
+  acceptedAt: string;
+  serviceProduct?: string;
+  destinationCountry?: string;
+  destinationPostalCode?: string;
+  parcels: UnlabelledParcelRow[];
+}
+
+export interface UnlabelledShipmentsListResponseBody {
+  outcome: 'UNLABELLED_SHIPMENTS_LISTED';
+  entries: UnlabelledShipmentRow[];
+  page: CataloguePage;
+}
+
+/** 已受理、还有件没有算数面单的运单,收哪些键见 ports.UnlabelledShipmentPages。 */
+export function listUnlabelledShipments(conditions: CatalogueConditions = {}, after: string | null = null): Promise<ApiResult<UnlabelledShipmentsListResponseBody>> {
+  return exchange<UnlabelledShipmentsListResponseBody>(catalogueRequestPath('/unlabelled-shipments', conditions, after), { method: 'GET' });
 }
 
 /** 渠道端点的一条:某个渠道账号的连接器接到哪里、凭哪个变量名取凭据。凭据的值不在答复里。 */

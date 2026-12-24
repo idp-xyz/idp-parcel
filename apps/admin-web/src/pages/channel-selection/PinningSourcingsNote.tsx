@@ -20,27 +20,27 @@ export function PinningSourcingsNote({ kind, objectId, version }: { kind: 'agree
   }, [kind, objectId, version]);
 
   const following = kind === 'agreement' ? '随协议换版' : '随价卡调价';
-  if (pins === null) return <p className="mt-1 type-body text-idpxyz-textMuted">正在查渠道择优取数里哪些候选锁定着这一版…</p>;
+  if (pins === null) return <p className="mt-1 type-body text-idpxyz-textMuted">正在查「面单 › 渠道怎么选」里哪几家锁定着这一版……</p>;
   if (pins === 'unread') {
     return (
       <p className="mt-1 type-body text-idpxyz-textMuted">
-        没查到渠道择优取数，换之前请到渠道择优页「取数登记」核一遍有没有锁定这一版的候选。
+        没读到「面单 › 渠道怎么选」，换之前请到那里核一遍有没有锁定这一版的渠道。
       </p>
     );
   }
   if (pins.length === 0) {
     return (
       <p className="mt-1 type-body text-idpxyz-breadcrumb">
-        渠道择优取数里没有锁定 {version} 的候选；{following}的候选，换了以后自动按接它的那一版比价。
+        「面单 › 渠道怎么选」里没有锁定 {version} 的渠道；{following}的几家，换了以后自动按接它的那一版比价。
       </p>
     );
   }
   return (
     <div className="mt-2 rounded border border-amber-500/30 bg-amber-500/10 px-3 py-2 type-body text-idpxyz-text">
       <p>
-        这几个渠道择优候选锁定着 {version}，换了以后
-        {kind === 'agreement' ? '它们不再参加比价，由其余渠道里选' : '它们只能带着待判断参选'}
-        。要跟着换就到渠道择优页「登记取数」把版本留空（{following}）或锁定接它的那一版：
+        「面单 › 渠道怎么选」里这几家锁定着 {version}，换了以后
+        {kind === 'agreement' ? '它们不再参加比价，由其余渠道里选' : '它们没有价可比'}
+        。要跟着换，就到那里改成{following}，或锁定接它的那一版：
       </p>
       <ul className="mt-1 list-disc pl-5 font-mono">
         {pins.map((pin) => (

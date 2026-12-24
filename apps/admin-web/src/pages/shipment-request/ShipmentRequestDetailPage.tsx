@@ -19,8 +19,10 @@ import { detailOnBehalfActionOf } from './on-behalf';
 import { mayOfferSupplement } from './on-behalf-supplement';
 import { parcelJourneyOf } from './parcel-journey';
 import { problemNote } from './presentation';
+import { shipmentDisplayNoOf } from './ref-no';
 import { ShipmentNo } from './refs';
-import { selectedLabelHash } from './selected-label-link';
+import { labelHash } from './label-address';
+import { labelOperation } from './label-book';
 import { ShipmentDutyCards } from './ShipmentDuties';
 import { ShipmentFormSheet } from './ShipmentForms';
 import { ShipmentStandingPill } from './ShipmentStandingPill';
@@ -133,6 +135,7 @@ function ReadyBody({ view, round, onForm }: { view: ShipmentRequestDetail; round
 export function ShipmentDetail({ shipmentRef, onForm, onClose, onBack }: { /** 有运单号是运单号，老运单是委托标识；只定位对象，不单独证明查询权限。 */ shipmentRef: string; onForm: (form: ShipmentForm) => void; onClose?: () => void; onBack?: () => void }) {
   const { answer, view, fetching, retry, round } = useShipmentDetail(shipmentRef);
   const mayRecordOnBehalf = useMayMakeDecision(shipmentRecordOnBehalfDecision);
+  const mayLabel = useMayMakeDecision(labelOperation);
   const names = useCustomerNames();
   const state = viewStateOf(answer, shipmentRef, retry);
   useWithdrawMissingObject(state.kind === 'empty');
@@ -149,8 +152,8 @@ export function ShipmentDetail({ shipmentRef, onForm, onClose, onBack }: { /** �
   const onBehalf = view && mayRecordOnBehalf ? detailOnBehalfActionOf(view) : null;
   // 停在等客户补资料的，下面那张卡上已经有这一枚。
   const supplement = view && mayRecordOnBehalf && mayOfferSupplement(view) && view.acceptanceTask.lastAttemptResumePath !== 'CUSTOMER_SUPPLEMENT';
-  // 已受理、还有没取消的件时给「出面单」：去面单交易页按映射择优，各格由那一页预填（见 selectedLabelHash）。出不出得成由服务端答。
-  const labelParcels = view?.state === 'ACCEPTED' ? view.declaredParcels.filter((parcel) => !parcel.cancelledAt).map((parcel) => parcel.parcelId) : [];
+  // 已受理、还有没取消的件时给「出面单」：带着这一票去面单页，还要出哪几件、走哪几家由那一页带出来。
+  const labelled = view?.state === 'ACCEPTED' && view.declaredParcels.some((parcel) => !parcel.cancelledAt);
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-idpxyz-editor">
@@ -185,12 +188,12 @@ export function ShipmentDetail({ shipmentRef, onForm, onClose, onBack }: { /** �
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {view && labelParcels.length > 0 ? (
+          {view && labelled ? (
             <a
-              href={selectedLabelHash({ liveParcelIds: labelParcels, commercialScope: view.commercialScope, product: view.requestedServiceProduct })}
+              href={mayLabel ? labelHash({ shipment: view.shipmentRequestId }) : labelHash({ keyword: shipmentDisplayNoOf(view) })}
               className="rounded border border-idpxyz-border bg-idpxyz-editor px-2.5 py-1 type-caption text-idpxyz-text hover:border-idpxyz-accent"
             >
-              出面单
+              {mayLabel ? '出面单' : '看面单'}
             </a>
           ) : null}
           {view && supplement ? (

@@ -44,7 +44,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
-  Split,
   Stamp,
   Star,
   Tags,
@@ -88,9 +87,6 @@ export const parcelNavigationSections: NavigationSection[] = [
       { id: 'tracking-projection', label: '物流动态', icon: 'tracking-projection' },
       { id: 'shipment-request', label: '新建运单', icon: 'shipment-request' },
       { id: 'label-transactions', label: '面单', icon: 'label-transactions' },
-      // 择优决定是 parcel-shipment 形成的只追加判断记录（票 label-channel/14），挨着消费它的面单；对象引用里的映射本体在
-      // 「产品与渠道」页，这里只透引用。
-      { id: 'channel-selection-decisions', label: '渠道择优', icon: 'channel-selection-decisions' },
       { id: 'route-plans', label: '路线规划', icon: 'route-plans' },
       { id: 'node-operations-review', label: '网点作业', icon: 'node-operations-review' },
       { id: 'transport-fulfillment-review', label: '运输班次', icon: 'transport-fulfillment-review' },
@@ -284,7 +280,6 @@ export const sidebarIconMap: Record<string, ElementType> = {
   'shipment-request': Send,
   'shipment-request-inquiry': PackageSearch,
   'label-transactions': Ticket,
-  'channel-selection-decisions': Split,
   'party-contracts': Handshake,
   'service-products': Boxes,
   'supplier-workspace': Waypoints,
@@ -396,17 +391,10 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   'label-transactions': {
     title: '面单',
-    summary: '向渠道购买面单的每一笔记录及其结果。',
+    summary: '货受理以后替它向渠道买面单：系统在定好的几家里选最便宜的，也可以指定一家；作废、换单、交接清单和从哪几家里选都在这里。',
     owner: '小包托运（parcel-shipment）',
     source:
       'docs/domain/parcel-shipment/CONTEXT.md 面单交易、交易级与包裹级渠道业务结果、面单交易定案、包裹级关闭或重开请求与决定、渠道角色与责任依据快照',
-  },
-  'channel-selection-decisions': {
-    title: '渠道择优',
-    summary: '多个渠道并列、需要人工定夺的运单。',
-    owner: '小包托运（parcel-shipment）',
-    source:
-      'docs/product/PILOT-PARAMETER-REGISTER.md PAR-NET-16 择优逐次留痕、并列冲突交人工裁决；docs/domain/CONTEXT-MAP.md「具体渠道选择」归 parcel-shipment；票 label-channel/14 裁决——择优决定作为只追加的决定记录落 PS 侧，引用候选与出局因由、不拷内容',
   },
 
   // —— 客户 / 合作伙伴（party-commercial）——

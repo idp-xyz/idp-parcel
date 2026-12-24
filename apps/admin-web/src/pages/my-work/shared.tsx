@@ -1,13 +1,14 @@
 import { Button } from '@idpxyz/ui-primitives';
 import { pageTitleById } from '../../navigation';
 import { formatInstant } from '../moment';
+import { labelPage, movedLabelPage } from '../shipment-request/label-address';
 import { intakePage, movedPages, shipmentPage } from '../shipment-request/shipment-address';
 
 // 「我的工作」两页共用的小件（票 admin-web-ux-alignment/02）：按模块筛的 chip 组、时刻格、模块名转写。
 // 只放呈现层的小件，不放存储与判读；两页各写一份会在改样式时分叉。
 
 /** 并进别的页的那几页：以前存的视图照样打得开（壳层改道过去），名字说的是现在那一页。 */
-const mergedInto: Readonly<Record<string, string>> = { 'channel-product-catalog': 'service-products', 'fba-shipment': intakePage, ...Object.fromEntries(Object.keys(movedPages).map((page) => [page, shipmentPage])) };
+const mergedInto: Readonly<Record<string, string>> = { 'channel-product-catalog': 'service-products', 'fba-shipment': intakePage, [movedLabelPage]: labelPage, ...Object.fromEntries(Object.keys(movedPages).map((page) => [page, shipmentPage])) };
 
 /** 模块 id → 导航里的名字；词表里没有的（导航改过名、旧历史）原样示 id，不编名。 */
 export function moduleTitleOf(moduleId: string): string {

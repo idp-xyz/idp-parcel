@@ -131,7 +131,8 @@ var PostIntakeManualItemPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 //
 // 本册的行是面单交易，答复再把一笔交易摊成「交易 × 包裹」几行：page 的 size 与 total 数的都是交易，不是摊开后的行。
 // 缺省序是建立时刻倒序，与迁移前同一口径；交易没有登记时刻一格，建立时刻就是它进册的时刻。transactionResult 放出作
-// 筛选维（决定四：有状态的册至少放出状态一维），词表取自领域 LabelTransactionState。
+// 筛选维（决定四：有状态的册至少放出状态一维），词表取自领域 LabelTransactionState。channelAccount 与 manifestable 给做交接清单
+// 的人用：一张清单只收同一个渠道账号的面单，manifestable 为真的交易里至少有一件的面单还能列进清单。
 var LabelTransactionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "label-transactions",
 	Sorts: []cataloguepage.SortDimension{
@@ -142,5 +143,7 @@ var LabelTransactionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
 	Filters: []cataloguepage.FilterDimension{
 		{Name: "transactionResult", Vocabulary: cataloguepage.Words[domain.LabelTransactionState]()},
+		{Name: "channelAccount"},
+		{Name: "manifestable", Vocabulary: cataloguepage.BooleanVocabulary()},
 	},
 })

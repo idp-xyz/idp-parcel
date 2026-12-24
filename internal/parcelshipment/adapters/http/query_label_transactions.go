@@ -154,6 +154,11 @@ type labelTransactionRowBody struct {
 	LabelDocuments []labelDocumentRowBody `json:"labelDocuments"`
 	// ManualEntries 是这笔交易上由人经手的那两步的留痕（交易级，摊到它的每一行上）。空数组即建立与结果都不是人录的。
 	ManualEntries []labelManualEntryBody `json:"manualEntries"`
+	// 这一件在哪一票、谁家的；不在任何已接受的委托里时各格都不出现。
+	parcelShipmentBody
+	// Manifest 是列着这张面单、没被拒绝的交接清单，没列过即缺席；Manifestable 说它还能不能列进一张清单。
+	Manifest     string `json:"manifest,omitempty"`
+	Manifestable bool   `json:"manifestable"`
 }
 
 // labelManualEntryBody 是一条留痕：哪一步、谁、凭哪份原件、何时。手工建立可以没有原件。
@@ -204,6 +209,9 @@ func labelTransactionRowsOf(record ports.LabelTransactionRecord) []labelTransact
 			EstablishedAt:           record.EstablishedAt.UTC().Format(time.RFC3339Nano),
 			LabelDocuments:          labelDocumentRowsFor(record.Documents, parcel.Parcel),
 			ManualEntries:           manual,
+			parcelShipmentBody:      parcelShipmentBodyOf(parcel.Shipment, parcel.HasShipment),
+			Manifest:                parcel.Manifest,
+			Manifestable:            parcel.Manifestable,
 		}
 		if !record.SubmittedAt.IsZero() {
 			row.SubmittedAt = record.SubmittedAt.UTC().Format(time.RFC3339Nano)

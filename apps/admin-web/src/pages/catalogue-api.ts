@@ -1,4 +1,5 @@
 import { executeCommand, readRequest } from '../query/requests';
+import { hearServerClock } from '../query/server-clock';
 import { accessRefusalOf, type AccessRefusal } from '../auth/access-refusal';
 import { withBearer } from '../auth/bearer';
 import { problemCodeOf, problemDetailOf, problemReasonOf } from './problem-body';
@@ -51,6 +52,7 @@ async function send<Body>(url: string, init: RequestOptions, file = false): Prom
       headers: await withBearer(headers ?? {}),
       ...(workFact ? { signal: AbortSignal.timeout(workFactTimeoutMs) } : {}),
     });
+    hearServerClock(response.headers.get('Date'));
     if (file && response.ok && !response.headers.get('Content-Type')?.includes('json')) {
       return { kind: 'file', blob: await response.blob(), fileName: dispositionFileName(response.headers.get('Content-Disposition') ?? '') };
     }

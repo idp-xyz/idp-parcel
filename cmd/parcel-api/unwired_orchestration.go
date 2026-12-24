@@ -860,6 +860,15 @@ func (unwiredChannelSelectionDecisions) FindChannelSelectionDecision(
 	return shipmentdomain.ChannelSelectionDecision{}, false, errOrchestrationNotWired
 }
 
+func (unwiredChannelSelectionDecisions) ListChannelSelectionDecisionsOfParcel(
+	context.Context,
+	shipmentdomain.ShipmentReadScope,
+	shipmentdomain.DeclaredParcelID,
+	int,
+) ([]shipmentdomain.ChannelSelectionDecision, error) {
+	return nil, errOrchestrationNotWired
+}
+
 func (unwiredChannelSelectionDecisions) ListChannelTieRulings(
 	context.Context,
 	shipmentdomain.TenantID,

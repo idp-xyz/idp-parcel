@@ -90,7 +90,7 @@ test('四样都齐：产品可以出单，没有要办的', () => {
 test('渠道差的几样按办得了的先后提：先账号，再协议，取数放最后', () => {
   const bare = cover({ uses: [], agreements: [], sourcings: [] });
   const [link] = line(bare).links;
-  equal(link.why, '还差账号授权、供应商协议、择优取数');
+  equal(link.why, '还差账号授权、供应商协议、参加比价');
   equal(line(bare).state, 'stuck');
   equal(productWhy(line(bare)), '2 个渠道都还出不了单');
   equal(channelWork(link.channel, link)?.kind, 'grant');
@@ -321,7 +321,7 @@ test('没有产品在走的渠道：别的都齐了只等设产品，还差别�
   const spare = (more: Partial<ChannelSources['registers']>) => spareStanding(cover({ channels, ...more }).byChannel.get('SYN-C')!);
   const ready = { uses: [use('SYN-UC', 'SYN-C')], sourcings: [sourcing(['SYN-C', 'SYN-UC'])] };
   deepEqual(spare(ready), { label: '等着设产品', tone: 'info', why: '别的都齐了，设给产品就能出单' });
-  equal(spare({}).why, '还差账号授权、择优取数');
+  equal(spare({}).why, '还差账号授权、参加比价');
 });
 
 test('换个看法，光标落在同一个渠道上；上面收着它的那一行一并给', () => {

@@ -171,6 +171,47 @@ func (registry *ChannelSelectionDecisions) FindChannelSelectionDecision(
 	return decisions[0], true, nil
 }
 
+// ListChannelSelectionDecisionsOfParcel 按（读作用域 + 包裹）取各条决定，最近的在前。看不见的包裹与没比过的同答空。
+func (registry *ChannelSelectionDecisions) ListChannelSelectionDecisionsOfParcel(
+	ctx context.Context,
+	scope domain.ShipmentReadScope,
+	parcel domain.DeclaredParcelID,
+	limit int,
+) ([]domain.ChannelSelectionDecision, error) {
+	if limit < 1 {
+		return nil, fmt.Errorf("list channel selection decisions of parcel: limit must be positive, got %d", limit)
+	}
+	querier, err := registry.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list channel selection decisions of parcel: %w", err)
+	}
+	tenant := scope.TenantID()
+	condition, args := "decision.tenant_id = $1 AND decision.parcel_ref = $2", []any{tenant.String(), parcel.String(), limit}
+	if accounts, restricted := visibleAccountValues(scope); restricted {
+		condition += " AND " + channelSelectionOfVisibleCustomer("decision", "$4")
+		args = append(args, accounts)
+	}
+	heads, err := scanChannelSelectionDecisionHeads(ctx, querier,
+		`SELECT decision_id, scope_ref, mapping_ref, assembled_as_of, rule, decided_at, conclusion, parcel_ref
+		   FROM parcel_shipment.channel_selection_decision AS decision
+		  WHERE `+condition+`
+		  ORDER BY decided_at DESC, decision_id DESC
+		  LIMIT $3`,
+		args...,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list channel selection decisions of parcel: %w", err)
+	}
+	if len(heads) == 0 {
+		return nil, nil
+	}
+	decisions, err := rehydrateChannelSelectionDecisions(ctx, querier, tenant, heads)
+	if err != nil {
+		return nil, fmt.Errorf("list channel selection decisions of parcel: %w", err)
+	}
+	return decisions, nil
+}
+
 // scanChannelSelectionDecisionHeads 跑一条只选头行八列的查询并按查询给的顺序读回。
 func scanChannelSelectionDecisionHeads(
 	ctx context.Context,

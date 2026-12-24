@@ -57,6 +57,7 @@ type channelSelectionReaderDouble struct {
 	filter   ports.TiedChannelSelectionFilter
 	limit    int
 	askedFor domain.ChannelSelectionDecisionID
+	parcel   domain.DeclaredParcelID
 
 	rulings    []domain.ChannelTieRuling
 	rulingsErr error
@@ -97,6 +98,16 @@ func (double *channelSelectionReaderDouble) ListTiedChannelSelectionDecisions(
 		return cataloguepage.Result[domain.ChannelSelectionDecision]{}, double.err
 	}
 	return cataloguepage.Result[domain.ChannelSelectionDecision]{Rows: double.listed}, nil
+}
+
+func (double *channelSelectionReaderDouble) ListChannelSelectionDecisionsOfParcel(
+	_ context.Context,
+	scope domain.ShipmentReadScope,
+	parcel domain.DeclaredParcelID,
+	limit int,
+) ([]domain.ChannelSelectionDecision, error) {
+	double.tenant, double.scope, double.parcel, double.limit = scope.TenantID(), scope, parcel, limit
+	return double.listed, double.err
 }
 
 func (double *channelSelectionReaderDouble) FindChannelSelectionDecision(
@@ -639,5 +650,29 @@ func TestTheUnselectedViewListsDecisionsWithNoQualifiedCandidateAndTheirShipment
 	if getChannelSelectionDecisions(t, channelSelectionIntake(t), tiedReader, http.MethodGet, "/channel-selection-decisions?view=tied").Code != http.StatusOK ||
 		tiedReader.filter.Conclusion() != domain.ChannelSelectionConcludedTied {
 		t.Fatalf("tied 视图仍问并列：%s", tiedReader.filter.Conclusion())
+	}
+}
+
+// Covers: 带 parcel 时列这件包裹比过的各次，与并列清单同一种行，不要求 view；包裹号读不成的答 400；读口出错答 500。
+func TestTheParcelBranchListsWhatWasComparedForIt(t *testing.T) {
+	reader := &channelSelectionReaderDouble{listed: []domain.ChannelSelectionDecision{tiedDecision(t, "CSDN-1", selectionDecidedAtFixture)}}
+	response := getChannelSelectionDecisions(t, channelSelectionIntake(t), reader, http.MethodGet, "/channel-selection-decisions?parcel=SYN-PARCEL-1")
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200；body = %s", response.Code, response.Body)
+	}
+	var body channelSelectionListBody
+	decodeInto(t, response, &body)
+	if body.Outcome != "CHANNEL_SELECTION_DECISIONS_OF_PARCEL" || len(body.Decisions) != 1 || body.Decisions[0].DecisionID != "CSDN-1" {
+		t.Fatalf("body = %+v", body)
+	}
+	if reader.parcel.String() != "SYN-PARCEL-1" || reader.limit < 1 {
+		t.Fatalf("读口收到包裹 %q、limit %d", reader.parcel, reader.limit)
+	}
+	if blank := getChannelSelectionDecisions(t, channelSelectionIntake(t), reader, http.MethodGet, "/channel-selection-decisions?parcel="); blank.Code != http.StatusBadRequest {
+		t.Fatalf("空包裹号 status = %d, want 400", blank.Code)
+	}
+	broken := &channelSelectionReaderDouble{err: errors.New("db down")}
+	if failed := getChannelSelectionDecisions(t, channelSelectionIntake(t), broken, http.MethodGet, "/channel-selection-decisions?parcel=SYN-PARCEL-1"); failed.Code != http.StatusInternalServerError {
+		t.Fatalf("读不动 status = %d, want 500", failed.Code)
 	}
 }

@@ -13,7 +13,7 @@ const text = (path: string, label: string, extra: Partial<GuidedFieldSpec> = {})
   ...extra,
 });
 
-const transaction = text('transaction', '面单交易', { hint: '在「面单交易」签的交易列里' });
+const transaction = text('transaction', '面单交易', { hint: '点开面单，在右栏的技术详情里' });
 const newTransaction = text('transaction', '面单交易标识', { autoIdPrefix: 'LT', hint: '给这笔交易起的标识；重录同一笔要用同一个' });
 const parcels: GuidedFieldSpec = { path: 'parcels', label: '覆盖的包裹号', kind: 'string-list', required: true, hint: '一行一个，或用逗号隔开' };
 const instantHint = '写全秒与时区；北京时间写 +08:00，不要写 Z';
@@ -81,17 +81,17 @@ const forms = {
     validate: (_values, payload) => priorLinkPaired(payload),
   },
   'selected-establishment': {
-    fields: [newTransaction, parcels, text('scope', '商业范围'), text('mapping', '产品—渠道映射'), ...priorLinkFields],
+    fields: [newTransaction, parcels, text('scope', '业务范围'), text('mapping', '产品与渠道的映射'), ...priorLinkFields],
     validate: (_values, payload) => priorLinkPaired(payload),
   },
   'tie-ruling': {
     fields: [
       newTransaction,
       parcels,
-      text('scope', '商业范围'),
-      text('mapping', '产品—渠道映射'),
-      text('candidate', '裁给哪个渠道', { hint: '并列的候选之一，在「渠道择优」页那条并列决定上' }),
-      text('basis', '裁决依据', { hint: '凭什么选它：指令、邮件或会议纪要的编号或存档引用' }),
+      text('scope', '业务范围'),
+      text('mapping', '产品与渠道的映射'),
+      text('candidate', '定给哪个渠道', { hint: '一样便宜的几家之一，在「渠道怎么选 › 一样便宜过的」那一次上' }),
+      text('basis', '凭什么定它', { hint: '指令、邮件或会议纪要的编号或存档引用' }),
       ...priorLinkFields,
     ],
     validate: (_values, payload) => priorLinkPaired(payload),

@@ -82,6 +82,7 @@ import { useChannelCover } from './use-channel-cover';
 import { useChannelDrag } from './use-channel-drag';
 import { closableKeys, closureKeyOf, closureTargetOf, type ClosureTarget } from './version-closure';
 import { VersionClosureDialog } from './VersionClosureDialog';
+import { labelHash } from '../shipment-request/label-address';
 import { versionObjectHash } from './version-object-address';
 import { TaskBar, useLeaveGuard, useSidePane, WorkspaceBody, WorkspaceHead, type WorkspaceView } from './WorkspaceFrame';
 import type { NextStep } from './WorkspaceTree';
@@ -100,7 +101,7 @@ const searchWords: Record<ChannelView, { title: string; placeholder: string }> =
 };
 const sideMin = 400;
 const formMin = 480;
-const sourcingHash = '#/channel-selection-decisions';
+const sourcingHash = labelHash({ show: 'channels' });
 const reading = { title: '还没读完', text: '几册还没读完，稍后再试' };
 
 const go = (hash: string) => {
@@ -873,7 +874,7 @@ function Help({ mayWrite }: { mayWrite: boolean }) {
         <h3 className="mb-1 type-section font-semibold text-idpxyz-textBright">什么样才出得了面单</h3>
         <ul className="space-y-1.5 type-body text-idpxyz-text">
           <li>「网络服务」的产品走自己的网络，不靠渠道；「面单渠道」的产品，要设能走的渠道</li>
-          <li>一个渠道要四样都齐：有产品能走它、有账号能用、和服务方签了供应商协议、登了择优取数</li>
+          <li>一个渠道要四样都齐：有产品能走它、有账号能用、和服务方签了供应商协议、列进「面单 › 渠道怎么选」参加比价</li>
           <li>下单时在产品能走、四样都齐的渠道里比价，选一个出面单</li>
         </ul>
       </section>

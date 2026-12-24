@@ -97,6 +97,14 @@ type ChannelSelectionDecisionRead interface {
 		scope domain.ShipmentReadScope,
 		id domain.ChannelSelectionDecisionID,
 	) (domain.ChannelSelectionDecision, bool, error)
+	// ListChannelSelectionDecisionsOfParcel 列比的是这件包裹的各条决定，不论结论，最近的在前，至多 limit 条：面单页在一张面单旁边
+	// 说得出当时比过哪几家、为什么是这一家。一笔交易覆盖几件时比的只有头一件，问别的件得不到。看不见这件包裹即空。
+	ListChannelSelectionDecisionsOfParcel(
+		ctx context.Context,
+		scope domain.ShipmentReadScope,
+		parcel domain.DeclaredParcelID,
+		limit int,
+	) ([]domain.ChannelSelectionDecision, error)
 	// ListChannelTieRulings 取这几条决定上已有的并列裁决。没裁过的决定不在交回里；交回的次序不作约定，调用方按决定标识
 	// 对回去。查阅面拿它在并列的决定上标出「裁给了谁、谁裁的、凭什么」。
 	ListChannelTieRulings(

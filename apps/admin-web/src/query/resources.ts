@@ -14,7 +14,7 @@ const resources = {
   governance: ['admission', 'governance'],
   network: ['network', 'route'],
   'channel-selection': ['channel-selection'],
-  'shipment-request': ['acceptance', 'authorized', 'cancellation', 'control', 'label', 'post-intake', 'shipment', 'stalled'],
+  'shipment-request': ['acceptance', 'authorized', 'cancellation', 'control', 'label', 'post-intake', 'shipment', 'stalled', 'unlabelled'],
   collection: ['collection'],
   settlement: ['settlement'],
   'event-deliveries': ['event'],
@@ -30,5 +30,7 @@ export function affectedDomains(path: string): QueryDomain[] {
   if (domains.some(domain => ['party', 'network', 'warehouse'].includes(domain))) domains.push('master-codes');
   if (domains.includes('party')) domains.push('reference-data');
   if (domains.includes('shipment-request')) domains.push('document-numbering', 'visibility');
+  // 出面单会替货比一次渠道，另记一条择优决定。
+  if (resource.startsWith('label-transactions/')) domains.push('channel-selection');
   return domains;
 }

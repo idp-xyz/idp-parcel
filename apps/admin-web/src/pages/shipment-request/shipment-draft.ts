@@ -48,6 +48,15 @@ export interface Reading {
   done: boolean;
   text: string;
   stop?: boolean;
+  /** 没成，但已经有了定论：再按一次也不会变，不再送。 */
+  over?: boolean;
+  /** 逐条列出来的缘故。 */
+  lines?: readonly string[];
+  /** 记在哪一笔面单交易上：点开它看现在怎样。 */
+  transaction?: string;
+  /** 停在哪一次比价上；`parcels` 是那一次送的几件，接着定的时候还是它们。 */
+  decision?: string;
+  parcels?: readonly string[];
 }
 export interface ShipmentJob {
   key: string;
@@ -70,7 +79,7 @@ export async function runShipmentJobs(jobs: readonly ShipmentJob[], pressed: str
     if (!going()) return '';
     const content = JSON.stringify(job.content);
     const before = landed.get(job.key);
-    if (before?.done && before.content === content) continue;
+    if ((before?.done || before?.over) && before.content === content) continue;
     const at = before?.stop && before.content === content ? before.at : pressed;
     step(index + 1);
     const reading = await job.run(at);
@@ -81,7 +90,7 @@ export async function runShipmentJobs(jobs: readonly ShipmentJob[], pressed: str
 }
 
 /** 没有业务答案的几种。 */
-function unread(answer: Exclude<ApiResult<unknown>, { kind: 'outcome' }>, problems: Readonly<Record<string, string>> = {}): Reading {
+export function unread(answer: Exclude<ApiResult<unknown>, { kind: 'outcome' }>, problems: Readonly<Record<string, string>> = {}): Reading {
   const stop = (text: string): Reading => ({ done: false, stop: true, text });
   switch (answer.kind) {
     case 'callerProblem':
@@ -96,16 +105,16 @@ function unread(answer: Exclude<ApiResult<unknown>, { kind: 'outcome' }>, proble
       return stop('没有等到答复。再按一次接着办，办过的不会重复。');
   }
 }
-type Said = Reading | string;
+export type Said = Reading | string;
 /** 有答案的按结果码说；只写一句话的算没成。认不得的码照实报出来，不当成办好了。 */
-function read<Body extends { outcome: string }>(answer: ApiResult<Body>, words: Readonly<Record<string, Said | ((body: Body) => Said)>>, problems?: Readonly<Record<string, string>>): Reading {
+export function read<Body extends { outcome: string }>(answer: ApiResult<Body>, words: Readonly<Record<string, Said | ((body: Body) => Said)>>, problems?: Readonly<Record<string, string>>): Reading {
   if (answer.kind !== 'outcome') return unread(answer, problems);
   const found = words[answer.body.outcome];
   const said = typeof found === 'function' ? found(answer.body) : found;
   if (said === undefined) return { done: false, text: `系统答了一个这一页不认得的结果（${answer.body.outcome}）。刷新看看这一票现在怎样。` };
   return typeof said === 'string' ? { done: false, text: said } : said;
 }
-const good = (text: string): Reading => ({ done: true, text });
+export const good = (text: string): Reading => ({ done: true, text });
 const decided = (kind?: string) => (kind ? `（${labelFor(kind)}）` : '');
 
 const newVersion = '客户已经交了新的一版，你看的这一版不作数了。关掉重新打开，照新的来。';

@@ -46,7 +46,7 @@ export interface TableProps {
 const module = moduleInfoById[shipmentPage];
 
 /** 运单号在上，下面一行小字。栏窄了截断，不折行：长的客户单号会把别的列挤成一个字宽。 */
-const Numbered = ({ first, second, title }: { first: string; second?: ReactNode; title?: string }) => (
+export const Numbered = ({ first, second, title }: { first: string; second?: ReactNode; title?: string }) => (
   <div className="min-w-[9rem]">
     <div className="w-0 min-w-full">
       {/* 主题的强调色落在画布与选中行上对比不够，标识取链接色。 */}
@@ -61,7 +61,7 @@ const Numbered = ({ first, second, title }: { first: string; second?: ReactNode;
     </div>
   </div>
 );
-const Customer = ({ row, names }: { row: { customerAccountId: string }; names: CustomerNameIndex }) => {
+export const Customer = ({ row, names }: { row: { customerAccountId: string }; names: CustomerNameIndex }) => {
   const customer = customerDisplayOf(row, names);
   return customer.isCode ? (
     <span className="whitespace-nowrap font-mono text-idpxyz-text" title="参与方册上还没有这个账户的名称，显示的是账户编码">
@@ -72,10 +72,10 @@ const Customer = ({ row, names }: { row: { customerAccountId: string }; names: C
   );
 };
 
-const blindNote = { emptyTitle: '你还看不到哪家客户的运单', emptyDescription: '请管理员在「操作者与授予」的「数据可见范围」里加上你管的客户。', emptyAction: undefined };
+export const blindNote = { emptyTitle: '你还看不到哪家客户的运单', emptyDescription: '请管理员在「操作者与授予」的「数据可见范围」里加上你管的客户。', emptyAction: undefined };
 
 /** 把后面一页办空了就退回前一页：停在空页上，看着像整队都没有了。 */
-function useBackWhenEmptied(count: number, pagination: ListCursorPaginationProps | undefined) {
+export function useBackWhenEmptied(count: number, pagination: ListCursorPaginationProps | undefined) {
   const emptied = count === 0 && pastFirstPage(pagination);
   useEffect(() => {
     if (emptied) pagination?.onPrevious();
@@ -83,7 +83,7 @@ function useBackWhenEmptied(count: number, pagination: ListCursorPaginationProps
 }
 
 /** 右键落在哪一行：表是模板画的，从行上的标识认。 */
-function RowMenu({ onRow, children }: { onRow: (event: MouseEvent, key: string) => void; children: ReactNode }) {
+export function RowMenu({ onRow, children }: { onRow: (event: MouseEvent, key: string) => void; children: ReactNode }) {
   return (
     <div
       className="flex min-h-0 flex-1 flex-col"

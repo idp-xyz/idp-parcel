@@ -128,7 +128,7 @@ _filled "新面单号" "$AGAIN_NUMBER"
 [[ "$AGAIN_NUMBER" != "$FIRST_NUMBER" ]] || { printf '[失败] 重试买到的还是已作废的那个号 %s\n' "$FIRST_NUMBER" >&2; exit 1; }
 
 section "面单后续·读面"
-# 管理台面单页「面单交易」签读的就是这一口：人录的那一步在交易一格里写着是谁、凭哪份原件。
+# 管理台面单页「出面单」读的就是这一口：点开一笔，写着人录的那一步是谁、凭哪份原件。
 step "面单交易查阅（按包裹号）" "$OP" GET "/label-transactions?q=${PARCEL}" - 200:LABEL_TRANSACTIONS_LISTED
 python3 - "$LAST" "$FIRST" "$RETRY" "SYN-PORTAL-CHECK-${STAMP}" <<'PY' || { printf '[失败] 读面上的留痕或后续动作不对。原始响应：\n' >&2; cat "$LAST" >&2; printf '\n' >&2; exit 1; }
 import json, sys

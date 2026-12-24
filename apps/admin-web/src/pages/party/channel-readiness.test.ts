@@ -101,7 +101,7 @@ test('四样齐了可以出单，产品与范围写叫法', () => {
       ['ready', '合成快递 v1'],
       ['ready', '账号 SYN-ACCT-01'],
       ['ready', 'SYN-AGR-01 v1'],
-      ['ready', '已登记：合成主业务'],
+      ['ready', '参加了：合成主业务'],
     ],
   );
 });
@@ -166,7 +166,7 @@ test('停用会碰到谁：只剩它的产品点名出不了面单，另有渠�
 });
 
 test('撤销会碰到谁：点名正指着它的取数范围；没读到就说没核', () => {
-  ok(revocationImpact(use(), [sourcing()], names)[0].startsWith('「合成主业务」的择优取数正用着它'));
-  deepEqual(revocationImpact(use(), [sourcing({ authorization: 'SYN-CAU-02' })], names), ['没有择优取数在用这笔授权。']);
+  ok(revocationImpact(use(), [sourcing()], names)[0].startsWith('「合成主业务」的比价正用着它'));
+  deepEqual(revocationImpact(use(), [sourcing({ authorization: 'SYN-CAU-02' })], names), ['没有哪个业务范围的比价在用这笔授权。']);
   ok(revocationImpact(use(), null, names)[0].includes('没有核对'));
 });

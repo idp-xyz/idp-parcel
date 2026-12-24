@@ -5,7 +5,7 @@ import { postMasterData, type ApiResult } from '../catalogue-api';
 /**
  * 渠道交接清单的经办入口：交货前把一批买到的面单汇成一张清单交给渠道（USPS 叫 SCAN form）。两条路进同一张清单：
  * 渠道账号登了渠道端点的，「发往渠道」由连接器向渠道要清单；没有连接器的，在渠道门户出了清单之后照回执录入结果——
- * 那一口要收清单文件，是自己的一张表单（LabelManifestResultForm），不在这里的逐格表单之列。
+ * 那一口要收清单文件，在面单页自己的表单里办，不在这里的逐格表单之列。
  * 清单受理之后不会自动形成承运商收寄：承运方扫了清单，仍要凭清单号走收寄判断。
  */
 
@@ -28,14 +28,14 @@ export const labelManifestOutcomeLabels: Record<string, string> = {
 /** 发往渠道口的答案代数（应用层 LabelManifestDispatchOutcome 原名）。 */
 export const labelManifestDispatchOutcomeLabels: Record<string, string> = {
   RESULT_RECORDED: '渠道答了，结果已记在清单上；受理的清单带渠道给的清单号与清单文件',
-  RESULT_UNCERTAIN: '渠道没答清楚，清单已标成结果待确认；不要重发，到渠道门户核对之后到「录入清单结果」签照回执录入',
+  RESULT_UNCERTAIN: '渠道没答清楚，清单已标成结果待确认；不要重发，到渠道门户核对之后，在这张清单上点「录结果」照回执录入',
   CHANNEL_NOT_CONFIGURED: '渠道连接器还没配好，什么也没发出去：这个渠道账号没登记渠道端点，或答复的 missing 里列的固定取值、凭据变量还缺；补齐后再发，或在渠道门户出清单后录入结果',
-  MANIFEST_NOT_OFFERED_BY_CHANNEL: '这家渠道的连接器没有清单口；请在渠道门户出清单，再到「录入清单结果」签照回执录入',
+  MANIFEST_NOT_OFFERED_BY_CHANNEL: '这家渠道的连接器没有清单口；请在渠道门户出清单，再在这张清单上点「录结果」照回执录入',
   STEP_REFUSED: '这张清单此刻不在能发往渠道的状态上（只有刚建立的能发），或清单不存在',
 };
 
 const text = (path: string, label: string, extra: Partial<GuidedFieldSpec> = {}): GuidedFieldSpec => ({ path, label, kind: 'text', required: true, ...extra });
-const manifest = text('manifest', '清单', { hint: '在「交接清单」签的清单列里' });
+const manifest = text('manifest', '清单', { hint: '在「交接清单」那张表的清单列里' });
 
 const forms = {
   establishment: {
@@ -61,23 +61,6 @@ const forms = {
   },
   dispatch: { fields: [manifest] },
 } satisfies Record<string, GuidedFormDefinition>;
-
-/** 清单各口 problem+json 错误码的说明。 */
-export function labelManifestProblemNote(code: string): string {
-  if (code === 'MALFORMED_REQUEST') {
-    return '内容格式不对：请核对清单标识、渠道账号、每张面单的交易与包裹号是否填齐，录结果的原件是否填了、时间是否不晚于现在、清单文件是否不超过 8 MiB。';
-  }
-  if (code === 'OPERATOR_NOT_GRANTED') {
-    return '你没有这一口需要的授予：建立与发往渠道要「经办面单交易」，录入结果要「录入面单渠道结果」。';
-  }
-  if (code === 'SHIPMENT_REQUEST_NOT_VISIBLE') {
-    return '这张清单你办不了：清单不存在，或清单上有包裹的客户不在你的数据可见范围里（建立时是点到的面单里有这样的包裹）。一张清单要整张都看得见才能办，请让看得见这些客户的同事来办，或请管理员核对你的数据可见范围。';
-  }
-  if (code === 'LABEL_CHANNEL_CALL_FAILED') {
-    return '向渠道的这次调用没有进行到拿回答复。不要再发，到渠道门户核对之后照回执录入结果。';
-  }
-  return `这次提交没有成功（错误码 ${code}）；稍后原样再录一次，仍不行请记下清单标识联系系统管理员。`;
-}
 
 export function labelManifestForm(id: keyof typeof forms): GuidedFormDefinition {
   return forms[id];

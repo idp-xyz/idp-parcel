@@ -451,7 +451,7 @@ export const productWhy = (p: ProductLine) => p.ending || (p.draft?.status !== u
 
 /**
  * approve 去审批，publish 发布批过的稿，yield 让旧版让位，form 登服务形态（没有名称的一并补），channels 设渠道（有上一版就照上一版），drop 从产品上去掉
- * 停用的渠道，grant 登账号授权，agreement 和服务方签协议，products 设哪些产品走它，sourcing 登择优取数，renew 给授权续期。
+ * 停用的渠道，grant 登账号授权，agreement 和服务方签协议，products 设哪些产品走它，sourcing 列进比价，renew 给授权续期。
  */
 export type WorkKind = 'approve' | 'publish' | 'yield' | 'form' | 'channels' | 'drop' | 'grant' | 'agreement' | 'products' | 'sourcing' | 'renew';
 export interface Work {
@@ -473,9 +473,9 @@ const stepWork: readonly [ChannelStepKey, Omit<Work, 'title'>][] = [
   ['authorization', { kind: 'grant', label: '登账号' }],
   ['agreement', { kind: 'agreement', label: '签协议' }],
   ['mapping', { kind: 'products', label: '设产品' }],
-  ['sourcing', { kind: 'sourcing', label: '登取数' }],
+  ['sourcing', { kind: 'sourcing', label: '加进比价' }],
 ];
-/** 渠道差的几样各怎么补，按办得了的先后来：取数要指着授权与协议，放最后。 */
+/** 渠道差的几样各怎么补，按办得了的先后来：参加比价要指着授权与协议，放最后。 */
 export function channelWorks(channel: ChannelLine): (Work & { step: ChannelStepKey })[] {
   if (channel.stage === 'past') return [];
   return stepWork.flatMap(([key, work]) => {
@@ -508,7 +508,7 @@ const taskWords: Record<ChannelTask, [(n: number) => string, string]> = {
   double: [(n) => `${n} 个旧版还没让位`, '新版已经在用，旧版不收尾，两版会同时算数'],
   formless: [(n) => `${n} 个产品没登服务形态`, '接单时要看是网络服务还是面单渠道，没登的选不了'],
   bare: [(n) => `${n} 个产品没有渠道`, '一个能走的渠道都没设，出不了面单'],
-  stuck: [(n) => `${n} 个渠道还出不了单`, '账号授权、供应商协议、择优取数还没齐，或者已经停用'],
+  stuck: [(n) => `${n} 个渠道还出不了单`, '缺账号授权、供应商协议，或还没参加比价，也可能已经停用'],
   release: [(n) => `${n} 个产品待发布`, '同事批过了，发布以后才能卖'],
   approve: [(n) => `${n} 个产品待审批`, '等同事批准'],
   ending: [(n) => `${n} 项 30 天内到期`, '产品、渠道或账号授权快到期，又没有接得上的'],

@@ -1,4 +1,4 @@
-import { deepEqual, equal, ok } from 'node:assert/strict';
+import { equal, ok } from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   establishmentAnswer,
@@ -8,7 +8,6 @@ import {
   labelTransactionEntryProblemNote,
   labelTransactionEntryTargets,
   labelTransactionOutcomeLabels,
-  labelManualEntryLines,
   selectedLabelTransactionOutcomeLabels,
   labelVoidOutcomeLabels,
 } from './label-transaction-entry';
@@ -63,23 +62,11 @@ test('坏报文、择优停下与渠道调用没完成的说明讲的是这一�
   const malformed = labelTransactionEntryProblemNote('MALFORMED_REQUEST');
   for (const word of ['basis', 'original', '+08:00', 'IDP_PARCEL_LABEL_']) ok(malformed.includes(word), word);
   ok(labelTransactionEntryProblemNote('CHANNEL_SELECTION_STOPPED').includes('手工指名'));
-  ok(labelTransactionEntryProblemNote('CHANNEL_SELECTION_STOPPED').includes('渠道择优取数'));
+  ok(labelTransactionEntryProblemNote('CHANNEL_SELECTION_STOPPED').includes('渠道怎么选'));
   ok(labelTransactionEntryProblemNote('OPERATOR_NOT_GRANTED').includes('裁决渠道并列'));
   ok(labelTransactionEntryProblemNote('OPERATOR_NOT_GRANTED').includes('录入面单渠道结果'));
   ok(labelTransactionEntryProblemNote('SHIPMENT_REQUEST_NOT_VISIBLE').includes('数据可见范围'));
   ok(labelTransactionEntryProblemNote('LABEL_CHANNEL_CALL_FAILED').includes('不要再发'));
-});
-
-test('录入留痕逐步说是谁、凭哪份原件；手工建立没有原件就不说原件，没有留痕答空', () => {
-  deepEqual(
-    labelManualEntryLines([
-      { step: 'ESTABLISHMENT', enteredBy: 'OPERATOR/https://issuer.example.invalid#syn-operator-01' },
-      { step: 'CHANNEL_RESULT', enteredBy: 'OPERATOR/SYN-OPERATOR-02', original: 'SYN-RECEIPT-1' },
-    ]),
-    ['建立 · syn-operator-01', '渠道结果 · SYN-OPERATOR-02，原件：SYN-RECEIPT-1'],
-  );
-  deepEqual(labelManualEntryLines(undefined), []);
-  deepEqual(labelManualEntryLines([]), []);
 });
 
 test('择优外层落定而建立一步被拒时按建立那一格答，并点名不开放的包裹', () => {
@@ -115,13 +102,13 @@ test('出面单一个渠道都没选出：答复逐个渠道写出局因由与�
   } as never);
   equal(none.pageLines?.length, 2);
   ok(none.pageLines?.[0].startsWith('SYN-CHANNEL-A：') && none.pageLines?.[0].includes('采购价卡'), none.pageLines?.[0]);
-  ok(none.pageLines?.[1].includes('后继截止'), none.pageLines?.[1]);
-  equal(none.pageLinks?.[0].href, '#/channel-selection-decisions?q=CSDN-9');
+  ok(none.pageLines?.[1].includes('让位'), none.pageLines?.[1]);
+  equal(none.pageLinks?.[0].href, '#/label-transactions?decision=CSDN-9');
   ok(!selectedLabelTransactionOutcomeLabels.NO_QUALIFIED_CANDIDATE.includes('放宽约束'));
 
   const tied = establishmentAnswer({ outcome: 'SELECTION_TIED', selectionDecision: { decisionId: 'CSDN-8', candidates: [] } } as never);
   equal(tied.pageLines, undefined);
-  equal(tied.pageLinks?.[0].href, '#/channel-selection-decisions?q=CSDN-8');
+  equal(tied.pageLinks?.[0].href, '#/label-transactions?decision=CSDN-8');
 
   // 旧服务端不带决定摘要时照旧只有那一句。
   const bare = establishmentAnswer({ outcome: 'NO_QUALIFIED_CANDIDATE' } as never);

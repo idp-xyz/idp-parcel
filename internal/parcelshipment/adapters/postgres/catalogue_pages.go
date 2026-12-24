@@ -123,18 +123,21 @@ func shipmentsOfParcels(
 }
 
 // parcelOfVisibleCustomer 是只带包裹号的行按客户账户收窄的那一条：包裹所属的委托的客户账户落在 accounts 那个占位里。alias 是
-// 行的别名，它要有 tenant_id 与 parcel_id 两列。不限委托状态：包裹标识按委托铸，一件包裹不会落在两个客户名下。
+// 行的别名，它要有 tenant_id 与 parcel_id 两列。
 func parcelOfVisibleCustomer(alias, accounts string) string {
 	return parcelExpressionOfVisibleCustomer(alias+".tenant_id", alias+".parcel_id", accounts)
 }
 
 // parcelExpressionOfVisibleCustomer 同上，包裹号与租户各取自一个表达式：面单这一族的包裹号在快照的数组里、在清单行的 parcel
 // 列上、在择优决定的 parcel_ref 上，没有一个叫 parcel_id。tenant 不能写成不带别名的 tenant_id——子查询里它会被解成 s 自己的。
+//
+// 只在已接受的委托里找：带包裹号的这几册都是受理以后才有的行，而按包裹号找委托的索引只收已接受的，不写这一条会逐行扫全表。
 func parcelExpressionOfVisibleCustomer(tenant, parcel, accounts string) string {
 	return `EXISTS (
 		       SELECT 1
 		         FROM parcel_shipment.shipment_request s
 		        WHERE s.tenant_id = ` + tenant + `
+		          AND s.state = ` + strconv.Itoa(int(domain.ShipmentRequestAccepted)) + `
 		          AND s.declared_parcel_ids @> ARRAY[` + parcel + `]::text[]
 		          AND s.customer_account_id = ANY(` + accounts + `))`
 }

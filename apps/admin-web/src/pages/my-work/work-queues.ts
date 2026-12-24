@@ -91,7 +91,7 @@ interface PageOf {
 }
 
 /** 读口给的总数；没给就数行。 */
-function totalOf(body: PageOf, rows: readonly unknown[]): number {
+export function totalOf(body: PageOf, rows: readonly unknown[]): number {
   return body.page?.total ?? rows.length;
 }
 

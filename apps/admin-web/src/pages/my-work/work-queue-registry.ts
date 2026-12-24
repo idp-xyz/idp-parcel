@@ -3,6 +3,7 @@ import { currentTenantKey } from '../../query/session';
 import { casesHash, unadmittedObjectsHash } from '../customs/cases-address';
 import { disputedStatementsHash } from '../settlement/reconciliation-address';
 import { settlementStallsHash } from '../settlement/parameters-address';
+import { labelHash, labelPage, type LabelTask } from '../shipment-request/label-address';
 import { shipmentPage, shipmentTaskHash, type ShipmentTask } from '../shipment-request/shipment-address';
 import type { ClaimStageCode } from '../visibility/claim-stages';
 import { claimsAtStageHash, compensationsAtHash, progressAwaitingPayment, progressToPay, recoveriesAtHash } from '../visibility/claims-address';
@@ -10,7 +11,6 @@ import type { RecoveryStageCode } from '../visibility/recovery-stages';
 import {
   abandonedDeliveryTally,
   billingStallTally,
-  channelTieTally,
   claimItemTally,
   compensationToPayTally,
   customsHeldTally,
@@ -127,6 +127,14 @@ const shipmentQueue = (task: ShipmentTask, duty: Pick<WorkQueueSpec, 'part' | 'w
   ...duty,
 });
 
+const labelQueue = (task: LabelTask, duty: Pick<WorkQueueSpec, 'part' | 'waiting' | 'decisions'>): WorkQueueSpec => ({
+  key: `label-${task}`,
+  page: labelPage,
+  hash: labelHash({ task }),
+  load: async () => (await import('../shipment-request/label-queues')).readLabelQueue(task),
+  ...duty,
+});
+
 export const workQueues: readonly WorkQueueSpec[] = [
   shipmentQueue('review', { part: '等人复核', waiting: '规则要求人看过才能受理', decisions: ['MANUAL_REVIEW_COMPLETION', 'ACTIVE_REJECTION'] }),
   shipmentQueue('restricted', { part: '付款检查没过', waiting: '预付的钱不够、信用超了额度这一类，等有权的人定', decisions: ['AUTHORIZED_DISPOSITION'] }),
@@ -141,6 +149,9 @@ export const workQueues: readonly WorkQueueSpec[] = [
     decisions: ['MANUAL_TRANSPORT_FACT_ENTRY', 'DISPATCH_TASK_REGISTRATION'],
   }),
   shipmentQueue('release', { part: '占着的钱没放', waiting: '运单撤回、拒绝以后，占着的余额或额度没放掉', decisions: ['CONTROL_RELEASE_REFUSAL_HANDLING'] }),
+  labelQueue('unlabelled', { part: '要出面单', waiting: '受理了，还有件没有能用的面单', decisions: ['LABEL_TRANSACTION_OPERATION'] }),
+  labelQueue('tied', { part: '等人定渠道', waiting: '几家一样便宜，系统选不出一家', decisions: ['LABEL_CHANNEL_TIE_RULING'] }),
+  labelQueue('awaiting', { part: '等渠道结果', waiting: '向渠道下过单，等照回执录结果', decisions: ['LABEL_CHANNEL_RESULT_ENTRY'] }),
   {
     key: 'route-plans',
     page: 'route-plans',
@@ -150,16 +161,6 @@ export const workQueues: readonly WorkQueueSpec[] = [
       const api = await import('../network/api');
       const [suggestions, ties] = await Promise.all([api.listRerouteSuggestions(pendingBy('recordedAt')), api.listInitialRouteTies(pendingBy('settledAt'))]);
       return mergedReading(readingOf(suggestions, rerouteSuggestionTally), readingOf(ties, initialRouteTieTally));
-    },
-  },
-  {
-    key: 'channel-selection-decisions',
-    page: 'channel-selection-decisions',
-    waiting: '几个渠道分不出先后，等人定用哪个',
-    decisions: ['LABEL_CHANNEL_TIE_RULING'],
-    load: async () => {
-      const api = await import('../channel-selection/api');
-      return readingOf(await api.listTiedChannelSelectionDecisions(api.tiedChannelSelectionConditions('awaiting', undefined, { sort: 'decidedAt' })), channelTieTally);
     },
   },
   {

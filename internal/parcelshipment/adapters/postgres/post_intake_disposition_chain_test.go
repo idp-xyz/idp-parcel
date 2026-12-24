@@ -18,8 +18,7 @@ func TestTheVisibleDispositionChainListsEveryDecisionInVersionOrder(t *testing.T
 	pool := pgtest.Pool(t)
 	_, repository, transactor := newShipmentRequestViewsOn(t, pool)
 	ctx := t.Context()
-	mustInsert(t, transactor, ctx, repository,
-		scopedSubmittedRequest(t, "tenant-1", "customer-1", "view-k1", "REQ-K1", submittedAtFixture))
+	acceptedWithElementsChain(t, repository, transactor, "view-k1", "REQ-K1")
 	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
 	if err != nil {
 		t.Fatal(err)
