@@ -3,6 +3,8 @@ import { ChevronRight, X } from 'lucide-react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
 import { currentDisplayTimeZone, wallTimeToRfc3339 } from '../moment';
+import { registrationGroup } from '../party/unsaved-guard';
+import { useSheetForm } from '../party/WorkspaceFrame';
 import type { OperatorGrantRecord, OperatorRecord } from './api';
 import { grantBasis, heldGrantLines, planGrantChecklist, type GrantDraft, type GrantReasonDraft } from './grant-checklist';
 import { GrantReasonFields } from './grant-reason-fields';
@@ -99,18 +101,21 @@ interface MemberSetup {
 
 /** 单项和多项授权共用一个面板。只滚动选项，标题和操作栏始终可见。 */
 export function PermissionForm({
-  operator, vocabulary, onWritten, onClose, member, initialRemovals = [],
+  operator, vocabulary, onWritten, onClose, onDirty, member, initialRemovals = [],
 }: {
   operator: OperatorRecord;
   vocabulary: Vocabulary;
   onWritten?: () => void;
+  /** 收掉表单；勾了没存的，由页面先问一句。 */
   onClose: () => void;
+  onDirty: (dirty: boolean, running?: boolean) => void;
   member?: MemberSetup;
   initialRemovals?: OperatorGrantRecord[];
 }) {
   const timeZone = currentDisplayTimeZone();
-  const [selection, change] = useState(() => member?.selection ?? emptySelection());
-  const [removing, remove] = useState(initialRemovals);
+  const [opened] = useState(() => ({ selection: member?.selection ?? emptySelection(), removing: initialRemovals }));
+  const [selection, change] = useState(opened.selection);
+  const [removing, remove] = useState(opened.removing);
   const [editReason, setReason] = useState({ reason: '', note: '' });
   const reason = member?.reason ?? editReason;
   const [revokeReason, setRevokeReason] = useState('');
@@ -140,10 +145,17 @@ export function PermissionForm({
     startsAt ? `${startsAt.replace('T', ' ')} 生效` : member?.pending ? '接受邀请后生效' : '立即生效',
     endsAt ? `${endsAt.replace('T', ' ')} 到期` : temporary ? '请填写结束时间' : '长期有效',
   ].join(' · ');
-  const finish = () => { onWritten?.(); onClose(); };
+  const finish = () => { form.finish(); onWritten?.(); onClose(); };
   const batch = useGrantBatch(finish);
   const retry = batch.failures.length > 0;
-  const close = retry ? finish : () => { setPreview(false); onClose(); };
+  const form = useSheetForm(registrationGroup('operator-permissions'), {
+    unsaved: batch.busy || retry || JSON.stringify(selection) !== JSON.stringify(opened.selection) || removing.map((g) => g.grantId).join() !== opened.removing.map((g) => g.grantId).join()
+      || !!(editReason.reason || editReason.note.trim() || revokeReason.trim()) || startsAt !== '' || endsAt !== '',
+    running: batch.busy,
+    onDirty,
+  });
+  // 加成员时这张表单收起来还留着，下次打开要从勾选那一步起；配置权限时人可能选「继续填写」，核对那一步要留在原处。
+  const close = retry ? finish : () => { if (member) setPreview(false); onClose(); };
   const warnings = plan.selectedCount + removing.length ? grantWarnings(operator.grants, plan.selected, removing, now) : [];
   const needsRead = plan.selected.some((g) => g.decisionKind || g.workScope || g.dataVisibility)
     && vocabulary.faces.includes(readFace) && !held.faces.has(readFace) && !selection.faces.includes(readFace);

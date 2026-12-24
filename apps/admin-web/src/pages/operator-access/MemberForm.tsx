@@ -4,6 +4,8 @@ import { Button, Input } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
 import { postMasterData } from '../catalogue-api';
 import { formatInstant } from '../moment';
+import { registrationGroup } from '../party/unsaved-guard';
+import { useSheetForm } from '../party/WorkspaceFrame';
 import { selectClass } from '../party/PublicationFormFields';
 import type { OperatorListResponseBody } from './api';
 import { PermissionForm } from './adjust-grants-form';
@@ -97,8 +99,10 @@ function Invitations({ list, reload }: { list: Pending[]; reload: () => void }) 
   </>;
 }
 
-export function MemberForm({ vocabulary, onRecorded, onBack }: {
-  vocabulary: OperatorListResponseBody | null; onRecorded: () => void; onBack: () => void;
+const newcomer = { reason: '新员工入职', note: '' };
+
+export function MemberForm({ vocabulary, onRecorded, onBack, onDirty }: {
+  vocabulary: OperatorListResponseBody | null; onRecorded: () => void; onBack: () => void; onDirty: (dirty: boolean, running?: boolean) => void;
 }) {
   const [directory, setDirectory] = useState<Answer>();
   const [revision, refresh] = useState(0);
@@ -106,11 +110,15 @@ export function MemberForm({ vocabulary, onRecorded, onBack }: {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('');
-  const [reason, setReason] = useState({ reason: '新员工入职', note: '' });
+  const [reason, setReason] = useState(newcomer);
   const [step, setStep] = useState<'basics' | 'permissions'>('basics');
   const [busy, wait] = useState(false);
   const [error, warn] = useState('');
   const [result, finish] = useState<Answer>();
+  // 权限那一步要先填好姓名和邮箱才到得了，看这几格就够。
+  useSheetForm(registrationGroup('operator-member'), {
+    unsaved: !result && !!(busy || name.trim() || email.trim() || role || reason.note.trim() || reason.reason !== newcomer.reason), running: false, onDirty,
+  });
   useEffect(() => {
     let active = true;
     request({ action: 'LIST' }).then((res) => { if (active) setDirectory(res); });
@@ -189,7 +197,7 @@ export function MemberForm({ vocabulary, onRecorded, onBack }: {
     </div>
     {vocabulary && <div className={editing ? 'mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col border-x border-idpxyz-border' : 'hidden'}>
       <PermissionForm key={role} operator={{ name: name.trim(), subject: '', issuer: vocabulary.issuer, grants: [], basis, recordedAt: '' }}
-        vocabulary={vocabulary} onClose={() => { setStep('basics'); warn(''); }}
+        vocabulary={vocabulary} onDirty={() => undefined} onClose={() => { setStep('basics'); warn(''); }}
         member={{ selection: roles.find((r) => r.id === role)?.selection ?? emptySelection(), reason, pending: !direct, hint,
           summary: <p className="break-all leading-5">{name.trim()} · {email.trim()} · {basis}</p>,
           busy, problem: error, submit }} />

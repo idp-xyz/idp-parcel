@@ -1,6 +1,6 @@
 import { pageQuery } from '../../templates/page-position';
 import { useTabViewState } from '../../templates/workspace-view-state';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ShieldX, X } from 'lucide-react';
 import { Button, Dialog, DialogContent, Input } from '@idpxyz/ui-primitives';
 import { WorkbenchPageTemplate, type WorkbenchColumn } from '../../templates';
@@ -23,6 +23,8 @@ import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { currentDisplayTimeZone, wallTimeOf, wallTimeToRfc3339 } from '../moment';
 import { useOperatorAccessGrant } from '../use-operator-grants';
 import { RegisterView } from '../party/RegisterView';
+import { registrationGroup } from '../party/unsaved-guard';
+import { useLeaveGuard, useSheetForm } from '../party/WorkspaceFrame';
 import { MemberForm } from './MemberForm';
 import { operatorNameOutcomeNote, operatorNamePayload, operatorNameProblem, subjectWord } from './operator-names';
 import {
@@ -119,19 +121,22 @@ function TextInput({ label, value, onChange, placeholder, mono = true }: { label
  * 「姓名」就地表单：登、改、删是同一个口，留空保存就是删掉。姓名只给人认——波次的拣货人、放波次人这些格示它；
  * 授权与「是不是同一个人」始终按主体标识判，所以这里不查重名。
  */
-function NameForm({ operator, onRecorded, onClose }: { operator: OperatorRecord; onRecorded: () => void; onClose: () => void }) {
+function NameForm({ operator, onRecorded, onClose, onDirty }: { operator: OperatorRecord; onRecorded: () => void; onClose: () => void; onDirty: (dirty: boolean) => void }) {
   const [draft, setDraft] = useState(operator.name ?? '');
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<ApiResult<OperatorWriteResponseBody> | null>(null);
   const problem = operatorNameProblem(draft);
   const unchanged = draft.trim() === (operator.name ?? '');
+  const { finish } = useSheetForm(registrationGroup('operator-name'), { unsaved: !unchanged, running: false, onDirty });
   const submit = () => {
     if (problem !== null || unchanged) return;
     setBusy(true);
     void recordOperatorName(operatorNamePayload(operator.issuer, operator.subject, draft)).then((next) => {
       setBusy(false);
       setAnswer(next);
-      if (next.kind === 'outcome' && operatorNameOutcomeNote(next.body.outcome).done) onRecorded();
+      if (next.kind !== 'outcome' || !operatorNameOutcomeNote(next.body.outcome).done) return;
+      finish();
+      onRecorded();
     });
   };
   return (
@@ -224,12 +229,17 @@ function OperatorDetailPanel({
   operator,
   vocabulary,
   readOnly,
+  leave,
+  onDirty,
   onClose,
   onWritten,
 }: {
   operator: OperatorRecord;
   vocabulary: Pick<OperatorListResponseBody, 'faces' | 'decisionKinds' | 'workScopeKinds' | 'visibilityKinds'>;
   readOnly: boolean;
+  /** 有没存的先问一句，答应了才往下走。 */
+  leave: (then: () => void) => void;
+  onDirty: (dirty: boolean, running?: boolean) => void;
   onClose: () => void;
   onWritten: () => void;
 }) {
@@ -245,7 +255,8 @@ function OperatorDetailPanel({
           vocabulary={vocabulary}
           onWritten={onWritten}
           initialRemovals={configuring}
-          onClose={() => setConfiguring(null)}
+          onDirty={onDirty}
+          onClose={() => leave(() => setConfiguring(null))}
         />
       </div>
     );
@@ -286,7 +297,8 @@ function OperatorDetailPanel({
               setNaming(false);
               onWritten();
             }}
-            onClose={() => setNaming(false)}
+            onDirty={onDirty}
+            onClose={() => leave(() => setNaming(false))}
           />
         ) : null}
         <PermissionLedger operator={operator} readOnly={readOnly} now={now} onRevoke={setRevoking}
@@ -377,6 +389,17 @@ export function OperatorAccessPage() {
     }
   }, [requested, grant.settled, grant.mayAdminister]);
   const pushed = usePushedAddress();
+  // 答应放弃以后，右栏要重新打开成没填过的样子；没填过东西的，换个地方不重开。
+  const [discarded, setDiscarded] = useState(0);
+  const dirty = useRef(false);
+  const guard = useLeaveGuard(() => {
+    if (dirty.current) setDiscarded((times) => times + 1);
+    dirty.current = false;
+  });
+  const onDirty = (now: boolean, running = false) => {
+    dirty.current = now;
+    guard.onDirty(now, running);
+  };
   const openRegister = () => pushed.push(hashWithQueryValue(window.location.hash, VIEW_PARAM, 'register'));
   const leaveRegister = () => {
     if (pushed.back()) return;
@@ -389,6 +412,12 @@ export function OperatorAccessPage() {
   const [selected, saveSelection] = useTabViewState<string | null>('OperatorAccessPage.selectedKey', null);
   const conditions = { q: useSettledKeyword(search) };
   const { answer, pagination, retry } = useCatalogueCursor('operator-access', conditions, listOperators, 'listOperators');
+  const turning = pagination && {
+    ...pagination,
+    onPrevious: () => guard.leave(pagination.onPrevious),
+    onNext: (next: string) => guard.leave(() => pagination.onNext(next)),
+    pageSize: pagination.pageSize && { ...pagination.pageSize, onChange: (size: number) => guard.leave(() => pagination.pageSize?.onChange(size)) },
+  };
   const own = useOwnSubject();
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const operators = body?.operators ?? [];
@@ -414,45 +443,50 @@ export function OperatorAccessPage() {
   }, [view, registeredAway]);
   if (view === 'register') {
     return (
-      <RegisterView title="添加成员" subtitle="填写成员资料，配置权限并确认添加方式" onBack={leaveRegister}>
-        <MemberForm vocabulary={body} onRecorded={() => setRegisteredAway(true)} onBack={leaveRegister} />
+      <RegisterView title="添加成员" subtitle="填写成员资料，配置权限并确认添加方式" onBack={() => guard.leave(leaveRegister)}>
+        <MemberForm vocabulary={body} onRecorded={() => setRegisteredAway(true)} onBack={leaveRegister} onDirty={onDirty} />
+        {guard.dialog}
       </RegisterView>
     );
   }
 
   return (
+    <>
+    {guard.dialog}
     <WorkbenchPageTemplate<OperatorRecord>
       title={info.title}
       viewStateKey="operator-access"
       subtitle={info.summary}
-      onRefresh={retry}
+      onRefresh={() => guard.leave(retry)}
       refreshing={answer === null}
       primaryAction={
         mayWrite ? (
-          <Button variant="default" className={primaryActionClass} onClick={openRegister}>
+          <Button variant="default" className={primaryActionClass} onClick={() => guard.leave(openRegister)}>
             添加成员
           </Button>
         ) : undefined
       }
-      search={{ value: search, onChange: setSearch, placeholder: `搜姓名、${subjectWord}、登记依据` }}
-      pagination={pagination}
+      search={{ value: search, onChange: (next) => guard.leave(() => setSearch(next)), placeholder: `搜姓名、${subjectWord}、登记依据` }}
+      pagination={turning}
       columns={columns}
       rows={operators}
       rowKey={keyOf}
       selectedKey={selectedKey}
-      onSelect={setSelectedKey}
+      onSelect={(key) => guard.leave(() => setSelectedKey(key))}
       noMatchText="没有匹配的操作者"
-      onClearFilters={() => setSearch('')}
+      onClearFilters={() => guard.leave(() => setSearch(''))}
       renderDetail={(key) => {
         const operator = operators.find((candidate) => keyOf(candidate) === key);
         if (!operator || !body) return null;
         return (
           <OperatorDetailPanel
-            key={key}
+            key={`${key}|${discarded}`}
             operator={operator}
             vocabulary={body}
             readOnly={!mayWrite}
-            onClose={() => setSelectedKey(null)}
+            leave={guard.leave}
+            onDirty={onDirty}
+            onClose={() => guard.leave(() => setSelectedKey(null))}
             onWritten={retry}
           />
         );
@@ -460,6 +494,7 @@ export function OperatorAccessPage() {
       viewState={viewState}
       stateOverride={own ? { notGranted: () => <OwnIdentityCard own={own} /> } : undefined}
     />
+    </>
   );
 }
 

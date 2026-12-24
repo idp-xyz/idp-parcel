@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useToast } from '@idpxyz/ui-theme-runtime';
 import type { ApiResult } from '../catalogue-api';
 import { correctGrantBasis, registerOperatorGrant, revokeOperatorGrant, type OperatorGrantRecord, type OperatorWriteResponseBody } from './api';
@@ -55,6 +55,12 @@ export function useGrantBatch(onSaved: () => void, success = '已保存') {
   const [saved, setSaved] = useState(0);
   const [failures, setFailures] = useState<Failure[]>([]);
   const [progress, setProgress] = useState('');
+  // 表单一收，后面的几项不再送：离开时那句「停下以后不再往下办」要说到做到。
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
 
   const submit = async (batch: Change[]) => {
     if (busy || !batch.length) return;
@@ -62,10 +68,12 @@ export function useGrantBatch(onSaved: () => void, success = '已保存') {
     const failed: Failure[] = [];
     try {
       for (const [index, change] of batch.entries()) {
+        if (!live.current) return;
         setProgress(`正在保存 ${index + 1} / ${batch.length}`);
         const text = problem(await change.write());
         if (text) failed.push({ change, text });
       }
+      if (!live.current) return;
       const count = saved + batch.length - failed.length;
       setSaved(count);
       setFailures(failed);
