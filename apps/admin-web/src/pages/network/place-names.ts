@@ -80,3 +80,17 @@ export function lineRouteLabel(names: PlaceNameIndex, ends: ConnectionEndsIndex,
   }
   return stops.join(' → ');
 }
+
+export interface LineVersion {
+  code: string;
+  version: number;
+  segments: readonly string[];
+  soleNode?: string;
+}
+/** 「线路编码@版本」经过哪几站；不走运输的线路只有一个网点。查不到这一版就答编码。 */
+export function lineVersionLabel(names: PlaceNameIndex, ends: ConnectionEndsIndex, lines: readonly LineVersion[], reference: string): string {
+  const [code, version] = reference.split('@');
+  const line = lines.find((row) => row.code === code && String(row.version) === version);
+  if (!line) return reference;
+  return line.segments.length ? lineRouteLabel(names, ends, line.segments) : line.soleNode ? placeLabel(names, line.soleNode) : code;
+}

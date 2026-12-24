@@ -1,8 +1,9 @@
-// 「复核没判成」一册的话：未判原因逐格说成白话，再说该做什么。原因词表照 internal/networkrouting/ports 的 NotJudgedReason。
+// 复核没判成的话：未判原因逐格说成白话，再说该做什么。原因词表照 internal/networkrouting/ports 的 NotJudgedReason。
 // 单独成模块、不依赖 React：话说没说对拿 node:test 就能钉住。
 
 import { moduleInfoById } from '../../navigation';
 import type { ReassessmentNotJudgedRecord } from './api';
+import { evidenceGapStep } from './initial-route-not-formed';
 
 const network = `「${moduleInfoById['network-catalog'].title}」`;
 
@@ -21,19 +22,19 @@ export const reassessmentNotJudgedReasonLabels: Readonly<Record<string, string>>
 /** 时间早于参照点的三格：不是缺什么，补不了也不用补。 */
 const nothingToDo = new Set(['TRIGGER_PRECEDES_CURRENT_POSITION', 'TRIGGER_PRECEDES_SHIPMENT_ACCEPTANCE', 'TRIGGER_PRECEDES_PLAN_EFFECTIVE_FROM']);
 
-export const notJudgedNeedsAction = (row: ReassessmentNotJudgedRecord): boolean => !nothingToDo.has(row.reason);
+export const notJudgedNeedsAction = (row: Pick<ReassessmentNotJudgedRecord, 'reason'>): boolean => !nothingToDo.has(row.reason);
 
 /** 该做什么。补登不会当场重判：系统在这件包裹下一次交接时按新登的复核。 */
-export function notJudgedStep(row: ReassessmentNotJudgedRecord): string {
+export function notJudgedStep(row: Pick<ReassessmentNotJudgedRecord, 'reason' | 'evidenceGap'>): string {
   switch (row.reason) {
     case 'NO_ROUTING_HISTORY':
-      return '先在「没定出路线」里看这件包裹缺什么，定出路线之后，下一次交接会复核。';
+      return '这件包裹还没定出路线：先补齐它缺的，定出路线之后，下一次交接会复核。';
     case 'REASSESS_EVIDENCE_NOT_CONFIGURED':
       return `到${network}给这项服务定一份此刻起用的选线规则，并核对网点与线路；下一次交接会复核。`;
     case 'FREEZE_FORM_UNCONFIGURED':
       return `到${network}改这项服务的选线规则，填上「不再改道」；下一次交接会复核。`;
     case 'PLAN_APPLICABILITY_UNCLEAR':
-      return `补齐缺的依据${row.evidenceGap ? `（${row.evidenceGap}）` : ''}；下一次交接会复核。`;
+      return `${row.evidenceGap ? evidenceGapStep({ reference: row.evidenceGap, scope: '', reassessment: '' }).text : '补齐缺的依据。'}下一次交接会复核。`;
     case 'CONTROL_POSITION_UNAVAILABLE':
       return '不用登什么，等这件包裹下一次交接时自动复核。';
     default:

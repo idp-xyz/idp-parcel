@@ -12,12 +12,13 @@ import (
 // RedrivenByRegistration 答一格未形成能不能被一次网络定义或计价参数登记推动：能的，那两种登记信封到了就按租户把停在这
 // 一格的包裹再判一次。
 //
-// 除并列与成本取数侧没接之外都算：网络目录、服务区域、排序形态与比较币种是网络定义；段依据、价卡、计价区与汇率参考序列是
-// 计价参数；证据不全里服务区域那一半同是网络定义，关务目录那一半推不动但再判一次无害（判不成照旧改写那一行）。并列等授权
-// 角色裁，同一份依据再判仍是同一个并列，而裁决证据挂在那一行上；取数侧没接等部署，登记推不动它。
+// 除成本取数侧没接之外都算：网络目录、服务区域、排序形态与比较币种是网络定义；段依据、价卡、计价区与汇率参考序列是计价
+// 参数；证据不全里服务区域那一半同是网络定义，关务目录那一半推不动但再判一次无害（判不成照旧改写那一行）。并列也算：线路登了
+// 新版，记着的那几条旧版就不在候选里了，不再判一次授权角色谁也选不成；价格改了可能就分出了高低。还是并列的照旧等人裁。取数侧
+// 没接等部署，登记推不动它。
 func (reason InitialRouteNotFormedReason) RedrivenByRegistration() bool {
 	switch reason {
-	case NotFormedCandidatesTied, NotFormedCostSourceNotConfigured, InitialRouteNotFormedReasonInvalid:
+	case NotFormedCostSourceNotConfigured, InitialRouteNotFormedReasonInvalid:
 		return false
 	default:
 		return reason.String() != ""

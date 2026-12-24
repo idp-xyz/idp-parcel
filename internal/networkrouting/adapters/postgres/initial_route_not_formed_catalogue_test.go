@@ -113,7 +113,7 @@ func TestPendingCostsRideOnlyOnTheCostsPendingReason(t *testing.T) {
 	}
 }
 
-// Covers: 重驱队列只列登记推得动、至今没定出路线的那几件（并列与成本取数侧没接不列，已定出路线的不列），按判断键往后翻。
+// Covers: 重驱队列只列登记推得动、至今没定出路线的那几件（并列也列，成本取数侧没接不列，已定出路线的不列），按判断键往后翻。
 func TestTheRedriveQueueListsRegistrationDrivenReasonsByKey(t *testing.T) {
 	routes, _, transactor, _ := newRouteStores(t)
 	ctx := t.Context()
@@ -143,10 +143,13 @@ func TestTheRedriveQueueListsRegistrationDrivenReasonsByKey(t *testing.T) {
 		t.Fatalf("头一页 = %+v err = %v, want 只有 parcel-a-config", first, err)
 	}
 	second, err := routes.ListRedrivableNotFormed(ctx, pending.TenantID, &first[0].Key, 10)
-	if err != nil || len(second) != 1 || second[0].Key != pending || second[0].Reason != ports.NotFormedCandidateCostsPending {
-		t.Fatalf("往后一页 = %+v err = %v, want 只有 parcel-b-pending", second, err)
+	if err != nil || len(second) != 2 || second[0].Key != pending || second[0].Reason != ports.NotFormedCandidateCostsPending {
+		t.Fatalf("往后一页 = %+v err = %v, want parcel-b-pending 与 parcel-d-tie", second, err)
 	}
-	if rest, err := routes.ListRedrivableNotFormed(ctx, pending.TenantID, &second[0].Key, 10); err != nil || len(rest) != 0 {
+	if second[1].Key != tie || second[1].Reason != ports.NotFormedCandidatesTied {
+		t.Fatalf("并列那一件 = %+v，want parcel-d-tie", second[1])
+	}
+	if rest, err := routes.ListRedrivableNotFormed(ctx, pending.TenantID, &second[1].Key, 10); err != nil || len(rest) != 0 {
 		t.Fatalf("翻到底 = %+v err = %v", rest, err)
 	}
 }

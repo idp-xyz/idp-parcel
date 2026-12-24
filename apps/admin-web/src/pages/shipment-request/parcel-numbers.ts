@@ -15,6 +15,8 @@ export interface ParcelNumberCell {
   shipmentRequestId?: string;
   cancelled: boolean;
   note: string;
+  /** 还在读，或者读口没答：有没有取消说不准。 */
+  unread?: true;
 }
 
 /** 去重后按读口一次收的上限分批;保留首次出现的次序,空标识不问。 */
@@ -47,8 +49,8 @@ const unreadableNote = '运单号读不到(照号认包裹这次没有答复),�
 /** 按索引给出一件包裹的那一格。index 为 undefined 是还在读:不注明。 */
 export function parcelNumberReader(index: ParcelNumberIndex | undefined): (parcel: string) => ParcelNumberCell {
   return (parcel) => {
-    if (index === undefined) return { cancelled: false, note: '' };
-    if (index === null) return { cancelled: false, note: unreadableNote };
+    if (index === undefined) return { cancelled: false, note: '', unread: true };
+    if (index === null) return { cancelled: false, note: unreadableNote, unread: true };
     const match = index.get(parcel);
     if (match === undefined) return { cancelled: false, note: '' };
     return {

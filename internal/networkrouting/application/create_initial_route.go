@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -136,8 +137,12 @@ func (reason RouteUndecidedReason) String() string {
 // 交接未受理。解析标识是命令附加字段，不是判断维（ADR-0064）。
 // Carried 是接受交接带来的地理解析投影。初始路由证据折叠还不收这格，指纹把它算进去，
 // 同一交接换了地址就不再是重放。
+//
+// Handoff.Parcels 是受理基线的全部成员，Cancelled 是其中此刻已取消、不给排路线的那几件。两格分开：指纹按全部成员算，受理以后
+// 又取消了一件，同一份交接重放时才不会被当成内容变了的冲突，其余几件照样能再判。
 type CreateInitialRouteCommand struct {
 	Handoff    domain.RouteHandoffSpec
+	Cancelled  []domain.DeclaredParcelID
 	Purpose    domain.ServicePurpose
 	Resolution domain.CommercialResolutionReference
 	Carried    ports.RequestCarriedContent
@@ -279,6 +284,12 @@ func (handler *CreateInitialRouteHandler) Handle(
 	if err != nil {
 		return CreateInitialRouteResult{outcome: RouteHandoffNotAccepted}, nil
 	}
+	keys = slices.DeleteFunc(keys, func(key domain.InitialRouteJudgmentKey) bool {
+		return slices.Contains(command.Cancelled, key.DeclaredParcelID)
+	})
+	if len(keys) == 0 {
+		return CreateInitialRouteResult{outcome: RouteHandoffProcessed}, nil
+	}
 
 	// 重放与冲突在读任何权威之前分界（步骤 2）：同关联同指纹是重放（继续走，逐包裹按键
 	// 找回已有结果），异指纹是冲突——原交接与原结果不被覆盖。
@@ -287,7 +298,7 @@ func (handler *CreateInitialRouteHandler) Handle(
 	if err != nil {
 		return handler.undecidedHandoff(keys, RouteHandoffLogUnavailable), nil
 	}
-	if found && recorded != digest {
+	if found && recorded != digest && recorded != liveHandoffDigest(command) {
 		return CreateInitialRouteResult{outcome: RouteHandoffConflict}, nil
 	}
 	if !found {
@@ -783,6 +794,15 @@ func handoffDigest(spec domain.RouteHandoffSpec, geo domain.GeoResolutionProject
 	}, "\x00")
 	digest := sha256.Sum256([]byte(payload))
 	return hex.EncodeToString(digest[:])
+}
+
+// liveHandoffDigest 是只算没取消的那几件的指纹。登记册里有按它记下的交接：头一次来时就有成员取消了的，那时指纹不含它们。
+func liveHandoffDigest(command CreateInitialRouteCommand) string {
+	live := command.Handoff
+	live.Parcels = slices.DeleteFunc(slices.Clone(live.Parcels), func(parcel domain.DeclaredParcelID) bool {
+		return slices.Contains(command.Cancelled, parcel)
+	})
+	return handoffDigest(live, command.Carried.Geo)
 }
 
 func sortStrings(values []string) {

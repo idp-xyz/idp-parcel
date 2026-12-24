@@ -30,25 +30,27 @@ func NewRerouteSuggestionCatalogue(db *bentopg.DB) (*RerouteSuggestionCatalogue,
 
 var _ ports.RerouteSuggestionCatalogueRead = (*RerouteSuggestionCatalogue)(nil)
 
+// suggestionOvertaken 判复核行 r 上的建议过没过时：没有业务时间的旧行比不出先后，与决定口同一处置，读成已过时。
+const suggestionOvertaken = `(r.trigger_occurred_at IS NULL OR EXISTS (
+	SELECT 1 FROM network_routing.route_reassessment o
+	 WHERE o.tenant_id = r.tenant_id
+	   AND o.customer_account_id = r.customer_account_id
+	   AND o.shipment_request_id = r.shipment_request_id
+	   AND o.acceptance_baseline = r.acceptance_baseline
+	   AND o.declared_parcel_id = r.declared_parcel_id
+	   AND o.service_purpose = r.service_purpose
+	   AND o.correlation_id <> r.correlation_id
+	   AND o.trigger_occurred_at >= r.trigger_occurred_at))`
+
 // rerouteSuggestionSource 是总数与取页共用的前半句。state 在 CTE 里导出：筛选维与本页行读的是同一列，各格的判据只写这一处。
-// 没有业务时间的旧行比不出先后，与决定口同一处置，读成已过时。租户条件在 CTE 里，占 $1。
+// 租户条件在 CTE 里，占 $1。
 var rerouteSuggestionSource = fmt.Sprintf(`WITH suggestions AS (
 	SELECT r.correlation_id, r.customer_account_id, r.shipment_request_id, r.acceptance_baseline,
 	       r.declared_parcel_id, r.service_purpose, r.reviewed_plan, r.lapse_basis, r.suggestion,
 	       r.trigger_occurred_at, r.recorded_at,
 	       d.chosen_candidate, d.new_plan_version, d.decided_by, d.decision_basis, d.decided_at,
 	       CASE WHEN d.chosen_candidate IS NOT NULL THEN '%s'
-	            WHEN r.trigger_occurred_at IS NULL OR EXISTS (
-	                SELECT 1
-	                  FROM network_routing.route_reassessment o
-	                 WHERE o.tenant_id = r.tenant_id
-	                   AND o.customer_account_id = r.customer_account_id
-	                   AND o.shipment_request_id = r.shipment_request_id
-	                   AND o.acceptance_baseline = r.acceptance_baseline
-	                   AND o.declared_parcel_id = r.declared_parcel_id
-	                   AND o.service_purpose = r.service_purpose
-	                   AND o.correlation_id <> r.correlation_id
-	                   AND o.trigger_occurred_at >= r.trigger_occurred_at) THEN '%s'
+	            WHEN `+suggestionOvertaken+` THEN '%s'
 	            ELSE '%s'
 	       END AS state
 	  FROM network_routing.route_reassessment r

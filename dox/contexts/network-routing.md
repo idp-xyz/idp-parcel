@@ -104,7 +104,7 @@
 
 **可达性**
 
-- 可达性判断与初始路由计划是两个不同的结果，前者在委托接受前，后者在接受后。初始路由只给接受基线里此刻没有有效取消的成员排，全取消了就不排；路线排出之后才取消的，那份判断照旧留着。
+- 可达性判断与初始路由计划是两个不同的结果，前者在委托接受前，后者在接受后。初始路由只给接受基线里此刻没有有效取消的成员排，全取消了就不排；路线排出之后才取消的，那份判断照旧留着。交接按基线全体成员认重放，受理之后又取消了一件，其余几件照样能再判。
 - 资料不足不是不可达。候选证据未知时答 `INSUFFICIENT_EVIDENCE`；未知全出在租户自己没登齐的关务目录上时不形成判断，答 `CUSTOMS_CATALOG_NOT_CONFIGURED`、不落库，登齐之后同一请求再问就判得出。
 - 服务产品不要求网络判断时答 `NOT_APPLICABLE`，不虚构路由。
 - 判断保留判断依据时点（`asOf`）、策略版本、网络与日历依据、调整、区域解析与每个候选的淘汰原因。依据换代后旧判断答 `JUDGMENT_SUPERSEDED`，由消费方请求新判断。
@@ -119,10 +119,10 @@
 - 首发排序形态是成本单维：只在合格候选之间比，待判断或不可计价的候选出局，不以零金额顶替。
 - 交付段挂了成本依据就一并计价，序位排在全部节点间段之后；没挂时有节点间段的候选照旧只比节点间段，只有交付段的候选待判断。
 - 策略版本登了比较币种（登记快照的 `comparison_currency`，三位大写币种码）就换算后再比；没登而一条候选各段币种不齐就停下不比，这条候选待判断，未形成原因答 `CANDIDATE_COSTS_PENDING`。
-- 最低成本并列是冲突，交授权角色裁决，不按候选标识或任何无业务依据的次序收尾。同一份依据再判仍是同一个并列。
+- 最低成本并列是冲突，交授权角色裁决，不按候选标识或任何无业务依据的次序收尾。登记推动的重判还是并列，就照新比出来的几条改写，停住的时刻不变；比出了高低就直接形成计划，不再等人裁。
 - 候选线路缺在用的运输或网点、段链接不上时，整份网络折不出来，同一服务的判断都停下报错；这条线路整条停运或关闭着时不进候选空间，别的线路照判。没有可行候选时形成无当前有效路由，不建空计划、默认计划或占位计划。
 - 同一封交接里，一件包裹路由未形成不连累已判成的包裹。同一判断键再停一次，登记按最新那一次改写；判成之后登记照留作出处，但不再算没定出路线。成本待判断另记各待判断候选的头一处缺口：哪一段、缺什么（`LEG_BASIS_MISSING` `PLAN_NOT_REGISTERED` `POLICY_TEXT_MISSING` `PARCEL_FACTS_MISSING` `LEG_INPUT_INCOMPLETE` `EVALUATION_PENDING` `LEG_CURRENCIES_DIFFER`）、哪张卡、计价侧的问题码。
-- 并列与 `COST_SOURCE_NOT_CONFIGURED` 之外的未形成，网络定义或计价参数（两个方向）一登记就按租户重驱：从 parcel-shipment 取回同一份接受决定与受理基线那一版的地理投影，按原交接关联重放再判，判成的出局，仍停住的改写原因。委托已不在那条基线上的不再驱。
+- `COST_SOURCE_NOT_CONFIGURED` 之外的未形成（并列也在内），网络定义、计价参数（两个方向）或关务目录一登记就按租户重驱，临时调整的登记不驱：从 parcel-shipment 取回同一份接受决定与受理基线那一版的地理投影，按原交接关联重放再判，判成的出局，仍停住的改写原因。委托已不在那条基线上的不再驱。
 - 交付节点的服务日历登了派送时长，计划才带一段交付段；没登就止于交付节点。交付段从离开交付节点起算；日历另登了派送出车时刻，就从此后最近一次出车起算，离开不晚于当天出车即当天，晚了排次日。冻结与已执行前缀只数节点间段。
 - 单节点线路的候选只有交付段：派送站日历没登派送时长就一段都没有，按日历未登记落成不可执行；成了的计划唯一计划节点是派送站，剩余段数为零，运输准备没有连接可备班次、零写入入账。
 - 计划履约段在计划之外以「路由计划版本 + 段序位」被引用；按引用取到的是那一版的段内容，该版之后被替代也不变。
@@ -173,7 +173,7 @@
 |---|---|
 | 网络目录登记 | `/network-catalog-node-registrations` `/network-catalog-connection-registrations` `/network-catalog-line-registrations` `/network-catalog-service-area-registrations` `/network-catalog-service-calendar-registrations` `/network-catalog-availability-adjustment-registrations` `/network-catalog-route-strategy-registrations`；段计价区域 `/network-catalog-leg-pricing-zone-registrations` |
 | 查目录 | `/network-catalog`（`family` 取 `node` `connection` `line` `service-area` `service-calendar` `availability-adjustment` `route-strategy`；各族可按 `ended` 筛已截止或已解除的）；线路行带这一版的逐段成本依据与段计价区域（`costBases` `legPricingZones`，没登是空数组）；下一版版本号 `/network-catalog/version-numbering`（`family` `code`，日历另带 `targetKind`） |
-| 查路由判断 | `/route-plans`（`register` 取 `initial-route` `reassessment`）；成计划行逐段带选路时的成本出处（`cost*`：哪张卡、全精度比较金额、包裹事实依据），是试算不是费用；每行带判断当时委托申报的服务产品（`serviceProduct`，没带即缺席），成计划行另带选中的线路版本与排序所用的策略版本（`selectedLine` `routeStrategy`） |
+| 查路由判断；每件包裹现在走哪条路 | `/route-parcel-standings`（一件一行：`standing` 说等人定路线、没定出、等人改路、没有可走的路、有路在走或已走完，带现行计划的各段与当时比过的线路，改过路的给改后的那份并标 `rerouted`；`waitingSince` 说从何时起没有路，可按它排；没有可走的路时 `review` 带最近一次复核的候选评估；复核没判成的另标，两种原因各可筛）；`/route-plans`（`register` 取 `initial-route` `reassessment`）；成计划行逐段带选路时的成本出处（`cost*`：哪张卡、全精度比较金额、包裹事实依据），是试算不是费用；每行带判断当时委托申报的服务产品（`serviceProduct`，没带即缺席），成计划行另带选中的线路版本与排序所用的策略版本（`selectedLine` `routeStrategy`） |
 | 改路建议与决定；复核没判成 | `/route-reroute-suggestions` `/route-reroute-decisions`；`/route-reassessments-not-judged`（触发未判、之后也没有不早于它的复核判成的，按 `reason` 筛） |
 | 并列与裁决；没定出路线 | `/route-initial-route-ties` `/route-initial-route-decisions`；`/route-initial-routes-not-formed`（并列之外至今没定出路线的，按 `reason` 筛，成本待判断带缺口） |
 

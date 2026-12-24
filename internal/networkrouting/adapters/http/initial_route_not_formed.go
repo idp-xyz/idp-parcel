@@ -111,15 +111,26 @@ func initialRouteNotFormedBodyOf(row ports.InitialRouteNotFormedCatalogueRow) in
 		AcceptedAt:         utcText(row.AcceptedAt),
 		SettledAt:          utcText(row.SettledAt),
 	}
-	for _, pending := range row.PendingCosts {
-		body.PendingCosts = append(body.PendingCosts, candidateLegCostPending{
+	body.PendingCosts, body.Gaps = candidateLegCostPendingBodies(row.PendingCosts), evidenceGapBodies(row.Gaps)
+	return body
+}
+
+func candidateLegCostPendingBodies(rows []ports.CandidateLegCostPendingRow) []candidateLegCostPending {
+	var bodies []candidateLegCostPending
+	for _, pending := range rows {
+		bodies = append(bodies, candidateLegCostPending{
 			Candidate: pending.Candidate, Ordinal: pending.Ordinal, Cause: pending.Cause, Plan: pending.Plan, Issues: pending.Issues,
 		})
 	}
-	for _, gap := range row.Gaps {
-		body.Gaps = append(body.Gaps, initialRouteEvidenceGapRow{
+	return bodies
+}
+
+func evidenceGapBodies(rows []ports.InitialRouteEvidenceGapRow) []initialRouteEvidenceGapRow {
+	var bodies []initialRouteEvidenceGapRow
+	for _, gap := range rows {
+		bodies = append(bodies, initialRouteEvidenceGapRow{
 			Reference: gap.Reference, Scope: gap.Scope, Affected: gap.Affected, Reassessment: gap.Reassessment,
 		})
 	}
-	return body
+	return bodies
 }

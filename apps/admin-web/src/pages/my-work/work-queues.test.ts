@@ -17,7 +17,6 @@ import {
   exceptionCaseTally,
   groupedQueues,
   longestWaitOf,
-  mergedReading,
   overdueClaimTally,
   ownPendingDrafts,
   priceApprovalTally,
@@ -81,14 +80,6 @@ test('等人复核不数已录完成的行', () => {
   ];
   deepEqual(acceptanceReviewTally({ entries, page: { total: 60 } }), { total: 59, since: [ago(3), ago(1)] });
   deepEqual(acceptanceReviewTally({ entries }), { total: 2, since: [ago(3), ago(1)] });
-});
-
-// Covers: 两个读口合成一行时，一边读不到不拿另一边的数冒充全部；一边还在读就还在读。
-test('两个读口合成一行', () => {
-  deepEqual(mergedReading(counted(2, [5]), counted(1, [1])), counted(3, [5, 1]));
-  deepEqual(mergedReading(counted(2, [5]), { kind: 'loading' }), { kind: 'loading' });
-  deepEqual(mergedReading(counted(2, [5]), { kind: 'unavailable' }), { kind: 'unavailable' });
-  deepEqual(mergedReading({ kind: 'denied' }, counted(1, [1])), { kind: 'denied' });
 });
 
 // Covers: 放行检查答「未配置」的不是关务的待办——从卡关里分出去，归配置缺口。
@@ -221,7 +212,6 @@ test('清单不全时件数与最久都是下限', () => {
   deepEqual(reading, { kind: 'count', total: 2, since: [ago(3), ago(1)], atLeast: true });
   equal(countText(reading), '2+');
   equal(waitIsLowerBound(reading), true);
-  equal(waitIsLowerBound(mergedReading(reading, counted(0, []))), true);
   const whole = readingOf({ kind: 'outcome' as const, body: { parcels: [{ submittedAt: ago(3) }], truncated: false } }, pendingCaseParcelTally);
   equal(countText(whole), '1');
   equal(waitIsLowerBound(whole), false);
@@ -235,8 +225,6 @@ test('按来源汇总的队列拿得准最久的一件', () => {
   deepEqual(reading, { kind: 'count', total: 42, since: [ago(50), ago(3)], oldestInHand: true });
   equal(waitIsLowerBound(reading), false);
   deepEqual(readingOf({ kind: 'outcome' as const, body: { sources: [] } }, pendingEffectiveTimeTally), { kind: 'count', total: 0, since: [] });
-  equal(waitIsLowerBound(mergedReading(reading, counted(60, [1]))), true);
-  equal(waitIsLowerBound(mergedReading(reading, counted(0, []))), false);
 });
 
 test('事件投递只数已放弃重试的，计费停摆只数停着的那一册', () => {

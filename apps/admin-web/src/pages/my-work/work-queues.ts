@@ -64,26 +64,6 @@ export function readingOf<Body>(answer: QueueAnswer<Body> | null, tally: (body: 
   }
 }
 
-/**
- * 一行背后有两个读口的队列（路线规划 = 改路建议 + 成本并列的）：两边都读到才有数；有一边还在读就还在读；
- * 一边读不到按那一边答，不拿另一边的数冒充全部。
- */
-export function mergedReading(first: QueueReading, second: QueueReading): QueueReading {
-  if (first.kind === 'count' && second.kind === 'count') {
-    // 两边都拿得准最久的那一件（或那一边根本没有件）时，合起来才拿得准。
-    const sure = (reading: typeof first) => reading.oldestInHand === true || reading.total === 0;
-    return {
-      kind: 'count',
-      total: first.total + second.total,
-      since: [...first.since, ...second.since],
-      ...(sure(first) && sure(second) && first.total + second.total > 0 ? { oldestInHand: true as const } : {}),
-      ...(first.atLeast || second.atLeast ? { atLeast: true as const } : {}),
-    };
-  }
-  if (first.kind === 'loading' || second.kind === 'loading') return { kind: 'loading' };
-  return first.kind === 'count' ? second : first;
-}
-
 // —— 各队列从读口答复里数什么。只取判读要的字段，形状与各域 api.ts 的答复体对齐（结构类型，不引那些模块）。
 
 interface PageOf {
@@ -293,16 +273,6 @@ function tallyOfPriceDrafts(body: PageOf & { drafts: PriceDraft[] }, counts: (dr
 /** 自己提交、在等批准的草稿各从何时起在等。 */
 export function ownPendingDrafts<Draft extends PublicationDraft>(body: { drafts: Draft[] }, me: string | null): Draft[] {
   return body.drafts.filter((draft) => awaitsApproval(draft) && submittedBy(draft, me));
-}
-
-/** 改路建议：调用方已按待裁筛过。 */
-export function rerouteSuggestionTally(body: PageOf & { suggestions: { suggestedAt?: string }[] }): QueueTally {
-  return { total: totalOf(body, body.suggestions), since: body.suggestions.map((row) => row.suggestedAt) };
-}
-
-/** 成本并列待裁：调用方已按待裁筛过，并按停住时刻正序取。 */
-export function initialRouteTieTally(body: PageOf & { ties: { settledAt?: string }[] }): QueueTally {
-  return { total: totalOf(body, body.ties), since: body.ties.map((row) => row.settledAt), oldestInHand: true };
 }
 
 /** 汇率与费率等复核的：一项算一件，几版在等也是核对最近登的那一版，通过以后前面的不用再看。时刻是其中最早登的那一版的。 */

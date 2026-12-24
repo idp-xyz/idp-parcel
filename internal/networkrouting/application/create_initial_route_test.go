@@ -734,6 +734,44 @@ func TestAReplayReturnsExistingResultsAndAConflictOverwritesNothing(t *testing.T
 	}
 }
 
+// Covers: 受理以后同票取消了一件，同一份交接重放时不算内容变了：没取消的那件照样再判，取消的那件不排。头一次来时就有成员
+// 取消了、按没取消的几件记下指纹的老交接，重放同样认得。
+func TestACancelledMemberDoesNotTurnAReplayIntoAConflict(t *testing.T) {
+	cancelled := []domain.DeclaredParcelID{value(t, domain.NewDeclaredParcelID, "parcel-2")}
+	for name, first := range map[string]application.CreateInitialRouteCommand{
+		"取消之前来过":     routeCommand(t, "parcel-1", "parcel-2"),
+		"老交接只记了没取消的": routeCommand(t, "parcel-1"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := newRouteFixture(t)
+			fixture.evidence.unconfigured["parcel-1"] = true
+			fixture.evidence.unconfigured["parcel-2"] = true
+			if result, err := fixture.handler.Handle(context.Background(), first); err != nil || result.Outcome() != application.RouteHandoffProcessed {
+				t.Fatalf("头一次 = %q err = %v", result.Outcome(), err)
+			}
+
+			delete(fixture.evidence.unconfigured, "parcel-1")
+			fixture.evidence.byParcel["parcel-1"] = routableEvidence(t)
+			again := routeCommand(t, "parcel-1", "parcel-2")
+			again.Cancelled = cancelled
+			result, err := fixture.handler.Handle(context.Background(), again)
+			if err != nil || result.Outcome() != application.RouteHandoffProcessed {
+				t.Fatalf("取消一件以后重放 = %q err = %v，want PROCESSED", result.Outcome(), err)
+			}
+			if parcels := result.Parcels(); len(parcels) != 1 || parcels[0].Outcome() != application.ParcelRouteFormed ||
+				parcels[0].Key().DeclaredParcelID.String() != "parcel-1" {
+				t.Fatalf("逐件结果 = %+v，want 只有 parcel-1 定出路线", parcels)
+			}
+
+			other := routeCommand(t, "parcel-1", "parcel-2", "parcel-3")
+			other.Cancelled = cancelled
+			if conflict, err := fixture.handler.Handle(context.Background(), other); err != nil || conflict.Outcome() != application.RouteHandoffConflict {
+				t.Fatalf("成员真的变了 = %q err = %v，want CONFLICT", conflict.Outcome(), err)
+			}
+		})
+	}
+}
+
 // Covers: `AT-NR-004`「同一包裹发生并发初始路由计算——只有一个结果越过提交边界；其他
 // 处理返回已有结果」：写入答`已有记录`时读回赢家作答，不覆盖。
 func TestAConcurrentLoserReadsBackTheWinner(t *testing.T) {

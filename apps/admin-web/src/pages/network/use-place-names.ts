@@ -3,7 +3,8 @@ import { useLookup } from '../../query/answers';
 import { listPortsPaths, registryConditions } from '../customs/api';
 import { everyPage } from '../customs/every-page';
 import { listNetworkCatalog, networkCatalogConditions } from './api';
-import { connectionEndsIndexOf, placeNameIndexOf, type ConnectionEndsIndex, type NamedVersion, type PlaceNameIndex } from './place-names';
+import { connectionEndsIndexOf, lineVersionLabel, placeLabel, placeNameIndexOf, type ConnectionEndsIndex, type LineVersion, type NamedVersion, type PlaceNameIndex } from './place-names';
+import type { RouteNames } from './route-standing';
 
 const emptyIndex: PlaceNameIndex = new Map();
 const emptyEnds: ConnectionEndsIndex = new Map();
@@ -61,4 +62,19 @@ export function usePlaceNames(): PlaceNameIndex {
   const ports = useLookup(['customs', 'port-versions'], loadPortVersions);
   return useMemo(() => !nodes && !ports ? emptyIndex
     : placeNameIndexOf([...(nodes ?? []), ...(ports ?? [])], new Date()), [nodes, ports]);
+}
+
+const noLines: readonly LineVersion[] = [];
+async function loadLineVersions(): Promise<LineVersion[] | null> {
+  const answer = await everyPage((after) => listNetworkCatalog(networkCatalogConditions('line', { pageSize: 200 }), after), (body) => body.versions);
+  if (answer.kind !== 'outcome') return null;
+  return answer.body.flatMap(({ code, version, segments = [], soleNode }) => (code ? [{ code, version, segments, soleNode }] : []));
+}
+
+/** 路线上的网点与线路怎么叫；没读回来的显编码。 */
+export function useRouteNames(): RouteNames {
+  const places = usePlaceNames();
+  const ends = useConnectionEnds();
+  const lines = useLookup(['network', 'line-versions'], loadLineVersions) ?? noLines;
+  return useMemo(() => ({ place: (code) => placeLabel(places, code), line: (reference) => lineVersionLabel(places, ends, lines, reference) }), [places, ends, lines]);
 }

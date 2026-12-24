@@ -14,7 +14,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 )
 
-// 本文件钉初始路由、路由复核、改路建议、初始路由并列与没定出路线各册的翻页传输面（ADR-0144 决定一、三至六）：先 Intake、后解码，未配置
+// 本文件钉初始路由、路由复核、改路建议、初始路由并列、没定出路线与包裹路线现状各册的翻页传输面（ADR-0144 决定一、三至六）：先 Intake、后解码，未配置
 // 的渠道对一切查询串同答 403；配置了的渠道上坏参数答 400 带理由散文、读口不被触到；解出的查询对象原样交给读口，答复带 page，
 // size 取 Intake 页大小。
 
@@ -89,6 +89,17 @@ func pagedRouteFaces() map[string]pagedRouteFace {
 			mount: func(intake networkhttp.CatalogueQueryIntake, next string, total int64) (http.Handler, func() (cataloguepage.Query, bool)) {
 				reader := &notJudgedReader{next: next, total: total}
 				return networkhttp.NewQueryReassessmentsNotJudgedEndpoint(intake, reader), func() (cataloguepage.Query, bool) { return reader.query, reader.called }
+			},
+		},
+		"parcel-standings": {
+			path:      "/route-parcel-standings",
+			catalogue: ports.ParcelRouteStandingPages, sortField: "judgedAt",
+			filter: "standing", words: [2]string{"NOT_FORMED", "PLAN_IN_FORCE"},
+			last:    cataloguepage.Position{Value: "2026-08-20T12:00:00.123456Z", Identity: judgmentKey},
+			sibling: "initial-route",
+			mount: func(intake networkhttp.CatalogueQueryIntake, next string, total int64) (http.Handler, func() (cataloguepage.Query, bool)) {
+				reader := &standingReader{next: next, total: total}
+				return networkhttp.NewQueryParcelRouteStandingsEndpoint(intake, reader), func() (cataloguepage.Query, bool) { return reader.query, reader.called }
 			},
 		},
 		"initial-routes-not-formed": {

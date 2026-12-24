@@ -131,21 +131,22 @@ func (adapter *RouteOnAcceptanceAdapter) HandleAcceptedDecision(
 	if err != nil {
 		return err
 	}
-	live, err := adapter.liveMembers(ctx, identity.TenantID(), baseline)
+	cancelled, err := adapter.cancelledMembers(ctx, identity.TenantID(), baseline)
 	if err != nil {
 		return err
 	}
-	if len(live) == 0 {
+	if len(cancelled) == len(baseline.DeclaredParcelIDs()) {
 		// 接受之后、这一拍之前成员全取消了：没有要走的包裹，是答案，入账收工。
 		return nil
 	}
-	spec, err := adapter.handoffSpecFor(decision, baseline, live)
+	spec, err := adapter.handoffSpecFor(decision, baseline)
 	if err != nil {
 		return err
 	}
 
 	result, err := adapter.route.Handle(ctx, nrapplication.CreateInitialRouteCommand{
 		Handoff:    spec,
+		Cancelled:  cancelled,
 		Purpose:    adapter.purpose,
 		Resolution: resolution,
 		Carried:    nrports.RequestCarriedContent{Geo: geoFromCarried(decision.Geo)},
@@ -156,28 +157,32 @@ func (adapter *RouteOnAcceptanceAdapter) HandleAcceptedDecision(
 	return outcomeToConsumption(result)
 }
 
-// liveMembers 交回基线成员里此刻没有有效取消的那几件。
+// cancelledMembers 交回基线成员里此刻有有效取消的那几件。
 //
 // 接受决定与这一拍之间隔着一次投递，客户可以在其间取消包裹（取消只要求委托`已接受`、包裹没越过取消边界）。给已取消的
 // 包裹排路线，册上就多一份没有包裹会去走的计划，下游按它备运力。只在这一拍读一次：路线排出之后才取消的，那份判断当时
 // 成立、照旧留着，包裹不会被收寄，没有东西沿它往下走。取消册读不动是未决——跳过核对等于照旧给它排。
-func (adapter *RouteOnAcceptanceAdapter) liveMembers(
+func (adapter *RouteOnAcceptanceAdapter) cancelledMembers(
 	ctx context.Context,
 	tenant psdomain.TenantID,
 	baseline psdomain.AcceptanceBaseline,
-) ([]psdomain.DeclaredParcelID, error) {
-	members := baseline.DeclaredParcelIDs()
-	live := make([]psdomain.DeclaredParcelID, 0, len(members))
-	for _, member := range members {
-		_, cancelled, err := adapter.cancellations.FindCancellation(ctx, tenant, member)
+) ([]nrdomain.DeclaredParcelID, error) {
+	var cancelled []nrdomain.DeclaredParcelID
+	for _, member := range baseline.DeclaredParcelIDs() {
+		_, found, err := adapter.cancellations.FindCancellation(ctx, tenant, member)
 		if err != nil {
 			return nil, fmt.Errorf("%w: parcel %q cancellation: %v", ErrRouteHandoffUndecided, member, err)
 		}
-		if !cancelled {
-			live = append(live, member)
+		if !found {
+			continue
 		}
+		parcel, err := nrdomain.NewDeclaredParcelID(member.String())
+		if err != nil {
+			return nil, fmt.Errorf("%w: parcel: %v", ErrUntranslatableAnswer, err)
+		}
+		cancelled = append(cancelled, parcel)
 	}
-	return live, nil
+	return cancelled, nil
 }
 
 // routableBaseline 核对信封与权威是否说的是同一件事，并交回可路由的基线。
@@ -253,11 +258,11 @@ func sourceIdentityOf(decision nrinbox.AcceptedDecision) (psdomain.SourceIdentit
 }
 
 // handoffSpecFor 把基线译成 NR 的交接原料。成员与固定时间都取自基线本体而不是信封：
-// 信封只带引用，基线才是「接受时固定下来的不可覆盖成员集合」。members 是基线成员里没取消的那几件。
+// 信封只带引用，基线才是「接受时固定下来的不可覆盖成员集合」。成员照基线全带上，已取消的另交
+// 给编排：交接内容不随受理以后的取消变。
 func (adapter *RouteOnAcceptanceAdapter) handoffSpecFor(
 	decision nrinbox.AcceptedDecision,
 	baseline psdomain.AcceptanceBaseline,
-	members []psdomain.DeclaredParcelID,
 ) (nrdomain.RouteHandoffSpec, error) {
 	none := nrdomain.RouteHandoffSpec{}
 
@@ -291,6 +296,7 @@ func (adapter *RouteOnAcceptanceAdapter) handoffSpecFor(
 		return none, fmt.Errorf("%w: acceptance baseline: %v", ErrUntranslatableAnswer, err)
 	}
 
+	members := baseline.DeclaredParcelIDs()
 	parcels := make([]nrdomain.DeclaredParcelID, 0, len(members))
 	for _, member := range members {
 		parcel, err := nrdomain.NewDeclaredParcelID(member.String())

@@ -33,6 +33,7 @@ type decisionStores struct {
 	catalogue     *adapter.RerouteSuggestionCatalogue
 	windows       *adapter.PlannedLegWindows
 	transactor    bentoapp.Transactor
+	db            *bentopg.DB
 	pool          *pgxpool.Pool
 }
 
@@ -43,7 +44,7 @@ func newDecisionStores(t *testing.T) decisionStores {
 	if err != nil {
 		t.Fatalf("构造框架 DB：%v", err)
 	}
-	stores := decisionStores{transactor: db.Transactor(), pool: pool}
+	stores := decisionStores{transactor: db.Transactor(), db: db, pool: pool}
 	if stores.reassessments, err = adapter.NewRouteReassessments(db); err != nil {
 		t.Fatalf("构造复核库：%v", err)
 	}

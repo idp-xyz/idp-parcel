@@ -1,0 +1,183 @@
+{
+  "outcome": "PARCEL_ROUTE_STANDINGS_LISTED",
+  "standings": [
+    {
+      "customerAccountId": "SYN-ACC-1",
+      "shipmentRequestId": "SYN-REQ-1",
+      "acceptanceBaseline": "SYN-BASELINE-1",
+      "declaredParcelId": "SYN-PARCEL-1",
+      "servicePurpose": "SYN-PURPOSE-1",
+      "serviceProduct": "SYN-PROD-1",
+      "standing": "PLAN_IN_FORCE",
+      "judgedAt": "2026-08-20T12:00:00Z",
+      "waitingSince": "2026-08-20T12:00:00Z",
+      "candidates": [
+        {
+          "id": "SYN-LINE-1@1",
+          "outcome": "QUALIFIED"
+        },
+        {
+          "id": "SYN-LINE-2@1",
+          "outcome": "ELIMINATED",
+          "reason": "SERVICE_AREA_EXCLUDES_ORIGIN/SYN-AREA-1@1"
+        }
+      ],
+      "plan": {
+        "version": "SYN-PLAN-1#v2",
+        "source": "REASSESSMENT",
+        "selectedLine": "SYN-LINE-1@1",
+        "routeStrategy": "SYN-RS@1",
+        "effectiveFrom": "2026-08-20T12:00:00Z",
+        "rerouted": true,
+        "applicability": "CURRENTLY_EFFECTIVE",
+        "legs": [
+          {
+            "reference": "SYN-PLAN-1#v2#1",
+            "kind": "INTERNAL",
+            "from": "SYN-NODE-A",
+            "to": "SYN-NODE-B",
+            "responsible": "SYN-CONN-A-B@1",
+            "earliest": "2026-08-20T12:00:00Z",
+            "latest": "2026-08-20T16:00:00Z",
+            "windowBasis": "CONNECTION/SYN-CONN-A-B@1",
+            "costPlan": "SYN-PLAN-BUY/1",
+            "costPolicy": "SYN-POLICY/1",
+            "costAmount": "42.00",
+            "costCurrency": "CNY",
+            "costFactsBasis": "DECLARED",
+            "costEvaluation": "SYN-EVAL-1"
+          }
+        ]
+      },
+      "recheck": {
+        "reason": "FREEZE_FORM_UNCONFIGURED",
+        "triggerOccurredAt": "2026-08-20T13:00:00Z",
+        "settledAt": "2026-08-20T14:00:00Z"
+      }
+    },
+    {
+      "customerAccountId": "SYN-ACC-1",
+      "shipmentRequestId": "SYN-REQ-1",
+      "acceptanceBaseline": "SYN-BASELINE-1",
+      "declaredParcelId": "SYN-PARCEL-2",
+      "servicePurpose": "SYN-PURPOSE-1",
+      "standing": "REROUTE_PENDING",
+      "judgedAt": "2026-08-20T12:00:00Z",
+      "waitingSince": "2026-08-20T15:00:00Z",
+      "plan": {
+        "version": "SYN-PLAN-2#v1",
+        "source": "INITIAL_ROUTE",
+        "routeStrategy": "SYN-RS@1",
+        "effectiveFrom": "2026-08-20T12:00:00Z",
+        "rerouted": false,
+        "applicability": "LAPSED",
+        "leftAt": "2026-08-20T15:00:00Z",
+        "leftBasis": "SYN-CLOSURE-7",
+        "legs": [
+          {
+            "reference": "SYN-PLAN-2#v1#1",
+            "kind": "INTERNAL",
+            "from": "SYN-NODE-A",
+            "to": "SYN-NODE-B",
+            "responsible": "SYN-CONN-A-B@1",
+            "earliest": "2026-08-20T12:00:00Z",
+            "latest": "2026-08-20T16:00:00Z",
+            "windowBasis": "CONNECTION/SYN-CONN-A-B@1"
+          }
+        ]
+      }
+    },
+    {
+      "customerAccountId": "SYN-ACC-1",
+      "shipmentRequestId": "SYN-REQ-1",
+      "acceptanceBaseline": "SYN-BASELINE-1",
+      "declaredParcelId": "SYN-PARCEL-3",
+      "servicePurpose": "SYN-PURPOSE-1",
+      "standing": "CHOICE_PENDING",
+      "judgedAt": "2026-08-20T12:00:00Z",
+      "waitingSince": "2026-08-20T12:00:00Z",
+      "notFormed": {
+        "reason": "CANDIDATES_TIED",
+        "tiedCandidates": [
+          "SYN-LINE-A@1",
+          "SYN-LINE-B@1"
+        ]
+      }
+    },
+    {
+      "customerAccountId": "SYN-ACC-1",
+      "shipmentRequestId": "SYN-REQ-1",
+      "acceptanceBaseline": "SYN-BASELINE-1",
+      "declaredParcelId": "SYN-PARCEL-4",
+      "servicePurpose": "SYN-PURPOSE-1",
+      "standing": "NOT_FORMED",
+      "judgedAt": "2026-08-20T12:00:00Z",
+      "waitingSince": "2026-08-20T12:00:00Z",
+      "notFormed": {
+        "reason": "CANDIDATE_COSTS_PENDING",
+        "pendingCosts": [
+          {
+            "candidate": "SYN-LINE-A@1",
+            "ordinal": 2,
+            "cause": "EVALUATION_PENDING",
+            "plan": "SYN-PLAN-BUY/1",
+            "issues": [
+              "EXCHANGE_RATE_UNRESOLVED"
+            ]
+          }
+        ],
+        "gaps": [
+          {
+            "reference": "SYN-GAP-1",
+            "scope": "SYN-SCOPE",
+            "affected": [
+              "SYN-LINE-A@1"
+            ],
+            "reassessment": "SYN-WHEN-REGISTERED"
+          }
+        ]
+      }
+    },
+    {
+      "customerAccountId": "SYN-ACC-1",
+      "shipmentRequestId": "SYN-REQ-1",
+      "acceptanceBaseline": "SYN-BASELINE-1",
+      "declaredParcelId": "SYN-PARCEL-5",
+      "servicePurpose": "SYN-PURPOSE-1",
+      "standing": "NO_CURRENT_ROUTE",
+      "judgedAt": "2026-08-20T12:00:00Z",
+      "waitingSince": "2026-08-20T12:00:00Z"
+    },
+    {
+      "customerAccountId": "SYN-ACC-1",
+      "shipmentRequestId": "SYN-REQ-1",
+      "acceptanceBaseline": "SYN-BASELINE-1",
+      "declaredParcelId": "SYN-PARCEL-6",
+      "servicePurpose": "SYN-PURPOSE-1",
+      "standing": "NO_CURRENT_ROUTE",
+      "judgedAt": "2026-08-20T12:00:00Z",
+      "waitingSince": "2026-08-20T12:00:00Z",
+      "review": {
+        "candidateState": "CANDIDATE_REVIEW_UNDECIDED",
+        "reviewedAt": "2026-08-20T17:00:00Z"
+      }
+    }
+  ],
+  "page": {
+    "size": 25,
+    "next": "SYN-CURSOR",
+    "total": 6
+  },
+  "facets": {
+    "recheckOpen": [
+      {
+        "value": "true",
+        "count": 1
+      },
+      {
+        "value": "false",
+        "count": 5
+      }
+    ]
+  }
+}

@@ -35,7 +35,8 @@ type pendingCostRow struct {
 }
 
 // RecordNotFormed 留下一件包裹初始路由未形成的原因与对象（ADR-0273 决定二）。同一判断键已有一行时按这一次改写：这一行答
-// 这件包裹「最近一次停住的原因」，旧的那一次连同它的并列与缺口依据都不留。头一次落库的时刻不改。
+// 这件包裹「最近一次停住的原因」，旧的那一次连同它的并列与缺口依据都不留。头一次落库的时刻不改；
+// 再判还是并列的，停住的时刻也不改——等人裁是从头一次并列等起的。
 //
 // 走 RequireExecutor：这一行与同一交接里已判成的包裹、交接登记与 inbox 的入账同笔提交，脱开事务写会留下一条没人入账的
 // 原因。在场件不合原因（并列缺候选、别的格带了候选）是写入方缺陷，响亮报错不落库；库上 CHECK 是第二道网。
@@ -78,7 +79,8 @@ func (repository *InitialRoutes) RecordNotFormed(ctx context.Context, record por
 			tied_costs     = EXCLUDED.tied_costs,
 			gaps           = EXCLUDED.gaps,
 			accepted_at    = EXCLUDED.accepted_at,
-			settled_at     = EXCLUDED.settled_at,
+			settled_at     = CASE WHEN initial_route_not_formed.reason = 'CANDIDATES_TIED' AND EXCLUDED.reason = 'CANDIDATES_TIED'
+			                      THEN initial_route_not_formed.settled_at ELSE EXCLUDED.settled_at END,
 			pending_costs  = EXCLUDED.pending_costs,
 			service_product = EXCLUDED.service_product`,
 		key.TenantID.String(),

@@ -207,3 +207,33 @@ func TestANotFormedParcelIsWrittenOnlyInsideATransaction(t *testing.T) {
 		t.Error("回滚后未形成行仍在")
 	}
 }
+
+// Covers: 并列再判还是并列，候选换成最新的，等人裁的时刻不往后挪；换成别的原因、或从别的原因变成并列，取这一次停住的时刻。
+func TestATieJudgedAgainKeepsWaitingFromItsFirstTie(t *testing.T) {
+	routes, _, transactor, _ := newRouteStores(t)
+	ctx := t.Context()
+	key := routeKey(t, "tenant-1", "parcel-tie-again")
+	settled := func(record ports.InitialRouteNotFormed, at time.Time) time.Time {
+		t.Helper()
+		record.SettledAt = at
+		within(t, transactor, ctx, func(txCtx context.Context) error { return routes.RecordNotFormed(txCtx, record) })
+		read, found, err := routes.FindNotFormed(ctx, key)
+		if err != nil || !found || read.Reason != record.Reason {
+			t.Fatalf("读回 = %+v %v err = %v", read, found, err)
+		}
+		return read.SettledAt
+	}
+	first, second, third, fourth := reassessedAtTS, reassessedAtTS.Add(time.Hour), reassessedAtTS.Add(2*time.Hour), reassessedAtTS.Add(3*time.Hour)
+	if at := settled(tiedNotFormed(t, key), first); !at.Equal(first) {
+		t.Fatalf("头一次并列停住于 %v", at)
+	}
+	if at := settled(tiedNotFormed(t, key), second); !at.Equal(first) {
+		t.Fatalf("再判还是并列，停住于 %v，want 头一次的 %v", at, first)
+	}
+	if at := settled(pendingNotFormed(t, key), third); !at.Equal(third) {
+		t.Fatalf("换成别的原因，停住于 %v，want %v", at, third)
+	}
+	if at := settled(tiedNotFormed(t, key), fourth); !at.Equal(fourth) {
+		t.Fatalf("又变成并列，停住于 %v，want %v", at, fourth)
+	}
+}

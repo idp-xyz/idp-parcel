@@ -1834,8 +1834,8 @@ func (unwiredNetworkCatalogue) TakenCatalogVersions(
 	return nil, errOrchestrationNotWired
 }
 
-// unwiredRoutePlans 是路由判断两册列表读口的占位，方法表与
-// networkports.RoutePlanCatalogueRead 逐一对上（票 admin-skeleton-closure-batch/03）。
+// unwiredRoutePlans 是路由判断两册与逐件路由现状读口的占位，方法表与 networkports.RoutePlanCatalogueRead、
+// ParcelRouteStandingRead 逐一对上。
 // 独立成形的理由同 unwiredPricingEvaluations。
 type unwiredRoutePlans struct{}
 
@@ -1855,6 +1855,15 @@ func (unwiredRoutePlans) ListRouteReassessments(
 	cataloguepage.Query,
 ) (cataloguepage.Result[networkports.RouteReassessmentCatalogueRow], error) {
 	return cataloguepage.Result[networkports.RouteReassessmentCatalogueRow]{}, errOrchestrationNotWired
+}
+
+func (unwiredRoutePlans) ListParcelRouteStandings(
+	context.Context,
+	networkdomain.TenantID, customerscope.Visibility,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[networkports.ParcelRouteStandingRow], error) {
+	return cataloguepage.Result[networkports.ParcelRouteStandingRow]{}, errOrchestrationNotWired
 }
 
 // unwiredGovernanceRegisters 是治理登记册读口的占位，方法表与

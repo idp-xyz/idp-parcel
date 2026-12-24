@@ -13,21 +13,24 @@ import (
 
 var _ ports.ReassessmentNotJudgedCatalogueRead = (*RouteReassessments)(nil)
 
+// notJudgedStillOpen 判未判行 n 至今没补上：这一次触发自己没有复核行，同一判断键上也没有不早于它的复核。
+const notJudgedStillOpen = `NOT EXISTS (
+	SELECT 1 FROM network_routing.route_reassessment r
+	 WHERE r.tenant_id = n.tenant_id AND r.correlation_id = n.correlation_id)
+	   AND NOT EXISTS (
+	SELECT 1 FROM network_routing.route_reassessment r
+	 WHERE r.tenant_id = n.tenant_id AND r.customer_account_id = n.customer_account_id
+	   AND r.shipment_request_id = n.shipment_request_id AND r.acceptance_baseline = n.acceptance_baseline
+	   AND r.declared_parcel_id = n.declared_parcel_id AND r.service_purpose = n.service_purpose
+	   AND r.trigger_occurred_at >= n.trigger_occurred_at)`
+
 // reassessmentNotJudgedSource 是总数与取页共用的前半句，租户条件在 CTE 里、占 $1。补上了没有的口径见 ports.ReassessmentNotJudgedPages。
 const reassessmentNotJudgedSource = `WITH not_judged AS (
 	SELECT n.correlation_id, n.customer_account_id, n.shipment_request_id, n.acceptance_baseline, n.declared_parcel_id,
 	       n.service_purpose, n.reason, n.evidence_gap, n.reassessment_condition, n.trigger_occurred_at, n.settled_at
 	  FROM network_routing.route_reassessment_not_judged n
 	 WHERE n.tenant_id = $1
-	   AND NOT EXISTS (
-	       SELECT 1 FROM network_routing.route_reassessment r
-	        WHERE r.tenant_id = n.tenant_id AND r.correlation_id = n.correlation_id)
-	   AND NOT EXISTS (
-	       SELECT 1 FROM network_routing.route_reassessment r
-	        WHERE r.tenant_id = n.tenant_id AND r.customer_account_id = n.customer_account_id
-	          AND r.shipment_request_id = n.shipment_request_id AND r.acceptance_baseline = n.acceptance_baseline
-	          AND r.declared_parcel_id = n.declared_parcel_id AND r.service_purpose = n.service_purpose
-	          AND r.trigger_occurred_at >= n.trigger_occurred_at)
+	   AND ` + notJudgedStillOpen + `
 ) `
 
 var reassessmentNotJudgedPages = ports.ReassessmentNotJudgedPages.MustBind(cataloguepage.Columns{

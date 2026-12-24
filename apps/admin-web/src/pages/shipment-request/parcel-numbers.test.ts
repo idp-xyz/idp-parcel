@@ -28,7 +28,7 @@ test('任一批没答就整份当读不到，号这一格注明；还在读时�
   const failed = { kind: 'network', message: 'down' } as unknown as ApiResult<{ matches: ParcelNumberMatch[] }>;
   equal(parcelNumberIndexOf([answer([]), failed]), null);
   equal(parcelNumberReader(null)('SYN-P-1').note, '运单号读不到(照号认包裹这次没有答复),暂显包裹号');
-  deepEqual(parcelNumberReader(undefined)('SYN-P-1'), { cancelled: false, note: '' });
+  deepEqual(parcelNumberReader(undefined)('SYN-P-1'), { cancelled: false, note: '', unread: true });
 });
 
 test('检索词认到的包裹按首次出现去重：运单号对上整票货的每一件；认不到或读口没答都退回字面检索', () => {

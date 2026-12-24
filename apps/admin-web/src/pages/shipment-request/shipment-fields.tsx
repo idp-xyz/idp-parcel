@@ -2,6 +2,7 @@ import { useId, useRef, useState, type ClipboardEvent, type ReactNode } from 're
 import { Check, CircleAlert, CircleCheck, CircleX } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import { invalidateAnswers } from '../../query/answers';
+import type { QueryDomain } from '../../query/resources';
 import { serverNow } from '../../query/server-clock';
 import { inputClass } from '../party/party-workspace-parts';
 import { Hint, Slot } from '../party/PublicationRun';
@@ -27,9 +28,9 @@ export function sumUp(results: readonly Settled[]): string {
   return [...words].map(([text, names]) => `${names.length === results.length ? `${names.length} 件` : names.join('、')}：${text}`).join('；');
 }
 
-export function useShipmentWrite({ unsaved, unit = '件', onDirty, onDone }: { unsaved: boolean; /** 几样一起办时按什么数。 */ unit?: string } & Pick<SheetForm, 'onDirty' | 'onDone'>) {
+export function useShipmentWrite({ unsaved, unit = '件', domain = 'shipment-request', onDirty, onDone }: { unsaved: boolean; /** 几样一起办时按什么数。 */ unit?: string; /** 登的是哪一块的册：没等到答复时，那一块的旧答案一并作废。 */ domain?: QueryDomain } & Pick<SheetForm, 'onDirty' | 'onDone'>) {
   const [state, setState] = useState({ busy: false, doing: '', alarm: '', tried: false, results: [] as Settled[] });
-  const { form, live, point, finish } = useSheetForm(registrationGroup('shipment-request'), { unsaved: unsaved || state.busy, running: state.busy, onDirty });
+  const { form, live, point, finish } = useSheetForm(registrationGroup(domain), { unsaved: unsaved || state.busy, running: state.busy, onDirty });
   const landed = useRef(new Map<string, Settled>());
   const running = useRef(false);
   const write = async (wrong: boolean, jobs: readonly ShipmentJob[]) => {
@@ -52,7 +53,7 @@ export function useShipmentWrite({ unsaved, unit = '件', onDirty, onDone }: { u
       return onDone(sumUp(results), results);
     }
     // 没等到答复的那一件可能已经登上了：别的页手里的旧答案一并作废。
-    invalidateAnswers(['shipment-request']);
+    invalidateAnswers([domain]);
     setState({ busy: false, doing: '', tried: true, results, alarm: halted || (jobs.length === 1 ? failed[0].text : `${failed.length} ${unit}没办成，原因写在各${unit}后面。`) });
   };
   return { ...state, form, write, edited: () => setState((now) => (now.alarm ? { ...now, alarm: '' } : now)) };

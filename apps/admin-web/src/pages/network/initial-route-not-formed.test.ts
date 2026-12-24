@@ -1,23 +1,13 @@
 import { test } from 'node:test';
 import { deepEqual, equal, match, ok } from 'node:assert/strict';
-import type { InitialRouteNotFormedRecord } from './api';
-import { initialRouteNotFormedReasonLabels, notFormedGuidanceOf, pendingCostStep } from './initial-route-not-formed';
+import { evidenceGapStep, initialRouteNotFormedReasonLabels, notFormedSteps, pendingCostStep, redrivenOnceFixed } from './initial-route-not-formed';
 
-const row = (over: Partial<InitialRouteNotFormedRecord>): InitialRouteNotFormedRecord => ({
-  customerAccountId: 'SYN-CUSTOMER-01',
-  shipmentRequestId: 'SYN-REQ-01',
-  acceptanceBaseline: 'SYN-VER-01',
-  declaredParcelId: 'SYN-PARCEL-01',
-  servicePurpose: 'NETWORK_SERVICE',
-  reason: 'CANDIDATE_COSTS_PENDING',
-  acceptedAt: '2026-12-10T08:00:00Z',
-  settledAt: '2026-12-10T08:00:01Z',
-  ...over,
-});
+const line = (reference: string) => (reference === 'SYN-LINE-CN-SG-01@1' ? '深圳 → 新加坡' : reference);
 
-// Covers: 词表就是读口 reason 筛选维的那几个词（并列不在本册），每格都有白话。
-test('原因词表照读口的筛选维，并列不在本册', () => {
-  deepEqual(Object.keys(initialRouteNotFormedReasonLabels), [
+// Covers: 词表就是读口 reason 筛选维的那几个词（并列的等人定，不在里面），每格都有白话、都说得出补什么。
+test('原因词表照读口的筛选维，每格都说得出补什么', () => {
+  const reasons = Object.keys(initialRouteNotFormedReasonLabels);
+  deepEqual(reasons, [
     'ROUTE_EVIDENCE_NOT_CONFIGURED',
     'CANDIDATE_SPACE_NOT_ESTABLISHED',
     'CANDIDATE_EVIDENCE_INCOMPLETE',
@@ -27,59 +17,53 @@ test('原因词表照读口的筛选维，并列不在本册', () => {
     'CANDIDATE_COST_CURRENCIES_DIFFER',
     'COST_SOURCE_NOT_CONFIGURED',
   ]);
+  for (const reason of reasons) {
+    const steps = notFormedSteps({ reason }, line);
+    ok(steps.length > 0 && !steps[0].text.includes('不认得'), reason);
+    // 补得了的都带着去哪一页；补不了的不给一条走不通的路。
+    equal(steps.every((step) => step.to), redrivenOnceFixed({ reason }), reason);
+  }
+  match(notFormedSteps({ reason: 'SYN-UNKNOWN' }, line)[0].text, /SYN-UNKNOWN/);
 });
 
-// Covers: 成本待判断逐处缺口说成一条：哪条线路第几段、缺哪张卡、去哪一页；问题码原样列出。
-test('成本待判断的缺口说出线路、段、卡与该去的页', () => {
-  const card = pendingCostStep({ candidate: 'SYN-LINE-CN-SG-01@1', ordinal: 2, cause: 'PLAN_NOT_REGISTERED', plan: 'SYN-PC-COST/1' });
-  equal(card, '线路 SYN-LINE-CN-SG-01（第 1 版）第 2 段引用的价格表 SYN-PC-COST/1 还没登：到「价格表」登这张价格表。');
-  const rate = pendingCostStep({
-    candidate: 'SYN-LINE-CN-SG-01@1',
-    ordinal: 1,
-    cause: 'EVALUATION_PENDING',
-    plan: 'SYN-PC-COST/1',
-    issues: ['EXCHANGE_RATE_UNRESOLVED'],
-  });
-  match(rate, /EXCHANGE_RATE_UNRESOLVED/);
-  match(rate, /「汇率与燃油费率」/);
-  match(pendingCostStep({ candidate: 'SYN-LINE-A@1', ordinal: 1, cause: 'LEG_BASIS_MISSING' }), /「网络与网点」点开这条线路/);
-  match(pendingCostStep({ candidate: 'SYN-LINE-A@1', ordinal: 2, cause: 'LEG_CURRENCIES_DIFFER' }), /「网络与网点」给这项服务的选线规则定比较币种/);
+test('成本算不出的说出哪条线路第几段缺什么，并带着去那一页', () => {
+  const card = pendingCostStep({ candidate: 'SYN-LINE-CN-SG-01@1', ordinal: 2, cause: 'PLAN_NOT_REGISTERED', plan: 'SYN-PC-COST/1' }, line);
+  equal(card.text, '「深圳 → 新加坡」第 2 段引用的价格表 SYN-PC-COST/1 还没登。');
+  equal(card.to?.hash, '#/price-card-catalog');
+  const rate = pendingCostStep({ candidate: 'SYN-LINE-CN-SG-01@1', ordinal: 1, cause: 'EVALUATION_PENDING', plan: 'SYN-PC-COST/1', issues: ['EXCHANGE_RATE_UNRESOLVED'] }, line);
+  match(rate.text, /EXCHANGE_RATE_UNRESOLVED/);
+  equal(rate.to?.hash, '#/reference-series');
+  equal(pendingCostStep({ candidate: 'SYN-LINE-A@1', ordinal: 1, cause: 'LEG_BASIS_MISSING' }, line).to?.hash, '#/network-catalog?show=lines&q=SYN-LINE-A');
+  // 重量要客户补报或称出来，没有哪一页能登它。
+  equal(pendingCostStep({ candidate: 'SYN-LINE-A@1', ordinal: 1, cause: 'PARCEL_FACTS_MISSING' }, line).to, undefined);
 });
 
-// Covers: 有缺口明细逐条说；没有明细（缺口开始记录之前停住的）只说大类，不编一条。
-test('没有缺口明细时只说大类', () => {
-  const detailed = notFormedGuidanceOf(row({
-    pendingCosts: [{ candidate: 'SYN-LINE-A@1', ordinal: 1, cause: 'PLAN_NOT_REGISTERED', plan: 'SYN-PC/1' }],
-  }));
-  equal(detailed.steps.length, 1);
-  match(detailed.steps[0], /SYN-PC\/1/);
-  const bare = notFormedGuidanceOf(row({}));
-  equal(bare.steps.length, 1);
-  match(bare.steps[0], /还没记缺口明细/);
+test('有缺口明细的逐条说，没有明细的只说大类', () => {
+  const pendingCosts = [1, 2].map((ordinal) => ({ candidate: 'SYN-LINE-A@1', ordinal, cause: 'PLAN_NOT_REGISTERED', plan: 'SYN-PC/1' }));
+  equal(notFormedSteps({ reason: 'CANDIDATE_COSTS_PENDING', pendingCosts }, line).length, 2);
+  match(notFormedSteps({ reason: 'CANDIDATE_COSTS_PENDING' }, line)[0].text, /还没记明细/);
 });
 
-// Covers: 登记推得动的各格登好会自动再判，成本计算没接上那一格推不动、说去找系统管理员；网络没登指到选线规则。
-test('登记推不动的那一格如实说', () => {
-  ok(notFormedGuidanceOf(row({ reason: 'ROUTE_EVIDENCE_NOT_CONFIGURED' })).redrivenByRegistration);
-  match(notFormedGuidanceOf(row({ reason: 'ROUTE_EVIDENCE_NOT_CONFIGURED' })).steps[0], /选线规则/);
-  const unwired = notFormedGuidanceOf(row({ reason: 'COST_SOURCE_NOT_CONFIGURED' }));
-  equal(unwired.redrivenByRegistration, false);
-  match(unwired.steps[0], /系统管理员/);
+test('地址缺要素的说缺哪几样，不给去登记的路；口岸的带着去清关设置', () => {
+  const gap = (reference: string) => evidenceGapStep({ reference, scope: 'CANDIDATE', reassessment: 'X' });
+  match(gap('GEO_ELEMENTS_MISSING/SENDER_POSTAL_CODE+DELIVERY_COUNTRY').text, /^地址缺寄件邮编、收件国家。/);
+  match(gap('CUSTOMS_ENDPOINT_COUNTRY_MISSING/DESTINATION').text, /^地址缺收件国家。/);
+  equal(gap('GEO_ELEMENTS_MISSING/DELIVERY_COUNTRY').to, undefined);
+  match(gap('CUSTOMS_PORT_COUNTRY_MISSING/SYN-PORT-01').text, /SYN-PORT-01 没登是哪个国家/);
+  match(gap('CUSTOMS_PORT_MISSING/SYN-PORT-02').text, /SYN-PORT-02 还没登/);
+  match(gap('CUSTOMS_PORT_PATH_CATALOG_EMPTY/IMPORT').text, /^进口申报路径一条都没登/);
+  match(gap('CUSTOMS_PORT_PATH_CATALOG_EMPTY').text, /^申报路径一条都没登/);
+  equal(gap('CUSTOMS_PORT_MISSING/SYN-PORT-02').to?.hash, '#/compliance-rules');
+  match(gap('SYN-GAP').text, /SYN-GAP/);
 });
 
-// Covers: 证据不全按缺口说：地址缺要素受理后不再改，要人处理；口岸缺国家去口岸页。
-test('证据不全按缺口说', () => {
-  const guidance = notFormedGuidanceOf(row({
-    reason: 'CANDIDATE_EVIDENCE_INCOMPLETE',
-    gaps: [
-      { reference: 'GEO_ELEMENTS_MISSING/DELIVERY_COUNTRY', scope: 'CANDIDATE', reassessment: 'GEO_ELEMENTS_SUPPLEMENTED/DELIVERY_COUNTRY' },
-      { reference: 'CUSTOMS_PORT_COUNTRY_MISSING/SYN-PORT-01', scope: 'CANDIDATE', reassessment: 'X' },
-      { reference: 'CUSTOMS_PORT_MISSING/SYN-PORT-02', scope: 'CANDIDATE', reassessment: 'X' },
-      { reference: 'CUSTOMS_PORT_PATH_CATALOG_EMPTY/IMPORT', scope: 'CANDIDATE', reassessment: 'X' },
-    ],
-  }));
-  match(guidance.steps[0], /受理后不再改/);
-  match(guidance.steps[1], /「清关设置」/);
-  match(guidance.steps[2], /口岸还没登（SYN-PORT-02）/);
-  match(guidance.steps[3], /^进口申报路径一条都没登/);
+// Covers: 缺的全是地址或重量的，登什么都补不上，不说「补好以后系统会自动再定」；还缺别的就照说。
+test('补好以后会不会自动再定', () => {
+  const gap = (reference: string) => ({ reference, scope: 'S', reassessment: 'R' });
+  const incomplete = (...references: string[]) => redrivenOnceFixed({ reason: 'CANDIDATE_EVIDENCE_INCOMPLETE', gaps: references.map(gap) });
+  equal(incomplete('GEO_ELEMENTS_MISSING/DELIVERY_POSTAL_CODE', 'GEO_PROJECTION_NOT_CARRIED'), false);
+  equal(incomplete('GEO_ELEMENTS_MISSING/DELIVERY_POSTAL_CODE', 'CUSTOMS_PORT_MISSING/SYN-PORT'), true);
+  const costs = (...causes: string[]) => redrivenOnceFixed({ reason: 'CANDIDATE_COSTS_PENDING', pendingCosts: causes.map((cause) => ({ candidate: 'A@1', ordinal: 1, cause })) });
+  equal(costs('PARCEL_FACTS_MISSING'), false);
+  equal(costs('PARCEL_FACTS_MISSING', 'LEG_BASIS_MISSING'), true);
 });

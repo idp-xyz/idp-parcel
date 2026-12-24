@@ -114,31 +114,41 @@ func (repository *InitialRoutes) ListInitialRoutesNotFormed(
 	listed := make([]ports.InitialRouteNotFormedCatalogueRow, 0, len(page.Rows))
 	for _, scanned := range page.Rows {
 		row := scanned.row
-		if scanned.pending != nil {
-			var pending []pendingCostRow
-			if err := json.Unmarshal(scanned.pending, &pending); err != nil {
-				return fail(fmt.Errorf("pending costs of %s: %w", row.DeclaredParcelID, err))
-			}
-			for _, item := range pending {
-				row.PendingCosts = append(row.PendingCosts, ports.CandidateLegCostPendingRow{
-					Candidate: item.Candidate, Ordinal: item.Ordinal, Cause: item.Cause, Plan: item.Plan, Issues: item.Issues,
-				})
-			}
-		}
-		if scanned.gaps != nil {
-			var gaps []gapRow
-			if err := json.Unmarshal(scanned.gaps, &gaps); err != nil {
-				return fail(fmt.Errorf("gaps of %s: %w", row.DeclaredParcelID, err))
-			}
-			for _, gap := range gaps {
-				row.Gaps = append(row.Gaps, ports.InitialRouteEvidenceGapRow{
-					Reference: gap.Reference, Scope: gap.Scope, Affected: gap.Affected, Reassessment: gap.Reassessment,
-				})
-			}
+		if row.PendingCosts, row.Gaps, err = notFormedDetailsOf(scanned.pending, scanned.gaps); err != nil {
+			return fail(fmt.Errorf("%s: %w", row.DeclaredParcelID, err))
 		}
 		listed = append(listed, row)
 	}
 	return cataloguepage.Result[ports.InitialRouteNotFormedCatalogueRow]{Rows: listed, Next: page.Next, Total: page.Total}, nil
+}
+
+// notFormedDetailsOf 解开未形成登记上的待判断成本与证据缺口；哪一格不在场，那一格就是 nil。
+func notFormedDetailsOf(pendingJSON, gapsJSON []byte) ([]ports.CandidateLegCostPendingRow, []ports.InitialRouteEvidenceGapRow, error) {
+	var pendingRows []ports.CandidateLegCostPendingRow
+	if pendingJSON != nil {
+		var pending []pendingCostRow
+		if err := json.Unmarshal(pendingJSON, &pending); err != nil {
+			return nil, nil, fmt.Errorf("pending costs: %w", err)
+		}
+		for _, item := range pending {
+			pendingRows = append(pendingRows, ports.CandidateLegCostPendingRow{
+				Candidate: item.Candidate, Ordinal: item.Ordinal, Cause: item.Cause, Plan: item.Plan, Issues: item.Issues,
+			})
+		}
+	}
+	var gapRows []ports.InitialRouteEvidenceGapRow
+	if gapsJSON != nil {
+		var gaps []gapRow
+		if err := json.Unmarshal(gapsJSON, &gaps); err != nil {
+			return nil, nil, fmt.Errorf("gaps: %w", err)
+		}
+		for _, gap := range gaps {
+			gapRows = append(gapRows, ports.InitialRouteEvidenceGapRow{
+				Reference: gap.Reference, Scope: gap.Scope, Affected: gap.Affected, Reassessment: gap.Reassessment,
+			})
+		}
+	}
+	return pendingRows, gapRows, nil
 }
 
 // notFormedPosition 取一行在缺省序上的位置，标识段序与 initialRouteNotFormedPages 的落列一致。

@@ -2,9 +2,16 @@ import { test } from 'node:test';
 import { equal, ok } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type {
+  CandidateLegCostPending,
+  InitialRouteEvidenceGap,
   InitialRouteListResponseBody,
   InitialRouteRecord,
+  ParcelRouteNotFormed,
+  ParcelRoutePlan,
+  ParcelRouteStanding,
+  ParcelRouteStandingListResponseBody,
   PlannedLegRecord,
+  RerouteSuggestionCandidate,
   RoutePlanApplicability,
   RouteReassessmentListResponseBody,
   RouteReassessmentRecord,
@@ -38,15 +45,16 @@ interface KeyShape {
   readonly nested?: Readonly<Record<string, KeyShape>>;
   /** 值是对象数组（册的行）的键，各带行形状。 */
   readonly rows?: Readonly<Record<string, KeyShape>>;
-  /** 叶子不是字符串的键，各带它允许的 JSON 类型（null 也算一种）。 */
+  /** 叶子不是字符串的键，各带它允许的 JSON 类型（null 也算一种，strings 是一列字符串）。 */
   readonly leaves?: Readonly<Record<string, readonly LeafType[]>>;
 }
 
-type LeafType = 'string' | 'number' | 'null';
+type LeafType = 'string' | 'strings' | 'number' | 'boolean' | 'null';
 
 type Row = Record<string, unknown>;
 
 function leafTypeOf(value: unknown): string {
+  if (Array.isArray(value) && value.every((each) => typeof each === 'string')) return 'strings';
   return value === null ? 'null' : typeof value;
 }
 
@@ -80,17 +88,17 @@ function assertShape(value: unknown, shape: KeyShape, where: string): Row {
   return record;
 }
 
-/**
- * 一册的行集合：每行过 assertShape，再核可缺席键的覆盖——每个可缺席键（含嵌套对象里的）
- * 要在夹具里至少出场一次，否则那一格被后端改名时这里不会红，夹具没覆盖到的格等于没校。
- */
+/** 一册的行集合：每行过 assertShape。一行都没有就无从校，算红。 */
 function assertRows(value: unknown, shape: KeyShape, where: string): void {
   ok(Array.isArray(value), `${where} 不是数组`);
   ok(value.length > 0, `${where} 的夹具没有行，行形状无从校`);
-  const records = (value as unknown[]).map((row, index) => assertShape(row, shape, `${where}[${index}]`));
-  assertOptionalKeysCovered(records, shape, where);
+  value.forEach((row, index) => assertShape(row, shape, `${where}[${index}]`));
 }
 
+/**
+ * 每个可缺席键（含嵌套对象与行里的）要在夹具里至少出场一次，否则那一格被后端改名时这里不会红，夹具没覆盖到的格等于没校。
+ * 同一层的行跨父行合起来核：有的行本来就不带那一格（不走运输的一段没有价），不必逐行都带。
+ */
 function assertOptionalKeysCovered(records: readonly Row[], shape: KeyShape, where: string): void {
   for (const key of shape.optional) {
     ok(
@@ -98,10 +106,17 @@ function assertOptionalKeysCovered(records: readonly Row[], shape: KeyShape, whe
       `${where} 的夹具里没有任何一行带 ${key}，可缺席键没有实例可核`,
     );
   }
-  for (const [key, nested] of Object.entries(shape.nested ?? {})) {
-    const present = records.flatMap((row) => (row[key] === undefined ? [] : [row[key] as Row]));
-    assertOptionalKeysCovered(present, nested, `${where}[].${key}`);
+  for (const [key, inner] of Object.entries({ ...shape.nested, ...shape.rows })) {
+    const present = records.flatMap((row) => (row[key] === undefined ? [] : ([row[key]].flat() as Row[])));
+    assertOptionalKeysCovered(present, inner, `${where}.${key}`);
   }
+}
+
+/** 整份响应体：先核形状，再核可缺席键都有实例。 */
+function assertBody(value: unknown, shape: KeyShape): Row {
+  const body = assertShape(value, shape, '响应体');
+  assertOptionalKeysCovered([body], shape, '响应体');
+  return body;
 }
 
 // —— 两册共用的翻页格 ——
@@ -188,6 +203,68 @@ const reassessmentComplete: Exhaustive<
 
 const reassessmentShape: KeyShape = { required: reassessmentRequired, optional: reassessmentOptional };
 
+// —— 每件包裹现在走哪条路 ——
+
+const standingBodyRequired = ['outcome', 'standings', 'page'] as const satisfies readonly RequiredKeys<ParcelRouteStandingListResponseBody>[];
+const standingBodyOptional = ['facets'] as const satisfies readonly OptionalKeys<ParcelRouteStandingListResponseBody>[];
+const standingBodyComplete: Exhaustive<
+  ParcelRouteStandingListResponseBody,
+  (typeof standingBodyRequired)[number] | (typeof standingBodyOptional)[number]
+> = true;
+
+const standingRequired = [
+  'customerAccountId',
+  'shipmentRequestId',
+  'acceptanceBaseline',
+  'declaredParcelId',
+  'servicePurpose',
+  'standing',
+  'judgedAt',
+  'waitingSince',
+] as const satisfies readonly RequiredKeys<ParcelRouteStanding>[];
+const standingOptional = ['serviceProduct', 'candidates', 'notFormed', 'plan', 'recheck', 'review'] as const satisfies readonly OptionalKeys<ParcelRouteStanding>[];
+const standingComplete: Exhaustive<ParcelRouteStanding, (typeof standingRequired)[number] | (typeof standingOptional)[number]> = true;
+
+const candidateRequired = ['id', 'outcome'] as const satisfies readonly RequiredKeys<RerouteSuggestionCandidate>[];
+const candidateOptional = ['reason'] as const satisfies readonly OptionalKeys<RerouteSuggestionCandidate>[];
+const candidateComplete: Exhaustive<RerouteSuggestionCandidate, (typeof candidateRequired)[number] | (typeof candidateOptional)[number]> = true;
+
+const planRequired = ['version', 'source', 'routeStrategy', 'effectiveFrom', 'rerouted', 'applicability', 'legs'] as const satisfies readonly RequiredKeys<ParcelRoutePlan>[];
+const planOptional = ['selectedLine', 'leftAt', 'leftBasis'] as const satisfies readonly OptionalKeys<ParcelRoutePlan>[];
+const planComplete: Exhaustive<ParcelRoutePlan, (typeof planRequired)[number] | (typeof planOptional)[number]> = true;
+
+const notFormedRequired = ['reason'] as const satisfies readonly RequiredKeys<ParcelRouteNotFormed>[];
+const notFormedOptional = ['tiedCandidates', 'pendingCosts', 'gaps'] as const satisfies readonly OptionalKeys<ParcelRouteNotFormed>[];
+const notFormedComplete: Exhaustive<ParcelRouteNotFormed, (typeof notFormedRequired)[number] | (typeof notFormedOptional)[number]> = true;
+
+const pendingCostRequired = ['candidate', 'ordinal', 'cause'] as const satisfies readonly RequiredKeys<CandidateLegCostPending>[];
+const pendingCostOptional = ['plan', 'issues'] as const satisfies readonly OptionalKeys<CandidateLegCostPending>[];
+const pendingCostComplete: Exhaustive<CandidateLegCostPending, (typeof pendingCostRequired)[number] | (typeof pendingCostOptional)[number]> = true;
+
+const gapRequired = ['reference', 'scope', 'reassessment'] as const satisfies readonly RequiredKeys<InitialRouteEvidenceGap>[];
+const gapOptional = ['affected'] as const satisfies readonly OptionalKeys<InitialRouteEvidenceGap>[];
+const gapComplete: Exhaustive<InitialRouteEvidenceGap, (typeof gapRequired)[number] | (typeof gapOptional)[number]> = true;
+
+const standingShape: KeyShape = {
+  required: standingRequired,
+  optional: standingOptional,
+  nested: {
+    plan: { required: planRequired, optional: planOptional, leaves: { rerouted: ['boolean'] }, rows: { legs: { required: legRequired, optional: legOptional } } },
+    notFormed: {
+      required: notFormedRequired,
+      optional: notFormedOptional,
+      leaves: { tiedCandidates: ['strings'] },
+      rows: {
+        pendingCosts: { required: pendingCostRequired, optional: pendingCostOptional, leaves: { ordinal: ['number'], issues: ['strings'] } },
+        gaps: { required: gapRequired, optional: gapOptional, leaves: { affected: ['strings'] } },
+      },
+    },
+    recheck: { required: ['reason', 'triggerOccurredAt', 'settledAt'], optional: [] },
+    review: { required: ['candidateState', 'reviewedAt'], optional: [] },
+  },
+  rows: { candidates: { required: candidateRequired, optional: candidateOptional } },
+};
+
 // 这几个常量只为让编译器替清单作证，运行时没有读者。
 void pageComplete;
 void initialRouteBodyComplete;
@@ -196,21 +273,40 @@ void judgmentComplete;
 void legComplete;
 void reassessmentBodyComplete;
 void reassessmentComplete;
+void standingBodyComplete;
+void standingComplete;
+void candidateComplete;
+void planComplete;
+void notFormedComplete;
+void pendingCostComplete;
+void gapComplete;
 
 test('GET /route-plans?register=initial-route 的契约夹具与 InitialRouteListResponseBody 逐键对得上', () => {
-  const body = assertShape(
+  const body = assertBody(
     readFixture('route_plans_initial_route.json'),
     { required: initialRouteBodyRequired, optional: [], nested: { page: pageShape }, rows: { judgments: judgmentShape } },
-    '响应体',
   );
   equal(body.outcome, 'INITIAL_ROUTES_LISTED' satisfies InitialRouteListResponseBody['outcome']);
 });
 
 test('GET /route-plans?register=reassessment 的契约夹具与 RouteReassessmentListResponseBody 逐键对得上', () => {
-  const body = assertShape(
+  const body = assertBody(
     readFixture('route_plans_reassessment.json'),
     { required: reassessmentBodyRequired, optional: [], nested: { page: pageShape }, rows: { reassessments: reassessmentShape } },
-    '响应体',
   );
   equal(body.outcome, 'ROUTE_REASSESSMENTS_LISTED' satisfies RouteReassessmentListResponseBody['outcome']);
+});
+
+test('GET /route-parcel-standings 的契约夹具与 ParcelRouteStandingListResponseBody 逐键对得上', () => {
+  const facet: KeyShape = { required: ['value', 'count'], optional: [], leaves: { count: ['number'] } };
+  const body = assertBody(
+    readFixture('route_parcel_standings.json'),
+    {
+      required: standingBodyRequired,
+      optional: standingBodyOptional,
+      nested: { page: pageShape, facets: { required: ['recheckOpen'], optional: [], rows: { recheckOpen: facet } } },
+      rows: { standings: standingShape },
+    },
+  );
+  equal(body.outcome, 'PARCEL_ROUTE_STANDINGS_LISTED' satisfies ParcelRouteStandingListResponseBody['outcome']);
 });

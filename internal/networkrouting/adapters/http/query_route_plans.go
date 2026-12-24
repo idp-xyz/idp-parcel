@@ -228,7 +228,14 @@ func initialRouteBodyOf(row ports.InitialRouteCatalogueRow) initialRouteBody {
 		}
 		body.Applicability = &applicability
 	}
-	for _, leg := range row.Legs {
+	body.Legs = plannedLegBodiesOf(row.Legs)
+	return body
+}
+
+// plannedLegBodiesOf 逐段转写一份计划的段链；没有段的交回 nil，答复里没有那一格。
+func plannedLegBodiesOf(legs []ports.RoutePlanLegCatalogueRow) []plannedLegBody {
+	var bodies []plannedLegBody
+	for _, leg := range legs {
 		legBody := plannedLegBody{
 			Reference:   leg.Reference,
 			Kind:        leg.Kind,
@@ -249,9 +256,9 @@ func initialRouteBodyOf(row ports.InitialRouteCatalogueRow) initialRouteBody {
 				legBody.CostPolicy = cost.PolicyReference
 			}
 		}
-		body.Legs = append(body.Legs, legBody)
+		bodies = append(bodies, legBody)
 	}
-	return body
+	return bodies
 }
 
 type reassessmentListResponse struct {

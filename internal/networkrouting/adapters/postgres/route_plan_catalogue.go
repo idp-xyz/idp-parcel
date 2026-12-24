@@ -175,32 +175,46 @@ func initialRoutePosition(scanned scannedInitialRoute, _ string) cataloguepage.P
 	}
 }
 
-// fillCataloguePlan 按判断口的装载纪律重建整份计划，把选中的线路、所用策略与各段转写到行上：重建失败是坏数据，整页答不出，
-// 不跳过这一行——跳过会让一份坏计划在查阅页上看起来像一行没有段的计划。
+// fillCataloguePlan 把行上那份计划选中的线路、所用策略与各段转写到行上。重建失败是坏数据，整页答不出，不跳过这一行——跳过会让
+// 一份坏计划在查阅页上看起来像一行没有段的计划。
 func fillCataloguePlan(
 	tenant domain.TenantID,
 	row *ports.InitialRouteCatalogueRow,
 	planJSON []byte,
 ) error {
-	key, err := rebuildRouteKey(tenant, routeKeyColumns{
+	plan, err := rebuildCataloguePlan(tenant, routeKeyColumns{
 		customerAccount:    row.CustomerAccountID,
 		shipmentRequest:    row.ShipmentRequestID,
 		acceptanceBaseline: row.AcceptanceBaseline,
 		declaredParcel:     row.DeclaredParcelID,
 		servicePurpose:     row.ServicePurpose,
-	})
+	}, planJSON)
 	if err != nil {
 		return err
 	}
-	plan, err := rebuildPlan(key, planJSON)
+	row.SelectedLine, row.Strategy = selectedLineOf(plan), plan.Strategy().String()
+	row.Legs, err = catalogueLegsOf(plan)
+	return err
+}
+
+// rebuildCataloguePlan 按判断口的装载纪律重建整份计划，查阅口从重建出来的计划转写，不从 jsonb 里抠字段。
+func rebuildCataloguePlan(tenant domain.TenantID, columns routeKeyColumns, planJSON []byte) (domain.InitialRoutePlan, error) {
+	key, err := rebuildRouteKey(tenant, columns)
 	if err != nil {
-		return err
+		return domain.InitialRoutePlan{}, err
 	}
-	// 这一格叫线路，就只在选中的候选确是线路版本时给：别的形态的候选标识不顶着线路的名字透出去。
+	return rebuildPlan(key, planJSON)
+}
+
+// selectedLineOf 只在选中的候选确是线路版本时给：别的形态的候选标识不顶着线路的名字透出去。
+func selectedLineOf(plan domain.InitialRoutePlan) string {
 	if _, _, isLine := plan.SelectedCandidate().LineVersion(); isLine {
-		row.SelectedLine = plan.SelectedCandidate().String()
+		return plan.SelectedCandidate().String()
 	}
-	row.Strategy = plan.Strategy().String()
+	return ""
+}
+
+func catalogueLegsOf(plan domain.InitialRoutePlan) ([]ports.RoutePlanLegCatalogueRow, error) {
 	legs := plan.Legs()
 	// 成本出处的段号与段引用同一口径（自首段起计），构造门已保证落在段链之内且不重复。
 	costs := make(map[int]*ports.RoutePlanLegCostCatalogueRow, len(plan.CostCitations()))
@@ -219,7 +233,7 @@ func fillCataloguePlan(
 	for index, leg := range legs {
 		reference, err := domain.NewPlannedLegReference(plan.Version(), index+1)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		window := leg.Window()
 		legRow := ports.RoutePlanLegCatalogueRow{
@@ -238,8 +252,7 @@ func fillCataloguePlan(
 		}
 		rows = append(rows, legRow)
 	}
-	row.Legs = rows
-	return nil
+	return rows, nil
 }
 
 var routeReassessmentPages = ports.RouteReassessmentPages.MustBind(cataloguepage.Columns{

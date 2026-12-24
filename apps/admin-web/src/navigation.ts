@@ -478,7 +478,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   'route-plans': {
     title: '路线规划',
-    summary: '每件包裹的运输路线怎么定、改过几次。',
+    summary: '每件包裹现在走哪条路、怎么定下来的；系统定不了的，在这里由人定。',
     owner: '网络与路由（network-routing）',
     source: 'docs/domain/network-routing/CONTEXT.md 包裹级路由计划、路由指令、路由偏离判断与受控改路历史',
   },

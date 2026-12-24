@@ -3,6 +3,7 @@ import { currentTenantKey } from '../../query/session';
 import { casesHash, unadmittedObjectsHash } from '../customs/cases-address';
 import { disputedStatementsHash } from '../settlement/reconciliation-address';
 import { settlementStallsHash } from '../settlement/parameters-address';
+import { routeHash, routePage, type RouteTask } from '../network/route-address';
 import { labelHash, labelPage, type LabelTask } from '../shipment-request/label-address';
 import { shipmentPage, shipmentTaskHash, type ShipmentTask } from '../shipment-request/shipment-address';
 import type { ClaimStageCode } from '../visibility/claim-stages';
@@ -19,8 +20,6 @@ import {
   draftApprovalTally,
   draftReleaseTally,
   exceptionCaseTally,
-  initialRouteTieTally,
-  mergedReading,
   overdueClaimTally,
   ownPendingDrafts,
   ownPendingProposals,
@@ -31,7 +30,6 @@ import {
   proposalToConfirmTally,
   readingOf,
   recoveryTally,
-  rerouteSuggestionTally,
   segmentAwaitingClosureTally,
   seriesRegistrationTally,
   seriesReviewTally,
@@ -42,7 +40,7 @@ import {
 // 产品里「在等人处理」的队列登记表：工作台与左栏的件数都从这里来，一支队列只在这里说一次——点进去去哪页、读哪个读口、
 // 办它要哪种授予。各域的 api 按队列动态引入：首页在入口块里，静态引会把它们钉回入口块。页名一律取导航，这里只给页 id。
 //
-// 一页上有几支各有主人的队列时各占一行（清关单的卡关与待建清关单）；背后是同一件事的两个读口合成一行（路线规划）。
+// 一页上有几支各有主人的队列时各占一行（清关单的卡关与待建清关单）。
 // 没进表的队列是首页今天数不出来的，列在 uncountedQueuePages。
 
 export interface WorkQueueSpec extends QueueDuty {
@@ -135,6 +133,14 @@ const labelQueue = (task: LabelTask, duty: Pick<WorkQueueSpec, 'part' | 'waiting
   ...duty,
 });
 
+const routeQueue = (task: RouteTask, duty: Pick<WorkQueueSpec, 'part' | 'waiting' | 'decisions' | 'registryWrite' | 'configuration'>): WorkQueueSpec => ({
+  key: `route-${task}`,
+  page: routePage,
+  hash: routeHash({ task }),
+  load: async () => (await import('../network/route-queues')).readRouteQueue(task),
+  ...duty,
+});
+
 export const workQueues: readonly WorkQueueSpec[] = [
   shipmentQueue('review', { part: '等人复核', waiting: '规则要求人看过才能受理', decisions: ['MANUAL_REVIEW_COMPLETION', 'ACTIVE_REJECTION'] }),
   shipmentQueue('restricted', { part: '付款检查没过', waiting: '预付的钱不够、信用超了额度这一类，等有权的人定', decisions: ['AUTHORIZED_DISPOSITION'] }),
@@ -152,17 +158,8 @@ export const workQueues: readonly WorkQueueSpec[] = [
   labelQueue('unlabelled', { part: '要出面单', waiting: '受理了，还有件没有能用的面单', decisions: ['LABEL_TRANSACTION_OPERATION'] }),
   labelQueue('tied', { part: '等人定渠道', waiting: '几家一样便宜，系统选不出一家', decisions: ['LABEL_CHANNEL_TIE_RULING'] }),
   labelQueue('awaiting', { part: '等渠道结果', waiting: '向渠道下过单，等照回执录结果', decisions: ['LABEL_CHANNEL_RESULT_ENTRY'] }),
-  {
-    key: 'route-plans',
-    page: 'route-plans',
-    waiting: '改路建议等人裁，或几条路线成本并列等人定走哪条',
-    decisions: ['AUTHORIZED_REROUTE'],
-    load: async () => {
-      const api = await import('../network/api');
-      const [suggestions, ties] = await Promise.all([api.listRerouteSuggestions(pendingBy('recordedAt')), api.listInitialRouteTies(pendingBy('settledAt'))]);
-      return mergedReading(readingOf(suggestions, rerouteSuggestionTally), readingOf(ties, initialRouteTieTally));
-    },
-  },
+  routeQueue('choice', { part: '等人定走哪条', waiting: '几条线路一样便宜，系统选不出一条', decisions: ['AUTHORIZED_REROUTE'] }),
+  routeQueue('reroute', { part: '等人改路', waiting: '原来的路走不了，有别的路能走，系统不能自己改', decisions: ['AUTHORIZED_REROUTE'] }),
   {
     key: 'transport-segments',
     page: 'transport-segments',
@@ -391,6 +388,8 @@ export const workQueues: readonly WorkQueueSpec[] = [
     decisions: ['ENVELOPE_REDELIVERY'],
     load: async () => readingOf(await (await import('../event-deliveries/api')).readParkedDeliveries(['ABANDONED']), abandonedDeliveryTally),
   },
+  routeQueue('unrouted', { part: '没定出路线', waiting: '网络或价格表缺了东西，补好以后系统会自动再定；地址缺的要重新下单', registryWrite: true, configuration: true }),
+  routeQueue('blocked', { part: '没有路可走', waiting: '线路都走不了，或者系统比不出该走哪条；货下一次交接时会再比一次', registryWrite: true }),
   shipmentQueue('registration', { part: '缺登记', waiting: '受理停在缺的那一项配置上，登上以后系统接着办', registryWrite: true, configuration: true }),
   {
     key: 'customs-not-configured',

@@ -5,7 +5,7 @@
 // 传输与五格判读收敛在共享 catalogue-api,本文件只保留本上下文的类型与查询函数。
 
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
-import { catalogueRequestPath, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
+import { catalogueRequestPath, type CatalogueConditions, type CatalogueFacets, type CataloguePage } from '../catalogue-query';
 import type { RegistrationResponseBody } from '../../components/registration';
 
 export type { ApiResult } from '../catalogue-api';
@@ -264,7 +264,7 @@ export const registrationRefusalReasonLabels: Record<string, string> = {
 // 属各判断口的权威读法,端点不透出,这里也不虚构。
 //
 // 路线规划各册的读口(这两册与下面的改路建议、成本并列)已迁到 ADR-0144:翻页走游标,检索、筛选维与排序下推。各册点名了
-// 哪几维以读口的声明为准(internal/networkrouting/ports 的 catalogue_pages.go),这里不抄一份;页面怎样拼条件在 route-plan-conditions.ts。
+// 哪几维以读口的声明为准(internal/networkrouting/ports 的 catalogue_pages.go),这里不抄一份;页面怎样拼条件在 route-standing.ts。
 
 /** 路线规划一册一问的条件。register 是册子选择器,由两册各自的读口函数带上,页面只给检索、筛选与排序。 */
 export type RouteRegisterConditions = Omit<CatalogueConditions, 'selectors'>;
@@ -564,39 +564,6 @@ export interface InitialRouteEvidenceGap {
   reassessment: string;
 }
 
-/** 「没定出路线」一行：受理之后至今没定出初始路由的包裹。并列不在这里，在成本并列那一册。 */
-export interface InitialRouteNotFormedRecord {
-  customerAccountId: string;
-  shipmentRequestId: string;
-  acceptanceBaseline: string;
-  declaredParcelId: string;
-  servicePurpose: string;
-  /** 未形成原因原词。 */
-  reason: string;
-  /** 只随 CANDIDATE_COSTS_PENDING，且只有记下缺口之后停住的才有。 */
-  pendingCosts?: CandidateLegCostPending[];
-  /** 只随 CANDIDATE_EVIDENCE_INCOMPLETE。 */
-  gaps?: InitialRouteEvidenceGap[];
-  acceptedAt: string;
-  settledAt: string;
-}
-
-export interface InitialRouteNotFormedListResponseBody {
-  outcome: 'INITIAL_ROUTES_NOT_FORMED_LISTED';
-  notFormed: InitialRouteNotFormedRecord[];
-  page: CataloguePage;
-}
-
-/** 游标缺即第一页。 */
-export function listInitialRoutesNotFormed(
-  conditions: RouteRegisterConditions = {},
-  after: string | null = null,
-): Promise<ApiResult<InitialRouteNotFormedListResponseBody>> {
-  return exchangeMasterData<InitialRouteNotFormedListResponseBody>(
-    catalogueRequestPath('/route-initial-routes-not-formed', conditions, after),
-  );
-}
-
 /** 一次并列裁决的载荷。**没有租户、没有决定方**——身份从操作者信封来，服务端对载荷里出现的身份键一律按未知键拒。 */
 export interface InitialRouteTieDecisionRequest {
   declaredParcelId: string;
@@ -619,4 +586,68 @@ export function decideInitialRouteTie(
   request: InitialRouteTieDecisionRequest,
 ): Promise<ApiResult<InitialRouteTieDecisionResponseBody>> {
   return postMasterData<InitialRouteTieDecisionResponseBody>('/route-initial-route-decisions', request);
+}
+
+// ——以下为「每件包裹现在走哪条路」读面（GET /route-parcel-standings），形状以 internal/networkrouting/adapters/http 的
+// parcel_route_standing.go 为准。
+
+/** 一份计划连同它此刻的适用性；没有当前有效的，给的是最近形成过的那一份，leftAt 与 leftBasis 说它从何时起、凭什么不再走。 */
+export interface ParcelRoutePlan {
+  version: string;
+  /** 封闭三格原词：INITIAL_ROUTE / REASSESSMENT / AUTHORIZED_REROUTE。 */
+  source: string;
+  selectedLine?: string;
+  routeStrategy: string;
+  effectiveFrom: string;
+  /** 这份之前还走过别的路；头一次定出来的那条，哪怕是后来复核才定的，也不算改过路。 */
+  rerouted: boolean;
+  /** 封闭四态原词，同 RoutePlanApplicability.state。 */
+  applicability: string;
+  leftAt?: string;
+  leftBasis?: string;
+  legs: PlannedLegRecord[];
+}
+
+export interface ParcelRouteNotFormed {
+  reason: string;
+  /** 只随 CANDIDATES_TIED。 */
+  tiedCandidates?: string[];
+  pendingCosts?: CandidateLegCostPending[];
+  gaps?: InitialRouteEvidenceGap[];
+}
+
+export interface ParcelRouteStanding {
+  customerAccountId: string;
+  shipmentRequestId: string;
+  acceptanceBaseline: string;
+  declaredParcelId: string;
+  servicePurpose: string;
+  serviceProduct?: string;
+  /** 封闭六格原词，见 route-standing.ts 的 standingPills。 */
+  standing: string;
+  judgedAt: string;
+  /** 从什么时候起没有路：原来那条走不了的那一刻，一条都没走过的是停住的时刻。 */
+  waitingSince: string;
+  /** 最近一次选线比了哪几条；结局是当时的评估，不是此刻的。 */
+  candidates?: RerouteSuggestionCandidate[];
+  /** 只随 CHOICE_PENDING 与 NOT_FORMED。 */
+  notFormed?: ParcelRouteNotFormed;
+  /** 一份计划都没形成过时缺席。 */
+  plan?: ParcelRoutePlan;
+  /** 最近一次没判成、之后也没补上的复核；原来的计划不因它变。 */
+  recheck?: { reason: string; triggerOccurredAt: string; settledAt: string };
+  /** 最近一次复核比出来有没有别的路，只随 NO_CURRENT_ROUTE；没复核过时缺席。candidateState 同 RouteReassessmentRecord。 */
+  review?: { candidateState: string; reviewedAt: string };
+}
+
+export interface ParcelRouteStandingListResponseBody {
+  outcome: 'PARCEL_ROUTE_STANDINGS_LISTED';
+  standings: ParcelRouteStanding[];
+  page: CataloguePage;
+  facets?: CatalogueFacets;
+}
+
+/** 游标缺即第一页。 */
+export function listParcelRouteStandings(conditions: RouteRegisterConditions = {}, after: string | null = null): Promise<ApiResult<ParcelRouteStandingListResponseBody>> {
+  return exchangeMasterData<ParcelRouteStandingListResponseBody>(catalogueRequestPath('/route-parcel-standings', conditions, after));
 }
