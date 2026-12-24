@@ -348,6 +348,15 @@ export function IntakePage() {
                   <div data-wrong={problems.customer ? '' : undefined}>
                     <SearchableSelect ariaLabel="客户" options={customers} value={form.customer} disabled={!accounts} emptyLabel={accounts ? '选客户' : '正在读客户…'} onChange={(customer) => setForm((now) => withCustomer(now, carried, customer))} />
                     {accounts && open.length > 0 && !visible.length ? <Hint>你还看不到哪家客户，录不了单。请管理员在「操作者与授予」的「数据可见范围」里加上</Hint> : null}
+                    {accounts && !open.length ? (
+                      <Hint>
+                        还没有在用的客户账户，录不了单。先到
+                        <a href="#/party-contracts" className={linkClass}>
+                          「客户与合同」
+                        </a>
+                        给客户开账户
+                      </Hint>
+                    ) : null}
                   </div>
                 )}
               </Slot>
