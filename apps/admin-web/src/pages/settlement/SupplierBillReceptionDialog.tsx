@@ -30,7 +30,7 @@ import {
   type SupplierBillReceptionResponseBody,
   type SupplierExpectedCostRecord,
 } from './api';
-import { instantToLocalInput, localInputToInstant } from './dispute-forms';
+import { instantToLocalInput, localInputToInstant } from './local-input';
 import { expectedCostOptionHint, expectedCostOptionLabel } from './expected-cost-picker';
 import { formatMoney } from './ops-ui';
 import { newClaimId } from './supplier-bill-audit';

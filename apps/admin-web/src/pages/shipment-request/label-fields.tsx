@@ -26,7 +26,7 @@ export function useOnce<Body>(load: () => Promise<ApiResult<Body>>) {
       live = false;
     };
   }, [round]);
-  return { body: answer?.kind === 'outcome' ? answer.body : null, failed: answer !== null && answer.kind !== 'outcome', retry: () => setRound((now) => now + 1) };
+  return { body: answer?.kind === 'outcome' ? answer.body : null, /** 读到了，册上没有。 */ gone: answer?.kind === 'outcome' && answer.body === null, failed: answer !== null && answer.kind !== 'outcome', retry: () => setRound((now) => now + 1) };
 }
 export const ReadAgain = ({ what, retry }: { what: string; retry: () => void }) => (
   <p role="status" className="flex flex-wrap items-center gap-2 type-body text-idpxyz-text">

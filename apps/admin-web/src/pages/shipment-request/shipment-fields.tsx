@@ -81,15 +81,15 @@ export interface PickOption {
 const crowded = 6;
 
 /** 一串号贴进来就勾上；认不出的留在格子里点名，不悄悄丢掉。 */
-function PasteNumbers({ options, chosen, onChange }: { options: readonly PickOption[]; chosen: readonly string[]; onChange: (chosen: string[]) => void }) {
+function PasteNumbers({ options, chosen, unit, charges, onChange }: { options: readonly PickOption[]; chosen: readonly string[]; unit: string; charges?: boolean; onChange: (chosen: string[]) => void }) {
   const [text, setText] = useState('');
   const [said, setSaid] = useState('');
   const take = (typed: string) => {
-    const { found, unknown } = matchNumbers(typed, options.map(({ value, numbers = [] }) => ({ value, numbers })));
+    const { found, unknown } = matchNumbers(typed, options.map(({ value, numbers = [] }) => ({ value, numbers })), charges);
     if (!found.length && !unknown.length) return;
     onChange([...new Set([...chosen, ...found])]);
     setText(unknown.join(' '));
-    setSaid([found.length ? `勾上了 ${found.length} 件` : '', unknown.length ? `这 ${unknown.length} 个号不在下面：${unknown.slice(0, 5).join('、')}${unknown.length > 5 ? ' 等' : ''}` : ''].filter(Boolean).join('；'));
+    setSaid([found.length ? `勾上了 ${found.length} ${unit}` : '', unknown.length ? `这 ${unknown.length} 个号不在下面：${unknown.slice(0, 5).join('、')}${unknown.length > 5 ? ' 等' : ''}` : ''].filter(Boolean).join('；'));
   };
   return (
     <>
@@ -97,7 +97,7 @@ function PasteNumbers({ options, chosen, onChange }: { options: readonly PickOpt
         <input
           className={inputClass}
           aria-label="贴一串号来勾"
-          placeholder="贴一串包裹号或客户件号，一次勾上"
+          placeholder={charges ? '贴一串运单号或包裹号，一次勾上' : '贴一串包裹号或客户件号，一次勾上'}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -123,8 +123,8 @@ function PasteNumbers({ options, chosen, onChange }: { options: readonly PickOpt
   );
 }
 
-/** 每条两行字的几选一；`many` 时可以勾几条。 */
-export function Pick({ label, options, chosen, many, unit = '件', issue, onChange }: { label: string; options: readonly PickOption[]; chosen: readonly string[]; many?: boolean; unit?: string; issue?: string; onChange: (chosen: string[]) => void }) {
+/** 每条两行字的几选一；`many` 时可以勾几条。挑的是费用时给 `charges`：贴一个运单号，这一票的几笔都勾上。 */
+export function Pick({ label, options, chosen, many, unit = '件', charges, issue, onChange }: { label: string; options: readonly PickOption[]; chosen: readonly string[]; many?: boolean; unit?: string; charges?: boolean; issue?: string; onChange: (chosen: string[]) => void }) {
   const group = useId();
   const open = options.filter((option) => !option.disabled).map((option) => option.value);
   const all = open.every((value) => chosen.includes(value));
@@ -133,7 +133,7 @@ export function Pick({ label, options, chosen, many, unit = '件', issue, onChan
     <Slot label={label} must as="div" issue={issue}>
       {long ? (
         <span className="mb-1.5 block space-y-1.5">
-          {options.some((option) => option.numbers?.length) ? <PasteNumbers options={options} chosen={chosen} onChange={onChange} /> : null}
+          {options.some((option) => option.numbers?.length) ? <PasteNumbers options={options} chosen={chosen} unit={unit} charges={charges} onChange={onChange} /> : null}
           <span className="flex items-center justify-between gap-2 type-body text-idpxyz-text">
             勾了 {chosen.length} {unit}，共 {options.length} {unit}
             <Button type="button" size="sm" variant="outline" className="text-idpxyz-text" onClick={() => onChange(all ? [] : open)}>

@@ -3,11 +3,10 @@ package postgres
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
@@ -73,7 +72,7 @@ type subsequentInclusionDocument struct {
 
 // customerStatementColumns 是对账单册一行的列：单面、三个行数、发布与作废留痕、异议集与后续纳入集。对账单册与
 // 挂着未了结争议的单两口同列同解码，同一张单两口读出来必须一样。
-const customerStatementColumns = `s.statement_number, s.account_id, account.legal_entity_id, account.counterparty_id,
+var customerStatementColumns = `s.statement_number, s.account_id, account.legal_entity_id, account.counterparty_id,
 		        s.period_ref, s.currency, s.total_minor, COALESCE(received.received_minor, 0),
 		        jsonb_array_length(s.lines)::bigint,
 		        jsonb_array_length(s.adjustment_lines)::bigint,
@@ -118,7 +117,7 @@ const customerStatementColumns = `s.statement_number, s.account_id, account.lega
 		           FROM settlement_accounting.subsequent_inclusion AS i
 		          WHERE i.tenant_id = s.tenant_id
 		            AND i.statement_number = s.statement_number
-		            AND i.withdrawn_at IS NULL)`
+		            AND i.withdrawn_at IS NULL), ` + customerStatementProgress
 
 // statementDisputeNumbers 是单上各项争议的争议号连成的一格，只供 q 检索：客户报来的常是争议号，争议挂在单上、不另成一册。
 // 以换行相隔，检索词里没有换行就不会跨两个号命中；单上没有争议、或争议都没有号时为 NULL，这一格不命中。
@@ -126,6 +125,33 @@ const statementDisputeNumbers = `(SELECT string_agg(d.document_number, E'\n')
 		   FROM settlement_accounting.statement_dispute AS d
 		  WHERE d.tenant_id = s.tenant_id
 		    AND d.statement_number = s.statement_number)`
+
+// customerStatementProgress 判一张单走到哪（ports.CustomerStatementProgress）。争议的判据与 disputedCustomerStatementCondition 同一条。
+var customerStatementProgress = `(CASE
+	WHEN EXISTS (
+	        SELECT 1 FROM settlement_accounting.statement_dispute AS o
+	         WHERE o.tenant_id = s.tenant_id AND o.statement_number = s.statement_number
+	           AND (o.resolved_at IS NULL OR o.resolution NOT IN ('` + strings.Join(finalDisputeResolutions, `', '`) + `'))) THEN 'DISPUTED'
+	WHEN s.voided_at IS NOT NULL THEN 'VOIDED'
+	WHEN s.total_minor = COALESCE(received.received_minor, 0) THEN 'SETTLED'
+	ELSE 'OUTSTANDING' END)`
+
+// customerStatementParcels 是单上各行费用所属的包裹，照形成它们的计价请求（同 customerChargeParcels），赔付行照它赔的那一件。请求按
+// 行上那一笔费用逐笔取：把行与请求册连接起来取，规划器会把摊开的行数高估，每张单都从头扫一遍请求册，几千张单就要几十秒。
+const customerStatementParcels = `ARRAY(
+	SELECT unnest(ARRAY(
+	           SELECT r.parcel_id
+	             FROM settlement_accounting.sell_request_charge AS formed
+	             JOIN settlement_accounting.sell_evaluation_request AS r USING (tenant_id, request_id)
+	            WHERE formed.tenant_id = s.tenant_id AND formed.charge_id = line->>'charge'
+	           UNION ALL
+	           SELECT unnest(r.member_ids)
+	             FROM settlement_accounting.shipment_sell_request_charge AS formed
+	             JOIN settlement_accounting.shipment_sell_evaluation_request AS r USING (tenant_id, request_id)
+	            WHERE formed.tenant_id = s.tenant_id AND formed.charge_id = line->>'charge'))
+	  FROM jsonb_array_elements(s.lines || s.adjustment_lines) AS line
+	UNION
+	SELECT line->>'parcel' FROM jsonb_array_elements(s.compensation_lines) AS line)`
 
 // customerStatementPageColumns 是对账单册与挂着未了结争议的单两册共用的落列：两册同列同解码，次序、状态维与 q 也同一份。
 //
@@ -135,10 +161,14 @@ var customerStatementPageColumns = cataloguepage.Columns{
 	Sorts:    map[string]string{"statementNumber": "s.statement_number", "publishedAt": "s.published_at"},
 	Identity: []string{"s.statement_number"},
 	Filters: map[string]string{
-		"voided":  "(s.voided_at IS NOT NULL)::text",
-		"settled": "(s.voided_at IS NOT NULL OR s.total_minor = COALESCE(received.received_minor, 0))::text",
+		"voided":   "(s.voided_at IS NOT NULL)::text",
+		"settled":  "(s.voided_at IS NOT NULL OR s.total_minor = COALESCE(received.received_minor, 0))::text",
+		"progress": customerStatementProgress, "customer": "account.counterparty_id", "account": "s.account_id",
+		"statement": "s.statement_number", "parcel": customerStatementParcels,
 	},
-	Keyword: []string{"s.statement_number", "s.account_id", "s.period_ref", statementDisputeNumbers},
+	MultiValued: []string{"parcel"},
+	KeywordOr:   "parcel",
+	Keyword:     []string{"s.statement_number", "s.account_id", "s.period_ref", statementDisputeNumbers},
 }
 
 var (
@@ -219,6 +249,9 @@ func (catalogue *StatementCatalogue) ListCustomerStatements(
 	}
 	page, err := cataloguepage.Finish(query, entries, limit, total, customerStatementPosition)
 	if err != nil {
+		return fail(err)
+	}
+	if page.Facets, err = countFacets(ctx, querier, customerStatementPages, query, base, args, customerStatementTable); err != nil {
 		return fail(err)
 	}
 	return page, nil
@@ -316,7 +349,7 @@ func scanCustomerStatement(scan func(dest ...any) error) (ports.CustomerStatemen
 		&row.Period, &row.Currency, &row.TotalMinor, &row.ReceivedMinor,
 		&row.LineCount, &row.AdjustmentCount, &row.CompensationCount,
 		&publishedAt, &voidBasis, &voidedAt,
-		&disputesJSON, &inclusionsJSON,
+		&disputesJSON, &inclusionsJSON, &row.Progress,
 	); err != nil {
 		return ports.CustomerStatementCatalogueRow{}, err
 	}
@@ -569,67 +602,4 @@ func (catalogue *StatementCatalogue) ListSupplierBillReceptions(
 		return fail(err)
 	}
 	return page, nil
-}
-
-// FindStatementLines 读一张已发布对账单自己的费用行与赔付行（单上的不可覆盖快照），连同币种、发布与作废时刻；单不在册或看不见答 false。
-func (catalogue *StatementCatalogue) FindStatementLines(
-	ctx context.Context,
-	tenant domain.TenantID,
-	visible domain.CustomerVisibility,
-	number string,
-) (ports.StatementLines, bool, error) {
-	querier, err := catalogue.db.ReadExecutor(ctx)
-	if err != nil {
-		return ports.StatementLines{}, false, fmt.Errorf("find statement lines: %w", err)
-	}
-	var (
-		found             ports.StatementLines
-		publishedAt       time.Time
-		voidedAt          *time.Time
-		linesJSON         []byte
-		compensationsJSON []byte
-		claimsJSON        []byte
-	)
-	condition, args := cutToVisible(`s.tenant_id = $1 AND s.statement_number = $2`, []any{tenant.String(), number}, visible, visibleStatementCondition)
-	err = querier.QueryRow(ctx,
-		`SELECT statement_number, currency, published_at, voided_at, lines, compensation_lines,
-		        (SELECT COALESCE(jsonb_object_agg(c.compensation_id, c.claim_reference), '{}'::jsonb)
-		           FROM settlement_accounting.claim_compensation AS c
-		          WHERE c.tenant_id = s.tenant_id
-		            AND s.compensation_lines @> jsonb_build_array(jsonb_build_object('compensation', c.compensation_id)))
-		   FROM settlement_accounting.customer_statement AS s
-		  WHERE `+condition,
-		args...,
-	).Scan(&found.StatementNumber, &found.Currency, &publishedAt, &voidedAt, &linesJSON, &compensationsJSON, &claimsJSON)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ports.StatementLines{}, false, nil
-	}
-	if err != nil {
-		return ports.StatementLines{}, false, fmt.Errorf("find statement lines: %w", err)
-	}
-	found.PublishedAt = publishedAt.UTC()
-	found.VoidedAt = catalogueInstant(voidedAt)
-	// 行模型与写侧同一份（customer_statement.go 的 statementLineRow）：写侧改键名，这里跟着改，不会静默读空。
-	var documents []statementLineRow
-	if err := json.Unmarshal(linesJSON, &documents); err != nil {
-		return ports.StatementLines{}, false, fmt.Errorf("find statement lines: 费用行解码：%w", err)
-	}
-	found.Lines = make([]ports.StatementLineEntry, 0, len(documents))
-	for _, document := range documents {
-		found.Lines = append(found.Lines, ports.StatementLineEntry{Charge: document.Charge, AmountMinor: document.AmountMinor})
-	}
-	var compensations []statementCompensationRow
-	if err := json.Unmarshal(compensationsJSON, &compensations); err != nil {
-		return ports.StatementLines{}, false, fmt.Errorf("find statement lines: 赔付行解码：%w", err)
-	}
-	var claims map[string]string
-	if err := json.Unmarshal(claimsJSON, &claims); err != nil {
-		return ports.StatementLines{}, false, fmt.Errorf("find statement lines: 索赔称呼解码：%w", err)
-	}
-	for _, document := range compensations {
-		found.Compensations = append(found.Compensations, ports.StatementCompensationEntry{
-			Compensation: document.Compensation, Claim: claims[document.Compensation], Parcel: document.Parcel, AmountMinor: document.EntryMinor,
-		})
-	}
-	return found, true, nil
 }

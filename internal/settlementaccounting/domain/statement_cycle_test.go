@@ -99,6 +99,31 @@ func TestAStatementCycleNamesItsClosings(t *testing.T) {
 	}
 }
 
+// Covers: 下一个截止日——截过的从那一天之后找，还没截过的从起算日之后找；起算日之前截过的也不回扫。
+func TestTheNextClosingFollowsTheLastOneOrTheCycleStart(t *testing.T) {
+	account, err := domain.NewSettlementAccountID("SYN-ACCT-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	monthEnd := 0
+	cycle, err := domain.NewStatementCycle(account, domain.MonthlyCycle, nil, &monthEnd, cycleDate(t, "2026-12-31"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		after domain.AttributionDate
+		want  string
+	}{
+		"还没截过":    {domain.AttributionDate{}, "2027-01-31"},
+		"截过一期":    {cycleDate(t, "2027-01-31"), "2027-02-28"},
+		"起算日之前截的": {cycleDate(t, "2026-10-31"), "2027-01-31"},
+	} {
+		if closing, found := cycle.NextClosing(tc.after); !found || closing.String() != tc.want {
+			t.Fatalf("%s = %s（%v），want %s", name, closing, found, tc.want)
+		}
+	}
+}
+
 // Covers: AT-SA-224（ADR-0339 决定三）——截止日那一期在对账安排业务时区里那一天的截单时刻关上；此刻已关上的最后一个归属日是此刻落成的
 // 归属日的前一天。
 func TestAClosingClosesAtTheArrangementCutoff(t *testing.T) {

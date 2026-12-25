@@ -207,8 +207,8 @@ export function listSettlementCharges<Registry extends ChargeRegistry>(
 
 // —— 对账单页（GET /settlement-statements）——
 
-/** 对账册封闭两格，与传输层 ?registry= 分派同词。 */
-export type StatementRegistry = 'customer-statement' | 'supplier-bill-reception';
+/** 对账册封闭三格，与传输层 ?registry= 分派同词。 */
+export type StatementRegistry = 'customer-statement' | 'supplier-bill-reception' | 'unbilled-account';
 
 /**
  * 一项异议。裁定三件（结论、依据、时刻）同在或同缺；未裁定时三键皆不出现，页面不代填
@@ -273,6 +273,8 @@ export interface CustomerStatementRecord {
   /** 已经核到这张单上的净额；退给客户的单上是负数。 */
   receivedAmount?: string;
   settled?: boolean;
+  /** 走到哪：DISPUTED / OUTSTANDING / SETTLED / VOIDED，见 ports.CustomerStatementProgress。 */
+  progress?: string;
   voidBasis?: string;
   voidedAt?: string;
   disputes: StatementDisputeRecord[];
@@ -328,6 +330,38 @@ export interface CustomerStatementListResponseBody {
   outcome: 'CUSTOMER_STATEMENTS_LISTED';
   statements: CustomerStatementRecord[];
   page: CataloguePage;
+  /** 各步各几张，只有 progress 一维。 */
+  facets?: CatalogueFacets;
+}
+
+/**
+ * 还有钱没出账的一个应收账户（ports.UnbilledAccountRow）。金额是最小币单位的整数串：adjustmentAmount 是借减贷的净额，
+ * compensationAmount 为正是抵给客户的。nextClosing 与 nextCutAt 只在会自己出单时有。
+ */
+export interface UnbilledAccountRecord {
+  account: string;
+  legalEntity: string;
+  counterparty: string;
+  currency: string;
+  chargeCount: number;
+  chargeAmount: string;
+  earliestAttribution?: string;
+  latestAttribution?: string;
+  /** 还没有归属日的几笔，出单时当场判。 */
+  unattributedCount: number;
+  adjustmentCount: number;
+  adjustmentAmount: string;
+  compensationCount: number;
+  compensationAmount: string;
+  /** SCHEDULED / NO_CYCLE / NO_ARRANGEMENT / NO_MOMENT。 */
+  autoCut: string;
+  nextClosing?: string;
+  nextCutAt?: string;
+}
+export interface UnbilledAccountListResponseBody {
+  outcome: 'UNBILLED_ACCOUNTS_LISTED';
+  accounts: UnbilledAccountRecord[];
+  page: CataloguePage;
 }
 
 /** 账单册缺省按收到时间倒序；truncated 与 page.next 不为空同义，页面读 page。 */
@@ -341,9 +375,10 @@ export interface SupplierBillReceptionListResponseBody {
 interface StatementBodyByRegistry {
   'customer-statement': CustomerStatementListResponseBody;
   'supplier-bill-reception': SupplierBillReceptionListResponseBody;
+  'unbilled-account': UnbilledAccountListResponseBody;
 }
 
-/** 收哪些键见 ports.CustomerStatementPages 与 SupplierBillReceptionPages。 */
+/** 收哪些键见 ports.CustomerStatementPages、SupplierBillReceptionPages 与 UnbilledAccountPages。 */
 export function listSettlementStatements<Registry extends StatementRegistry>(
   conditions: RegistryConditions<Registry>,
   after: string | null = null,
@@ -785,7 +820,39 @@ export function resolveStatementDispute(payload: DisputeResolutionPayload): Prom
   return postMasterData<DisputeDecisionResponseBody>('/settlement-statement-dispute-resolutions', payload);
 }
 
-/** 一张对账单自己的费用行（GET /settlement-statement-lines）：登记争议从这里选费用，不从按页上列的费用册反查。 */
+/** 单上的一笔费用。费用项目、归属日与包裹照费用本体，费用不在册上时缺席。 */
+export interface StatementLineRecord {
+  charge: string;
+  amount: string;
+  feeItem?: string;
+  attributionDate?: string;
+  parcels?: string[];
+}
+/**
+ * 与一张单有关的一笔调整。originalStatement：费用出在另一张单上。carriedOn：带走它的那张单，缺席就是还没有单带走。
+ * subsequentPeriod：没有单带走、却由人登过归入哪一期，截单不再自己带它。
+ */
+export interface StatementAdjustmentRecord {
+  adjustment: string;
+  charge: string;
+  kind: string;
+  /** DEBIT 加收，CREDIT 减收。 */
+  direction: string;
+  amount: string;
+  feeItem?: string;
+  parcels?: string[];
+  originalStatement?: string;
+  carriedOn?: string;
+  subsequentPeriod?: string;
+  formedAt: string;
+}
+export interface StatementCompensationRecord {
+  compensation: string;
+  claim: string;
+  parcel: string;
+  amount: string;
+}
+/** 一张对账单自己的各行（GET /settlement-statement-lines）：登记争议从这里选费用，不从按页上列的费用册反查。 */
 export interface StatementLinesResponseBody {
   outcome: 'STATEMENT_LINES_LISTED' | 'STATEMENT_NOT_FOUND';
   statement?: string;
@@ -793,9 +860,13 @@ export interface StatementLinesResponseBody {
   publishedAt?: string;
   /** 缺席即未作废。 */
   voidedAt?: string;
-  lines?: { charge: string; amount: string }[];
+  lines?: StatementLineRecord[];
   /** 单上减掉的赔付；一笔都没有时缺席。amount 是记进账的数，从客户收回的为负。claim 是它赔的那项索赔的索赔号。 */
-  compensations?: { compensation: string; claim: string; parcel: string; amount: string }[];
+  compensations?: StatementCompensationRecord[];
+  /** 这张单带走的调整；没有时缺席。 */
+  adjustments?: StatementAdjustmentRecord[];
+  /** 单上各笔费用在这张单之外的调整：出账以后才登的，由后面的单带走。 */
+  laterAdjustments?: StatementAdjustmentRecord[];
 }
 
 export function getStatementLines(statement: string): Promise<ApiResult<StatementLinesResponseBody>> {

@@ -98,6 +98,13 @@ func (stub *pagingCatalogues) ListCustomerStatements(
 	return pagingResult[ports.CustomerStatementCatalogueRow](), nil
 }
 
+func (stub *pagingCatalogues) ListUnbilledAccounts(
+	_ context.Context, _ domain.TenantID, _ domain.CustomerVisibility, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.UnbilledAccountRow], error) {
+	stub.record(limit, query)
+	return pagingResult[ports.UnbilledAccountRow](), nil
+}
+
 func (stub *pagingCatalogues) ListSupplierBillReceptions(
 	_ context.Context, _ domain.TenantID, _ ports.SupplierBillReceptionFilter, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.SupplierBillReceptionCatalogueRow], error) {
@@ -206,6 +213,9 @@ func pagedCatalogues() []pagedCatalogue {
 			last:  cataloguepage.Position{Value: "SYN-OCC-01", Identity: []string{"SYN-FEE-01", "SYN-COST-01"}}, handler: charges},
 		{name: "customer-statements", target: "/settlement-statements?registry=customer-statement", sort: "-publishedAt",
 			filter: "voided", word: "true", pages: ports.CustomerStatementPages, last: statement, handler: statements},
+		{name: "unbilled-accounts", target: "/settlement-statements?registry=unbilled-account", sort: "-account",
+			pages: ports.UnbilledAccountPages,
+			last:  cataloguepage.Position{Value: "SYN-ACC-01", Identity: []string{"SYN-ACC-01"}}, handler: statements},
 		{name: "supplier-bill-receptions", target: "/settlement-statements?registry=supplier-bill-reception", sort: "period",
 			pages: ports.SupplierBillReceptionPages,
 			last:  cataloguepage.Position{Value: "2026-08-28T09:00:00Z", Identity: []string{"SYN-SUP-01/SYN-INV-01", "1"}}, handler: statements},

@@ -83,19 +83,3 @@ export function weightBasisText(
   }
   return `${sourceLabel(row.weightSource)}：${parts.join('，')}`;
 }
-
-/**
- * 从已确认费用里读出「结算账户 → 结算相对方」的对应：对账单只带结算账户号，客户名要经这一跳再查参与方册。这是把册上
- * 已登记的关联读出来，不是从客户属性推断——未被任何已确认费用引用的账户查不到，照实留给调用方显账户号。
- */
-export function accountCounterparties(
-  charges: readonly { settlementAccount?: string; counterparty?: string }[],
-): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const charge of charges) {
-    if (charge.settlementAccount && charge.counterparty && !map.has(charge.settlementAccount)) {
-      map.set(charge.settlementAccount, charge.counterparty);
-    }
-  }
-  return map;
-}

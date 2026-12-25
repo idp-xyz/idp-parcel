@@ -57,6 +57,8 @@ export interface Reading {
   /** 停在哪一次比价上；`parcels` 是那一次送的几件，接着定的时候还是它们。 */
   decision?: string;
   parcels?: readonly string[];
+  /** 办出来的那一张的号：办好以后接着打开它。 */
+  opens?: string;
 }
 export interface ShipmentJob {
   key: string;

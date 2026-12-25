@@ -1,4 +1,4 @@
-/* 给客户的报价单：纸上就是白底黑字，不跟着页面的深浅色走。屏上看的和打印出来的是同一份样式。 */
+/* 给客户的报价单、对账单：纸上就是白底黑字，不跟着页面的深浅色走。屏上看的和打印出来的是同一份样式。 */
 .quote-paper {
   box-sizing: border-box;
   width: 100%;
@@ -83,6 +83,15 @@
 }
 .quote-paper .qp-grid th + th {
   text-align: right;
+}
+/* 逐笔的明细：只有金额那一栏靠右，别的照文字排。 */
+.quote-paper .qp-lines th:not(:last-child),
+.quote-paper .qp-lines td:not(:last-child) {
+  text-align: left;
+}
+.quote-paper .qp-lines td:first-child,
+.quote-paper .qp-lines td:last-child {
+  white-space: nowrap;
 }
 .quote-paper tr {
   break-inside: avoid;

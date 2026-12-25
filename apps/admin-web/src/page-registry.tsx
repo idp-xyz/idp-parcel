@@ -31,6 +31,7 @@ const loadNetwork = domain(() => import('./pages/network'));
 const loadOperations = domain(() => import('./pages/operations'));
 const loadSettlement = domain(() => import('./pages/settlement'));
 const loadCharges = domain(() => import('./pages/charges'));
+const loadStatements = domain(() => import('./pages/statements'));
 const loadCollection = domain(() => import('./pages/collection'));
 const loadTracking = domain(() => import('./pages/tracking'));
 const loadVisibility = domain(() => import('./pages/visibility'));
@@ -56,6 +57,7 @@ const domainLoaders = [
   loadOperations,
   loadSettlement,
   loadCharges,
+  loadStatements,
   loadCollection,
   loadTracking,
   loadVisibility,
@@ -105,7 +107,7 @@ export const pageById: Record<string, ComponentType> = {
   'shipment-request-inquiry': page(loadShipmentRequest, (m) => m.ShipmentRequestListPage),
   'label-transactions': page(loadShipmentRequest, (m) => m.LabelsPage),
   'template-preview': page(loadTemplatePreview, (m) => m.TemplatePreviewPage),
-  reconciliation: page(loadSettlement, (m) => m.ReconciliationPage),
+  reconciliation: page(loadStatements, (m) => m.StatementsPage),
   'supplier-bills': page(loadSettlement, (m) => m.SupplierBillsPage),
   'settlement-application': page(loadSettlement, (m) => m.SettlementApplicationPage),
   'ledger-accounts': page(loadSettlement, (m) => m.LedgerAccountsPage),

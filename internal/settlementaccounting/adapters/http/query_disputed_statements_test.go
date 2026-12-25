@@ -194,3 +194,30 @@ func TestStatementLinesQueryAnswersTheStatementsOwnLines(t *testing.T) {
 		t.Fatalf("读不回：%d", failing.Code)
 	}
 }
+
+// Covers: 单上的行带费用项目、归属日与包裹，费用不在册上时三格缺席；这张单带走的调整与之外的调整分列，空着的几格不出现。
+func TestStatementLinesQueryTranscribesTheParcelAndTheAdjustments(t *testing.T) {
+	stub := &stubStatementLines{has: true, found: ports.StatementLines{
+		StatementNumber: "SYN-STMT-01", Currency: "CNY", PublishedAt: catalogueBaseAt,
+		Lines: []ports.StatementLineEntry{
+			{Charge: "SYN-CHG-01", AmountMinor: 9600, FeeItem: "SYN-FEE-01", AttributionDate: "2026-08-20", Parcels: []string{"SYN-PARCEL-1"}},
+			{Charge: "SYN-CHG-02", AmountMinor: 5},
+		},
+		Adjustments: []ports.StatementAdjustmentEntry{{Adjustment: "SYN-ADJ-0", Charge: "SYN-CHG-00", Kind: "COMMERCIAL_CONCESSION", Direction: "CREDIT",
+			AmountMinor: 30, OriginalStatement: "SYN-STMT-00", CarriedOn: "SYN-STMT-01", FormedAt: catalogueBaseAt}},
+		LaterAdjustments: []ports.StatementAdjustmentEntry{{Adjustment: "SYN-ADJ-1", Charge: "SYN-CHG-01", Kind: "FINAL_OUTCOME_RATE", Direction: "DEBIT",
+			AmountMinor: 60, FeeItem: "SYN-FEE-01", Parcels: []string{"SYN-PARCEL-1"}, SubsequentPeriod: "2026-09", FormedAt: catalogueBaseAt}},
+	}}
+	response := httptest.NewRecorder()
+	settlementhttp.NewQueryStatementLinesEndpoint(grantedIntake(), stub).
+		ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/settlement-statement-lines?statement=SYN-STMT-01", nil))
+	for _, want := range []string{
+		`"lines":[{"charge":"SYN-CHG-01","amount":"9600","feeItem":"SYN-FEE-01","attributionDate":"2026-08-20","parcels":["SYN-PARCEL-1"]},{"charge":"SYN-CHG-02","amount":"5"}]`,
+		`"adjustments":[{"adjustment":"SYN-ADJ-0","charge":"SYN-CHG-00","kind":"COMMERCIAL_CONCESSION","direction":"CREDIT","amount":"30","originalStatement":"SYN-STMT-00","carriedOn":"SYN-STMT-01","formedAt":"2026-08-28T09:00:00Z"}]`,
+		`"laterAdjustments":[{"adjustment":"SYN-ADJ-1","charge":"SYN-CHG-01","kind":"FINAL_OUTCOME_RATE","direction":"DEBIT","amount":"60","feeItem":"SYN-FEE-01","parcels":["SYN-PARCEL-1"],"subsequentPeriod":"2026-09","formedAt":"2026-08-28T09:00:00Z"}]`,
+	} {
+		if !strings.Contains(response.Body.String(), want) {
+			t.Fatalf("缺 %s\n得 %s", want, response.Body.String())
+		}
+	}
+}

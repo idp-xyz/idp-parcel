@@ -10,8 +10,8 @@ import (
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
-// StatementCatalogueReader 是本端点消费的读口：客户对账单册（UC-SA-003）与供应商
-// 账单接收册（UC-SA-004）两本册子的列表读面。
+// StatementCatalogueReader 是本端点消费的读口：客户对账单册（UC-SA-003）、还没出账的应收账户与供应商
+// 账单接收册（UC-SA-004）的列表读面。
 type StatementCatalogueReader interface {
 	ListCustomerStatements(
 		ctx context.Context,
@@ -27,6 +27,13 @@ type StatementCatalogueReader interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.SupplierBillReceptionCatalogueRow], error)
+	ListUnbilledAccounts(
+		ctx context.Context,
+		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[ports.UnbilledAccountRow], error)
 }
 
 // 编译期锁缝：读口形状与端口保持一致——本端点不新造查询语义。
@@ -35,11 +42,13 @@ var _ StatementCatalogueReader = ports.StatementCatalogueRead(nil)
 const (
 	outcomeCustomerStatementsListed     = "CUSTOMER_STATEMENTS_LISTED"
 	outcomeSupplierBillReceptionsListed = "SUPPLIER_BILL_RECEPTIONS_LISTED"
+	outcomeUnbilledAccountsListed       = "UNBILLED_ACCOUNTS_LISTED"
 )
 
 const (
 	registryCustomerStatement     = "customer-statement"
 	registrySupplierBillReception = "supplier-bill-reception"
+	registryUnbilledAccount       = "unbilled-account"
 )
 
 // NewQuerySettlementStatementsEndpoint 交回对账单页两本册子的 HTTP 入口
@@ -77,6 +86,8 @@ func NewQuerySettlementStatementsEndpoint(
 			serveCustomerStatements(response, request, values, reader, tenant, query.Scope.Customers(), query.Limit)
 		case registrySupplierBillReception:
 			serveSupplierBillReceptions(response, request, values, reader, tenant, query.Limit)
+		case registryUnbilledAccount:
+			serveUnbilledAccounts(response, request, values, reader, tenant, query.Scope.Customers(), query.Limit)
 		default:
 			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 		}
@@ -113,6 +124,7 @@ func serveCustomerStatements(
 		Outcome:    outcomeCustomerStatementsListed,
 		Statements: bodies,
 		Page:       page.Page(limit),
+		Facets:     page.Facets,
 	})
 }
 
@@ -154,6 +166,7 @@ func customerStatementBodyOf(row ports.CustomerStatementCatalogueRow) customerSt
 		TotalAmount:          minorAmount(row.TotalMinor),
 		ReceivedAmount:       minorAmount(row.ReceivedMinor),
 		Settled:              row.VoidedAt != nil || row.ReceivedMinor == row.TotalMinor,
+		Progress:             string(row.Progress),
 		LineCount:            row.LineCount,
 		AdjustmentCount:      row.AdjustmentCount,
 		CompensationCount:    row.CompensationCount,
@@ -236,6 +249,7 @@ type customerStatementListResponse struct {
 	Outcome    string                  `json:"outcome"`
 	Statements []customerStatementBody `json:"statements"`
 	Page       cataloguepage.Page      `json:"page"`
+	Facets     cataloguepage.Facets    `json:"facets,omitempty"`
 }
 
 // customerStatementBody 逐字段透出一张已发布对账单。
@@ -249,7 +263,7 @@ type customerStatementListResponse struct {
 // 所以「已作废」是这一行上的留痕而不是它的消失。voided 恒在场，与作废两格在场与否同说一件事：
 // 它是两册状态维的名字（ports.CustomerStatementPages），筛选维名只取答复体的字段名（ADR-0144 决定四）。
 //
-// receivedAmount 是核到这张单上的净额，不改单的总额；settled 是两者相等或单已作废，同是筛选维。legalEntity 与 counterparty 照结算账户册，
+// receivedAmount 是核到这张单上的净额，不改单的总额；settled 是两者相等或单已作废，同是筛选维。progress 见 ports.CustomerStatementProgress。legalEntity 与 counterparty 照结算账户册，
 // 册上没有这个账户时缺席。
 type customerStatementBody struct {
 	StatementNumber      string                    `json:"statementNumber"`
@@ -261,6 +275,7 @@ type customerStatementBody struct {
 	TotalAmount          string                    `json:"totalAmount"`
 	ReceivedAmount       string                    `json:"receivedAmount"`
 	Settled              bool                      `json:"settled"`
+	Progress             string                    `json:"progress"`
 	LineCount            int64                     `json:"lineCount"`
 	AdjustmentCount      int64                     `json:"adjustmentCount"`
 	CompensationCount    int64                     `json:"compensationCount"`
@@ -453,6 +468,36 @@ type statementLinesResponse struct {
 	Lines       []statementLineBody `json:"lines,omitempty"`
 	// Compensations 缺席就是这张单上没有赔付。
 	Compensations []statementCompensationBody `json:"compensations,omitempty"`
+	// Adjustments 是这张单带走的调整；LaterAdjustments 是单上各笔费用在这张单之外的调整。缺席就是没有。
+	Adjustments      []statementAdjustmentBody `json:"adjustments,omitempty"`
+	LaterAdjustments []statementAdjustmentBody `json:"laterAdjustments,omitempty"`
+}
+
+// statementAdjustmentBody 照 ports.StatementAdjustmentEntry 转写，空着的几格不出现。
+type statementAdjustmentBody struct {
+	Adjustment        string   `json:"adjustment"`
+	Charge            string   `json:"charge"`
+	Kind              string   `json:"kind"`
+	Direction         string   `json:"direction"`
+	Amount            string   `json:"amount"`
+	FeeItem           string   `json:"feeItem,omitempty"`
+	Parcels           []string `json:"parcels,omitempty"`
+	OriginalStatement string   `json:"originalStatement,omitempty"`
+	CarriedOn         string   `json:"carriedOn,omitempty"`
+	SubsequentPeriod  string   `json:"subsequentPeriod,omitempty"`
+	FormedAt          string   `json:"formedAt"`
+}
+
+func statementAdjustmentBodies(entries []ports.StatementAdjustmentEntry) []statementAdjustmentBody {
+	bodies := make([]statementAdjustmentBody, 0, len(entries))
+	for _, entry := range entries {
+		bodies = append(bodies, statementAdjustmentBody{
+			Adjustment: entry.Adjustment, Charge: entry.Charge, Kind: entry.Kind, Direction: entry.Direction, Amount: minorAmount(entry.AmountMinor),
+			FeeItem: entry.FeeItem, Parcels: entry.Parcels, OriginalStatement: entry.OriginalStatement, CarriedOn: entry.CarriedOn,
+			SubsequentPeriod: entry.SubsequentPeriod, FormedAt: rfc3339(entry.FormedAt),
+		})
+	}
+	return bodies
 }
 
 // statementCompensationBody 是单上的一行赔付。amount 为正是抵给客户的，为负是改定之后收回的。
@@ -466,6 +511,10 @@ type statementCompensationBody struct {
 type statementLineBody struct {
 	Charge string `json:"charge"`
 	Amount string `json:"amount"`
+	// 费用不在册上时三格缺席。
+	FeeItem         string   `json:"feeItem,omitempty"`
+	AttributionDate string   `json:"attributionDate,omitempty"`
+	Parcels         []string `json:"parcels,omitempty"`
 }
 
 // NewQueryStatementLinesEndpoint 交回一张对账单费用行查阅的 HTTP 入口（GET /settlement-statement-lines?statement=）。对账单册的目录
@@ -498,10 +547,13 @@ func NewQueryStatementLinesEndpoint(intake CatalogueQueryIntake, reader Statemen
 		body := statementLinesResponse{
 			Outcome: outcomeStatementLinesListed, Statement: found.StatementNumber, Currency: found.Currency,
 			PublishedAt: rfc3339(found.PublishedAt), VoidedAt: optionalInstant(found.VoidedAt),
-			Lines: make([]statementLineBody, 0, len(found.Lines)),
+			Lines:       make([]statementLineBody, 0, len(found.Lines)),
+			Adjustments: statementAdjustmentBodies(found.Adjustments), LaterAdjustments: statementAdjustmentBodies(found.LaterAdjustments),
 		}
 		for _, line := range found.Lines {
-			body.Lines = append(body.Lines, statementLineBody{Charge: line.Charge, Amount: minorAmount(line.AmountMinor)})
+			body.Lines = append(body.Lines, statementLineBody{
+				Charge: line.Charge, Amount: minorAmount(line.AmountMinor), FeeItem: line.FeeItem, AttributionDate: line.AttributionDate, Parcels: line.Parcels,
+			})
 		}
 		for _, line := range found.Compensations {
 			body.Compensations = append(body.Compensations, statementCompensationBody{

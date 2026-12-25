@@ -13,7 +13,7 @@ import { listBusinessParties, type BusinessPartyRecord } from '../party/api';
 import { listCurrencies, type CurrencyRecord } from '../reference-data/api';
 import { enableCurrenciesHint, selectableCurrencies } from '../reference-data/enabled-codes';
 import { listSettlementParameters } from './api';
-import { instantToLocalInput } from './dispute-forms';
+import { instantToLocalInput } from './local-input';
 import { formatMoney } from './ops-ui';
 import { feeItemOptions, noParameterReferences } from './parameter-references';
 import { rowsOfRegister, type SettlementParameterRow } from './parameters';

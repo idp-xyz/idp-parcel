@@ -4,7 +4,7 @@ import { chargesHash, progressOfTask, type ChargeTask } from '../charges/charges
 import { claimsAtHash, claimsHash, stagesOfTask } from '../claims/claims-address';
 import { casesHash, unadmittedObjectsHash } from '../customs/cases-address';
 import { exceptionsHash } from '../exceptions/exceptions-address';
-import { disputedStatementsHash } from '../settlement/reconciliation-address';
+import { disputedStatementsHash } from '../statements/statements-address';
 import { settlementStallsHash } from '../settlement/parameters-address';
 import { routeHash, routePage, type RouteTask } from '../network/route-address';
 import { nodeOpsHash, nodeOpsPage, type NodeOpsTask } from '../operations/node-ops-address';

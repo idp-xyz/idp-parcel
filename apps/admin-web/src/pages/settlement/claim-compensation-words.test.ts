@@ -8,13 +8,10 @@ import {
   compensationHoldText,
   compensationReasonAsk,
   decidedAmountText,
-  deductionText,
   deliveredBefore,
   entryNote,
   freightSteps,
   referenceSteps,
-  unbilledCompensationsOf,
-  unbilledNote,
   goodsSteps,
   latestDecision,
   progressText,
@@ -102,18 +99,6 @@ test('没有规则可照时摆出申报货值与已收的费用；只有一件�
     const note = (sharedWith: number) => freightSteps({ ...computed, freight: [{ ...computed.freight[0], sharedWith }] })[0].note ?? '';
     ok(!note(1).includes('共担'));
     match(note(3), /3 件共担/);
-  }));
-
-test('出对账单之前说清哪几笔赔付会被带走；没勾带走的要提醒', () =>
-  withScales(() => {
-    const rows = [decided, { ...decided, compensation: 'COMP-2', account: 'SYN-AR-10' }, { ...decided, compensation: 'COMP-3', entryMinor: '-1200' }];
-    const unbilled = unbilledCompensationsOf(rows, 'SYN-AR-1', 'CNY');
-    deepEqual(unbilled.map((row) => row.compensation), ['COMP-1', 'COMP-3']);
-    match(unbilledNote(unbilled, 'CNY', true), /2 笔随这张单带走.*减掉 200\.00 CNY/);
-    match(unbilledNote([unbilled[1]], 'CNY', true), /加上 12\.00 CNY/);
-    match(unbilledNote(unbilled, 'CNY', false), /不会进这张单/);
-    equal(deductionText('-1200', 'CNY'), '12.00 CNY');
-    equal(deductionText('1200', 'CNY'), '-12.00 CNY');
   }));
 
 test('一步算不出来就停在那里；没收过费用的照实说', () =>

@@ -2633,6 +2633,16 @@ func (unwiredSettlementStatements) ListSupplierBillReceptions(
 	return cataloguepage.Result[settlementports.SupplierBillReceptionCatalogueRow]{}, errOrchestrationNotWired
 }
 
+func (unwiredSettlementStatements) ListUnbilledAccounts(
+	context.Context,
+	settlementdomain.TenantID,
+	settlementdomain.CustomerVisibility,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[settlementports.UnbilledAccountRow], error) {
+	return cataloguepage.Result[settlementports.UnbilledAccountRow]{}, errOrchestrationNotWired
+}
+
 func (unwiredSettlementStatements) FindStatementLines(
 	context.Context,
 	settlementdomain.TenantID,

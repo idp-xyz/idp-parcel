@@ -1,8 +1,7 @@
 import { test } from 'node:test';
-import { deepEqual, equal } from 'node:assert/strict';
+import { equal } from 'node:assert/strict';
 import { labelFor } from '../../vocabulary/status';
 import {
-  accountCounterparties,
   parcelFromRef,
   pricedWeightText,
   sourceFactLabel,
@@ -24,16 +23,6 @@ test('来源事实的族翻成中文，族认不出时整条原样回显', () =>
   equal(sourceFactLabel('final-outcome/DPCL-X/EFFECTIVE_DELIVERY/DRV-1'), '签收终局');
   equal(sourceFactLabel('something-else/x'), 'something-else/x');
   equal(sourceFactLabel(undefined), undefined);
-});
-
-test('结算账户到相对方的对应只取已确认费用上登了的，首次出现为准', () => {
-  const map = accountCounterparties([
-    { settlementAccount: 'A1', counterparty: 'P1' },
-    { settlementAccount: 'A1', counterparty: 'P2' },
-    { counterparty: 'P3' },
-    { settlementAccount: 'A2' },
-  ]);
-  deepEqual([...map.entries()], [['A1', 'P1']]);
 });
 
 // Covers: 计价重量与实重是两格。取较大者的卡上复测只把尺寸量大时，实重不变而计价重量变了；读口没给计价重量就空着，

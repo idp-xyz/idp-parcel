@@ -91,6 +91,13 @@ func (stub unreachableCatalogues) ListCustomerStatements(
 	return cataloguepage.Result[ports.CustomerStatementCatalogueRow]{}, nil
 }
 
+func (stub unreachableCatalogues) ListUnbilledAccounts(
+	context.Context, domain.TenantID, domain.CustomerVisibility, int, cataloguepage.Query,
+) (cataloguepage.Result[ports.UnbilledAccountRow], error) {
+	stub.refuse("unbilled account")
+	return cataloguepage.Result[ports.UnbilledAccountRow]{}, nil
+}
+
 func (stub unreachableCatalogues) ListDisputedCustomerStatements(
 	context.Context, domain.TenantID, domain.CustomerVisibility, int, cataloguepage.Query,
 ) (ports.DisputedCustomerStatements, error) {
@@ -189,6 +196,11 @@ func refusedCatalogueEndpoints(t *testing.T, intake settlementhttp.CatalogueQuer
 		{
 			name:    "statements",
 			target:  "/settlement-statements?registry=customer-statement",
+			handler: settlementhttp.NewQuerySettlementStatementsEndpoint(intake, unreachable),
+		},
+		{
+			name:    "unbilled-accounts",
+			target:  "/settlement-statements?registry=unbilled-account",
 			handler: settlementhttp.NewQuerySettlementStatementsEndpoint(intake, unreachable),
 		},
 		{

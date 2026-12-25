@@ -19,6 +19,7 @@ import (
 type stubStatementCatalogue struct {
 	statements []ports.CustomerStatementCatalogueRow
 	receptions []ports.SupplierBillReceptionCatalogueRow
+	unbilled   []ports.UnbilledAccountRow
 	err        error
 
 	gotTenant          string
@@ -31,6 +32,13 @@ func (stub *stubStatementCatalogue) ListCustomerStatements(
 ) (cataloguepage.Result[ports.CustomerStatementCatalogueRow], error) {
 	stub.gotTenant, stub.gotLimit = tenant.String(), limit
 	return cataloguepage.Result[ports.CustomerStatementCatalogueRow]{Rows: stub.statements, Total: int64(len(stub.statements))}, stub.err
+}
+
+func (stub *stubStatementCatalogue) ListUnbilledAccounts(
+	_ context.Context, tenant domain.TenantID, _ domain.CustomerVisibility, limit int, _ cataloguepage.Query,
+) (cataloguepage.Result[ports.UnbilledAccountRow], error) {
+	stub.gotTenant, stub.gotLimit = tenant.String(), limit
+	return cataloguepage.Result[ports.UnbilledAccountRow]{Rows: stub.unbilled, Total: int64(len(stub.unbilled))}, stub.err
 }
 
 // ListSupplierBillReceptions 像真读口一样截在 limit、页外还有时给出游标：端点的 truncated 只看游标在不在，替身不截就证不了那一判。

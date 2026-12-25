@@ -106,6 +106,11 @@ func scanCycle(row pgx.Row) (ports.StatementCycleRecord, error) {
 	if err := row.Scan(&tenantID, &accountID, &kindName, &weekday, &monthDay, &since); err != nil {
 		return ports.StatementCycleRecord{}, err
 	}
+	return cycleFrom(tenantID, accountID, kindName, since, weekday, monthDay)
+}
+
+// cycleFrom 把册上一行的各格收成周期。
+func cycleFrom(tenantID, accountID, kindName, since string, weekday, monthDay *int) (ports.StatementCycleRecord, error) {
 	tenant, err := domain.NewTenantID(tenantID)
 	if err != nil {
 		return ports.StatementCycleRecord{}, err

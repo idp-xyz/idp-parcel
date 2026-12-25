@@ -54,6 +54,7 @@ import { sectionsOpenTo } from './navigation-access';
 import { refreshWorkQueuesOfPage, useWorkQueueBadges } from './pages/my-work/work-queue-store';
 import { RefdataNamesContext, useRefdataCatalogue } from './pages/use-refdata-names';
 import { answerFreshForMs } from './query/freshness';
+import { noteArrival } from './templates/address-arrival';
 import { tabHasUnsavedInput } from './templates/unsaved-input';
 import { CurrentTabContext } from './templates/current-tab';
 import { logout } from './auth/oidc';
@@ -257,6 +258,7 @@ function Workspace({ scope }: { scope: string | null }) {
     recordRecentObjectFromHash(storage);
     const onHashChange = (event: HashChangeEvent) => {
       const hash = currentWorkspaceHash();
+      noteArrival(hash);
       tabAddresses.current = rememberTabAddress(tabAddresses.current, hashOfUrl(event.oldURL), pageTitleById);
       noteActivationRef.current(workspaceRef.current.activeTabId, tabForHash(hash, pageTitleById)?.id ?? null);
       setWorkspace((state) => applyHash(state, hash));

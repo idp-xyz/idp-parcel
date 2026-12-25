@@ -121,9 +121,14 @@ export const appraisalPill = ({ appraisal }: Pick<CaseEvidenceRecord, 'appraisal
 type NumbersOf = (parcel: string) => Pick<ParcelNumberCell, 'documentNumber'>;
 export const goodsName = (parcel: string, numberOf: NumbersOf) => numberOf(parcel).documentNumber ?? parcelNoOf(parcel);
 /** 几件一起列的：同一票里的几件运单号一样，后面带上包裹号才分得开。 */
-export const goodsNames = (parcels: readonly string[], numberOf: NumbersOf) => (parcel: string) => {
-  const name = goodsName(parcel, numberOf);
-  return parcels.some((each) => each !== parcel && goodsName(each, numberOf) === name) ? `${name} 包裹 ${parcelNoOf(parcel)}` : name;
+export const goodsNames = (parcels: readonly string[], numberOf: NumbersOf) => {
+  const held = new Set(parcels);
+  const counts = new Map<string, number>();
+  for (const parcel of held) counts.set(goodsName(parcel, numberOf), (counts.get(goodsName(parcel, numberOf)) ?? 0) + 1);
+  return (parcel: string) => {
+    const name = goodsName(parcel, numberOf);
+    return (counts.get(name) ?? 0) > (held.has(parcel) ? 1 : 0) ? `${name} 包裹 ${parcelNoOf(parcel)}` : name;
+  };
 };
 /** 单说一件货的，运单号底下写明是哪个包裹。 */
 export const parcelNote = (numberOf: NumbersOf) => (parcel: string) => (numberOf(parcel).documentNumber ? `包裹 ${parcelNoOf(parcel)}` : '');

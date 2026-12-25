@@ -234,6 +234,7 @@ type CustomerStatementCatalogueRow struct {
 	// ReceivedMinor 是没撤销的核销分到这张单上的净额，冲减为正、加回为负，与求作用域已核销同一口径。单上总额为负的（退给客户的）
 	// 要在别的单收钱时加回来抵掉，抵完它也是负的。
 	ReceivedMinor        int64
+	Progress             CustomerStatementProgress
 	LineCount            int64
 	AdjustmentCount      int64
 	CompensationCount    int64
@@ -323,6 +324,14 @@ type StatementCatalogueRead interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[SupplierBillReceptionCatalogueRow], error)
+	// ListUnbilledAccounts 上列还有钱没出账的应收账户的一页，按 UnbilledAccountPages 的声明取。
+	ListUnbilledAccounts(
+		ctx context.Context,
+		tenant domain.TenantID,
+		visible domain.CustomerVisibility,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[UnbilledAccountRow], error)
 }
 
 // SupplierBillReceptionFilter 是账单接收册的检索维：主张身份、供应商、供应商账单号（取账单号册，ADR-0357 决定一），各自精确相等、
@@ -354,10 +363,32 @@ type DisputedCustomerStatements struct {
 	Statements []CustomerStatementCatalogueRow
 }
 
-// StatementLineEntry 是一张已发布对账单上的一行费用：费用与它入单时的结算金额（最小币单位），照单上快照转写。
+// StatementLineEntry 是一张已发布对账单上的一行费用：费用与它入单时的结算金额（最小币单位），照单上快照转写。FeeItem、AttributionDate
+// 与 Parcels 照费用本体；费用不在册上时为空。
 type StatementLineEntry struct {
-	Charge      string
-	AmountMinor int64
+	Charge          string
+	AmountMinor     int64
+	FeeItem         string
+	AttributionDate string
+	Parcels         []string
+}
+
+// StatementAdjustmentEntry 是与一张对账单有关的一笔调整。Direction 与 AmountMinor 照单上那一行；单没带走它时照调整本体。
+//
+// OriginalStatement 只在这笔调整由这张单带走、而它那笔费用出在另一张单上时有。CarriedOn 是带走它的那张没作废的单，还没有单带走它时
+// 为空。SubsequentPeriod 是没有单带走它、却由人登过后续纳入时归到的那一期：截单不再自己带它。
+type StatementAdjustmentEntry struct {
+	Adjustment        string
+	Charge            string
+	Kind              string
+	Direction         string
+	AmountMinor       int64
+	FeeItem           string
+	Parcels           []string
+	OriginalStatement string
+	CarriedOn         string
+	SubsequentPeriod  string
+	FormedAt          time.Time
 }
 
 // StatementCompensationEntry 是对账单上的一行赔付，Claim 是它赔的那一项索赔的称呼。AmountMinor 为正是抵给客户的、从总额里减，为负是改定之后收回的、加回总额。
@@ -377,6 +408,9 @@ type StatementLines struct {
 	VoidedAt        *time.Time
 	Lines           []StatementLineEntry
 	Compensations   []StatementCompensationEntry
+	// Adjustments 是这张单带走的调整行；LaterAdjustments 是单上各行费用在这张单之外的调整——出账以后才登的，由后面的单带走。
+	Adjustments      []StatementAdjustmentEntry
+	LaterAdjustments []StatementAdjustmentEntry
 }
 
 // StatementLineRead 按租户与单号读一张单的费用行；单不在册答 false。

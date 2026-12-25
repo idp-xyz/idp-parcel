@@ -185,26 +185,6 @@ export function compensationRuleText(computation: CompensationComputationRecord)
   return computation.terms ? compensationTermsText(computation.terms) : null;
 }
 
-// ---- 进对账单 ----
-
-/** 单上的赔付是从客户要付的里头减；从客户收回多给的那种是加回去。 */
-export function deductionText(amountMinor: string, currency: string): string {
-  return amountMinor.startsWith('-') ? formatMoney(amountMinor.slice(1), currency) : `-${formatMoney(amountMinor, currency)}`;
-}
-
-/** 这个账户还没进单的：检索按片段命中，账户与币种要一字不差地再认一遍。 */
-export function unbilledCompensationsOf(rows: readonly CompensationDecisionRecord[], account: string, currency: string): CompensationDecisionRecord[] {
-  return rows.filter((row) => row.account === account && row.currency === currency);
-}
-
-export function unbilledNote(rows: readonly Pick<CompensationDecisionRecord, 'entryMinor'>[], currency: string, carried: boolean): string {
-  const total = rows.reduce((sum, row) => sum + BigInt(row.entryMinor), 0n);
-  const moved = total < 0n ? `加上 ${formatMoney((-total).toString(), currency)}` : `减掉 ${formatMoney(total.toString(), currency)}`;
-  return carried
-    ? `这 ${rows.length} 笔随这张单带走，单上的应付比费用合计${moved}。`
-    : `这 ${rows.length} 笔不会进这张单。要一起带走，勾上「把还没出账的调整与赔付随这张单带走」。`;
-}
-
 // ---- 核定 ----
 
 const minorOf = (word: string | null): bigint => BigInt(word ?? '0');
@@ -298,7 +278,7 @@ export function entryNote(decision: Pick<CompensationDecisionRecord, 'entryMinor
 export function progressText(decision: Pick<CompensationDecisionRecord, 'progress' | 'statement' | 'paidMinor' | 'entryMinor' | 'currency' | 'compensation'>): string {
   switch (decision.progress) {
     case 'AWAITING_STATEMENT':
-      return '还没有进对账单。给这个客户出下一张对账单时勾上「把还没出账的调整与赔付随这张单带走」，就记进去了。';
+      return '还没有进对账单。给这个客户出下一张对账单时一起带走。';
     case 'ON_STATEMENT':
       return `已记进对账单 ${decision.statement ?? ''}。`;
     case 'AWAITING_PAYMENT':

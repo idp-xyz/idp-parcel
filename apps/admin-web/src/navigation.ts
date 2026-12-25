@@ -687,7 +687,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   reconciliation: {
     title: '对账单',
-    summary: '发给客户的对账单，以及客户对单上费用提出的争议。',
+    summary: '发给客户的每一张收了多少、有没有不认的；哪些账户还有钱没上单，下一张几时出。',
     owner: '结算与经营核算（settlement-accounting）',
     source: 'docs/domain/settlement-accounting/CONTEXT.md「结算账户、对账与争议」对账单管理',
   },

@@ -7,7 +7,7 @@
 
 import type { WorkbenchSort } from '../../templates/workbench';
 import type { CatalogueConditions } from '../catalogue-query';
-import { registryConditions, type CustomerStatementRecord, type RegistryConditions } from './api';
+import { registryConditions, type RegistryConditions } from './api';
 
 /**
  * 表头排序态 → 读口的 `sort`。缺省序（读口不带 sort 时的次序）不写进查询串，不带检索的第一页因此是裸路径；其余按列换成读口的
@@ -21,39 +21,6 @@ export function workbenchSortParam(
   const field = fields[sort.key];
   if (field === undefined || (sort.key === defaultSort.key && sort.dir === defaultSort.dir)) return undefined;
   return sort.dir === 1 ? field : `-${field}`;
-}
-
-// —— 客户对账单（ports.CustomerStatementPages 与 DisputedCustomerStatementPages）——
-
-/**
- * 「只看待对账」换接争议队列：另一个读口、另一本游标，不带选择器；不勾时是对账单册，带 registry。两者条件签名不同，切换即回第一页。
- * 「不看已作废的单」落成 voided=false，两个读口都认这一维（作废之前已开的争议照旧把已作废的单留在队列里）；勾不勾同样换签名、回第一页。
- */
-export function statementListConditions(disputedOnly: boolean, keyword: string, voidedHidden = false): CatalogueConditions {
-  const conditions: Omit<CatalogueConditions, 'selectors'> = { q: keyword, filters: voidedHidden ? { voided: ['false'] } : {} };
-  return disputedOnly ? conditions : registryConditions('customer-statement', conditions);
-}
-
-/** 条件是对账单册那一问（带 registry）；不是就是争议队列那一问。 */
-export function isStatementRegistryConditions(
-  conditions: CatalogueConditions,
-): conditions is RegistryConditions<'customer-statement'> {
-  return conditions.selectors?.registry === 'customer-statement';
-}
-
-/**
- * 对账单签的条数那一句。争议队列的张数是读口答的整个队列，不随页、检索词与作废与否变；作废几张只数这一页，已按作废筛掉时不报。
- */
-export function statementSummary(
-  statements: readonly Pick<CustomerStatementRecord, 'voidBasis'>[],
-  disputedCount: number | undefined,
-  voidedHidden = false,
-): string {
-  const voided = statements.filter((row) => row.voidBasis).length;
-  const onPage = voidedHidden ? `本页 ${statements.length} 张` : null;
-  return disputedCount === undefined
-    ? (onPage ?? `本页 ${statements.length} 张 · 已作废 ${voided} 张`)
-    : `共 ${disputedCount} 张有未了结异议 · ${onPage ?? `本页 ${statements.length} 张，其中已作废 ${voided} 张`}`;
 }
 
 // —— 供应商账单（ports.SupplierBillReceptionPages）——

@@ -24,7 +24,7 @@ import (
 // 的各件，所以一笔费用可以同时属于几件。parcel 与 q 取或：运单号由另一个上下文认成包裹，收费的人搜的常是运单号。
 //
 // progress 是这笔费用走到哪、差什么（CustomerChargeProgress），由读面从确认条件、已到的依据与对账单现算，不是本行存着的。
-// customer 是结算相对方：确认前读确认事实册上已登好的那一家。charge 指名几笔。
+// customer 是结算相对方：确认前读确认事实册上已登好的那一家。account 是确认时记进的结算账户，出单按它取没出账的各笔。charge 指名几笔。
 var CustomerChargePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "customer-charges",
 	Sorts: []cataloguepage.SortDimension{
@@ -38,6 +38,7 @@ var CustomerChargePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 		{Name: "stage", Vocabulary: cataloguepage.Words[domain.ChargeStage]()},
 		{Name: "progress", Vocabulary: CustomerChargeProgressWords(), Facet: true},
 		{Name: "customer"},
+		{Name: "account"},
 		{Name: "feeItem"},
 		{Name: "charge"},
 	},
@@ -76,6 +77,9 @@ var SupplierExpectedCostPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 // 不另成一词：替代单用新单号另成一行，本册的行上没有替代关系可读。settled 是另一维：没撤销的核销分到
 // 单上的净额等于总额，或单已作废——收付款核销据它只列还没结清的单，不必整册搬回来算。对账状态与结清分别表达（CONTEXT）。q 覆盖
 // 单号、结算账户、账期与单上各项争议的争议号——客户报来的常是争议号，争议挂在单上、不另成一册。
+//
+// progress 是这张单走到哪（CustomerStatementProgress）。customer 与 account 照结算账户册与单上那一户；statement 指名几张。parcel 是单上
+// 各行费用所属的包裹，与 q 取或：客户问「这票货的费用出在哪张单上」，报来的是运单号，由另一个上下文认成包裹。
 var CustomerStatementPages = cataloguepage.MustCatalogue(customerStatementSpec("customer-statements", "registry"))
 
 // DisputedCustomerStatementPages 是挂着未了结争议的对账单（GET /settlement-disputed-statements）的声明：行形、次序、状态维与 q
@@ -95,6 +99,11 @@ func customerStatementSpec(name string, selectors ...string) cataloguepage.Spec 
 		Filters: []cataloguepage.FilterDimension{
 			{Name: "voided", Vocabulary: cataloguepage.BooleanVocabulary()},
 			{Name: "settled", Vocabulary: cataloguepage.BooleanVocabulary()},
+			{Name: "progress", Vocabulary: CustomerStatementProgressWords(), Facet: true},
+			{Name: "customer"},
+			{Name: "account"},
+			{Name: "statement"},
+			{Name: "parcel"},
 		},
 		Selectors: selectors,
 	}

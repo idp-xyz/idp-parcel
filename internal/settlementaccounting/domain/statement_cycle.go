@@ -141,6 +141,20 @@ func (cycle StatementCycle) closesOn(day time.Time) bool {
 	}
 }
 
+// NextClosing 是 after 之后的第一个截止日；还没截过的一户 after 给零值，从 Since 之后起。周期最长一个月，往后看两个月一定碰得到。
+func (cycle StatementCycle) NextClosing(after AttributionDate) (AttributionDate, bool) {
+	from := after
+	if !from.Valid() || from.civil().Before(cycle.since.civil()) {
+		from = cycle.since
+	}
+	year, month, day := from.civil().AddDate(0, 0, 62).Date()
+	closings := cycle.ClosingsAfter(after, AttributionDate{Year: year, Month: month, Day: day})
+	if len(closings) == 0 {
+		return AttributionDate{}, false
+	}
+	return closings[0], true
+}
+
 // ClosingInstant 是截止日 closing 这一期能截的最早时刻：这一天在对账安排业务时区里的截单时刻。归属日在那一刻之后落到下一日
 // （ADR-0168 决定一），这一期从此不会再长出新的一笔。
 func (arrangement StatementArrangement) ClosingInstant(closing AttributionDate) (time.Time, error) {

@@ -5,6 +5,7 @@ import { ArrowLeft, FileSpreadsheet, Printer } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
 import { primaryActionClass } from '../../components/primary-action';
+import { printPaper } from '../../templates/print-paper';
 import { currentDisplayTimeZone } from '../moment';
 import { dayText, shorten, untilText } from '../party/party-network';
 import { linkClass } from '../party/party-workspace-parts';
@@ -15,31 +16,6 @@ import { useCardWorkbook } from './use-card-workbook';
 import { writeIssue } from './RateForm';
 
 const fileNameOf = (item: QuotationListItem) => `报价单-${shorten(item.counterpartyName)}-${item.quotationId}${item.void ? '-已作废' : ''}`.replace(/[\\/:*?"<>|]/g, ' ');
-
-/** 只印这一张纸：整页在一层层滚动框里，直接印页面只出得来第一屏。 */
-function printPaper(paper: HTMLElement, name: string) {
-  const frame = document.createElement('iframe');
-  frame.setAttribute('aria-hidden', 'true');
-  frame.style.cssText = 'position:fixed;width:0;height:0;border:0';
-  document.body.append(frame);
-  const sheet = frame.contentDocument!;
-  sheet.title = name;
-  const style = sheet.createElement('style');
-  // 纸边由打印的页边距留，这里不再垫一层。
-  style.textContent = paperCss + '\nbody{margin:0}.quote-paper{padding:0;max-width:none;box-shadow:none}';
-  sheet.head.append(style);
-  sheet.body.append(sheet.importNode(paper, true));
-  // 存成 PDF 时默认的文件名取自整页的标题。
-  const title = document.title;
-  const done = () => {
-    document.title = title;
-    frame.remove();
-  };
-  frame.contentWindow!.addEventListener('afterprint', done, { once: true });
-  document.title = name;
-  frame.contentWindow!.focus();
-  frame.contentWindow!.print();
-}
 
 /** 给客户的报价单：打印或存成 PDF 发出去；要逐格核价的客户，另给一份 Excel。 */
 export function QuotePaper({ item, digest, products, onClose }: { item: QuotationListItem; digest: string; /** 只用于哪几个产品，写名称。 */ products: readonly string[]; onClose: () => void }) {
@@ -78,7 +54,7 @@ export function QuotePaper({ item, digest, products, onClose }: { item: Quotatio
             <FileSpreadsheet aria-hidden className="mr-1 h-3.5 w-3.5" />
             {busy ? '正在下载…' : '下载 Excel'}
           </Button>
-          <Button variant="default" size="sm" className={primaryActionClass} disabled={!view} onClick={() => paper.current && printPaper(paper.current, name)}>
+          <Button variant="default" size="sm" className={primaryActionClass} disabled={!view} onClick={() => paper.current && printPaper(paper.current, name, paperCss)}>
             <Printer aria-hidden className="mr-1 h-3.5 w-3.5" />
             打印或存成 PDF
           </Button>

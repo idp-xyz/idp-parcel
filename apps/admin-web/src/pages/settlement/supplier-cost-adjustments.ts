@@ -3,7 +3,7 @@ import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue
 import type { SupplierExpectedCostRecord } from './api';
 import { majorAmountProblem, minorOfMajor, majorOfMinor } from './money';
 import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
-import { localInputToInstant } from './dispute-forms';
+import { localInputToInstant } from './local-input';
 import { rowsOfRegister, type SettlementParameterRow } from './parameters';
 
 /**

@@ -15,4 +15,5 @@ test('贴进来的一串号：各种隔法都认、大小写不分、贴重的�
 test('认不出的点名；一个号对上两条的不替人勾，也点名', () => {
   deepEqual(matchNumbers('SYN-BOX-9 same P-C syn-box-9', options), { found: ['C'], unknown: ['syn-box-9', 'same'] });
   deepEqual(matchNumbers('  ', options), { found: [], unknown: [] });
+  deepEqual(matchNumbers('same P-C NOPE', options, true), { found: [...new Set([...options.filter(({ numbers }) => numbers.some((each) => each.toUpperCase() === 'SAME')).map(({ value }) => value), 'C'])], unknown: ['NOPE'] });
 });

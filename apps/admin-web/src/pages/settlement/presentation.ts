@@ -18,6 +18,7 @@ export const chargeRegistryLabels: Record<ChargeRegistry, string> = {
 export const statementRegistryLabels: Record<StatementRegistry, string> = {
   'customer-statement': '客户对账单',
   'supplier-bill-reception': '供应商账单主张',
+  'unbilled-account': '待出账账户',
 };
 
 export const operatingRegistryLabels: Record<OperatingRegistry, string> = {

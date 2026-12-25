@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { hashBelongsToTab } from '../shell/workspace-state';
+import { takeArrival } from './address-arrival';
 import { addressQueryWithoutView, hashForSavedView } from './address-query';
 import { useOwnAddressChange } from './use-own-address-change';
 import {
@@ -66,18 +67,22 @@ export function useAddressSavedViews(
 
   useOwnAddressChange(() => setHash(window.location.hash));
 
-  // 只带 view id 的跳转在捕获阶段补上存下的查询串，冒泡阶段听地址的检索词读到的就是补完的地址。
-  // 等这次渲染之后再补，保活的列表已经按空筛选重算了。地址上已经有筛选（人改过，或跳转本身带了查询串）不动。
+  // 进来那一次才套：地址上点了名的那一份，没点名就是默认的。人进来以后换队、换看法，表格会重新挂上，那不再套，不把人刚点到的弹回去。
+  // 只带 view id 的跳转在别处听到地址之前补上存下的查询串：等这次渲染之后再补，保活的列表已经按空筛选重算了。地址上已经有筛选
+  // （人改过，或跳转本身带了查询串）不动。
+  const mine = (address: string) => (tabId === undefined ? address === `#/${moduleId}` || address.startsWith(`#/${moduleId}?`) : hashBelongsToTab(address, tabId));
+  /** 这一次进来该套哪一份；不是刚进来的，或带着筛选进来的，答 null。 */
+  const entering = (): SavedView | 'default' | null => {
+    const arrived = active ? takeArrival(mine) : null;
+    if (arrived === null || !moduleId || addressQueryWithoutView(arrived) !== '') return null;
+    const id = savedViewIdFromHash(arrived);
+    return id ? viewFor(storage, moduleId, id) : 'default';
+  };
   useEffect(() => {
     if (!active || !moduleId) return;
     const listener = () => {
-      const current = window.location.hash;
-      if (tabId !== undefined && !hashBelongsToTab(current, tabId)) return;
-      if (addressQueryWithoutView(current) !== '') return;
-      const id = savedViewIdFromHash(current);
-      if (!id) return;
-      const named = viewFor(storage, moduleId, id);
-      if (named) applyStored(moduleId, named);
+      const view = entering();
+      if (view && view !== 'default') applyStored(moduleId, view);
     };
     window.addEventListener('hashchange', listener, true);
     return () => window.removeEventListener('hashchange', listener, true);
@@ -86,15 +91,15 @@ export function useAddressSavedViews(
   useEffect(() => {
     if (!active || !moduleId) return;
     setViews(listSavedViews(storage).filter((view) => view.moduleId === moduleId));
-    const id = savedViewIdFromHash(window.location.hash);
-    if (id) {
-      const named = viewFor(storage, moduleId, id);
-      if (named) applyStored(moduleId, named);
-      return;
-    }
-    if (addressQueryWithoutView(window.location.hash) !== '') return;
-    const fallback = defaultSavedViewFor(storage, moduleId);
-    if (fallback) applyStored(moduleId, fallback);
+    const view = entering();
+    // 外层的页面还没挂好：它挂上时先把自己的看法写进地址，又从那时起才听地址。等它挂完再套，不然套上的会被盖掉。
+    if (view)
+      queueMicrotask(() => {
+        // 进来时没有这张表、人点了一队才有它的：地址上已经是那一队，不套。
+        if (!mine(window.location.hash) || addressQueryWithoutView(window.location.hash) !== '') return;
+        const picked = view === 'default' ? defaultSavedViewFor(storage, moduleId) : view;
+        if (picked) applyStored(moduleId, picked);
+      });
   }, [active, moduleId]);
 
   if (!active || !moduleId) return { props: undefined, dialog: null };

@@ -110,7 +110,7 @@ var customerChargePages = ports.CustomerChargePages.MustBind(cataloguepage.Colum
 	Identity: []string{"c.charge_id"},
 	Filters: map[string]string{
 		"stage": "c.stage", "parcel": customerChargeParcels, "progress": customerChargeProgress,
-		"customer": customerChargeParty, "feeItem": "c.fee_item", "charge": "c.charge_id",
+		"customer": customerChargeParty, "account": "c.settlement_account_id", "feeItem": "c.fee_item", "charge": "c.charge_id",
 	},
 	MultiValued: []string{"parcel"},
 	Keyword: []string{

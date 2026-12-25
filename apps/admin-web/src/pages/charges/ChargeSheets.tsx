@@ -20,6 +20,7 @@ import { formatMoney } from '../settlement/money';
 import { feeItemLabel, pricedWeightLabel, pricedWeightText, weightBasisText } from '../settlement/ops-refs';
 import { technicalRows } from '../settlement/ops-ui';
 import { useParcelNumbers } from '../shipment-request/use-parcel-numbers';
+import { statementsHash } from '../statements/statements-address';
 import { chargeAlso, chargeTurn, type ChargeAct, type Hands } from './charges-acts';
 import { chargesHash, chargesPage } from './charges-address';
 import { loadCharge, loadCost } from './charges-books';
@@ -39,10 +40,9 @@ const Go = ({ href, mono, children }: { href: string; mono?: boolean; children: 
     {children}
   </a>
 );
-const statementHash = (statement: string) => hashWithQueryValue('#/reconciliation', 'q', statement);
 const evaluationHash = (evaluation: string) => hashWithQueryValue('#/pricing-evaluation', 'q', evaluation);
 const Statement = ({ number }: { number: string }) => (
-  <Go href={statementHash(number)} mono>
+  <Go href={statementsHash({ open: number })} mono>
     {number}
   </Go>
 );
