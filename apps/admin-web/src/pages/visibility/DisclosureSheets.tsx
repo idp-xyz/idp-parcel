@@ -115,7 +115,7 @@ export function ToldSheet({ customer, told, held, others, focus, onChange, onLik
   return (
     <Frame icon={BellRing} title={customer.title} intro={introOf(customer)} {...rest}>
       {any ? null : <p className={customer.live ? 'text-[color:var(--ds-status-warning-fg)]' : 'text-idpxyz-breadcrumb'}>还没定。出了异常不能告诉他。</p>}
-      <Hint>出了异常，由人在「异常案件」里判断要不要告诉他，再通知。「确认后告诉」的，判断以后还要再有人确认一次</Hint>
+      <Hint>出了异常，由人在「异常」里看要不要告诉他，再通知。「确认后告诉」的，判断以后还要再有人确认一次</Hint>
       {onChange ? <LikeAnother others={others} onPick={onLike} /> : null}
       {allSignals(told).map((signal) => {
         const cell = toldCell(told, account, signal);

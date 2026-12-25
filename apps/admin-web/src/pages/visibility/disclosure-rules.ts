@@ -85,7 +85,7 @@ export interface Told {
 }
 export const modes = ['AUTO', 'ASK', 'NO'] as const;
 export type Mode = (typeof modes)[number];
-/** 都是人在异常案件里判断、通知；差别只在判断以后要不要再有人确认一次。 */
+/** 都是人在「异常」页里判断、通知；差别只在判断以后要不要再有人确认一次。 */
 export const modeWords: Readonly<Record<Mode, string>> = { AUTO: '可以告诉', ASK: '确认后告诉', NO: '不告诉' };
 export const modeOf = (told: Told): Mode => (told.disclosable ? (told.autoRelease ? 'AUTO' : 'ASK') : 'NO');
 const mark = '\n';

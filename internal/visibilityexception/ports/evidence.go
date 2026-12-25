@@ -63,6 +63,25 @@ type EvidenceStore interface {
 	) (EvidenceSaveOutcome, error)
 }
 
+// CaseEvidenceCitation 是一件异常案件引用一项证据：案件上管它叫什么、谁引的、什么时候引的。引用记在案件这一侧，证据项本体不带
+// 案件键；同一项证据可以被几件案件引用。
+type CaseEvidenceCitation struct {
+	Tenant   domain.TenantID
+	Case     domain.CaseID
+	Evidence domain.EvidenceItemID
+	Label    string
+	Operator string
+	At       time.Time
+}
+
+// CaseEvidenceCitations 落案件对证据的引用。
+type CaseEvidenceCitations interface {
+	// CaseOnFile 答这件案件在不在本租户的册上。引用之前先问：证据登成了而案件不在，会留下一项不知道为谁登的材料。
+	CaseOnFile(ctx context.Context, tenant domain.TenantID, id domain.CaseID) (bool, error)
+	// CiteForCase 记下引用。同一件案件再引同一项证据不改先前那一条。
+	CiteForCase(ctx context.Context, citation CaseEvidenceCitation) error
+}
+
 type EvidenceAppraisalOutcome uint8
 
 const (

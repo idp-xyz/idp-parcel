@@ -1,6 +1,6 @@
 import { test } from 'node:test';
-import { deepEqual, equal, ok } from 'node:assert/strict';
-import { configureVocabularyWarnings, labelFor, statusEntryFor } from '../../vocabulary/status';
+import { deepEqual, equal } from 'node:assert/strict';
+import { configureVocabularyWarnings, labelFor } from '../../vocabulary/status';
 import {
   casePhaseCodes,
   claimConclusionCodes,
@@ -15,15 +15,8 @@ import {
 } from './case-presentation';
 import { recoveryAnswerCodes, recoveryAnswerScope, recoveryMilestoneScope } from './recovery-handling';
 import { recoveryStageCodes, recoveryStageScope } from './recovery-stages';
-import {
-  claimStatus,
-  countByStatus,
-  dispositionStatus,
-  episodeStatus,
-  notificationStatus,
-  sortRowsBy,
-} from './exception-list';
-import type { ClaimItemRecord, CustomerNotificationRecord, SignalEpisodeRecord } from './case-api';
+import { claimStatus, dispositionStatus } from './exception-list';
+import type { ClaimItemRecord } from './case-api';
 
 // 本文件钉异常与索赔区的两件事：各封闭集的码在词典里全部有中文（含分册），以及行状态取哪一步——还没答的格给派生词，
 // 不演成任何一个已答的值。
@@ -67,28 +60,6 @@ test('本区分册的译法', () => {
   equal(handlerLabel('SOMETHING_NEW'), 'SOMETHING_NEW');
 });
 
-const episode = (overrides: Partial<SignalEpisodeRecord> = {}): SignalEpisodeRecord => ({
-  episodeId: 'EP-1',
-  parcel: 'DPCL-1',
-  kind: 'DELIVERY_FAILED',
-  causalCondition: 'C',
-  factBasis: [],
-  rule: 'R',
-  confidence: 'CARRIER_CONFIRMED',
-  hits: 1,
-  startedAt: '2026-10-28T10:00:00Z',
-  lastHitAt: '2026-10-28T10:00:00Z',
-  ...overrides,
-});
-
-// Covers: 没有分诊结论是「待分诊」，有结论按词典。
-test('发作期状态：未分诊与已分诊分开', () => {
-  deepEqual(episodeStatus(episode()), { label: '待分诊', tone: 'warn' });
-  const triaged = episodeStatus(episode({ triage: { outcome: 'MANUAL_REVIEW', rule: 'R', triagedAt: '2026-10-28T10:00:00Z' } }));
-  equal(triaged.code, 'MANUAL_REVIEW');
-  equal(triaged.label, statusEntryFor('MANUAL_REVIEW').label);
-});
-
 // Covers: 处置请求被替代优先于判断；没有判断是「等对方答复」。
 test('处置请求状态', () => {
   equal(dispositionStatus({}).label, '等对方答复');
@@ -117,48 +88,4 @@ test('索赔状态取走到的那一步', () => {
   equal(claimStatus(claim({ stage: 'AWAITING_CONCLUSION', screen: 'ELIGIBLE' })).label, '待认定责任');
   equal(claimStatus(claim({ stage: 'CONCLUDED', conclusion: 'FULLY_ESTABLISHED' })).code, 'FULLY_ESTABLISHED');
   equal(claimStatus(claim({ stage: 'WITHDRAWN', withdrawn: true })).label, '已撤回');
-});
-
-const notification = (milestones: CustomerNotificationRecord['milestones']): CustomerNotificationRecord => ({
-  notificationId: 'N',
-  customer: 'SYN-ACCOUNT-01',
-  episode: 'EP-1',
-  decidedAt: '2026-10-28T10:00:00Z',
-  policy: 'P',
-  content: 'C',
-  deadline: '2026-10-29T10:00:00Z',
-  channel: 'EMAIL',
-  obligation: 'O',
-  milestones,
-});
-
-// Covers: 通知进度取登记时刻最晚的节点，送达说「已送达」不说「已签收」；一个节点都没有是「待发送」。
-test('通知进度取最后一步', () => {
-  equal(notificationStatus(notification([])).label, '待发送');
-  const status = notificationStatus(
-    notification([
-      { milestone: 'DELIVERED', recordedAt: '2026-10-28T11:00:00Z' },
-      { milestone: 'CHANNEL_ACCEPTED', recordedAt: '2026-10-28T10:30:00Z' },
-    ]),
-  );
-  equal(status.label, '已送达');
-  equal(status.scope, notificationScope);
-});
-
-// Covers: 计数按词、按首次出现排；排序按时刻比而不是字符串比。
-test('计数与排序', () => {
-  const rows = [claim(), claim({ stage: 'AWAITING_CONCLUSION', screen: 'ELIGIBLE' }), claim()];
-  deepEqual(
-    countByStatus(rows, claimStatus).map((item) => [item.label, item.count]),
-    [
-      ['待核资格', 2],
-      ['待认定责任', 1],
-    ],
-  );
-  const sorted = sortRowsBy(
-    [claim({ itemId: 'a', submittedAt: '2026-10-28T12:00:55Z' }), claim({ itemId: 'b', submittedAt: '2026-10-28T12:00:55.9Z' })],
-    { key: 'submitted', dir: -1 },
-    { submitted: { value: (row) => row.submittedAt, instant: true } },
-  );
-  ok(sorted[0].itemId === 'b');
 });

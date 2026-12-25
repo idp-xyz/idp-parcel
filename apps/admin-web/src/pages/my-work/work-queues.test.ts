@@ -35,6 +35,7 @@ import {
   standingSentence,
   waitIsLowerBound,
   waitingShipmentTally,
+  waitingSignalTally,
   waitText,
   unagedCountOf,
   waitBucketCounts,
@@ -116,6 +117,10 @@ test('对账单从最早的未了结异议算起', () => {
 test('异常案件不数已关闭的', () => {
   const tally = exceptionCaseTally({ cases: [{ establishedAt: ago(4) }, { establishedAt: ago(9), closedAt: ago(1) }], page: { total: 2 } });
   deepEqual(tally, { total: 1, since: [ago(4)], oldestInHand: true });
+});
+
+test('等人办的异常信号照读口给的总数，最早发生的那条在手上', () => {
+  deepEqual(waitingSignalTally({ episodes: [{ startedAt: ago(8) }, { startedAt: ago(3) }], page: { total: 31 } }), { total: 31, since: [ago(8), ago(3)], oldestInHand: true });
 });
 
 // Covers: 审批规则要求换一个人批时，自己提交、等批准的不是自己的待办，是「在等别人的」；许一个人又交又批时照算。批过的不混进等批准的数里。

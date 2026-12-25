@@ -170,7 +170,7 @@ export function pendingCaseParcelTally(body: { parcels: { submittedAt?: string }
   return { total: body.parcels.length, since: body.parcels.map((parcel) => parcel.submittedAt), ...(partial ? { atLeast: true as const } : {}) };
 }
 
-/** 异常案件：调用方已按「待响应、处理中」两相筛过，总数就是还开着的；这里再挡一道已关闭的。 */
+/** 异常案件：调用方已按「待接单、处理中」两相筛过，总数就是还开着的；这里再挡一道已关闭的。 */
 export function exceptionCaseTally(body: PageOf & { cases: { establishedAt?: string; closedAt?: string }[] }): QueueTally {
   const open = body.cases.filter((record) => !record.closedAt);
   return {
@@ -179,6 +179,11 @@ export function exceptionCaseTally(body: PageOf & { cases: { establishedAt?: str
     // 调用方按建立时刻正序取：最早开着的那一件在这一页上。
     oldestInHand: true,
   };
+}
+
+/** 异常信号：条件已经圈成等人办的那几条，总数就是件数。 */
+export function waitingSignalTally(body: PageOf & { episodes: { startedAt?: string }[] }): QueueTally {
+  return { total: totalOf(body, body.episodes), since: body.episodes.map((episode) => episode.startedAt), oldestInHand: true };
 }
 
 /** 对账单：读口给了挂着未了结异议的张数；一张单从它最早那项没了结的异议算起。 */

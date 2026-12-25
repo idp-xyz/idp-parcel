@@ -228,19 +228,22 @@ export interface ExceptionAlert {
   title: string;
   /** 还在发作的信号各是什么，去重之后的界面词。 */
   reasons: string[];
-  /** cases 去异常案件，triage 去分诊。 */
-  target: 'cases' | 'triage';
+  /** 去异常页看哪一面：案件，还是还没归到案件的信号。 */
+  target: 'cases' | 'signals';
   /** 带过去的检索词；几件案件对不上同一个词就是空串。 */
   keyword: string;
 }
 
+/** 还没归到案件、要人看过再定的信号。 */
+export const awaitsReview = ({ step }: { step?: string }) => step === 'REVIEW' || step === 'ATTACH';
+
 /**
- * 这一票的异常里此刻要人办的：没关闭的案件，或没有案件而信号停在人工复核、还没分诊。都没有就不出提示。
+ * 这一票的异常里此刻要人办的：没关闭的案件，或没有案件而信号还等人复核、等人并案。都没有就不出提示。
  * 自动立了案的信号不单算一件事——它的事就是那份案件。
  */
 export function exceptionAlertOf(
   cases: readonly { caseId: string; documentNumber?: string; rootParcel: string; phase: string; closedAt?: string }[],
-  signals: readonly { kind: string; parcel?: string; triage?: { outcome: string } }[],
+  signals: readonly { kind: string; parcel?: string; step?: string }[],
 ): ExceptionAlert | undefined {
   const reasons = [...new Set(signals.map((item) => labelFor(item.kind, 'exception-signal')))];
   const open = cases.filter((item) => !item.closedAt);
@@ -250,23 +253,23 @@ export function exceptionAlertOf(
     return {
       title:
         awaiting === open.length
-          ? `${open.length} 件异常案件待响应`
+          ? `${open.length} 件异常案件待接单`
           : awaiting > 0
-            ? `${open.length} 件异常案件在办，其中 ${awaiting} 件待响应`
+            ? `${open.length} 件异常案件在办，其中 ${awaiting} 件待接单`
             : `${open.length} 件异常案件在办`,
       reasons,
       target: 'cases',
       keyword: open.length === 1 ? (open[0].documentNumber ?? open[0].caseId) : parcels.size === 1 ? open[0].rootParcel : '',
     };
   }
-  const waiting = signals.filter((item) => item.triage === undefined || item.triage.outcome === 'MANUAL_REVIEW');
+  const waiting = signals.filter(awaitsReview);
   if (waiting.length === 0) return undefined;
-  // 都是同一件包裹的信号就带着包裹号过去，异常处理页直接筛出它们。
+  // 都是同一件包裹的信号就带着包裹号过去，异常页直接筛出它们。
   const waitingParcels = new Set(waiting.map((item) => item.parcel ?? ''));
   return {
-    title: `${waiting.length} 条异常信号等人工复核`,
+    title: `${waiting.length} 条异常要复核`,
     reasons: [...new Set(waiting.map((item) => labelFor(item.kind, 'exception-signal')))],
-    target: 'triage',
+    target: 'signals',
     keyword: waitingParcels.size === 1 ? [...waitingParcels][0] : '',
   };
 }

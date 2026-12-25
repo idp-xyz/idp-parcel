@@ -22,7 +22,9 @@ import type { ShipmentRequestDetail } from './api';
 import { parcelFactLine } from './detail-now';
 import { contentCategoryDisplayOf, foldedRowsOf, goodsLineRowsOf } from './goods-view';
 import { majorUnitMoney } from './major-unit-money';
-import { chargesInForce, chargeTotalOf, currentRouteOf, exceptionAlertOf, historyItemsOf, type ParcelJourney } from './parcel-journey';
+import { exceptionsHash } from '../exceptions/exceptions-address';
+import { casePill, kindWord, signalPill } from '../exceptions/exception-words';
+import { awaitsReview, chargesInForce, chargeTotalOf, currentRouteOf, exceptionAlertOf, historyItemsOf, type ParcelJourney } from './parcel-journey';
 import {
   participationCounts,
   participationLine,
@@ -177,11 +179,11 @@ export function ShipmentDetailBody({
       {exceptionAlert ? (
         <JourneyAlert
           title={exceptionAlert.title}
-          guides={exceptionAlert.reasons.length > 0 ? [{ code: 'signals', text: `信号：${exceptionAlert.reasons.join('、')}`, onServiceProduct: false }] : []}
+          guides={exceptionAlert.reasons.length > 0 ? [{ code: 'signals', text: `出了什么事：${exceptionAlert.reasons.join('、')}`, onServiceProduct: false }] : []}
           action={
             exceptionAlert.target === 'cases'
-              ? { href: hashWithQueryValue('#/exception-cases', ADDRESS_KEYWORD_PARAM, exceptionAlert.keyword), label: '去异常案件' }
-              : { href: hashWithQueryValue('#/exception-triage', ADDRESS_KEYWORD_PARAM, exceptionAlert.keyword), label: '去异常处理' }
+              ? { href: exceptionsHash({ keyword: exceptionAlert.keyword }), label: '去看案件' }
+              : { href: exceptionsHash({ task: 'review', keyword: exceptionAlert.keyword }), label: '去复核' }
           }
         />
       ) : null}
@@ -528,7 +530,7 @@ function exceptionSummaryOf(exceptions: ShipmentJourneyData['exceptions']): stri
   const parts = [
     ...(open > 0 ? [`${open} 件案件在办`] : []),
     ...(exceptions.cases.length > open ? [`${exceptions.cases.length - open} 件已关闭`] : []),
-    ...(exceptions.signals.length > 0 ? [`${exceptions.signals.length} 条信号在发作`] : []),
+    ...(exceptions.signals.length > 0 ? [`${exceptions.signals.length} 条异常没过去`] : []),
   ];
   if (parts.length === 0) return exceptions.failed ? '这次没读全' : '没有异常案件';
   return `${parts.join(' · ')}${exceptions.failed ? '（没读全）' : ''}`;
@@ -537,19 +539,19 @@ function exceptionSummaryOf(exceptions: ShipmentJourneyData['exceptions']): stri
 function ExceptionDetail({ exceptions }: { exceptions: ShipmentJourneyData['exceptions'] }) {
   if (exceptions === null) return null;
   if (exceptions.cases.length === 0 && exceptions.signals.length === 0) {
-    return <p className="text-idpxyz-textMuted">{exceptions.failed ? '异常这次没读全。' : '这一票没有异常案件，也没有在发作的信号。'}</p>;
+    return <p className="text-idpxyz-textMuted">{exceptions.failed ? '异常这次没读全。' : '这一票没有异常。'}</p>;
   }
   return (
     <div className="flex flex-col gap-1">
       {exceptions.cases.map((item) => (
         <p key={item.caseId} className="flex flex-wrap items-baseline gap-x-2">
           <a
-            href={hashWithQueryValue('#/exception-cases', ADDRESS_KEYWORD_PARAM, item.documentNumber ?? item.caseId)}
+            href={exceptionsHash({ keyword: item.documentNumber, open: item.caseId })}
             className="font-mono text-idpxyz-accent hover:underline focus-visible:underline"
           >
             {item.documentNumber ?? item.caseId}
           </a>
-          <span>{labelFor(item.phase)}</span>
+          <span>{casePill(item).label}</span>
           <span className="type-caption text-idpxyz-textMuted">
             {item.responsibleTeam} · {shortInstant(item.establishedAt)} 建立
             {item.closedAt ? ` · ${shortInstant(item.closedAt)} 关闭` : ''}
@@ -558,17 +560,17 @@ function ExceptionDetail({ exceptions }: { exceptions: ShipmentJourneyData['exce
       ))}
       {exceptions.signals.map((item) => (
         <p key={item.episodeId} className="flex flex-wrap items-baseline gap-x-2">
-          <span>信号 {labelFor(item.kind, 'exception-signal')}</span>
+          <span>{kindWord(item.kind)}</span>
           <span className="type-caption text-idpxyz-textMuted">
-            {shortInstant(item.startedAt)} 起 · 命中 {item.hits} 次 · {item.triage ? labelFor(item.triage.outcome) : '还没分诊'}
+            {shortInstant(item.startedAt)} 发生 · {item.hits > 1 ? `发生过 ${item.hits} 次 · ` : ''}{signalPill(item).label}
           </span>
-          {/* 分诊已经给了去向的信号没有要人去复核的事；只有还没分诊、或停在人工复核的才带过去。 */}
-          {item.triage === undefined || item.triage.outcome === 'MANUAL_REVIEW' ? (
+          {/* 已经有了去向的信号没有要人去复核的事；还等人定的才带过去。 */}
+          {awaitsReview(item) ? (
             <a
-              href={hashWithQueryValue('#/exception-triage', ADDRESS_KEYWORD_PARAM, item.parcel)}
+              href={exceptionsHash({ task: 'review', keyword: item.parcel, open: item.episodeId })}
               className="type-caption text-idpxyz-accent hover:underline focus-visible:underline"
             >
-              去异常处理
+              去复核
             </a>
           ) : null}
         </p>

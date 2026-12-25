@@ -106,32 +106,32 @@ test('一件货只收它自己的记录：别的件的交接、缺口与动态�
   equal(deliveryDetailOf({}), undefined);
 });
 
-test('异常里要人办的：没关闭的案件；没有案件时是停在人工复核或还没分诊的信号', () => {
+test('异常里要人办的：没关闭的案件；没有案件时是还等人复核、等人并案的信号', () => {
   const open = (caseId: string, phase: string, extra: object = {}) => ({ caseId, documentNumber: `EX-${caseId}`, rootParcel: 'DPCL-1', phase, ...extra });
-  const signal = (kind: string, outcome?: string) => ({ kind, ...(outcome ? { triage: { outcome } } : {}) });
-  deepEqual(exceptionAlertOf([open('1', 'AWAITING_RESPONSE'), open('2', 'AWAITING_RESPONSE')], [signal('DEPARTURE_GATE_BLOCKED', 'AUTO_ESTABLISH')]), {
-    title: '2 件异常案件待响应',
+  const signal = (kind: string, step: string) => ({ kind, step });
+  deepEqual(exceptionAlertOf([open('1', 'AWAITING_RESPONSE'), open('2', 'AWAITING_RESPONSE')], [signal('DEPARTURE_GATE_BLOCKED', 'ON_CASE')]), {
+    title: '2 件异常案件待接单',
     reasons: ['放行检查拦下出发'],
     target: 'cases',
     keyword: 'DPCL-1',
   });
-  // 只有一件：带它自己的号过去。接了单的不再说待响应。
+  // 只有一件：带它自己的号过去。接了单的不再说待接单。
   deepEqual(
     [exceptionAlertOf([open('1', 'IN_PROGRESS')], [])?.title, exceptionAlertOf([open('1', 'IN_PROGRESS')], [])?.keyword],
     ['1 件异常案件在办', 'EX-1'],
   );
-  equal(exceptionAlertOf([open('1', 'AWAITING_RESPONSE'), open('2', 'IN_PROGRESS')], [])?.title, '2 件异常案件在办，其中 1 件待响应');
+  equal(exceptionAlertOf([open('1', 'AWAITING_RESPONSE'), open('2', 'IN_PROGRESS')], [])?.title, '2 件异常案件在办，其中 1 件待接单');
   // 都关了、信号也都有了去向：没有要人办的。
-  equal(exceptionAlertOf([open('1', 'CLOSED', { closedAt: '2026-12-01T00:00:00Z' })], [signal('DEPARTURE_GATE_BLOCKED', 'AUTO_ESTABLISH')]), undefined);
-  // 没有案件、信号停在人工复核或还没分诊：去分诊。
-  deepEqual(exceptionAlertOf([], [signal('SOURCE_FACT_CONFLICT', 'MANUAL_REVIEW'), signal('ETA_GAP'), signal('ETA_GAP', 'NO_CASE')]), {
-    title: '2 条异常信号等人工复核',
+  equal(exceptionAlertOf([open('1', 'CLOSED', { closedAt: '2026-12-01T00:00:00Z' })], [signal('DEPARTURE_GATE_BLOCKED', 'ON_CASE')]), undefined);
+  // 没有案件、信号还等人定：去复核。规则说记着就行的不催。
+  deepEqual(exceptionAlertOf([], [signal('SOURCE_FACT_CONFLICT', 'REVIEW'), signal('ETA_GAP', 'ATTACH'), signal('ETA_GAP', 'WATCH')]), {
+    title: '2 条异常要复核',
     reasons: ['各方信息不一致', '轨迹超时未更新'],
-    target: 'triage',
+    target: 'signals',
     keyword: '',
   });
   // 等复核的都是同一件包裹的：带着包裹号过去；分在两件上就不带。
-  const onParcel = (parcel: string) => ({ ...signal('SOURCE_FACT_CONFLICT', 'MANUAL_REVIEW'), parcel });
+  const onParcel = (parcel: string) => ({ ...signal('SOURCE_FACT_CONFLICT', 'REVIEW'), parcel });
   equal(exceptionAlertOf([], [onParcel('DPCL-1'), onParcel('DPCL-1')])?.keyword, 'DPCL-1');
   equal(exceptionAlertOf([], [onParcel('DPCL-1'), onParcel('DPCL-2')])?.keyword, '');
 });

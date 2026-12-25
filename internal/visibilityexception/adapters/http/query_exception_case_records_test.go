@@ -24,8 +24,17 @@ type caseReaderDouble struct {
 	next   string
 	total  int64
 
-	cases []ports.ExceptionCaseCatalogueRow
-	err   error
+	cases    []ports.ExceptionCaseCatalogueRow
+	evidence map[string][]ports.CaseEvidenceRow
+	err      error
+}
+
+func (double *caseReaderDouble) ListCaseEvidence(
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, id domain.CaseID,
+) ([]ports.CaseEvidenceRow, bool, error) {
+	double.tenant, double.called = tenant, true
+	rows, found := double.evidence[id.String()]
+	return rows, found, double.err
 }
 
 func (double *caseReaderDouble) ListExceptionCases(
@@ -49,6 +58,13 @@ func (reader unreachableCaseReader) ListExceptionCases(
 ) (cataloguepage.Result[ports.ExceptionCaseCatalogueRow], error) {
 	reader.t.Error("a request passed the unconfigured intake and reached the case reader")
 	return cataloguepage.Result[ports.ExceptionCaseCatalogueRow]{}, nil
+}
+
+func (reader unreachableCaseReader) ListCaseEvidence(
+	context.Context, domain.TenantID, customerscope.Visibility, domain.CaseID,
+) ([]ports.CaseEvidenceRow, bool, error) {
+	reader.t.Error("a request passed the unconfigured intake and reached the case evidence reader")
+	return nil, false, nil
 }
 
 func ecServe(

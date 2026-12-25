@@ -42,10 +42,13 @@ func NewPrepareEvidenceDisclosureEndpoint(intake EvidenceDecisionIntake, manager
 }
 
 // EvidenceSubmissionPayload 是登记口的线格式。provider 是交来这份材料的一方（客户、承运商、节点……），contentDigest 是
-// 材料内容的指纹。没有收到时刻与评价两格：收到时刻是服务端登记的这一刻，评价起点恒为已收到。
+// 材料内容的指纹。没有收到时刻与评价两格：收到时刻是服务端登记的这一刻，评价起点恒为已收到。caseId 与 label 同在或同缺：给了
+// 就同时记下哪件异常案件引用它、案件上管它叫什么。
 type EvidenceSubmissionPayload struct {
 	Provider      string `json:"provider"`
 	ContentDigest string `json:"contentDigest"`
+	CaseID        string `json:"caseId,omitempty"`
+	Label         string `json:"label,omitempty"`
 }
 
 // EvidenceAppraisalPayload 是评价口的线格式。appraisal 取封闭词 CREDITED 或 DISCREDITED；basis 是评价的依据原文。
@@ -82,7 +85,13 @@ func (intake *OperatorDecisionIntake) IntakeEvidenceSubmission(ctx context.Conte
 	if err != nil {
 		return none, fmt.Errorf("%w: contentDigest: %v", ErrMalformedRequest, err)
 	}
-	return application.SubmitEvidenceCommand{TenantID: operator.Tenant, Provider: provider, Digest: digest, Operator: operator.Operator}, nil
+	command := application.SubmitEvidenceCommand{TenantID: operator.Tenant, Provider: provider, Digest: digest, Operator: operator.Operator, Label: payload.Label}
+	if payload.CaseID != "" {
+		if command.Case, err = caseIDOf(payload.CaseID, "caseId"); err != nil {
+			return none, err
+		}
+	}
+	return command, nil
 }
 
 // IntakeEvidenceAppraisal 按证据评价这一种决定认证。

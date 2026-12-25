@@ -19,6 +19,7 @@ func init() {
 		lines: map[string]endpointLine{
 			"/exception-triage-records": {method: http.MethodGet, face: operationsReadFace(), probe: "/exception-triage-records?registry=signal-episode"},
 			"/exception-case-records":   {method: http.MethodGet, face: operationsReadFace()},
+			"/exception-case-evidence":  {method: http.MethodGet, face: operationsReadFace(), probe: "/exception-case-evidence?case=SYN-PROBE"},
 			"/claims-recovery-records":  {method: http.MethodGet, face: operationsReadFace(), probe: "/claims-recovery-records?registry=customer-notification"},
 		},
 		build: func(sources endpointSources) (caseReviewWiring, error) {
@@ -39,6 +40,7 @@ func init() {
 				// 「某一口接错适配器」——参数分、实现合，两侧各取所需。
 				{Pattern: "/exception-triage-records", Handler: visibilityhttp.NewQueryExceptionTriageRecordsEndpoint(channels.trackingProjections(), wiring.exceptionTriageRecords)},
 				{Pattern: "/exception-case-records", Handler: visibilityhttp.NewQueryExceptionCaseRecordsEndpoint(channels.trackingProjections(), wiring.exceptionCaseRecords)},
+				{Pattern: "/exception-case-evidence", Handler: visibilityhttp.NewQueryCaseEvidenceEndpoint(channels.trackingProjections(), wiring.exceptionCaseRecords)},
 				{Pattern: "/claims-recovery-records", Handler: visibilityhttp.NewQueryClaimsRecoveryRecordsEndpoint(channels.trackingProjections(), wiring.claimsRecoveryRecords)},
 			}
 		},

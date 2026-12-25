@@ -1,4 +1,4 @@
-// VE 案件侧三页的读面（GET /exception-triage-records、GET /exception-case-records、
+// VE 案件侧的读面（GET /exception-triage-records、GET /exception-case-records、GET /exception-case-evidence、
 // GET /claims-recovery-records，票 admin-skeleton-closure-batch/06）。与本目录
 // catalogue-api.ts 分文件：那边是目录侧六册（已接线，本文件一个符号都不碰），这边
 // 是案件侧登记册查阅；传输与五格判读收敛在共享 catalogue-api。
@@ -11,12 +11,12 @@
 // 裸路径。registry 是册子选择器（决定四），与条件并在同一组里，换册即换条件签名。每册收哪些键以
 // internal/visibilityexception/ports 的 catalogue_pages.go 为准——集外的键答 400，这里不自造。
 
-import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
+import { exchangeMasterData, type ApiResult } from '../catalogue-api';
 import { catalogueRequestPath, type CatalogueConditions, type CatalogueFacets, type CataloguePage } from '../catalogue-query';
 
 export type { ApiResult } from '../catalogue-api';
 
-// ---- 异常分诊与处置协调（exception-triage 页） ----
+// ---- 异常信号与处置请求（异常页） ----
 
 export type ExceptionTriageRegistry = 'signal-episode' | 'disposition-request';
 
@@ -61,34 +61,43 @@ export interface SignalEpisodeRecord {
   endedBy?: string;
   priorEpisode?: string;
   triage?: TriageConclusionRecord;
+  /** 停在哪一步、归到的那件案件、对它的客户走到哪一步；旧后端不带这几格。 */
+  step?: SignalStep;
+  case?: SignalCaseRecord;
+  notice?: SignalNoticeRecord;
 }
 
-/** 结束信号发作期的载荷（POST /exception-signal-episode-ends）：指名包裹、信号类型与哪一期，加一份解除依据。 */
-export interface SignalEpisodeEndDraft {
-  parcel: string;
-  signalKind: string;
-  episodeId: string;
-  releaseBasis: string;
+/** 一条信号停在哪一步（domain.SignalStep 封闭词）。 */
+export type SignalStep = 'REVIEW' | 'ATTACH' | 'WATCH' | 'ON_CASE' | 'OVER';
+/** 对客户走到哪一步（domain.CustomerNoticeStage 封闭词）。 */
+export type CustomerNoticeStage = 'NOT_JUDGED' | 'WITHHELD' | 'AWAITING_AUTHORIZATION' | 'TO_SEND' | 'SEND_FAILED' | 'SENT' | 'CONFIRMED';
+
+/** 信号归到的那件案件。linkage 是怎么归的：AUTO_ESTABLISHED / ESTABLISHED / ATTACHED；后两种由人定，带谁定的与缘故。 */
+export interface SignalCaseRecord {
+  caseId: string;
+  documentNumber?: string;
+  phase: string;
+  linkage: string;
+  grounds?: string;
+  linkedBy?: string;
+  linkedAt: string;
 }
 
-/** outcome 取 ENDED / ALREADY_ENDED / NOT_FOUND / NOT_ACCEPTED；解除依据与结束时刻只在答复带着发作期时在场。 */
-export interface SignalEpisodeEndResponseBody {
-  outcome: string;
-  releaseBasis?: string;
-  endedAt?: string;
-}
-
-export function endSignalEpisode(draft: SignalEpisodeEndDraft): Promise<ApiResult<SignalEpisodeEndResponseBody>> {
-  return postMasterData<SignalEpisodeEndResponseBody>('/exception-signal-episode-ends', draft);
-}
-
-/** 手工登记一条异常：类型与可信度取租户分诊规则里登过的那一对；原件是所凭单据的编号，account 是登记人写的经过。 */
-export interface ExceptionSignalRecordDraft {
-  parcel: string;
-  signalKind: string;
-  confidence: string;
-  original: string;
-  account: string;
+/** 对客户走到的那一步连同决定与通知；没判过的只有 stage。channel 与 deadline 随通知在场，authorized 是由人确认过才放行的。 */
+export interface SignalNoticeRecord {
+  stage: CustomerNoticeStage;
+  customer?: string;
+  policy?: string;
+  content?: string;
+  decidedBy?: string;
+  decidedAt?: string;
+  authorized?: boolean;
+  notificationId?: string;
+  channel?: string;
+  obligation?: string;
+  deadline?: string;
+  milestones?: NotificationMilestoneRecord[];
+  manualRecord?: ManualNotificationRecord;
 }
 
 /**
@@ -103,10 +112,6 @@ export interface ExceptionSignalRecordResponseBody {
   caseId?: string;
   caseNumber?: string;
   handoffPending?: boolean;
-}
-
-export function recordExceptionSignal(draft: ExceptionSignalRecordDraft): Promise<ApiResult<ExceptionSignalRecordResponseBody>> {
-  return postMasterData<ExceptionSignalRecordResponseBody>('/exception-signal-manual-entries', draft);
 }
 
 /**
@@ -135,7 +140,7 @@ export interface DispositionRequestRecord {
 }
 
 export type ExceptionTriageListResponseBody =
-  | { outcome: 'SIGNAL_EPISODES_LISTED'; episodes: SignalEpisodeRecord[]; page: CataloguePage }
+  | { outcome: 'SIGNAL_EPISODES_LISTED'; episodes: SignalEpisodeRecord[]; page: CataloguePage; facets?: CatalogueFacets }
   | { outcome: 'DISPOSITION_REQUESTS_LISTED'; requests: DispositionRequestRecord[]; page: CataloguePage };
 
 interface TriageBodyByRegistry {
@@ -171,7 +176,7 @@ export function listExceptionTriageRecords<Registry extends ExceptionTriageRegis
   );
 }
 
-// ---- 异常案件（exception-cases 页） ----
+// ---- 异常案件（异常页） ----
 
 /**
  * 一件异常案件。phase 三相封闭词（词表在 case-presentation.ts）；conclusion 只随
@@ -193,12 +198,55 @@ export interface ExceptionCaseRecord {
   closedAt?: string;
   conclusion?: string;
   mergedInto?: string;
+  mergedIntoNumber?: string;
+  firstResponseBy?: string;
+  closedBy?: string;
+  /** 这件案件为之而立的那条信号；没记是哪条立的案件缺席。 */
+  signal?: FoundingSignalRecord;
+  /** 案件上各条信号对客户走到的那几步，去重；旧后端不带这一格与 holds。 */
+  notices?: CustomerNoticeStage[];
+  /** 案件上各挂着几样东西，详情另读。 */
+  holds?: { signals: number; evidence: number; recoveries: number; dispositionRequests: number; mergedCases: number };
+}
+
+export interface FoundingSignalRecord {
+  episodeId: string;
+  kind: string;
+  confidence: string;
+  startedAt: string;
+  endedAt?: string;
+  linkage: string;
+  grounds?: string;
+  linkedBy?: string;
 }
 
 export interface ExceptionCaseListResponseBody {
   outcome: 'EXCEPTION_CASES_LISTED';
   cases: ExceptionCaseRecord[];
   page: CataloguePage;
+  facets?: CatalogueFacets;
+}
+
+/** 案件引用的一份材料：原件不进系统，记的是它的内容指纹、谁交来的、采不采信。 */
+export interface CaseEvidenceRecord {
+  evidenceId: string;
+  label: string;
+  citedBy: string;
+  citedAt: string;
+  provider: string;
+  contentDigest: string;
+  submittedAt: string;
+  /** RECEIVED / CREDITED / DISCREDITED。 */
+  appraisal: string;
+  appraisalBasis?: string;
+  appraisedBy?: string;
+  appraisedAt?: string;
+  disclosures?: { scope: string; redactedDigest: string; preparedAt: string }[];
+}
+
+/** outcome 取 CASE_EVIDENCE_LISTED / CASE_NOT_FOUND；后一格 evidence 为 null。 */
+export function listCaseEvidence(caseId: string): Promise<ApiResult<{ outcome: string; evidence: CaseEvidenceRecord[] | null }>> {
+  return exchangeMasterData(`/exception-case-evidence?case=${encodeURIComponent(caseId)}`);
 }
 
 /** 单册端点无 registry 参数：页面只有一张案件列表。收哪些键见 ports.ExceptionCasePages。 */
@@ -209,7 +257,7 @@ export function listExceptionCaseRecords(
   return exchangeMasterData<ExceptionCaseListResponseBody>(catalogueRequestPath('/exception-case-records', conditions, after));
 }
 
-// ---- 索赔与追偿（claims-recovery 页三页签） ----
+// ---- 索赔与追偿 ----
 
 export type ClaimsRecoveryRegistry =
   | 'customer-notification'

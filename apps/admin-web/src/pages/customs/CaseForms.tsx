@@ -15,6 +15,7 @@ import { countryLabel } from '../refdata-names';
 import { MomentField, ReadAgain, useOnce } from '../shipment-request/label-fields';
 import { parcelNoOf } from '../shipment-request/ref-no';
 import { Line, Note, Pick, Results, useShipmentWrite, Words, type SheetForm } from '../shipment-request/shipment-fields';
+import { Apart, area, card, Known, Loading, PickOne, Reading, Unseen, useTouched } from '../shipment-request/sheet-parts';
 import type { ShipmentJob } from '../shipment-request/shipment-draft';
 import { useParcelNumbers } from '../shipment-request/use-parcel-numbers';
 import { closureReasonProblem } from './admission-closure';
@@ -54,74 +55,9 @@ import { loadCaseBooks, type CaseBooks } from './use-case-books';
 
 type OwnForm = SheetForm & { names: TransportNames; may: (decision: string) => boolean };
 type Brokers = readonly BrokerAgreementChoice[] | null;
-const area = inputClass.replace('h-8 ', 'py-1.5 leading-5 ');
-const card = 'space-y-3 rounded-lg border border-idpxyz-border px-3 py-2.5';
 const useJobs = (sheet: OwnForm, unsaved: boolean, unit = '张') => useShipmentWrite({ unsaved, unit, domain: 'customs', onDirty: sheet.onDirty, onDone: sheet.onDone });
-/** 改过才算没存。 */
-function useTouched<Draft>(first: () => Draft) {
-  const [draft, setDraft] = useState<Draft>(first);
-  const touched = useRef(false);
-  return {
-    draft,
-    touched,
-    put: (next: Partial<Draft>) => {
-      touched.current = true;
-      setDraft((now) => ({ ...now, ...next }));
-    },
-  };
-}
 /** 哪几步已经办成了，跟着表单走：断在半路再按一次，不从头来。 */
 const useLanded = () => useRef<Progresses>(new Map()).current;
-const Reading = () => <p className="type-body text-idpxyz-breadcrumb">正在读…</p>;
-const Known = ({ label, value, known, nameOf, issue, hint, must = true, placeholder, onChange }: { label: string; value: string; known: readonly string[]; nameOf?: (text: string) => string; issue?: string; hint?: string; must?: boolean; placeholder?: string; onChange: (value: string) => void }) => {
-  const id = useId();
-  return (
-    <Slot label={label} must={must} issue={issue}>
-      <KnownInput id={id} label={label} value={value} known={known} nameOf={nameOf} wrong={!!issue} placeholder={placeholder} onChange={onChange} />
-      {hint ? <Hint>{hint}</Hint> : null}
-    </Slot>
-  );
-};
-const PickOne = ({ label, options, value, issue, hint, empty, must = true, onChange }: { label: string; options: readonly { value: string; label: string }[]; value: string; issue?: string; hint?: ReactNode; empty: string; must?: boolean; onChange: (value: string) => void }) => (
-  <Slot label={label} must={must} as="div" issue={issue}>
-    <span className="block" data-wrong={issue ? '' : undefined}>
-      <SearchableSelect options={[...options]} value={value} ariaLabel={label} emptyLabel={empty} onChange={onChange} />
-    </span>
-    {hint ? <Hint>{hint}</Hint> : null}
-  </Slot>
-);
-/** 不和别的一起办的几张：各说各的缘故，点开单独办。 */
-function Apart({ rows }: { rows: readonly { key: string; name: string; why: string; one?: () => void }[] }) {
-  if (!rows.length) return null;
-  return (
-    <div role="status" className={card}>
-      <p className="type-body text-idpxyz-text">{`这 ${rows.length} 张要单独办，这次不带它们：`}</p>
-      <ul aria-label="要单独办的" className="space-y-1.5">
-        {rows.map(({ key, name, why, one }) => (
-          <li key={key} className="flex items-start justify-between gap-3 type-body">
-            <span className="min-w-0 break-words">
-              <span className="font-mono text-idpxyz-textBright">{name}</span>
-              <span className="block type-caption leading-5 text-idpxyz-breadcrumb">{why}</span>
-            </span>
-            {one ? (
-              <button type="button" className={linkClass + ' shrink-0'} onClick={one}>
-                单独办
-              </button>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-/** 单子还没读到时的那一屏。 */
-const Loading = ({ icon, title, onClose, children }: { icon: LucideIcon; title: string; onClose: () => void; children: ReactNode }) => (
-  <FormFrame icon={icon} title={title} intro="" write={{ form: { current: null }, busy: false, alarm: '' }} submit={null} onSubmit={() => undefined} onClose={onClose}>
-    {children}
-  </FormFrame>
-);
-/** 点了名的几张没全读回来：说一声，不当成都办了。 */
-const Unseen = ({ count }: { count: number }) => (count > 0 ? <Note>{`有 ${count} 张没读到，这次不带它们：不在你能看到的范围里。`}</Note> : null);
 const useCaseGoods = (records: readonly CustomsCaseBody[]) => useParcelNumbers(records.flatMap(({ parcels }) => parcels.map(({ parcel }) => parcel)));
 /** 单子重新读过再办；没读到、找不到的说一声。 */
 function useBooks(ids: readonly string[], wants: { prepared?: boolean; gates?: boolean } = {}) {

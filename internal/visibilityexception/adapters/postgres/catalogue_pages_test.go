@@ -275,6 +275,8 @@ func TestExceptionCasePagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 			{params("q", "SYN-CASE-3"), 1},
 			{params("q", "syn-parcel-2"), 1},
 			{params("q", "SYN-TEAM", "phase", "IN_PROGRESS"), 2},
+			{params("parcel", "SYN-PARCEL-3"), 1},
+			{params("q", "SYN-CASE-1", "parcel", "SYN-PARCEL-3"), 2},
 		},
 		sorts: map[string][]string{
 			"rootParcel":     numbered("SYN-CASE-", 1, 2, 3, 4, 5, 6),

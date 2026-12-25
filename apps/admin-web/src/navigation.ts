@@ -135,8 +135,7 @@ export const parcelNavigationSections: NavigationSection[] = [
   {
     title: '异常与索赔',
     items: [
-      { id: 'exception-triage', label: '异常处理', icon: 'exception-triage' },
-      { id: 'exception-cases', label: '异常案件', icon: 'exception-cases' },
+      { id: 'exception-cases', label: '异常', icon: 'exception-cases' },
       { id: 'claims-recovery', label: '索赔与追偿', icon: 'claims-recovery' },
       { id: 'claim-prerequisites', label: '索赔范围与申请人', icon: 'claim-prerequisites' },
     ],
@@ -320,7 +319,6 @@ export const sidebarIconMap: Record<string, ElementType> = {
   'approval-rules': ClipboardList,
   'reference-data': BookOpen,
   'tracking-projection': Radar,
-  'exception-triage': AlertTriangle,
   'exception-cases': FolderOpen,
   'claims-recovery': Megaphone,
   'charges-billing': Receipt,
@@ -644,17 +642,11 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
     owner: '全程追踪与异常（visibility-exception）',
     source: 'docs/domain/visibility-exception/CONTEXT.md 全程追踪投影、标准追踪里程碑、版本化 ETA 与客户隔离视图',
   },
-  'exception-triage': {
-    title: '异常处理',
-    summary: '需要人工分诊或协调处置的异常信号。',
-    owner: '全程追踪与异常（visibility-exception）',
-    source: 'docs/domain/visibility-exception/CONTEXT.md 异常案件「进入人工复核」与处置协调',
-  },
   'exception-cases': {
-    title: '异常案件',
-    summary: '已立案的异常：谁在处理、处理到哪一步。',
+    title: '异常',
+    summary: '货出了什么事、立没立案、谁在办、告诉客户没有。',
     owner: '全程追踪与异常（visibility-exception）',
-    source: 'docs/domain/visibility-exception/CONTEXT.md 异常案件的根对象、版本化影响范围、响应周期、受控归并与关闭重开',
+    source: 'docs/domain/visibility-exception/CONTEXT.md 异常信号与分诊、异常案件、客户可见异常与客户异常通知',
   },
   'claims-recovery': {
     title: '索赔与追偿',

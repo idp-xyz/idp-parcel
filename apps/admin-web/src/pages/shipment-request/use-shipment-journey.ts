@@ -25,6 +25,7 @@ import {
 import { listETAPredictions, type ETAPredictionRecord } from '../visibility/eta-predictions';
 import { currentEffectiveEntries } from '../visibility/tracking-list';
 import type { ShipmentRequestDetail } from './api';
+import { parcelIdBatches } from './parcel-numbers';
 import { objectRows, shipmentRouteRows } from './shipment-journey';
 
 // 运单详情要的在途事实，一处读齐。路线、交接、运输准备、派送待形成、有效交付、清关、预计到达都按检索词取一页，再按这一票的
@@ -68,7 +69,7 @@ export interface ShipmentJourneyData {
   eta: { rows: ETAPredictionRecord[]; failed: boolean } | null;
   /** 这几件的客户费用，按包裹这一筛选维逐字取：预估费用确认之前没有来源事实，检索词找不到它是哪一件的。 */
   charges: { rows: CustomerChargeRecord[]; failed: boolean; truncated: boolean } | null;
-  /** 以这几件为根包裹的异常案件，与还在发作的信号。 */
+  /** 这几件所在的异常案件，与还在发作的信号。 */
   exceptions: { cases: ExceptionCaseRecord[]; signals: SignalEpisodeRecord[]; failed: boolean } | null;
   /** 这几件进过哪些运输段（履约参与的各版），按对象这一筛选维逐字取，给计划段与运输段对照用。 */
   participations: { rows: FulfillmentParticipationRecord[]; failed: boolean; truncated: boolean } | null;
@@ -119,12 +120,7 @@ export function useShipmentJourney(view: ShipmentRequestDetail, round = 0): Ship
           : { rows: [], failed: true, truncated: false },
       )
       .then(settle(setCharges));
-    void Promise.all(parcelIds.map(parcelExceptions))
-      .then((rows) => ({
-        cases: rows.flatMap((row) => row.cases),
-        signals: rows.flatMap((row) => row.signals),
-        failed: rows.some((row) => row.failed),
-      }))
+    void shipmentExceptions(parcelIds)
       .then(settle(setExceptions));
     void listInitialRoutes({ q: view.shipmentRequestId, pageSize: 50 })
       .then((answer) =>
@@ -177,16 +173,21 @@ export function useShipmentJourney(view: ShipmentRequestDetail, round = 0): Ship
   };
 }
 
-async function parcelExceptions(parcelId: string) {
-  const [cases, signals] = await Promise.all([
-    listExceptionCaseRecords({ q: parcelId, pageSize: 50 }),
-    listExceptionTriageRecords(exceptionTriageConditions('signal-episode', { q: parcelId, pageSize: 50 })),
-  ]);
+/** 几件一起问：同在一件案件上的只答一次。结束了的发作期是历史，不是此刻要看的信号，不取。 */
+async function shipmentExceptions(parcelIds: readonly string[]) {
+  const answers = await Promise.all(
+    parcelIdBatches(parcelIds).map((parcel) =>
+      Promise.all([
+        listExceptionCaseRecords({ filters: { parcel }, pageSize: 200 }),
+        listExceptionTriageRecords(exceptionTriageConditions('signal-episode', { filters: { parcel, ongoing: ['true'] }, pageSize: 200 })),
+      ]),
+    ),
+  );
+  const cases = answers.flatMap(([found]) => (found.kind === 'outcome' ? found.body.cases : []));
   return {
-    cases: cases.kind === 'outcome' ? cases.body.cases.filter((item) => item.rootParcel === parcelId) : [],
-    // 结束了的发作期是历史，不是此刻要看的信号。
-    signals: signals.kind === 'outcome' ? signals.body.episodes.filter((item) => item.parcel === parcelId && !item.endedAt) : [],
-    failed: cases.kind !== 'outcome' || signals.kind !== 'outcome',
+    cases: [...new Map(cases.map((item) => [item.caseId, item])).values()],
+    signals: answers.flatMap(([, found]) => (found.kind === 'outcome' ? found.body.episodes : [])),
+    failed: answers.some((each) => each.some((found) => found.kind !== 'outcome')),
   };
 }
 

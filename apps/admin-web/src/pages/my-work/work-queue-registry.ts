@@ -1,6 +1,7 @@
 import { queryClient } from '../../query/client';
 import { currentTenantKey } from '../../query/session';
 import { casesHash, unadmittedObjectsHash } from '../customs/cases-address';
+import { exceptionsHash } from '../exceptions/exceptions-address';
 import { disputedStatementsHash } from '../settlement/reconciliation-address';
 import { settlementStallsHash } from '../settlement/parameters-address';
 import { routeHash, routePage, type RouteTask } from '../network/route-address';
@@ -35,6 +36,7 @@ import {
   recoveryTally,
   seriesRegistrationTally,
   seriesReviewTally,
+  waitingSignalTally,
   type QueueDuty,
   type QueueReading,
 } from './work-queues';
@@ -105,6 +107,11 @@ const distinctPriceApprover = async () => {
 
 const seriesValues = () => once('reference-series', async () => (await import('../pricing/api')).listReferenceSeriesCoverage({ pageSize: 200 }));
 
+const casesIn = async (phase: string) => (await import('../visibility/case-api')).listExceptionCaseRecords({ sort: 'establishedAt', filters: { phase: [phase] } });
+const signalsWhere = async (filters: Readonly<Record<string, readonly string[]>>) => {
+  const api = await import('../visibility/case-api');
+  return api.listExceptionTriageRecords(api.exceptionTriageConditions('signal-episode', { sort: 'startedAt', filters }));
+};
 const claimsAt = async (stage: ClaimStageCode) => {
   const api = await import('../visibility/case-api');
   return api.listClaimsRecoveryRecords(api.claimsRecoveryConditions('claim-item', { sort: 'submittedAt', filters: { stage: [stage] } }));
@@ -217,14 +224,40 @@ export const workQueues: readonly WorkQueueSpec[] = [
     load: async () => readingOf(await (await import('../customs/api')).listPendingCaseParcels(), pendingCaseParcelTally),
   },
   {
-    key: 'exception-cases',
+    key: 'exceptions-to-review',
     page: 'exception-cases',
+    part: '要复核',
+    hash: exceptionsHash({ task: 'review' }),
+    waiting: '出了异常，还没定立案、并案还是不用管',
+    decisions: ['EXCEPTION_CASE_TAKE_UP', 'EXCEPTION_CASE_MERGE', 'SIGNAL_EPISODE_END'],
+    load: async () => readingOf(await signalsWhere({ step: ['REVIEW', 'ATTACH'] }), waitingSignalTally),
+  },
+  {
+    key: 'exceptions-to-take-up',
+    page: 'exception-cases',
+    part: '待接单',
+    hash: exceptionsHash({ task: 'respond' }),
+    waiting: '立了案，还没有人接',
+    decisions: ['EXCEPTION_CASE_TAKE_UP'],
+    load: async () => readingOf(await casesIn('AWAITING_RESPONSE'), exceptionCaseTally),
+  },
+  {
+    key: 'exceptions-in-progress',
+    page: 'exception-cases',
+    part: '处理中',
+    hash: exceptionsHash({ task: 'progress' }),
     waiting: '异常还没处理完',
-    decisions: ['EXCEPTION_CASE_TAKE_UP', 'EXCEPTION_CASE_CLOSURE'],
-    load: async () => {
-      const api = await import('../visibility/case-api');
-      return readingOf(await api.listExceptionCaseRecords({ sort: 'establishedAt', filters: { phase: ['AWAITING_RESPONSE', 'IN_PROGRESS'] } }), exceptionCaseTally);
-    },
+    decisions: ['EXCEPTION_CASE_CLOSURE'],
+    load: async () => readingOf(await casesIn('IN_PROGRESS'), exceptionCaseTally),
+  },
+  {
+    key: 'exceptions-to-notify',
+    page: 'exception-cases',
+    part: '要告诉客户',
+    hash: exceptionsHash({ task: 'notify' }),
+    waiting: '规则定了要告诉客户，还没告诉到',
+    decisions: ['CUSTOMER_DISCLOSURE_AUTHORIZATION', 'CUSTOMER_EXCEPTION_NOTIFICATION'],
+    load: async () => readingOf(await signalsWhere({ notice: ['AWAITING_AUTHORIZATION', 'TO_SEND', 'SEND_FAILED'] }), waitingSignalTally),
   },
   {
     key: 'claims-to-screen',

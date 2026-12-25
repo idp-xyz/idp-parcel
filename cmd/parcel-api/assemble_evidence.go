@@ -43,7 +43,7 @@ func buildEvidenceFaces(db *bentopg.DB) (evidenceFaces, error) {
 		return evidenceFaces{}, fmt.Errorf("parcel-api: evidence identities: %w", err)
 	}
 	handler := visibilityapp.NewManageEvidenceHandler(visibilityapp.ManageEvidenceDeps{
-		Decisions: items, Evidence: items, Identities: identities, Clock: systemClock{},
+		Decisions: items, Citations: items, Evidence: items, Identities: identities, Clock: systemClock{},
 	})
 	undecided := func(result visibilityapp.ManageEvidenceResult) bool {
 		return result.Outcome() == visibilityapp.ManageEvidenceUndecided

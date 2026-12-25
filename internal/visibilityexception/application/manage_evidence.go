@@ -30,6 +30,8 @@ const (
 	EvidenceAlreadyAppraisedResult
 	// EvidenceNotFound：指名的证据项不在本租户的册上。
 	EvidenceNotFound
+	// EvidenceCaseNotFound：要引用这份证据的案件不在本租户的册上；证据也没有登。
+	EvidenceCaseNotFound
 )
 
 func (outcome ManageEvidenceOutcome) String() string {
@@ -52,6 +54,8 @@ func (outcome ManageEvidenceOutcome) String() string {
 		return "EVIDENCE_ALREADY_APPRAISED"
 	case EvidenceNotFound:
 		return "EVIDENCE_NOT_FOUND"
+	case EvidenceCaseNotFound:
+		return "CASE_NOT_FOUND"
 	default:
 		return ""
 	}
@@ -79,8 +83,10 @@ func (reason ManageEvidenceUndecidedReason) String() string {
 
 // SubmitEvidenceCommand 携带一次证据到达：谁提交、内容指纹是什么、何时收到。命令里没有
 // 评价——评价起点恒为`已收到`，由领域构造器钉死，调用方给不了（「材料被提交不表示其内容
-// 已经被认定为事实」，CONTEXT）。也没有案件或索赔键：证据项是被引的本体，引用在引用方
-// 身上。租户显式随命令到达（ADR-0003）。
+// 已经被认定为事实」，CONTEXT）。租户显式随命令到达（ADR-0003）。
+//
+// Case 与 Label 同在或同缺：给了就在同一笔里记下「这件案件引用了它，案件上管它叫什么」。证据项本体照旧不带案件键，引用记在
+// 案件那一侧；同一份材料先前登过的，这次只添引用。
 //
 // SubmittedAt 为零时取编排时钟：运营决定口不收补报的收到时刻，材料是在登记的这一刻被本产品收下的。Operator 是把它登
 // 成证据项的操作者，非空时记作登记人。
@@ -90,6 +96,8 @@ type SubmitEvidenceCommand struct {
 	Digest      domain.EvidenceContentDigest
 	SubmittedAt time.Time
 	Operator    string
+	Case        domain.CaseID
+	Label       string
 }
 
 // AppraiseEvidenceCommand 请求对一项已收到的证据作出经调查的评价：采信或不采信，依据必备。评价时刻取编排时钟。
@@ -140,7 +148,9 @@ func (result ManageEvidenceResult) UndecidedReason() ManageEvidenceUndecidedReas
 
 type ManageEvidenceDeps struct {
 	// Decisions 记登记人与评价。Appraise 必须有它；SubmitEvidence 在它在场且命令带了操作者时记登记人。
-	Decisions  ports.EvidenceDecisionStore
+	Decisions ports.EvidenceDecisionStore
+	// Citations 记案件对证据的引用。命令指名了案件而它不在是装配缺陷。
+	Citations  ports.CaseEvidenceCitations
 	Evidence   ports.EvidenceStore
 	Identities ports.EvidenceIdentityFactory
 	Clock      ports.Clock
@@ -160,7 +170,46 @@ func NewManageEvidenceHandler(deps ManageEvidenceDeps) *ManageEvidenceHandler {
 // SubmitEvidence 受理一次证据到达：要件缺一即未受理；幂等按（提供方+内容指纹），同一提供
 // 方再次提交同一份材料返回原项；否则签标识、按`已收到`形成证据项并落库（`AT-VE-113`：
 // 形成证据项，不形成事实或责任）。
+//
+// 指名了案件的，先核案件在册，再受理材料，最后记下引用；三样同一笔事务，中间断了哪一步都什么也不留。
 func (handler *ManageEvidenceHandler) SubmitEvidence(
+	ctx context.Context,
+	command SubmitEvidenceCommand,
+) (ManageEvidenceResult, error) {
+	label, operator := strings.TrimSpace(command.Label), strings.TrimSpace(command.Operator)
+	if command.Case.String() == "" {
+		if label != "" {
+			return ManageEvidenceResult{outcome: ManageEvidenceNotAccepted}, nil
+		}
+		return handler.receive(ctx, command)
+	}
+	if label == "" || operator == "" || command.TenantID.String() == "" {
+		return ManageEvidenceResult{outcome: ManageEvidenceNotAccepted}, nil
+	}
+	if handler.deps.Citations == nil {
+		return ManageEvidenceResult{}, fmt.Errorf("submit evidence: a case cites it but no citation store is wired")
+	}
+	onFile, err := handler.deps.Citations.CaseOnFile(ctx, command.TenantID, command.Case)
+	if err != nil {
+		return ManageEvidenceResult{outcome: ManageEvidenceUndecided, reason: EvidenceStoreUnavailable}, nil
+	}
+	if !onFile {
+		return ManageEvidenceResult{outcome: EvidenceCaseNotFound}, nil
+	}
+	result, err := handler.receive(ctx, command)
+	if err != nil || !result.hasItem {
+		return result, err
+	}
+	if err := handler.deps.Citations.CiteForCase(ctx, ports.CaseEvidenceCitation{
+		Tenant: command.TenantID, Case: command.Case, Evidence: result.item.ID(),
+		Label: label, Operator: operator, At: handler.deps.Clock.Now().UTC(),
+	}); err != nil {
+		return ManageEvidenceResult{outcome: ManageEvidenceUndecided, reason: EvidenceStoreUnavailable}, nil
+	}
+	return result, nil
+}
+
+func (handler *ManageEvidenceHandler) receive(
 	ctx context.Context,
 	command SubmitEvidenceCommand,
 ) (ManageEvidenceResult, error) {

@@ -33,6 +33,7 @@ const loadSettlement = domain(() => import('./pages/settlement'));
 const loadCollection = domain(() => import('./pages/collection'));
 const loadTracking = domain(() => import('./pages/tracking'));
 const loadVisibility = domain(() => import('./pages/visibility'));
+const loadExceptions = domain(() => import('./pages/exceptions'));
 const loadCustoms = domain(() => import('./pages/customs'));
 const loadParty = domain(() => import('./pages/party'));
 const loadWorkDevices = domain(() => import('./pages/work-devices'));
@@ -55,6 +56,7 @@ const domainLoaders = [
   loadCollection,
   loadTracking,
   loadVisibility,
+  loadExceptions,
   loadCustoms,
   loadParty,
   loadWorkDevices,
@@ -99,7 +101,6 @@ export const pageById: Record<string, ComponentType> = {
   'shipment-request-inquiry': page(loadShipmentRequest, (m) => m.ShipmentRequestListPage),
   'label-transactions': page(loadShipmentRequest, (m) => m.LabelsPage),
   'template-preview': page(loadTemplatePreview, (m) => m.TemplatePreviewPage),
-  'exception-triage': page(loadVisibility, (m) => m.ExceptionTriagePage),
   reconciliation: page(loadSettlement, (m) => m.ReconciliationPage),
   'supplier-bills': page(loadSettlement, (m) => m.SupplierBillsPage),
   'settlement-application': page(loadSettlement, (m) => m.SettlementApplicationPage),
@@ -124,7 +125,7 @@ export const pageById: Record<string, ComponentType> = {
   'operating-metrics': page(loadSettlement, (m) => m.OperatingMetricsPage),
   'cod-ledger': page(loadCollection, (m) => m.CodLedgerPage),
   'tracking-projection': page(loadTracking, (m) => m.TrackingPage),
-  'exception-cases': page(loadVisibility, (m) => m.ExceptionCasesPage),
+  'exception-cases': page(loadExceptions, (m) => m.ExceptionsPage),
   'claims-recovery': page(loadVisibility, (m) => m.ClaimsRecoveryPage),
   'tracking-judgment-rules': page(loadVisibility, (m) => m.TrackingJudgmentRulesPage),
   'disclosure-policies': page(loadVisibility, (m) => m.DisclosurePoliciesPage),
@@ -214,7 +215,6 @@ export const liveIds: ReadonlySet<string> = new Set([
   'golive-guide',
   'node-operations-review',
   'transport-fulfillment-review',
-  'exception-triage',
   'exception-cases',
   'claims-recovery',
   'label-transactions',

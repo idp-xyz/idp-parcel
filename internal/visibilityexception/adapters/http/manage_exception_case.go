@@ -90,6 +90,7 @@ type caseDecisionResponse struct {
 	Phase           string `json:"phase,omitempty"`
 	FirstResponseAt string `json:"firstResponseAt,omitempty"`
 	MergedInto      string `json:"mergedInto,omitempty"`
+	Conclusion      string `json:"conclusion,omitempty"`
 }
 
 // writeCaseDecision 逐名转写。接单、关闭或归并真落了才 201；其余业务答案 200。未决只在案件册读写不动时出现，是没形成
@@ -114,6 +115,7 @@ func writeCaseDecision(response http.ResponseWriter, result application.ManageCa
 		if main, merged := exceptionCase.MergedInto(); merged {
 			body.MergedInto = main.String()
 		}
+		body.Conclusion = exceptionCase.Snapshot().Conclusion
 	}
 	status := http.StatusOK
 	switch result.Outcome() {

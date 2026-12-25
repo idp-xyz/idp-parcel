@@ -40,7 +40,10 @@ var TrackingProjectionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 //
 // 缺省序是建立时刻倒序，与迁移前同一口径。管理台案件表还能按单据号排，但单据号可空（未取得号的案件该格为空），当不了键集游标的
 // 排序列（spec「可排维与行标识的列必须非空」），不放出。phase 放出作筛选维（决定四：有状态的册至少放出状态一维），词表取自领域 CasePhase。q 覆盖案件标识、
-// 单据号、根包裹与责任团队。
+// 单据号、根包裹与责任团队；检索词先认成包裹标识的，再按 parcel 点名一起问。parcel 收案件上的任何一件货：根包裹，和别的货并进来的信号所在的包裹。
+// phase 给分面计数：谁该接单、谁在办，数字就在胶囊上。
+// main 点名并进某一件案件的那些；case 点名一件，打开单张时用；kind 是这件案件为之而立的那条信号的种类，没记是哪条信号立的案件不
+// 落在任何一种上。
 var ExceptionCasePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "exception-case-records",
 	Sorts: []cataloguepage.SortDimension{
@@ -50,7 +53,11 @@ var ExceptionCasePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	DefaultSort: cataloguepage.Sort{Field: "establishedAt", Descending: true},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
 	Filters: []cataloguepage.FilterDimension{
-		{Name: "phase", Vocabulary: cataloguepage.Words[domain.CasePhase]()},
+		{Name: "phase", Vocabulary: cataloguepage.Words[domain.CasePhase](), Facet: true},
+		{Name: "parcel"},
+		{Name: "case"},
+		{Name: "main"},
+		{Name: "kind"},
 	},
 })
 
@@ -60,7 +67,10 @@ var ExceptionCasePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 // 前移：按它倒序翻页时，途中再被命中的发作期挪到已翻过的那头，本轮可能不再见到它；正序翻页时它挪到游标之后，可能在后面的页
 // 再出现一次。outcome 是行上已记下的分诊结论
 // （triage.outcome），词表取自领域 TriageOutcome，尚未分诊的发作期不落在任何一个词上；它只按已有结论收窄，不是分诊决定参数。
-// q 覆盖发作期标识、包裹与信号种类。
+// step 是这条信号此刻停在哪一步（词表取自领域 SignalStep），notice 是对它的客户走到哪一步（词表取自领域
+// CustomerNoticeStage），两维都由行上已有的事实推出、都给分面计数：要复核的与要告诉客户的各成一队。ongoing 是影响还在不在。
+// parcel、kind、case、episode 按标识点名；customer 点名要告诉的货主客户账户，还没看过要不要告诉的不落在任何一个账户上。q 覆盖发作期
+// 标识、包裹、信号种类，与要告诉的账户、通知标识、通知渠道；检索词先认成包裹标识的，再按 parcel 点名一起问。
 var SignalEpisodePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "exception-triage-records/signal-episode",
 	Sorts: []cataloguepage.SortDimension{
@@ -72,6 +82,14 @@ var SignalEpisodePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
 	Filters: []cataloguepage.FilterDimension{
 		{Name: "outcome", Vocabulary: cataloguepage.Words[domain.TriageOutcome]()},
+		{Name: "step", Vocabulary: cataloguepage.Words[domain.SignalStep](), Facet: true},
+		{Name: "notice", Vocabulary: cataloguepage.Words[domain.CustomerNoticeStage](), Facet: true},
+		{Name: "ongoing", Vocabulary: cataloguepage.BooleanVocabulary()},
+		{Name: "parcel"},
+		{Name: "kind"},
+		{Name: "case"},
+		{Name: "episode"},
+		{Name: "customer"},
 	},
 	Selectors: []string{"registry"},
 })

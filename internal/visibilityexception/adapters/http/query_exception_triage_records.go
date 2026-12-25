@@ -137,6 +137,14 @@ func serveSignalEpisodes(
 			EndedBy:         row.EndedBy,
 			PriorEpisode:    row.PriorEpisode,
 			LastHitAt:       catalogueInstant(row.LastHitAt),
+			Step:            row.Step,
+			Notice:          signalNoticeBodyOf(row.Notice),
+		}
+		if held := row.OnCase; held != nil {
+			body.Case = &signalCaseBody{
+				CaseID: held.CaseID, DocumentNumber: held.DocumentNumber, Phase: held.Phase,
+				Linkage: held.Linkage, Grounds: held.Grounds, LinkedBy: held.LinkedBy, LinkedAt: catalogueInstant(held.LinkedAt),
+			}
 		}
 		for _, basis := range row.FactBasis {
 			body.FactBasis = append(body.FactBasis, signalFactBasisBody(basis))
@@ -157,6 +165,7 @@ func serveSignalEpisodes(
 		Outcome:  outcomeSignalEpisodesListed,
 		Episodes: bodies,
 		Page:     page.Page(limit),
+		Facets:   page.Facets,
 	})
 }
 
@@ -209,6 +218,8 @@ type signalEpisodeListResponse struct {
 	Outcome  string              `json:"outcome"`
 	Episodes []signalEpisodeBody `json:"episodes"`
 	Page     cataloguepage.Page  `json:"page"`
+	// Facets 给出停在每一步的各有几条（step）、对客户走到每一步的各有几条（notice）。
+	Facets cataloguepage.Facets `json:"facets,omitempty"`
 }
 
 // signalEpisodeBody 逐字段透出一段信号发作期连同它的分诊结论。
@@ -218,6 +229,8 @@ type signalEpisodeListResponse struct {
 // 队列该停在哪一步这层真话抹掉。ended 两件缺席表示发作期仍活跃。因果条件与事实依据
 // 照发作期行上登记的原样透出（VE 迁移 0029）；factBasis 恒为数组：存量行（因果条件
 // RECORDED_BEFORE_CAUSAL_CONDITION）是空数组，缺键与空数组不混用。
+//
+// step 是此刻停在哪一步，case 是归到的那件案件（没归即缺席），notice 是对它的客户走到哪一步；三样都由行上已有的事实推出。
 type signalEpisodeBody struct {
 	EpisodeID       string                `json:"episodeId"`
 	Parcel          string                `json:"parcel"`
@@ -234,6 +247,58 @@ type signalEpisodeBody struct {
 	EndedBy         string                `json:"endedBy,omitempty"`
 	PriorEpisode    string                `json:"priorEpisode,omitempty"`
 	Triage          *triageConclusionBody `json:"triage,omitempty"`
+	Step            string                `json:"step"`
+	Case            *signalCaseBody       `json:"case,omitempty"`
+	Notice          signalNoticeBody      `json:"notice"`
+}
+
+type signalCaseBody struct {
+	CaseID         string `json:"caseId"`
+	DocumentNumber string `json:"documentNumber,omitempty"`
+	Phase          string `json:"phase"`
+	Linkage        string `json:"linkage"`
+	Grounds        string `json:"grounds,omitempty"`
+	LinkedBy       string `json:"linkedBy,omitempty"`
+	LinkedAt       string `json:"linkedAt"`
+}
+
+// signalNoticeBody 是对客户走到哪一步。没判过时只有 stage；生成过通知的才有通知各格；channel 与 deadline（照通知策略要在什么时候之前告诉到）在要告诉而还没告诉时就答。
+type signalNoticeBody struct {
+	Stage          string                      `json:"stage"`
+	Customer       string                      `json:"customer,omitempty"`
+	Policy         string                      `json:"policy,omitempty"`
+	Content        string                      `json:"content,omitempty"`
+	DecidedBy      string                      `json:"decidedBy,omitempty"`
+	DecidedAt      string                      `json:"decidedAt,omitempty"`
+	Authorized     bool                        `json:"authorized,omitempty"`
+	NotificationID string                      `json:"notificationId,omitempty"`
+	Channel        string                      `json:"channel,omitempty"`
+	Obligation     string                      `json:"obligation,omitempty"`
+	Deadline       string                      `json:"deadline,omitempty"`
+	Milestones     []notificationMilestoneBody `json:"milestones,omitempty"`
+	ManualRecord   *manualNotificationBody     `json:"manualRecord,omitempty"`
+}
+
+func signalNoticeBodyOf(row ports.SignalNoticeRow) signalNoticeBody {
+	body := signalNoticeBody{
+		Stage: row.Stage, Customer: row.Customer, Policy: row.Policy, Content: row.Content, DecidedBy: row.DecidedBy,
+		Authorized: row.Authorized, NotificationID: row.NotificationID, Channel: row.Channel, Obligation: row.Obligation,
+	}
+	if row.DecidedAt != nil {
+		body.DecidedAt = catalogueInstant(*row.DecidedAt)
+	}
+	if row.Deadline != nil {
+		body.Deadline = catalogueInstant(*row.Deadline)
+	}
+	for _, node := range row.Milestones {
+		body.Milestones = append(body.Milestones, notificationMilestoneBody{Milestone: node.Milestone, RecordedAt: catalogueInstant(node.RecordedAt)})
+	}
+	if manual := row.ManualRecord; manual != nil {
+		body.ManualRecord = &manualNotificationBody{
+			NotifiedBy: manual.NotifiedBy, Method: manual.Method, Original: manual.Original, RecordedAt: catalogueInstant(manual.RecordedAt),
+		}
+	}
+	return body
 }
 
 type signalFactBasisBody struct {

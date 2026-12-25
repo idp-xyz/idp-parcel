@@ -313,7 +313,7 @@ function ConfigurationGaps({ lines, now, onNavigate }: { lines: readonly QueueLi
 // 常用入口的候选，按次序取前几个这个人打得开、也办得了的：前面是各岗位自己的入口（要那一种运营决定才摆），后面是谁都用得上的。
 const entryCandidates: readonly { page: string; hint: string; decision?: string; administer?: boolean }[] = [
   { page: 'shipment-request', hint: '代客户录一票运单', decision: 'SHIPMENT_REQUEST_RECORD_ON_BEHALF' },
-  { page: 'exception-triage', hint: '登记或了结异常信号', decision: 'EXCEPTION_SIGNAL_RECORD' },
+  { page: 'exception-cases', hint: '登记异常、立案、告诉客户', decision: 'EXCEPTION_SIGNAL_RECORD' },
   { page: 'claims-recovery', hint: '替客户登记索赔', decision: 'CLAIM_RECORD_ON_BEHALF' },
   { page: 'node-operations-review', hint: '收货、认货、称重', decision: 'MANUAL_RECEPTION_ENTRY' },
   { page: 'customs-cases', hint: '建清关单、申报、录回执', decision: 'CUSTOMS_CASE_ESTABLISHMENT' },

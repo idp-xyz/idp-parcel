@@ -491,7 +491,7 @@ function ToldForm({
         <>
           <Slot label="用什么通知" must issue={tried && !via ? '要填' : undefined}>
             <KnownInput id="notice-channel" label="用什么通知" value={channel ?? notice?.channel ?? 'EMAIL'} known={['EMAIL']} nameOf={labelFor} wrong={tried && !via} placeholder="如 EMAIL" onChange={setChannel} />
-            <Hint>出了异常，先由人在「异常案件」里判断要不要告诉客户，再照这里的发。渠道由系统管理员接通；没接通之前打电话或发邮件，回「异常案件」记「已电话或邮件通知客户」</Hint>
+            <Hint>出了异常，先由人在「异常」里照这里的规则看要不要告诉客户，再发。渠道由系统管理员接通；没接通之前打电话或发邮件，回「异常」的「要告诉客户」记一笔</Hint>
           </Slot>
           <Slot label="多少小时之内告诉到" must issue={tried && minutes <= 0 ? '写大于零的小时数，如 72' : undefined}>
             <input className={inputClass + ' !w-28'} inputMode="decimal" aria-label="多少小时之内告诉到" placeholder="如 72" value={hours ?? heldHours} data-wrong={tried && minutes <= 0 ? '' : undefined} onChange={(e) => setHours(e.target.value)} />

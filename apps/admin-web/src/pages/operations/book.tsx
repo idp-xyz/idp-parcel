@@ -9,6 +9,7 @@ import { filterSelectClass } from '../party/detail-primitives';
 import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { blindNote, RowMenu, useBackWhenEmptied } from '../shipment-request/ShipmentTables';
 import { useCatalogueCursor } from '../use-catalogue-cursor';
+import { Act, Quiet } from './node-ops-parts';
 
 // 作业与运输几页共用的一张表：服务端翻页、排序、右键、空着时说什么。点一行开的右栏归各页自己。
 
@@ -138,3 +139,27 @@ export const Only = ({ label, all, options, value, onChange }: { label: string; 
     ))}
   </select>
 );
+
+/** 勾着的几行；换到别的队就清掉。 */
+export interface Ticks<Row> {
+  ticked: ReadonlyMap<string, Row>;
+  onTick: (rows: readonly (readonly [string, Row])[], on: boolean) => void;
+}
+/** 勾选的一列。没有能办的那几行不给勾。 */
+export function tickColumn<Row>({ rows, keyOf, able, unit = '张', ticked, onTick }: Ticks<Row> & { /** 一行按什么数。 */ unit?: string; rows: readonly Row[]; keyOf: (row: Row) => string; able: (row: Row) => boolean }): WorkbenchColumn<Row> {
+  const open = rows.filter(able);
+  const all = open.length > 0 && open.every((row) => ticked.has(keyOf(row)));
+  return {
+    key: 'tick',
+    width: '40px',
+    header: open.length ? <input type="checkbox" aria-label={all ? '这一页全不勾' : '这一页全勾上'} title={all ? '这一页全不勾' : '这一页全勾上'} checked={all} onChange={() => onTick(open.map((row) => [keyOf(row), row] as const), !all)} onClick={(event) => event.stopPropagation()} /> : '',
+    render: (row) =>
+      able(row) ? (
+        <span className="flex" onClick={(event) => event.stopPropagation()}>
+          <input type="checkbox" aria-label={`勾上，几${unit}一起办`} checked={ticked.has(keyOf(row))} onChange={(event) => onTick([[keyOf(row), row]], event.target.checked)} />
+        </span>
+      ) : null,
+  };
+}
+/** 行尾那一格：轮到这个人的给键，轮不到的说等谁。 */
+export const Turning = ({ turn, run }: { turn: { label: string; title: string } | { waits: string; title: string } | null; run: () => void }) => (!turn ? null : 'waits' in turn ? <Quiet title={turn.title}>{turn.waits}</Quiet> : <Act label={turn.label} title={turn.title} run={run} />);

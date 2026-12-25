@@ -199,6 +199,25 @@ export const signalEpisodeEndDecision = 'SIGNAL_EPISODE_END';
 /** 手工登记异常的授予（运营决定一族），原词取自 accessidentity.DecisionExceptionSignalRecord。 */
 export const exceptionSignalRecordDecision = 'EXCEPTION_SIGNAL_RECORD';
 
+/** 接单与把一条信号立成案件的授予，原词取自 accessidentity.DecisionExceptionCaseTakeUp。 */
+export const exceptionCaseTakeUpDecision = 'EXCEPTION_CASE_TAKE_UP';
+
+/** 关闭案件的授予，原词取自 accessidentity.DecisionExceptionCaseClosure。 */
+export const exceptionCaseClosureDecision = 'EXCEPTION_CASE_CLOSURE';
+
+/** 并案与把一条信号并进已有案件的授予，原词取自 accessidentity.DecisionExceptionCaseMerge。 */
+export const exceptionCaseMergeDecision = 'EXCEPTION_CASE_MERGE';
+
+/** 登记、评价证据与准备披露版本的授予，原词取自 accessidentity 的 DecisionEvidenceSubmission、DecisionEvidenceAppraisal、DecisionEvidenceDisclosurePreparation。 */
+export const evidenceSubmissionDecision = 'EVIDENCE_SUBMISSION';
+export const evidenceAppraisalDecision = 'EVIDENCE_APPRAISAL';
+export const evidenceDisclosureDecision = 'EVIDENCE_DISCLOSURE_PREPARATION';
+
+/** 判断要不要告诉客户、确认可以告诉、告诉客户的授予，原词取自 accessidentity 的 DecisionCustomerDisclosureDecision、DecisionCustomerDisclosureAuthorization、DecisionCustomerExceptionNotification。 */
+export const customerDisclosureDecision = 'CUSTOMER_DISCLOSURE_DECISION';
+export const customerDisclosureAuthorizationDecision = 'CUSTOMER_DISCLOSURE_AUTHORIZATION';
+export const customerNotificationDecision = 'CUSTOMER_EXCEPTION_NOTIFICATION';
+
 /** 索赔代登记的授予（运营决定一族）：替客户登记与撤回索赔共用这一种，原词取自 accessidentity.DecisionClaimRecordOnBehalf。 */
 export const claimRecordOnBehalfDecision = 'CLAIM_RECORD_ON_BEHALF';
 

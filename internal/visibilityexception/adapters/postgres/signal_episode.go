@@ -274,32 +274,15 @@ func (repository *SignalEpisodes) SaveRaised(
 	}
 
 	if record.Case != nil {
-		// 案件按聚合完整形状落 0008 那张表：新建案件只有待响应格的列在场，接单、关闭与
-		// 归并的列由各自的转移日后回填。案件标识是新键新行，撞键同发作期的处置。单据号随
-		// 案件同一条 INSERT 落下（0033）：号是在本事务里取的，与案件同生共死。
-		exceptionCase := record.Case.Snapshot()
-		documentNumber, _ := exceptionCase.DocumentNumber.Number()
-		if _, err := executor.Exec(ctx,
-			`INSERT INTO visibility_exception.exception_case
-				(tenant_id, case_id, root_parcel, impact_scope, responsible_team, phase,
-				 established_at, first_response, closed_at, conclusion, merged_into,
-				 document_number, document_number_absence)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-			record.Tenant.String(),
-			exceptionCase.ID.String(),
-			exceptionCase.Root.String(),
-			exceptionCase.Scope.String(),
-			exceptionCase.Team.String(),
-			exceptionCase.Phase.String(),
-			exceptionCase.EstablishedAt,
-			nullIfZeroTime(exceptionCase.FirstResponse),
-			nullIfZeroTime(exceptionCase.ClosedAt),
-			nullIfBlank(exceptionCase.Conclusion),
-			nullIfBlank(exceptionCase.MergedInto.String()),
-			nullIfBlank(documentNumber),
-			nullIfBlank(exceptionCase.DocumentNumber.StoredAbsence()),
-		); err != nil {
+		if err := insertExceptionCase(ctx, executor, record.Tenant, record.Case, ""); err != nil {
 			return fmt.Errorf("save raised signal: case: %w", err)
+		}
+		link, err := domain.AutoCaseSignal(snapshot.ID, record.Case.ID(), record.Conclusion.TriagedAt())
+		if err != nil {
+			return fmt.Errorf("save raised signal: case signal: %w", err)
+		}
+		if err := insertCaseSignal(ctx, executor, record.Tenant, link); err != nil {
+			return fmt.Errorf("save raised signal: case signal: %w", err)
 		}
 	}
 	// 这一原因有了发作期，案件撞号册上它那一行（若有）就算分诊过了：重驱建成的、或另一份命中赶在重驱之前走通的，一样销掉，

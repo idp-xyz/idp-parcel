@@ -25,6 +25,7 @@ import { claimNumberedHash } from './claims-address';
 import { Block, Blocked, NotYours, card } from './ClaimDetailParts';
 import { caseNumberName, claimNumberName } from './document-number';
 import { minorFromInput } from './entered-loss';
+import { exceptionsHash } from '../exceptions/exceptions-address';
 import { ExceptionDetailPanel, type DetailFact } from './ExceptionDetailPanel';
 import {
   closeRecovery,
@@ -897,6 +898,6 @@ function sourceFacts(row: RecoveryMatterRecord): DetailFact[] {
   const exceptionCase = row.caseDocumentNumber ?? row.caseId;
   return [
     ...(claim ? [{ label: claimNumberName, value: link(claimNumberedHash(claim), claim) }] : []),
-    ...(exceptionCase ? [{ label: caseNumberName, value: link(`#/exception-cases?q=${encodeURIComponent(exceptionCase)}`, exceptionCase) }] : []),
+    ...(exceptionCase ? [{ label: caseNumberName, value: link(exceptionsHash({ keyword: row.caseDocumentNumber, open: row.caseId }), exceptionCase) }] : []),
   ];
 }

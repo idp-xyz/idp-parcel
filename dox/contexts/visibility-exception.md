@@ -52,11 +52,11 @@
 | ETA 对客表达 | `POINT_VALUE` `TIME_RANGE` |
 | ETA 可见性结论 | `CUSTOMER_VISIBLE_ETA` `ETA_NOT_VISIBLE` `ETA_VISIBILITY_PENDING` |
 | ETA 可见性理由 | `QUALITY_MET_GATE` `QUALITY_BELOW_GATE` `RULE_NOT_CONFIGURED` `RULE_CONFLICT` |
-| 分诊结论 | `ATTACH_TO_EXISTING` `AUTO_ESTABLISH` `MANUAL_REVIEW` `NO_CASE` |
+| 分诊结论；信号怎么归到案件；信号停在哪一步 | `ATTACH_TO_EXISTING` `AUTO_ESTABLISH` `MANUAL_REVIEW` `NO_CASE`；`AUTO_ESTABLISHED` `ESTABLISHED` `ATTACHED`；`REVIEW` `ATTACH` `ON_CASE` `WATCH` `OVER` |
 | 案件主状态 | `AWAITING_RESPONSE` `IN_PROGRESS` `CLOSED` |
 | 源上下文对处置请求的判断 | `ACCEPTED` `PARTIALLY_ACCEPTED` `REFUSED` `SUPPLEMENT_REQUIRED` |
 | 取消答复 | `CANCELLATION_ACCEPTED` `PARTIALLY_CANCELLED` `NO_LONGER_CANCELLABLE` `CANCELLATION_REFUSED` |
-| 披露结论 | `DISCLOSE` `NOT_YET_DISCLOSABLE` `AWAITING_AUTHORIZATION` |
+| 披露结论；信号对客户走到哪一步 | `DISCLOSE` `NOT_YET_DISCLOSABLE` `AWAITING_AUTHORIZATION`；`NOT_JUDGED` `AWAITING_AUTHORIZATION` `TO_SEND` `SEND_FAILED` `SENT` `CONFIRMED` `WITHHELD` |
 | 通知节点 | `GENERATED` `SUBMITTED_TO_CHANNEL` `CHANNEL_ACCEPTED` `DELIVERED` `FAILED` `CUSTOMER_CONFIRMED` |
 | 证据评价 | `RECEIVED` `CREDITED` `DISCREDITED` |
 | 索赔资格审核；走到哪一步 | `ELIGIBLE` `INELIGIBLE` `AWAITING_SUPPLEMENT`；`AWAITING_SCREEN` `AWAITING_SUPPLEMENT` `SUPPLEMENT_OVERDUE` `AWAITING_CONCLUSION` `AWAITING_COMPENSATION` `CONCLUDED` `INELIGIBLE` `WITHDRAWN` |
@@ -77,7 +77,7 @@
 |---|---|
 | 派生投影 | `PROJECTION_DERIVED` `SOURCE_CONFLICT` |
 | 冲突与出发门禁信号 | `SIGNAL_RAISED` `SIGNAL_RULE_NOT_CONFIGURED` `SIGNAL_DEFERRED` `CASE_NUMBERING_RULE_COLLISION` |
-| 信号命中 | `EPISODE_OPENED` `HIT_RECORDED` `EPISODE_REOPENED` `CASE_NUMBERING_RULE_COLLISION` |
+| 信号命中；人把信号立成案件、并进案件 | `EPISODE_OPENED` `HIT_RECORDED` `EPISODE_REOPENED` `CASE_NUMBERING_RULE_COLLISION`；`CASE_ESTABLISHED` `SIGNAL_ATTACHED` `SIGNAL_ALREADY_ON_CASE` `SIGNAL_NOT_FOUND` `CASE_NOT_FOUND` `CASE_ALREADY_CLOSED` `CASE_OF_ANOTHER_CUSTOMER` `CASE_NUMBERING_RULE_COLLISION` |
 | 形成 ETA 与缺口 | `ETA_FORMED` `ETA_REFRESHED` `GAP_FORMED` `GAP_WINDOW_NOT_ELAPSED` |
 | ETA 可见性判断 | `JUDGED` `REJUDGED` `NO_CANDIDATE_ETA` `OUTSIDE_RULE_TARGET` |
 | 派生客户视图 | `PUBLISHED` |
@@ -87,7 +87,7 @@
 | 处置请求 | `SENT` `SUPERSEDED` `JUDGMENT_RECORDED` `ACCEPTANCE_WINDOW_EXPIRED` `CANCELLATION_RECORDED` |
 | 披露决定与通知 | `DECIDED` `AUTHORIZED` `NOT_AWAITING_AUTHORIZATION` `DISCLOSURE_CONDITION_NO_LONGER_MET`；`SUBMITTED` `SUBMISSION_FAILED` `EXISTING_RESULT` |
 | 索赔 | `CLAIM_RECEIVED` `CLAIM_EXISTING_RESULT` `CLAIM_SCREENED` `CLAIM_AWAITING_SUPPLEMENT` `SCREEN_ALREADY_RECORDED` `RULING_RECORDED` `RULING_NOT_APPLICABLE` `SUPPLEMENT_EXTENDED` `CLAIM_CONCLUDED` `CONCLUSION_ALREADY_RECORDED` `CLAIM_REVIEWED` `CONCLUSION_UPHELD` `REVIEW_WINDOW_CLOSED` `CLAIM_WITHDRAWN` `CLAIM_ALREADY_WITHDRAWN` `CLAIM_CONCURRENTLY_CHANGED` `NUMBERING_RULE_COLLISION` |
-| 追偿；证据 | `RECOVERY_RECORDED` `RECOVERY_ALREADY_OPEN` `RECOVERY_NOT_FOUND` `RECOVERY_CHANGED`；`EVIDENCE_SUBMITTED` `EVIDENCE_APPRAISED` `DISCLOSURE_PREPARED` |
+| 追偿；证据 | `RECOVERY_RECORDED` `RECOVERY_ALREADY_OPEN` `RECOVERY_NOT_FOUND` `RECOVERY_CHANGED`；`EVIDENCE_SUBMITTED` `EVIDENCE_EXISTING_RESULT` `EVIDENCE_APPRAISED` `DISCLOSURE_PREPARED` |
 | 目录登记 | `REGISTERED` `REFUSED`（`SCOPE_MISSING` `VERSION_MISSING` `APPROVAL_MISSING` `EFFECTIVE_RANGE_MISSING` `EFFECTIVE_RANGE_REVERSED` `ENTRIES_MISSING` `ENTRY_INCOMPLETE` `ENTRY_DUPLICATED` `VERSION_NOT_OVERWRITABLE` `VERSION_OVERLAPS_EXISTING` `REPLACED_VERSION_STALE`） |
 | 索赔材料收讫；租户目录 | `REGISTERED` `ALREADY_REGISTERED` `REVOKED` `ALREADY_REVOKED` `REFUSED`；`TERM_REGISTERED` `TERM_RENAMED` `TERM_ALREADY_REGISTERED` `TERM_NAME_TAKEN` `TERM_NOT_FOUND` |
 
@@ -115,7 +115,7 @@
 **信号、分诊与案件**
 
 - 信号与案件是两个对象，都不产生业务限制，也不认定责任。同一发作期内重复命中只更新判断历史；结束后再命中开关联的新发作期并重新分诊。发作期由人结束：结束是一种单独授予的运营决定，指名包裹、信号类型与哪一期，必带解除依据；结束时刻取服务端落决定的那一刻，结束人记在发作期上。已结束的再结束不改先落的依据与结束人。结束只动发作期自己，不关闭关联的案件，不改分诊结论。信号也可由人登记：手工登记异常是又一种单独授予的运营决定，指名包裹、信号类型、可信度与所凭原件，必带经过；只收本上下文有追踪投影的包裹，规则版本记 `OPERATOR_RECORD`，因果条件取所凭原件，事实依据记原件、登记人与经过，之后与自动形成的信号走同一个分诊。同一份原件再登只记一次命中。
-- 分诊按租户登记的版本化规则，取分诊那一刻在用的一版；规则没登记时不建案，登了而没写到这种信号、这种可信度的进人工复核。
+- 分诊按租户登记的版本化规则，取分诊那一刻在用的一版；规则没登记时不建案，登了而没写到这种信号、这种可信度的进人工复核。一条信号至多归到一件案件，来路有三种：规则当场立的，人立的，人并进已有案件的。人立案凭「接单」那种授予、并进案件凭「归并」那种，都指名包裹、信号类型与哪一期，必带缘故，定的人与时刻记在归案上；立的时候说好自己接着办的，立案时刻就是首次响应时刻，否则待响应等那个组接。规则判不立案的、已经结束的那一期也可以由人立案；可以并进同一个货主客户账户别的包裹的案件，别家的、认不出是哪家的不收（案件与证据按根包裹的账户给人看），几家的货是同一回事的各立一件再归并；已关闭的案件不再收。归好了不改。
 - 案件主状态只有待响应、处理中、已关闭三格。接单、关闭、归并是三种分开授予的运营决定，时刻取服务端落决定的那一刻，接单人与关闭人记在案件上。接单只形成一次首次响应时间；待响应可不经接单直接关闭，关闭必带结论。重复案件只能并进一份仍在处置的主案件，以「已归并」关闭并指向它，两边的单据号都不动。两个人同时处置同一份案件，后落的不盖掉先落的；归并先把两份案件一起锁住再读，对向的两笔归并不会把两份都关掉。
 - 建案时在同一事务内取单据号；归并不改两边的号。租户没登记单据编号时区时照常建案，记无号原因。撞号到跳号上限时这一次建案不落，记进重驱队列，按时原样再交分诊。
 
@@ -143,7 +143,7 @@
 
 **证据、索赔与追偿**
 
-- 证据的登记、评价、披露版本准备是三种分开授予的运营决定。本产品只记内容指纹，不存材料本体。登记只表示收到，收到时刻取服务端登记的那一刻，同一提供方的同一份材料是同一项。评价只能是采信或不采信、依据必备、只落一次，已评价的不改写。披露版本锚住原件指纹，脱敏指纹不得与原件相同，必带披露范围。登记人、评价人与评价时刻记在证据项上。
+- 证据的登记、评价、披露版本准备是三种分开授予的运营决定。本产品只记内容指纹，不存材料本体。登记只表示收到，收到时刻取服务端登记的那一刻，同一提供方的同一份材料是同一项。评价只能是采信或不采信、依据必备、只落一次，已评价的不改写。披露版本锚住原件指纹，脱敏指纹不得与原件相同，必带披露范围。登记人、评价人与评价时刻记在证据项上。登记时可以说明它是哪件案件的：引用记在案件那一侧，同一份材料可以被几件案件引用，已在册的再指名另一件只加这条引用。
 - 索赔逐项受理，同一批次、同一项重放答原结果；内容不同的重放不接受。受理、资格审核、责任结论是三个判断。来路有两条：客户经接口提交，或客服凭客户原件代登记——客户由包裹反查，合同须是这个客户的，提出时刻填客户提出的那一刻，期限按它算、不按登记的时刻算；代登记的共用批次 `ON-BEHALF`，往下走同一条审核，不跳过任何一关。代登记与代撤回、审核与材料收讫、裁定与延期、责任结论、复核各是一种分开授予的运营决定，经办人取登录身份。每一步记一笔办理记录（谁、何时、凭什么），只增不改。
 - 资格审核核五件事：谁提的、合同保不保、是否按期、有没有重复、材料齐不齐。系统算得出的由系统算，人不能改写；算不出的停在未决，由有权的人写理由裁定（按期与否、重复与否、材料够不够、申请人有没有权代提），裁定后当场重核一遍。可索赔范围一份合同一份、代提名单一个客户一份，登上就算；要改就登新的一版并指名换下哪一版，指名的不是现行那一版答 `REPLACED_VERSION_STALE`，换下的留着查。名单登了而申请人不在上面的不受理；有一件不通过的定为不予受理，之后不再改。裁定「不是重复」只管当时看到的那几项，后来又多出同类索赔的重新要人判断。读口把此刻核会得到什么先算给人看，与落库是同一段代码。
 - 首次索赔期限与最低材料按目标包裹所属委托接受时固定的规则版本取；取不到就停在未登记。截止日由本上下文照规则算：有点名这种索赔类型的期限行用那一行，没有才用管全部类型的；起算时刻取那件事的事实（签收取最晚一份有效交付，我方收到取最早一份收寄，接单取委托的接受时刻）；起算当天不算，按规则的时区数满天数，到最后一天结束为止，正好在那一刻提交算按期。起算的事没有记录时答未决，既不当没超期放过，也不当超期拒；规则里是系统不认识的词同样答未决。算出的截止连同规则版本、起算与截止时刻记进审核依据。
@@ -170,10 +170,10 @@
 |---|---|
 | 客户查追踪 | `/v1/customer-tracking-view` `/v1/customer-shipment-tracking` |
 | 客户提交索赔；代登记与代撤回；审核与材料收讫；裁定与延期；责任结论与复核 | `/v1/claims`；`/claim-manual-entries` `/claim-withdrawals`；`/claim-eligibility-screens` `/claim-material-receipt-registrations` `/claim-material-receipt-revocations`；`/claim-eligibility-rulings` `/claim-supplement-extensions`；`/claim-liability-conclusions` `/claim-liability-reviews` |
-| 案件决定、结束信号发作期、手工登记异常 | `/exception-case-take-ups` `/exception-case-closures` `/exception-case-merges` `/exception-signal-episode-ends` `/exception-signal-manual-entries` |
+| 把信号立成案件、并进案件；案件决定、结束信号发作期、手工登记异常 | `/exception-case-establishments` `/exception-signal-attachments`；`/exception-case-take-ups` `/exception-case-closures` `/exception-case-merges` `/exception-signal-episode-ends` `/exception-signal-manual-entries` |
 | 追偿：立项、期限、动作、答复；结束 | `/recovery-openings` `/recovery-deadlines` `/recovery-actions` `/recovery-responses`；`/recovery-closures` |
 | 证据决定；披露与通知 | `/evidence-submissions` `/evidence-appraisals` `/evidence-disclosure-preparations`；`/customer-disclosure-decisions` `/customer-disclosure-authorizations` `/customer-exception-notifications` |
-| 运营只读 | `/tracking-projections`（每件带旅程在哪一格与最近一次有动静的时刻，可按两样筛与排） `/eta-prediction-records` `/exception-triage-records` `/exception-case-records` `/claims-recovery-records` `/recovery-matter` `/recovery-options` `/claim-handling` `/claim-entry-options` `/claim-terms` `/visibility-catalogues` |
+| 运营只读 | `/tracking-projections`（每件带旅程在哪一格与最近一次有动静的时刻，可按两样筛与排） `/eta-prediction-records` `/exception-triage-records` `/exception-case-records` `/exception-case-evidence` `/claims-recovery-records` `/recovery-matter` `/recovery-options` `/claim-handling` `/claim-entry-options` `/claim-terms` `/visibility-catalogues` |
 | 目录登记 | `/visibility-catalogue-<种类>-registrations`，种类为 `milestone-mapping` `triage-rule` `notification-policy` `claim-eligibility` `claim-authorization` `disclosure-policy` `exception-disclosure-rule` `conflict-signal-rule` `departure-gate-signal-rule`；租户的索赔类型与材料 `/claim-term-registrations` |
 
 事件消费（`cmd/parcel-dispatch`）：节点收寄，场外揽收，运输交接，移动事实，有效交付与它的撤销，异常旅程，外部承运轨迹，出发门禁补问，关务案件建立，申报提交，关务外部结果，初始路由，接受决定，终局与它的失效，赔付已核定，应追偿金额已核定与已收到多少，以及本上下文自己的投影派生与 ETA 预测两种事件。撞号重驱也在这个进程里。
@@ -185,7 +185,7 @@
 **有机制、生产装配没有调用方**（只被测试调用）：
 
 - **形成 ETA 与可见性缺口**：ETA 的形成有了一个生产入口——手工录入口 `/eta-prediction-manual-entries`，操作员把承运商告知的或运营自己估的预计到达录进来（两种各成一条线，输入版本按内容派生、带 `ETAMANUAL/` 前缀，必带原件，每版另记留痕）；录进来的预测照样要经 ETA 可见性判断才对客展示，判断规则没登记时客户视图仍答待确认。预测来源的自动对接没有；可见性缺口的形成（`FormVisibilityGap`）仍没有装配。
-- **处置请求**（`SendDispositionRequestHandler`）：没有装配。披露决定与客户异常通知已接上，但都只由操作员逐条发起：信号命中时不自动判，披露成立后不自动发。通知只记到已提交渠道，渠道受理、送达、客户确认三个节点没有回执入口；通知决定的下游交接没有订阅者，未入队。
+- **处置请求**（`SendDispositionRequestHandler`）：没有装配。披露决定与客户异常通知已接上，但都只由操作员逐条发起：信号命中时不自动判，披露成立后不自动发；信号册与案件册的读口答得出每条信号对客户走到哪一步。通知只记到已提交渠道，渠道受理、送达、客户确认三个节点没有回执入口；通知决定的下游交接没有订阅者，未入队。
 - **自动结束发作期**：发作期的结束只有人工这一个入口，没有按恢复事实自动结束的编排。案件关闭前「未完成的处置请求都已移交或完成取消核对」此刻没有可核的对象，因为处置请求没有生产入口。
 - **生产里信号自动形成的来源只有两处**：替代链分叉裁不出，以及出发门禁阻断；派送失败、海关扣货、客户投诉这类靠手工登记。旧文档说的关务异常信号、ETA 与缺口信号没有接到信号编排上。
 

@@ -302,3 +302,35 @@ func evidenceAppraisalFrom(raw string) (domain.EvidenceAppraisal, error) {
 	}
 	return domain.EvidenceAppraisalInvalid, fmt.Errorf("未知证据评价 %q", raw)
 }
+
+var _ ports.CaseEvidenceCitations = (*EvidenceItems)(nil)
+
+func (repository *EvidenceItems) CaseOnFile(ctx context.Context, tenant domain.TenantID, id domain.CaseID) (bool, error) {
+	querier, err := repository.db.ReadExecutor(ctx)
+	if err != nil {
+		return false, fmt.Errorf("case on file: %w", err)
+	}
+	var onFile bool
+	if err := querier.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM visibility_exception.exception_case WHERE tenant_id = $1 AND case_id = $2)`,
+		tenant.String(), id.String()).Scan(&onFile); err != nil {
+		return false, fmt.Errorf("case on file: %w", err)
+	}
+	return onFile, nil
+}
+
+func (repository *EvidenceItems) CiteForCase(ctx context.Context, citation ports.CaseEvidenceCitation) error {
+	executor, err := repository.db.RequireExecutor(ctx)
+	if err != nil {
+		return fmt.Errorf("cite evidence for case: %w", err)
+	}
+	if _, err := executor.Exec(ctx,
+		`INSERT INTO visibility_exception.case_evidence (tenant_id, case_id, evidence_id, label, cited_by, cited_at)
+		 VALUES ($1, $2, $3, $4, $5, $6)
+		 ON CONFLICT (tenant_id, case_id, evidence_id) DO NOTHING`,
+		citation.Tenant.String(), citation.Case.String(), citation.Evidence.String(),
+		citation.Label, citation.Operator, citation.At); err != nil {
+		return fmt.Errorf("cite evidence for case: %w", err)
+	}
+	return nil
+}

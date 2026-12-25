@@ -43,14 +43,68 @@ func NewCaseReview(db *bentopg.DB) (*CaseReview, error) {
 	return &CaseReview{db: db}, nil
 }
 
+// signalStepExpression 是 domain.SignalStep 在库里的判据：归到案件的往下看案件（规则说立了案而没记是哪件的也算，那件确实立过）；没归
+// 的里头，影响已过去的不用再理，其余照分诊结论。
+const signalStepExpression = `(CASE
+	WHEN link.case_id IS NOT NULL OR c.outcome = 'AUTO_ESTABLISH' THEN 'ON_CASE'
+	WHEN e.ended_at IS NOT NULL THEN 'OVER'
+	WHEN c.outcome = 'ATTACH_TO_EXISTING' THEN 'ATTACH'
+	WHEN c.outcome = 'NO_CASE' THEN 'WATCH'
+	ELSE 'REVIEW' END)`
+
+// customerNoticeExpression 是 domain.CustomerNoticeStage 在库里的判据。judged 是当前那一份披露决定，sent 是照它发出的通知；通知只看
+// 最后一个节点——失败之后重发成功的算已发出。
+const customerNoticeExpression = `(CASE
+	WHEN judged.conclusion IS NULL THEN 'NOT_JUDGED'
+	WHEN judged.conclusion = 'NOT_YET_DISCLOSABLE' THEN 'WITHHELD'
+	WHEN judged.conclusion = 'AWAITING_AUTHORIZATION' THEN 'AWAITING_AUTHORIZATION'
+	WHEN sent.notification_id IS NULL OR sent.milestones->-1->>'milestone' = 'GENERATED' THEN 'TO_SEND'
+	WHEN sent.milestones->-1->>'milestone' = 'FAILED' THEN 'SEND_FAILED'
+	WHEN sent.milestones->-1->>'milestone' = 'CUSTOMER_CONFIRMED' THEN 'CONFIRMED'
+	ELSE 'SENT' END)`
+
+// customerNoticeOf 把一条信号的当前披露决定与它的通知联上来，episode 是记着发作期的那张表的别名。同一条信号对同一个客户先后可有几份
+// 决定（待授权，再到确认后的披露），取最晚的一份。
+func customerNoticeOf(episode string) string {
+	return `
+		LEFT JOIN LATERAL (
+			SELECT decision.tenant_id, decision.episode_id, decision.customer_ref, decision.decided_at, decision.disclosure_policy_ref,
+			       decision.conclusion, decision.content_ref, decision.decided_by, decision.authorizes_decided_at
+			  FROM visibility_exception.disclosure_decision AS decision
+			 WHERE decision.tenant_id = ` + episode + `.tenant_id
+			   AND decision.episode_id = ` + episode + `.episode_id
+			 ORDER BY decision.decided_at DESC
+			 LIMIT 1) AS judged ON true
+		LEFT JOIN visibility_exception.customer_notification AS sent
+		  ON sent.tenant_id = judged.tenant_id
+		 AND sent.customer_ref = judged.customer_ref
+		 AND sent.episode_id = judged.episode_id
+		 AND sent.decided_at = judged.decided_at`
+}
+
 // signalEpisodePages 把 ports.SignalEpisodePages 落到列上。outcome 落在左联进来的分诊结论上，尚未分诊的发作期该列为空、不落
-// 在任何一个词上；q 在发作期标识、包裹与信号种类上做字面包含。
+// 在任何一个词上；q 在发作期标识、包裹、信号种类与告诉客户的那几格上做字面包含，还没看过要不要告诉的那几格为空、不命中。
 var signalEpisodePages = ports.SignalEpisodePages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"startedAt": "e.started_at", "lastHitAt": "e.last_hit_at", "parcel": "e.parcel_ref"},
 	Identity: []string{"e.episode_id"},
-	Filters:  map[string]string{"outcome": "c.outcome"},
-	Keyword:  []string{"e.episode_id", "e.parcel_ref", "e.kind_ref"},
+	Filters: map[string]string{
+		"outcome": "c.outcome", "step": signalStepExpression, "notice": customerNoticeExpression,
+		"ongoing": "(e.ended_at IS NULL)::text",
+		"parcel":  "e.parcel_ref", "kind": "e.kind_ref", "case": "link.case_id", "episode": "e.episode_id",
+		"customer": "judged.customer_ref",
+	},
+	Keyword:   []string{"e.episode_id", "e.parcel_ref", "e.kind_ref", "judged.customer_ref", "sent.notification_id", "sent.channel_ref"},
+	KeywordOr: "parcel",
 })
+
+// signalEpisodeSource 是信号册的取数来源：发作期、它的分诊结论、归到的案件，以及对客户走到哪一步。
+var signalEpisodeSource = `visibility_exception.signal_episode e
+		LEFT JOIN visibility_exception.triage_conclusion c
+		  ON c.tenant_id = e.tenant_id
+		 AND c.episode_id = e.episode_id
+		LEFT JOIN visibility_exception.case_signal AS link
+		  ON link.tenant_id = e.tenant_id
+		 AND link.episode_id = e.episode_id` + customerNoticeOf("e")
 
 // ListSignalEpisodes 上列信号发作期册，按查询的筛选、q 与排序取游标之后的一页；缺省是新近首启在前，同刻按发作期标识倒序。
 // 0002 另立的到达序 seq 是 FindLatest 的并列裁决序，不是行标识，不进游标。
@@ -60,20 +114,38 @@ func (review *CaseReview) ListSignalEpisodes(
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.SignalEpisodeCatalogueRow], error) {
-	const source = `visibility_exception.signal_episode e
-		LEFT JOIN visibility_exception.triage_conclusion c
-		  ON c.tenant_id = e.tenant_id
-		 AND c.episode_id = e.episode_id`
 	page, err := readVisiblePage(ctx, review.db, signalEpisodePages, query, tenant, "e.tenant_id = $1", customers,
 		customerscope.Parcel("e.parcel_ref"), limit,
 		pageSources{
-			count: source,
-			page:  source,
+			count: signalEpisodeSource,
+			page: signalEpisodeSource + `
+				LEFT JOIN visibility_exception.exception_case AS held
+				  ON held.tenant_id = link.tenant_id
+				 AND held.case_id = link.case_id
+				LEFT JOIN visibility_exception.notification_policy AS promised
+				  ON promised.tenant_id = judged.tenant_id
+				 AND promised.disclosure_policy_ref = judged.disclosure_policy_ref
+				 AND judged.conclusion = 'DISCLOSE'`,
 			selection: `e.episode_id, e.parcel_ref, e.kind_ref, e.causal_condition, e.fact_basis, e.rule_ref, e.confidence_ref,
 				e.hits, e.started_at, e.last_hit_at,
 				COALESCE(e.release_basis, ''), e.ended_at, COALESCE(e.ended_by, ''),
 				COALESCE(e.prior_episode, ''),
-				COALESCE(c.outcome, ''), COALESCE(c.rule_ref, ''), c.triaged_at`,
+				COALESCE(c.outcome, ''), COALESCE(c.rule_ref, ''), c.triaged_at,
+				` + signalStepExpression + `,
+				COALESCE(link.case_id, ''), COALESCE(held.document_number, ''), COALESCE(held.phase, ''),
+				COALESCE(link.linkage, ''), COALESCE(link.grounds, ''), COALESCE(link.linked_by, ''), link.linked_at,
+				` + customerNoticeExpression + `,
+				COALESCE(judged.customer_ref, ''), COALESCE(judged.disclosure_policy_ref, ''), COALESCE(judged.content_ref, ''),
+				COALESCE(judged.decided_by, ''), judged.decided_at, judged.authorizes_decided_at IS NOT NULL,
+				COALESCE(sent.notification_id, ''), COALESCE(sent.channel_ref, promised.channel_ref, ''), COALESCE(sent.obligation_ref, ''),
+				COALESCE(sent.deadline, judged.decided_at + promised.deadline_after),
+				sent.milestones,
+				(SELECT json_build_object(
+				        'notifiedBy', manual.notified_by, 'method', manual.method,
+				        'original', manual.original_ref, 'recordedAt', manual.recorded_at)
+				   FROM visibility_exception.customer_notification_manual_record AS manual
+				  WHERE manual.tenant_id = sent.tenant_id
+				    AND manual.notification_id = sent.notification_id)`,
 		},
 		scanSignalEpisode, signalEpisodePosition)
 	if err != nil {
@@ -84,11 +156,15 @@ func (review *CaseReview) ListSignalEpisodes(
 
 func scanSignalEpisode(rows pgx.Rows) (ports.SignalEpisodeCatalogueRow, error) {
 	var (
-		row       ports.SignalEpisodeCatalogueRow
-		basisJSON []byte
-		hits      int32
-		endedAt   *time.Time
-		triagedAt *time.Time
+		row           ports.SignalEpisodeCatalogueRow
+		held          ports.SignalCaseRow
+		basisJSON     []byte
+		hits          int32
+		endedAt       *time.Time
+		triagedAt     *time.Time
+		linkedAt      *time.Time
+		milestonesRaw []byte
+		manualRaw     []byte
 	)
 	if err := rows.Scan(
 		&row.EpisodeID, &row.Parcel, &row.Kind, &row.CausalCondition, &basisJSON, &row.Rule, &row.Confidence,
@@ -96,9 +172,27 @@ func scanSignalEpisode(rows pgx.Rows) (ports.SignalEpisodeCatalogueRow, error) {
 		&row.ReleaseBasis, &endedAt, &row.EndedBy,
 		&row.PriorEpisode,
 		&row.Outcome, &row.OutcomeRule, &triagedAt,
+		&row.Step,
+		&held.CaseID, &held.DocumentNumber, &held.Phase, &held.Linkage, &held.Grounds, &held.LinkedBy, &linkedAt,
+		&row.Notice.Stage, &row.Notice.Customer, &row.Notice.Policy, &row.Notice.Content,
+		&row.Notice.DecidedBy, &row.Notice.DecidedAt, &row.Notice.Authorized,
+		&row.Notice.NotificationID, &row.Notice.Channel, &row.Notice.Obligation, &row.Notice.Deadline,
+		&milestonesRaw, &manualRaw,
 	); err != nil {
 		return ports.SignalEpisodeCatalogueRow{}, err
 	}
+	if linkedAt != nil {
+		held.LinkedAt = linkedAt.UTC()
+		row.OnCase = &held
+	}
+	var err error
+	if row.Notice.Milestones, err = notificationMilestonesOf(milestonesRaw); err != nil {
+		return ports.SignalEpisodeCatalogueRow{}, err
+	}
+	if row.Notice.ManualRecord, err = manualNotificationNoteOf(manualRaw); err != nil {
+		return ports.SignalEpisodeCatalogueRow{}, err
+	}
+	row.Notice.DecidedAt, row.Notice.Deadline = utcOrNil(row.Notice.DecidedAt), utcOrNil(row.Notice.Deadline)
 	row.Hits = int64(hits)
 	var basis []signalFactBasisRow
 	if err := json.Unmarshal(basisJSON, &basis); err != nil {
@@ -108,14 +202,7 @@ func scanSignalEpisode(rows pgx.Rows) (ports.SignalEpisodeCatalogueRow, error) {
 	for _, item := range basis {
 		row.FactBasis = append(row.FactBasis, ports.SignalEpisodeFactBasisRow(item))
 	}
-	if endedAt != nil {
-		utc := endedAt.UTC()
-		row.EndedAt = &utc
-	}
-	if triagedAt != nil {
-		utc := triagedAt.UTC()
-		row.TriagedAt = &utc
-	}
+	row.EndedAt, row.TriagedAt = utcOrNil(endedAt), utcOrNil(triagedAt)
 	row.StartedAt = row.StartedAt.UTC()
 	row.LastHitAt = row.LastHitAt.UTC()
 	return row, nil
@@ -203,13 +290,38 @@ func dispositionRequestPosition(row ports.DispositionRequestCatalogueRow, _ stri
 	return cataloguepage.Position{Value: cataloguepage.FormatInstant(row.SentAt), Identity: []string{row.RequestID}}
 }
 
+// caseParcelsExpression 是案件上的各件货：根包裹，和案件上每条信号的包裹。
+const caseParcelsExpression = `(ARRAY[k.root_parcel] || ARRAY(
+	SELECT carried.parcel_ref
+	  FROM visibility_exception.case_signal AS placed
+	  JOIN visibility_exception.signal_episode AS carried
+	    ON carried.tenant_id = placed.tenant_id
+	   AND carried.episode_id = placed.episode_id
+	 WHERE placed.tenant_id = k.tenant_id
+	   AND placed.case_id = k.case_id))`
+
 // exceptionCasePages 把 ports.ExceptionCasePages 落到列上；phase 落在存词的 phase 列上，q 的单据号列可空，没有号的案件不命中它。
+// kind 落在左联进来的那条信号上，没记是哪条信号立的案件该列为空、不落在任何一种上。
 var exceptionCasePages = ports.ExceptionCasePages.MustBind(cataloguepage.Columns{
-	Sorts:    map[string]string{"establishedAt": "established_at", "rootParcel": "root_parcel"},
-	Identity: []string{"case_id"},
-	Filters:  map[string]string{"phase": "phase"},
-	Keyword:  []string{"case_id", "document_number", "root_parcel", "responsible_team"},
+	Sorts:    map[string]string{"establishedAt": "k.established_at", "rootParcel": "k.root_parcel"},
+	Identity: []string{"k.case_id"},
+	Filters: map[string]string{
+		"phase": "k.phase", "parcel": caseParcelsExpression, "case": "k.case_id", "main": "k.merged_into", "kind": "founding.kind_ref",
+	},
+	MultiValued: []string{"parcel"},
+	Keyword:     []string{"k.case_id", "k.document_number", "k.root_parcel", "k.responsible_team"},
+	KeywordOr:   "parcel",
 })
+
+// exceptionCaseSource 把案件连同它为之而立的那条信号联上来；一件案件只为一条信号而立（case_signal_one_founding_signal），行数不增。
+const exceptionCaseSource = `visibility_exception.exception_case k
+		LEFT JOIN visibility_exception.case_signal AS link
+		  ON link.tenant_id = k.tenant_id
+		 AND link.case_id = k.case_id
+		 AND link.linkage <> 'ATTACHED'
+		LEFT JOIN visibility_exception.signal_episode AS founding
+		  ON founding.tenant_id = link.tenant_id
+		 AND founding.episode_id = link.episode_id`
 
 // ListExceptionCases 上列异常案件册，按查询的筛选、q 与排序取游标之后的一页；缺省是新近建立在前，同刻按案件标识倒序。
 func (review *CaseReview) ListExceptionCases(
@@ -218,16 +330,35 @@ func (review *CaseReview) ListExceptionCases(
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.ExceptionCaseCatalogueRow], error) {
-	const source = "visibility_exception.exception_case"
-	page, err := readVisiblePage(ctx, review.db, exceptionCasePages, query, tenant, "tenant_id = $1", customers,
-		customerscope.Parcel("root_parcel"), limit,
+	page, err := readVisiblePage(ctx, review.db, exceptionCasePages, query, tenant, "k.tenant_id = $1", customers,
+		customerscope.Parcel("k.root_parcel"), limit,
 		pageSources{
-			count: source,
-			page:  source,
-			selection: `case_id, COALESCE(document_number, ''), COALESCE(document_number_absence, ''),
-				root_parcel, impact_scope, responsible_team, phase,
-				established_at, first_response, closed_at,
-				COALESCE(conclusion, ''), COALESCE(merged_into, '')`,
+			count: exceptionCaseSource,
+			page: exceptionCaseSource + `
+				LEFT JOIN visibility_exception.exception_case AS main
+				  ON main.tenant_id = k.tenant_id
+				 AND main.case_id = k.merged_into`,
+			selection: `k.case_id, COALESCE(k.document_number, ''), COALESCE(k.document_number_absence, ''),
+				k.root_parcel, k.impact_scope, k.responsible_team, k.phase,
+				k.established_at, k.first_response, k.closed_at,
+				COALESCE(k.conclusion, ''), COALESCE(k.merged_into, ''), COALESCE(main.document_number, ''),
+				COALESCE(k.first_response_by, ''), COALESCE(k.closed_by, ''),
+				COALESCE(founding.episode_id, ''), COALESCE(founding.kind_ref, ''), COALESCE(founding.confidence_ref, ''),
+				founding.started_at, founding.ended_at,
+				COALESCE(link.linkage, ''), COALESCE(link.grounds, ''), COALESCE(link.linked_by, ''),
+				ARRAY(SELECT DISTINCT ` + customerNoticeExpression + `
+				        FROM visibility_exception.case_signal AS noticed` + customerNoticeOf("noticed") + `
+				       WHERE noticed.tenant_id = k.tenant_id AND noticed.case_id = k.case_id),
+				(SELECT count(*) FROM visibility_exception.case_signal AS of_case
+				  WHERE of_case.tenant_id = k.tenant_id AND of_case.case_id = k.case_id),
+				(SELECT count(*) FROM visibility_exception.case_evidence AS cited
+				  WHERE cited.tenant_id = k.tenant_id AND cited.case_id = k.case_id),
+				(SELECT count(*) FROM visibility_exception.recovery_matter AS matter
+				  WHERE matter.tenant_id = k.tenant_id AND matter.case_id = k.case_id),
+				(SELECT count(*) FROM visibility_exception.disposition_request AS asked
+				  WHERE asked.tenant_id = k.tenant_id AND asked.case_id = k.case_id),
+				(SELECT count(*) FROM visibility_exception.exception_case AS merged
+				  WHERE merged.tenant_id = k.tenant_id AND merged.merged_into = k.case_id)`,
 		},
 		scanExceptionCase, exceptionCasePosition)
 	if err != nil {
@@ -239,15 +370,19 @@ func (review *CaseReview) ListExceptionCases(
 func scanExceptionCase(rows pgx.Rows) (ports.ExceptionCaseCatalogueRow, error) {
 	var (
 		row                           ports.ExceptionCaseCatalogueRow
+		founding                      ports.CaseFoundingSignalRow
 		number, documentNumberAbsence string
-		firstResponse                 *time.Time
-		closedAt                      *time.Time
+		signalStartedAt               *time.Time
 	)
 	if err := rows.Scan(
 		&row.CaseID, &number, &documentNumberAbsence,
 		&row.RootParcel, &row.ImpactScope, &row.ResponsibleTeam, &row.Phase,
-		&row.EstablishedAt, &firstResponse, &closedAt,
-		&row.Conclusion, &row.MergedInto,
+		&row.EstablishedAt, &row.FirstResponse, &row.ClosedAt,
+		&row.Conclusion, &row.MergedInto, &row.MergedIntoNumber,
+		&row.FirstResponseBy, &row.ClosedBy,
+		&founding.EpisodeID, &founding.Kind, &founding.Confidence, &signalStartedAt, &founding.EndedAt,
+		&founding.Linkage, &founding.Grounds, &founding.LinkedBy,
+		&row.Notices, &row.Signals, &row.Evidence, &row.Recoveries, &row.DispositionAsks, &row.MergedCases,
 	); err != nil {
 		return ports.ExceptionCaseCatalogueRow{}, err
 	}
@@ -255,16 +390,96 @@ func scanExceptionCase(rows pgx.Rows) (ports.ExceptionCaseCatalogueRow, error) {
 	if row.DocumentNumber, row.DocumentNumberAbsence, err = documentNumberColumns(number, documentNumberAbsence); err != nil {
 		return ports.ExceptionCaseCatalogueRow{}, fmt.Errorf("case %s: %w", row.CaseID, err)
 	}
-	if firstResponse != nil {
-		utc := firstResponse.UTC()
-		row.FirstResponse = &utc
+	if signalStartedAt != nil {
+		founding.StartedAt, founding.EndedAt = signalStartedAt.UTC(), utcOrNil(founding.EndedAt)
+		row.Founding = &founding
 	}
-	if closedAt != nil {
-		utc := closedAt.UTC()
-		row.ClosedAt = &utc
-	}
-	row.EstablishedAt = row.EstablishedAt.UTC()
+	row.EstablishedAt, row.FirstResponse, row.ClosedAt = row.EstablishedAt.UTC(), utcOrNil(row.FirstResponse), utcOrNil(row.ClosedAt)
 	return row, nil
+}
+
+// ListCaseEvidence 交出一件案件引用的各项证据，先引的在前。先按案件的包裹核看不看得见：看不见的与不在册的同答一声没有。
+func (review *CaseReview) ListCaseEvidence(
+	ctx context.Context,
+	tenant domain.TenantID, customers customerscope.Visibility,
+	id domain.CaseID,
+) ([]ports.CaseEvidenceRow, bool, error) {
+	querier, err := review.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, false, fmt.Errorf("list case evidence: %w", err)
+	}
+	condition, args := customers.Cut("held.tenant_id = $1 AND held.case_id = $2",
+		[]any{tenant.String(), id.String()}, customerscope.Parcel("held.root_parcel"))
+	var visible bool
+	if err := querier.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM visibility_exception.exception_case AS held WHERE `+condition+`)`, args...).Scan(&visible); err != nil {
+		return nil, false, fmt.Errorf("list case evidence: %w", err)
+	}
+	if !visible {
+		return nil, false, nil
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT cited.evidence_id, cited.label, cited.cited_by, cited.cited_at,
+		        item.provider_ref, item.content_digest, item.submitted_at,
+		        item.appraisal, COALESCE(item.appraisal_basis, ''), COALESCE(item.appraised_by, ''), item.appraised_at,
+		        (SELECT json_agg(json_build_object('scope', prepared.scope, 'redactedDigest', prepared.redacted_digest, 'preparedAt', prepared.prepared_at)
+		                         ORDER BY prepared.prepared_at, prepared.scope)
+		           FROM visibility_exception.evidence_disclosure_version AS prepared
+		          WHERE prepared.tenant_id = cited.tenant_id AND prepared.evidence_id = cited.evidence_id)
+		   FROM visibility_exception.case_evidence AS cited
+		   JOIN visibility_exception.evidence_item AS item
+		     ON item.tenant_id = cited.tenant_id AND item.evidence_id = cited.evidence_id
+		  WHERE cited.tenant_id = $1 AND cited.case_id = $2
+		  ORDER BY cited.cited_at, cited.evidence_id`,
+		tenant.String(), id.String())
+	if err != nil {
+		return nil, false, fmt.Errorf("list case evidence: %w", err)
+	}
+	defer rows.Close()
+	evidence := []ports.CaseEvidenceRow{}
+	for rows.Next() {
+		var (
+			row         ports.CaseEvidenceRow
+			preparedRaw []byte
+		)
+		if err := rows.Scan(
+			&row.EvidenceID, &row.Label, &row.CitedBy, &row.CitedAt,
+			&row.Provider, &row.ContentDigest, &row.SubmittedAt,
+			&row.Appraisal, &row.AppraisalBasis, &row.AppraisedBy, &row.AppraisedAt, &preparedRaw,
+		); err != nil {
+			return nil, false, fmt.Errorf("list case evidence: %w", err)
+		}
+		row.CitedAt, row.SubmittedAt, row.AppraisedAt = row.CitedAt.UTC(), row.SubmittedAt.UTC(), utcOrNil(row.AppraisedAt)
+		if row.Disclosures, err = evidenceDisclosuresOf(preparedRaw); err != nil {
+			return nil, false, fmt.Errorf("list case evidence: %w", err)
+		}
+		evidence = append(evidence, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, fmt.Errorf("list case evidence: %w", err)
+	}
+	return evidence, true, nil
+}
+
+func evidenceDisclosuresOf(raw []byte) ([]ports.EvidenceDisclosureRow, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var prepared []struct {
+		Scope          string    `json:"scope"`
+		RedactedDigest string    `json:"redactedDigest"`
+		PreparedAt     time.Time `json:"preparedAt"`
+	}
+	if err := json.Unmarshal(raw, &prepared); err != nil {
+		return nil, fmt.Errorf("evidence disclosures: %w", err)
+	}
+	disclosures := make([]ports.EvidenceDisclosureRow, 0, len(prepared))
+	for _, version := range prepared {
+		disclosures = append(disclosures, ports.EvidenceDisclosureRow{
+			Scope: version.Scope, RedactedDigest: version.RedactedDigest, PreparedAt: version.PreparedAt.UTC(),
+		})
+	}
+	return disclosures, nil
 }
 
 func exceptionCasePosition(row ports.ExceptionCaseCatalogueRow, sortField string) cataloguepage.Position {
@@ -326,35 +541,59 @@ func scanCustomerNotification(rows pgx.Rows) (ports.CustomerNotificationCatalogu
 	); err != nil {
 		return ports.CustomerNotificationCatalogueRow{}, err
 	}
-	if len(manualRaw) > 0 {
-		var manual struct {
-			NotifiedBy string    `json:"notifiedBy"`
-			Method     string    `json:"method"`
-			Original   string    `json:"original"`
-			RecordedAt time.Time `json:"recordedAt"`
-		}
-		if err := json.Unmarshal(manualRaw, &manual); err != nil {
-			return ports.CustomerNotificationCatalogueRow{}, err
-		}
-		row.ManualRecord = &ports.ManualNotificationNote{
-			NotifiedBy: manual.NotifiedBy, Method: manual.Method,
-			Original: manual.Original, RecordedAt: manual.RecordedAt.UTC(),
-		}
-	}
-	var nodes []notificationMilestoneRow
-	if err := json.Unmarshal(milestonesRaw, &nodes); err != nil {
+	var err error
+	if row.ManualRecord, err = manualNotificationNoteOf(manualRaw); err != nil {
 		return ports.CustomerNotificationCatalogueRow{}, err
 	}
-	row.Milestones = make([]ports.NotificationMilestoneNode, 0, len(nodes))
-	for _, node := range nodes {
-		row.Milestones = append(row.Milestones, ports.NotificationMilestoneNode{
-			Milestone:  node.Milestone,
-			RecordedAt: node.RecordedAt.UTC(),
-		})
+	if row.Milestones, err = notificationMilestonesOf(milestonesRaw); err != nil {
+		return ports.CustomerNotificationCatalogueRow{}, err
 	}
 	row.DecidedAt = row.DecidedAt.UTC()
 	row.Deadline = row.Deadline.UTC()
 	return row, nil
+}
+
+// notificationMilestonesOf 把 milestones jsonb 转写成过程节点，键形状与写侧 notificationMilestoneRow 共一份；没有通知时那一列为空，
+// 交回空切片。
+func notificationMilestonesOf(raw []byte) ([]ports.NotificationMilestoneNode, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var nodes []notificationMilestoneRow
+	if err := json.Unmarshal(raw, &nodes); err != nil {
+		return nil, fmt.Errorf("notification milestones: %w", err)
+	}
+	milestones := make([]ports.NotificationMilestoneNode, 0, len(nodes))
+	for _, node := range nodes {
+		milestones = append(milestones, ports.NotificationMilestoneNode{Milestone: node.Milestone, RecordedAt: node.RecordedAt.UTC()})
+	}
+	return milestones, nil
+}
+
+func manualNotificationNoteOf(raw []byte) (*ports.ManualNotificationNote, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var manual struct {
+		NotifiedBy string    `json:"notifiedBy"`
+		Method     string    `json:"method"`
+		Original   string    `json:"original"`
+		RecordedAt time.Time `json:"recordedAt"`
+	}
+	if err := json.Unmarshal(raw, &manual); err != nil {
+		return nil, fmt.Errorf("manual notification record: %w", err)
+	}
+	return &ports.ManualNotificationNote{
+		NotifiedBy: manual.NotifiedBy, Method: manual.Method, Original: manual.Original, RecordedAt: manual.RecordedAt.UTC(),
+	}, nil
+}
+
+func utcOrNil(at *time.Time) *time.Time {
+	if at == nil {
+		return nil
+	}
+	utc := at.UTC()
+	return &utc
 }
 
 func customerNotificationPosition(row ports.CustomerNotificationCatalogueRow, _ string) cataloguepage.Position {

@@ -4,7 +4,7 @@ import { useTabViewState } from '../../templates/workspace-view-state';
 import { labelFor } from '../../vocabulary/status';
 import type { ApiResult } from '../catalogue-api';
 import type { CatalogueConditions } from '../catalogue-query';
-import { bookOf, Only, type BookProps } from '../operations/book';
+import { bookOf, Only, tickColumn, Turning, type BookProps, type Ticks } from '../operations/book';
 import { Act, Moment, Quiet, Since, Standing, TwoLines, type NumberOf } from '../operations/node-ops-parts';
 import { Goods } from '../operations/TransportTables';
 import type { TransportNames } from '../operations/use-transport-names';
@@ -50,11 +50,6 @@ interface Kinds {
   side: string;
   onSide: (side: string) => void;
 }
-/** 勾着的几行；换到别的队就清掉。 */
-export interface Ticks<Row> {
-  ticked: ReadonlyMap<string, Row>;
-  onTick: (rows: readonly (readonly [string, Row])[], on: boolean) => void;
-}
 const { usePage, Book } = bookOf({ page: casesPage, prefix: 'cases', endpoint: 'GET /customs-case-records' });
 export const casesHints = {
   cases: '搜清关单号、运单号、包裹号…',
@@ -70,23 +65,6 @@ const sideOptions = [
   { value: 'IMPORT', label: '进口' },
 ];
 const sideWord = (direction: string) => labelFor(direction);
-
-/** 勾选的一列。没有能办的那几行不给勾。 */
-function tickColumn<Row>({ rows, keyOf, able, ticked, onTick }: Ticks<Row> & { rows: readonly Row[]; keyOf: (row: Row) => string; able: (row: Row) => boolean }): WorkbenchColumn<Row> {
-  const open = rows.filter(able);
-  const all = open.length > 0 && open.every((row) => ticked.has(keyOf(row)));
-  return {
-    key: 'tick',
-    width: '40px',
-    header: open.length ? <input type="checkbox" aria-label={all ? '这一页全不勾' : '这一页全勾上'} title={all ? '这一页全不勾' : '这一页全勾上'} checked={all} onChange={() => onTick(open.map((row) => [keyOf(row), row] as const), !all)} onClick={(event) => event.stopPropagation()} /> : '',
-    render: (row) =>
-      able(row) ? (
-        <span className="flex" onClick={(event) => event.stopPropagation()}>
-          <input type="checkbox" aria-label="勾上，几张一起办" checked={ticked.has(keyOf(row))} onChange={(event) => onTick([[keyOf(row), row]], event.target.checked)} />
-        </span>
-      ) : null,
-  };
-}
 
 // ── 待建单 ──
 
@@ -147,7 +125,6 @@ const stepFilter = (task: CaseTask | '', kind: string): readonly string[] => {
   const step = task ? taskSteps[task] : undefined;
   return step ? [step] : kind === 'open' ? openSteps : kind === 'closed' ? ['CLOSED'] : [];
 };
-export const Turning = ({ turn, run }: { turn: Turn; run: () => void }) => (!turn ? null : 'waits' in turn ? <Quiet title={turn.title}>{turn.waits}</Quiet> : <Act label={turn.label} title={turn.title} run={run} />);
 export function CasesTable({ task, kind, onKind, side, onSide, may, onAct, onAll, ticked, onTick, extra, names, ...table }: CasesTableProps & Kinds & Ticks<CustomsCaseBody> & { task: CaseTask | ''; may: (decision: string) => boolean; onAct: (act: CaseAct, record: CustomsCaseBody) => void; onAll: () => void; extra: ReactNode }) {
   // 队里等得最久的在前；平时最近有动静的在前。
   const [sort, setSort] = useTabViewState<WorkbenchSort>(`cases.sort.cases.${task || 'all'}`, { key: 'at', dir: task ? 1 : -1 });

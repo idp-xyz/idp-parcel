@@ -2534,6 +2534,14 @@ func (unwiredCaseReview) ListExceptionCases(
 	return cataloguepage.Result[visibilityports.ExceptionCaseCatalogueRow]{}, errOrchestrationNotWired
 }
 
+func (unwiredCaseReview) ListCaseEvidence(
+	context.Context,
+	visibilitydomain.TenantID, customerscope.Visibility,
+	visibilitydomain.CaseID,
+) ([]visibilityports.CaseEvidenceRow, bool, error) {
+	return nil, false, errOrchestrationNotWired
+}
+
 func (unwiredCaseReview) ListCustomerNotifications(
 	context.Context,
 	visibilitydomain.TenantID, customerscope.Visibility,

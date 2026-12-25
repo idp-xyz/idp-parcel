@@ -58,6 +58,41 @@ type SignalEpisodeCatalogueRow struct {
 	Outcome      string
 	OutcomeRule  string
 	TriagedAt    *time.Time
+	// Step 是此刻停在哪一步（domain.SignalStep 的词），由读侧推出。
+	Step string
+	// OnCase 只在这条信号归到了一件案件时在场。
+	OnCase *SignalCaseRow
+	Notice SignalNoticeRow
+}
+
+// SignalCaseRow 是一条信号归到的那件案件，以及怎么归的。分诊规则当场立的没有经办人与缘故。
+type SignalCaseRow struct {
+	CaseID         string
+	DocumentNumber string
+	Phase          string
+	Linkage        string
+	Grounds        string
+	LinkedBy       string
+	LinkedAt       time.Time
+}
+
+// SignalNoticeRow 是对这条信号的客户走到哪一步：当前那一份披露决定，与照它发出的通知。没判过时除 Stage 外都是空的；没生成过
+// 通知时通知各格是空的，只有 Channel 与 Deadline 照那一版规则的通知策略先算出来：时限从决定形成那一刻起算，等到告诉的时候才说就
+// 晚了。策略没登记时这两格也空着。
+type SignalNoticeRow struct {
+	Stage          string
+	Customer       string
+	Policy         string
+	Content        string
+	DecidedBy      string
+	DecidedAt      *time.Time
+	Authorized     bool
+	NotificationID string
+	Channel        string
+	Obligation     string
+	Deadline       *time.Time
+	Milestones     []NotificationMilestoneNode
+	ManualRecord   *ManualNotificationNote
 }
 
 // SignalEpisodeFactBasisRow 是发作期行上一条事实依据的转写。Judgement 缺席即那份源事实没有随带判断标识。
@@ -122,6 +157,55 @@ type ExceptionCaseCatalogueRow struct {
 	ClosedAt              *time.Time
 	Conclusion            string
 	MergedInto            string
+	// MergedIntoNumber 是主案件的单据号；主案件没有号时为空串。
+	MergedIntoNumber string
+	FirstResponseBy  string
+	ClosedBy         string
+	// Founding 是这件案件为之而立的那条信号；没记是哪条信号立的案件缺席。
+	Founding *CaseFoundingSignalRow
+	// Notices 是案件上各条信号对客户走到的那几步，去重，次序不作数。
+	Notices []string
+	// 案件上挂着几样东西：信号（含为之而立的那一条）、证据、追偿事项、处置请求、并进来的案件。
+	Signals         int64
+	Evidence        int64
+	Recoveries      int64
+	DispositionAsks int64
+	MergedCases     int64
+}
+
+// CaseFoundingSignalRow 是一件案件为之而立的信号，以及怎么立的。
+type CaseFoundingSignalRow struct {
+	EpisodeID  string
+	Kind       string
+	Confidence string
+	StartedAt  time.Time
+	EndedAt    *time.Time
+	Linkage    string
+	Grounds    string
+	LinkedBy   string
+}
+
+// CaseEvidenceRow 是一件案件引用的一项证据：案件上管它叫什么、谁引的，证据项自己的来源、指纹与评价，以及为它备过的各份披露版本。
+type CaseEvidenceRow struct {
+	EvidenceID     string
+	Label          string
+	CitedBy        string
+	CitedAt        time.Time
+	Provider       string
+	ContentDigest  string
+	SubmittedAt    time.Time
+	Appraisal      string
+	AppraisalBasis string
+	AppraisedBy    string
+	AppraisedAt    *time.Time
+	Disclosures    []EvidenceDisclosureRow
+}
+
+// EvidenceDisclosureRow 是为一项证据备好的一份披露版本：给谁看、脱敏后内容的指纹、何时备好的。
+type EvidenceDisclosureRow struct {
+	Scope          string
+	RedactedDigest string
+	PreparedAt     time.Time
 }
 
 // NotificationMilestoneNode 是通知过程的一个节点：封闭六值（GENERATED /
@@ -270,6 +354,12 @@ type CaseReviewRead interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ExceptionCaseCatalogueRow], error)
+	// ListCaseEvidence 交出一件案件引用的各项证据，先引的在前。案件不在册、或按它的包裹不在看得见的客户里，答 false。
+	ListCaseEvidence(
+		ctx context.Context,
+		tenant domain.TenantID, customers customerscope.Visibility,
+		id domain.CaseID,
+	) ([]CaseEvidenceRow, bool, error)
 }
 
 // ClaimsRecoveryReviewRead 是索赔与追偿页（claims-recovery）三个页签的伴生列表读

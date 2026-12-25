@@ -19,6 +19,11 @@ type CaseReviewReader interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ExceptionCaseCatalogueRow], error)
+	ListCaseEvidence(
+		ctx context.Context,
+		tenant domain.TenantID, customers customerscope.Visibility,
+		id domain.CaseID,
+	) ([]ports.CaseEvidenceRow, bool, error)
 }
 
 var _ CaseReviewReader = ports.CaseReviewRead(nil)
@@ -76,6 +81,24 @@ func NewQueryExceptionCaseRecordsEndpoint(
 				EstablishedAt:         catalogueInstant(row.EstablishedAt),
 				Conclusion:            row.Conclusion,
 				MergedInto:            row.MergedInto,
+				MergedIntoNumber:      row.MergedIntoNumber,
+				FirstResponseBy:       row.FirstResponseBy,
+				ClosedBy:              row.ClosedBy,
+				Notices:               append([]string{}, row.Notices...),
+				Holds: caseHoldsBody{
+					Signals: row.Signals, Evidence: row.Evidence, Recoveries: row.Recoveries,
+					DispositionRequests: row.DispositionAsks, MergedCases: row.MergedCases,
+				},
+			}
+			if founding := row.Founding; founding != nil {
+				body.Signal = &foundingSignalBody{
+					EpisodeID: founding.EpisodeID, Kind: founding.Kind, Confidence: founding.Confidence,
+					StartedAt: catalogueInstant(founding.StartedAt),
+					Linkage:   founding.Linkage, Grounds: founding.Grounds, LinkedBy: founding.LinkedBy,
+				}
+				if founding.EndedAt != nil {
+					body.Signal.EndedAt = catalogueInstant(*founding.EndedAt)
+				}
 			}
 			if row.FirstResponse != nil {
 				body.FirstResponse = catalogueInstant(*row.FirstResponse)
@@ -89,6 +112,7 @@ func NewQueryExceptionCaseRecordsEndpoint(
 			Outcome: outcomeExceptionCasesListed,
 			Cases:   bodies,
 			Page:    page.Page(query.Limit),
+			Facets:  page.Facets,
 		})
 	})
 }
@@ -97,6 +121,8 @@ type exceptionCaseListResponse struct {
 	Outcome string              `json:"outcome"`
 	Cases   []exceptionCaseBody `json:"cases"`
 	Page    cataloguepage.Page  `json:"page"`
+	// Facets 给出每一相各有几件（phase）。
+	Facets cataloguepage.Facets `json:"facets,omitempty"`
 }
 
 // exceptionCaseBody 逐字段透出一件异常案件。
@@ -110,6 +136,9 @@ type exceptionCaseListResponse struct {
 //
 // documentNumber 是案件的单据号（ADR-0355），没有号时缺席——不答空串，也不拿 caseId 顶；那时 documentNumberAbsence 在场，
 // 说是上线前开立（ISSUED_BEFORE_NUMBERING）还是开立时单据编号时区未配置（NUMBERING_TIME_ZONE_NOT_CONFIGURED）。
+//
+// signal 是这件案件为之而立的那条信号与怎么立的；没记是哪条信号立的案件缺席。notices 是案件上各条信号对客户走到的那几步，去重；
+// holds 是案件上各挂着几样东西，详情另读。
 type exceptionCaseBody struct {
 	CaseID                string `json:"caseId"`
 	DocumentNumber        string `json:"documentNumber,omitempty"`
@@ -123,4 +152,30 @@ type exceptionCaseBody struct {
 	ClosedAt              string `json:"closedAt,omitempty"`
 	Conclusion            string `json:"conclusion,omitempty"`
 	MergedInto            string `json:"mergedInto,omitempty"`
+	MergedIntoNumber      string `json:"mergedIntoNumber,omitempty"`
+	FirstResponseBy       string `json:"firstResponseBy,omitempty"`
+	ClosedBy              string `json:"closedBy,omitempty"`
+
+	Signal  *foundingSignalBody `json:"signal,omitempty"`
+	Notices []string            `json:"notices"`
+	Holds   caseHoldsBody       `json:"holds"`
+}
+
+type foundingSignalBody struct {
+	EpisodeID  string `json:"episodeId"`
+	Kind       string `json:"kind"`
+	Confidence string `json:"confidence"`
+	StartedAt  string `json:"startedAt"`
+	EndedAt    string `json:"endedAt,omitempty"`
+	Linkage    string `json:"linkage"`
+	Grounds    string `json:"grounds,omitempty"`
+	LinkedBy   string `json:"linkedBy,omitempty"`
+}
+
+type caseHoldsBody struct {
+	Signals             int64 `json:"signals"`
+	Evidence            int64 `json:"evidence"`
+	Recoveries          int64 `json:"recoveries"`
+	DispositionRequests int64 `json:"dispositionRequests"`
+	MergedCases         int64 `json:"mergedCases"`
 }
