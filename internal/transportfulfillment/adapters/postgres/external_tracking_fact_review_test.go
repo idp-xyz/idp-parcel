@@ -1,10 +1,18 @@
 package postgres_test
 
 import (
+	"fmt"
+	"net/url"
+	"slices"
 	"testing"
 	"time"
 
+	bentopg "go.idp.xyz/idp-bento-go/postgres"
+
 	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
+	"go.idp.xyz/idp-parcel/internal/platform/migrate"
+	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
+	adapter "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
@@ -207,5 +215,154 @@ func TestListingCurrentFactsCarriesWhoEnteredAManualFactEvenAfterItWasJudged(t *
 	}
 	if plain.Fact != "MPF-2" || plain.ManualEntry != nil {
 		t.Fatalf("轨迹源送来的事实不得带留痕：%+v", plain)
+	}
+}
+
+// Covers: 不点名源即各家都列；object 点名几件就只列那几件的，与 q 同时给时两边认到哪边都算；q 认得承运凭证；分配方照凭证登记册带出，
+// 凭证没登记过的留空。
+func TestListingCurrentFactsAcrossSourcesByGoodsAndByCarrierNumber(t *testing.T) {
+	pool := pgtest.Pool(t)
+	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository, err := adapter.NewExternalTrackingFacts(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentials, err := adapter.NewExternalCarrierCredentials(db, credentialClock{at: credentialNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	base := time.Date(2026, 9, 4, 6, 0, 0, 0, time.UTC)
+	for at, record := range []ports.ExternalTrackingFactRecord{
+		reviewFactRecord(t, "tenant-1", "syn-source-a", "GF-1", "GV-1", base),
+		reviewFactRecord(t, "tenant-1", "syn-source-b", "GF-2", "GV-2", base.Add(time.Hour)),
+		reviewFactRecord(t, "tenant-1", "syn-source-b", "GF-3", "GV-3", base.Add(2*time.Hour)),
+	} {
+		if outcome := mustSaveTrackingFact(t, db.Transactor(), ctx, repository, record); outcome != ports.ExternalTrackingFactSaved {
+			t.Fatalf("夹具 %d 落库 outcome = %s", at, outcome)
+		}
+	}
+	mustSaveCredential(t, db.Transactor(), ctx, credentials, credentialRecord(t, credentialFixtureOptions{credential: "SYN-CARRIER/GF-2", version: "CV-1", reference: "SYN-PCL-GF-2"}))
+
+	list := func(source domain.TrackingSourceReference, query url.Values) []string {
+		t.Helper()
+		decoded, err := ports.ExternalTrackingFactPages.Decode(query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := rowsOf(repository.ListCurrentExternalTrackingFacts(ctx, segmentRef(t, domain.NewTenantID, "tenant-1"), customerscope.All(), source, ports.PendingEffectiveTimeOnly, 50, decoded))
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed := make([]string, 0, len(rows))
+		for _, row := range rows {
+			listed = append(listed, row.Fact+" "+row.Assigner)
+		}
+		return listed
+	}
+	everySource := domain.TrackingSourceReference{}
+	for name, test := range map[string]struct {
+		source domain.TrackingSourceReference
+		query  url.Values
+		want   []string
+	}{
+		"各家都列":      {everySource, url.Values{}, []string{"GF-1 ", "GF-2 carrier-x", "GF-3 "}},
+		"点名一家":      {segmentRef(t, domain.NewTrackingSourceReference, "syn-source-b"), url.Values{}, []string{"GF-2 carrier-x", "GF-3 "}},
+		"点名两件货":     {everySource, url.Values{"object": {"SYN-PCL-GF-1", "SYN-PCL-GF-3"}}, []string{"GF-1 ", "GF-3 "}},
+		"承运商单号搜得到":  {everySource, url.Values{"q": {"syn-carrier/gf-2"}}, []string{"GF-2 carrier-x"}},
+		"词与货认到哪边都算": {everySource, url.Values{"q": {"syn-carrier/gf-2"}, "object": {"SYN-PCL-GF-1"}}, []string{"GF-1 ", "GF-2 carrier-x"}},
+	} {
+		if got := list(test.source, test.query); !slices.Equal(got, test.want) {
+			t.Errorf("%s = %q, want %q", name, got, test.want)
+		}
+	}
+}
+
+// Covers: 各家轨迹源的现状——规则只带此刻在用的那一版，端点只带最新修订，等人判的在前、等得最久的更前；只登过规则或端点、还没有轨迹的也
+// 在；条数与最近一条只数看得见的货，全都看不见又没登过东西的源不列；别的租户什么都没有。
+func TestTrackingSourcesGatherRulesEndpointsAndWaitingFacts(t *testing.T) {
+	pool := pgtest.Pool(t)
+	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts, err := adapter.NewExternalTrackingFacts(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, err := adapter.NewEffectiveTimeRuleCatalogue(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pulls, err := adapter.NewTrackingPulls(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources, err := adapter.NewTrackingSources(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, transactor := t.Context(), db.Transactor()
+	base := time.Date(2026, 9, 4, 6, 0, 0, 0, time.UTC)
+	for _, record := range []ports.ExternalTrackingFactRecord{
+		reviewFactRecord(t, "tenant-1", "syn-late", "SF-1", "SV-1", base.Add(3*time.Hour)),
+		reviewFactRecord(t, "tenant-1", "syn-early", "SF-2", "SV-2", base),
+		reviewFactRecord(t, "tenant-1", "syn-early", "SF-3", "SV-3", base.Add(4*time.Hour)),
+	} {
+		mustSaveTrackingFact(t, transactor, ctx, facts, record)
+	}
+	first := ruleRecord(t, ruleFixtureOptions{source: "syn-ruled", version: "R-1"})
+	mustSaveRule(t, transactor, ctx, rules, first)
+	revised, err := first.Rule.Revise(segmentRef(t, domain.NewEffectiveTimeRuleVersion, "R-2"), domain.EffectiveTimeRuleContent{
+		SourceTimeMeaning: domain.SourceTimeIsSourceProcessing, Anchor: domain.AnchoredAtReception, Offset: time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustSaveRule(t, transactor, ctx, rules, ruleRecordOf(revised, ruleRecordedAt.Add(time.Hour)))
+	fixture := trackingPullFixture{pulls: pulls, transactor: transactor}
+	fixture.register(t, trackingEndpoint(t, trackingEndpointOptions{source: "syn-early", address: "https://old.syn.example"}), base)
+	fixture.register(t, trackingEndpoint(t, trackingEndpointOptions{source: "syn-early", address: "https://new.syn.example"}), base.Add(time.Hour))
+
+	list := func(tenant string, customers customerscope.Visibility) []string {
+		t.Helper()
+		listed, err := sources.ListTrackingSources(ctx, segmentRef(t, domain.NewTenantID, tenant), customers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := make([]string, 0, len(listed))
+		for _, source := range listed {
+			line := fmt.Sprintf("%s 等%d", source.Source, source.Pending)
+			if source.OldestPendingAt != nil {
+				line += " 最早" + source.OldestPendingAt.Format("15:04")
+			}
+			if source.LastReceivedAt != nil {
+				line += " 最近" + source.LastReceivedAt.Format("15:04")
+			}
+			if source.Rule != nil {
+				line += " 规则" + source.Rule.Rule.Version().String()
+			}
+			if source.Endpoint != nil {
+				line += " 端点" + source.Endpoint.Endpoint.Endpoint()
+			}
+			lines = append(lines, line)
+		}
+		return lines
+	}
+	if got, want := list("tenant-1", customerscope.All()), []string{
+		"syn-early 等2 最早06:01 最近10:01 端点https://new.syn.example",
+		"syn-late 等1 最早09:01 最近09:01",
+		"syn-ruled 等0 规则R-2",
+	}; !slices.Equal(got, want) {
+		t.Errorf("各家源 =\n%q\nwant\n%q", got, want)
+	}
+	if got, want := list("tenant-1", customerscope.Visibility{}), []string{"syn-early 等0 端点https://new.syn.example", "syn-ruled 等0 规则R-2"}; !slices.Equal(got, want) {
+		t.Errorf("什么客户都看不见的 = %q, want %q", got, want)
+	}
+	if got := list("tenant-2", customerscope.All()); len(got) != 0 {
+		t.Errorf("别的租户 = %q", got)
 	}
 }

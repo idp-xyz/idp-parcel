@@ -207,6 +207,8 @@ func TestOperationsListReturnsProjectionsVerbatim(t *testing.T) {
 			Version      string `json:"version"`
 			Parcel       string `json:"parcel"`
 			PriorVersion string `json:"priorVersion"`
+			Standing     string `json:"standing"`
+			LastMovedAt  string `json:"lastMovedAt"`
 			Entries      []struct {
 				Source         string `json:"source"`
 				Kind           string `json:"kind"`
@@ -230,6 +232,9 @@ func TestOperationsListReturnsProjectionsVerbatim(t *testing.T) {
 	}
 	if len(got.Entries) != 2 {
 		t.Fatalf("entries = %d, want 2", len(got.Entries))
+	}
+	if got.Standing != "MOVING" || got.LastMovedAt != operationsBaseAt.Add(3*time.Hour).Format(time.RFC3339Nano) {
+		t.Fatalf("在哪一格、最近一次动静 = %q %q", got.Standing, got.LastMovedAt)
 	}
 	classified := got.Entries[0]
 	if classified.Source != "TRANSPORT_FULFILLMENT" || classified.Kind != "transport-handover" ||
@@ -458,5 +463,12 @@ func TestSeveralParcelsAreAnsweredAsAList(t *testing.T) {
 	}
 	if asked := reader.listQuery.Filters["parcel"]; len(asked) != 2 || asked[0] != "parcel-1" || asked[1] != "parcel-2" {
 		t.Fatalf("带进查询的包裹 = %v", asked)
+	}
+	// 只点名一件、又带着别的条件的也是列表：照运单号认到一件时，页面要的仍是一张表。
+	reader.listCalled = false
+	response = opsServe(t, operationsIntakeDouble{query: operationsScope(t)}, reader,
+		http.MethodGet, "/tracking-projections?parcel=parcel-1&standing=MOVING")
+	if response.Code != http.StatusOK || !reader.listCalled || len(reader.listQuery.Filters["parcel"]) != 1 || len(reader.listQuery.Filters["standing"]) != 1 {
+		t.Fatalf("一件带着条件：%d %s", response.Code, response.Body.String())
 	}
 }

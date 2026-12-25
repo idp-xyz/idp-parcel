@@ -423,10 +423,10 @@ func (unwiredTrackingSourceEndpointRegistration) Register(
 	return tfapp.RegisterTrackingSourceEndpointResult{}, errOrchestrationNotWired
 }
 
-// unwiredTrackingSourceEndpoints 是轨迹源端点查阅口的读占位；读不回交回稳定错误而不是空册，理由同 unwiredExternalTrackingFactReview。
-type unwiredTrackingSourceEndpoints struct{}
+// unwiredTrackingSources 是各家轨迹源现状查阅口的读占位；读不回交回稳定错误而不是空册，理由同 unwiredExternalTrackingFactReview。
+type unwiredTrackingSources struct{}
 
-func (unwiredTrackingSourceEndpoints) ListCurrent(context.Context, tfdomain.TenantID) ([]tfports.TrackingSourceEndpointRecord, error) {
+func (unwiredTrackingSources) ListTrackingSources(context.Context, tfdomain.TenantID, customerscope.Visibility) ([]tfports.TrackingSourceOverview, error) {
 	return nil, errOrchestrationNotWired
 }
 

@@ -70,6 +70,10 @@ export interface TrackingProjectionRecord {
   derivedAt: string;
   /** 重派生版本指回被替代的那一版;原版本连同条目仍可按版本读回(ADR-0065)。 */
   priorVersion?: string;
+  /** 旅程在哪一格:MOVING 还在走、DELIVERED 收件人签收了、CONCLUDED 运单完结了。 */
+  standing: string;
+  /** 货最近一次有动静的业务时间,事后补录的更早一条不改它。 */
+  lastMovedAt: string;
   entries: ProjectionEntryRecord[];
 }
 

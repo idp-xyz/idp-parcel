@@ -46,7 +46,7 @@ func TestTrackingSourceEndpointsRegisterAndReadBackThroughTheProductionAssembly(
 	if router == nil {
 		t.Fatal("登记处没有轨迹源端点这个特性")
 	}
-	const registrations, listing = "/transport-fulfillment-tracking-source-endpoint-registrations", "/transport-fulfillment-tracking-source-endpoints"
+	const registrations, listing = "/transport-fulfillment-tracking-source-endpoint-registrations", "/transport-fulfillment-tracking-sources"
 	body := func(endpoint, credentialVar string) string {
 		return `{"source":"SYN-USPS","kind":"USPS","endpoint":"` + endpoint + `","credentialVar":"` + credentialVar + `","timeoutMs":8000,` +
 			`"assigner":"SYN-PARTY-USPS","pullIntervalSeconds":1800,"pullWindowSeconds":1209600,"maxSubjectsPerBeat":20}`
@@ -69,9 +69,15 @@ func TestTrackingSourceEndpointsRegisterAndReadBackThroughTheProductionAssembly(
 	list := func(token string) (int, []endpointView) {
 		t.Helper()
 		response := warehouseRequest(router, http.MethodGet, listing, token, "")
-		var listed struct{ Endpoints []endpointView }
+		var listed struct {
+			Sources []struct{ Endpoint endpointView }
+		}
 		_ = json.Unmarshal(response.Body.Bytes(), &listed)
-		return response.Code, listed.Endpoints
+		endpoints := make([]endpointView, 0, len(listed.Sources))
+		for _, source := range listed.Sources {
+			endpoints = append(endpoints, source.Endpoint)
+		}
+		return response.Code, endpoints
 	}
 	const ownVariable = "IDP_PARCEL_TRACKING_SYN_TENANT_01__USPS"
 

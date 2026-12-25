@@ -42,16 +42,6 @@ function isOneOf<Code extends string>(codes: readonly Code[], value: string): va
   return (codes as readonly string[]).includes(value);
 }
 
-// —— 物流动态（ports.TrackingProjectionPages）——
-
-/** 默认更新时间新→旧：客服先看刚动过的那一票；也是读口的缺省序。 */
-export const defaultTrackingSort: WorkbenchSort = { key: 'derived-at', dir: -1 };
-
-/** 投影没有状态一格，读口不放筛选维；检索词与表头两列的先后下推。 */
-export function trackingListConditions(keyword: string, sort: WorkbenchSort): CatalogueConditions {
-  return { q: keyword, sort: workbenchSortParam(sort, { parcel: 'parcel', 'derived-at': 'derivedAt' }, defaultTrackingSort) };
-}
-
 // —— 异常案件（ports.ExceptionCasePages）——
 
 export type CasePhaseFilter = typeof allStatuses | (typeof casePhaseCodes)[number];

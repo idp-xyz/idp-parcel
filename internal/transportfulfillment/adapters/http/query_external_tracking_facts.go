@@ -40,19 +40,19 @@ const (
 )
 
 // NewQueryExternalTrackingFactsEndpoint 交回外部承运轨迹事实查阅的 HTTP 入口
-// （GET /transport-fulfillment-external-tracking-facts?source=…&view=pending|current）。
+// （GET /transport-fulfillment-external-tracking-facts?view=pending|current，另可带 source=）。
 //
 // 它是判断面的读半边：判断人先看这家源有哪些待判断的当前版，再逐条到写口判。查阅零登记零编辑零披露，
 // 消费本上下文自己的存储读面，因此走目录查阅那条准入（CatalogueQueryIntake，ADR-0077/0078）；写半边在
 // judge_effective_time.go，挂命令面的准入，两边的 Intake 不可互换。
 //
-// 源是必备维而不是过滤器：规则按源登记、回填按源重判，判断人也按源看；缺席不猜「全部源」。视图同理
+// 源点名只看一家，不带即各家都列：判断人多半照货看，不必先知道轨迹是哪家报来的；带了却是空白的照坏请求拒，不当成没带。视图
 // 必备——「没传就当待判断」是隐含默认，与读口拒绝集外过滤词是同一条纪律。状态词原样透出不解释
 // （ADR-0102 决定五）；**不给任何「推荐的有效时间」**——那是替所有者判断（票 21 红线）。
 //
 // 翻页、排序与筛选照 ADR-0144（票 catalogue-read-pagination-rollout/05）：source 与 view 是选择器，其余查询参数按
 // ports.ExternalTrackingFactPages 解，集外的键、可排维与词表之外的取值、别源别视图或过期的游标都答 400 带理由。选择器与
-// 查询参数都在准入之后判：渠道未配置时对一切请求同答 403（ADR-0055 决定三），缺源、坏视图的也一样。
+// 查询参数都在准入之后判：渠道未配置时对一切请求同答 403（ADR-0055 决定三），坏源、坏视图的也一样。
 func NewQueryExternalTrackingFactsEndpoint(
 	intake CatalogueQueryIntake,
 	reader ExternalTrackingFactReviewReader,
@@ -70,10 +70,12 @@ func NewQueryExternalTrackingFactsEndpoint(
 			writePageQueryProblem(response, err)
 			return
 		}
-		source, err := domain.NewTrackingSourceReference(values.Get("source"))
-		if err != nil {
-			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
-			return
+		var source domain.TrackingSourceReference
+		if values.Has("source") {
+			if source, err = domain.NewTrackingSourceReference(values.Get("source")); err != nil {
+				writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
+				return
+			}
 		}
 		var filter ports.EffectiveTimeReviewFilter
 		var outcome string
@@ -107,6 +109,7 @@ func NewQueryExternalTrackingFactsEndpoint(
 				Version:              row.Version,
 				Source:               row.Source,
 				Credential:           row.Credential,
+				Assigner:             row.Assigner,
 				Object:               row.Object,
 				SourceEvent:          row.SourceEvent,
 				Status:               row.Status,
@@ -140,11 +143,13 @@ type externalTrackingFactListResponse struct {
 // supersedes 首版缺席；origin 分素材到达（MATERIAL）与判断（JUDGMENT）形成的版本。sourceEvent 源未给即缺席
 // （ADR-0102 决定四：不按内容补一个）。effectiveJudgedBy 是显式判断这一版的操作者（ADR-0303），只在记下了时在场：
 // 规则判断、素材到达与规则生效之前的判断都整键缺席，缺席读作「没记下是谁」，不读作「没有人判过」——那一问看 effectiveBasis。
+// assigner 是发出这份凭证的那一家，凭证没登记过即缺席。
 type externalTrackingFactBody struct {
 	Fact                 string `json:"fact"`
 	Version              string `json:"version"`
 	Source               string `json:"source"`
 	Credential           string `json:"credential"`
+	Assigner             string `json:"assigner,omitempty"`
 	Object               string `json:"object"`
 	SourceEvent          string `json:"sourceEvent,omitempty"`
 	Status               string `json:"status"`
@@ -188,9 +193,7 @@ const outcomePendingEffectiveTimeSourcesListed = "PENDING_EFFECTIVE_TIME_SOURCES
 // NewQueryPendingEffectiveTimeSourcesEndpoint 交回「哪些轨迹源有待判断的事实」这一问的 HTTP 入口
 // （GET /transport-fulfillment-pending-effective-time-sources）。
 //
-// 事实查阅口把源定成必备维、缺席不猜「全部源」，那条纪律不变；这一口答的是它的前一问——判断人此刻该去看哪几家源，各有几条、
-// 最早一条从何时起在等。没有它，判断人得先知道源的编码才看得到待判断的事实，首页也数不出这支队列。只答有待判断的源，等得最久
-// 的在前；不收任何查询参数，一个租户的源不翻页。准入与事实查阅口同一个 Intake。
+// 各家各有几条、最早一条从何时起在等，首页据它数这支队列。只答有待判断的源，等得最久的在前；不收任何查询参数，一个租户的源不翻页。准入与事实查阅口同一个 Intake。
 func NewQueryPendingEffectiveTimeSourcesEndpoint(intake CatalogueQueryIntake, reader PendingEffectiveTimeSourceReader) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if !guardGet(response, request) {

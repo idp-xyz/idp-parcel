@@ -85,6 +85,13 @@ func TestListingCurrentETAPredictionsTellsManualVersionsFromSourceOnes(t *testin
 	if hit, err := rowsOf(fixture.etas.ListCurrentETAPredictions(ctx, tenant, customerscope.All(), 10, keyword)); err != nil || len(hit) != 1 || hit[0].Version != "ETAV-S2" {
 		t.Fatalf("q 收窄走样：%v %+v", err, hit)
 	}
+	named, err := ports.ETAPredictionPages.Decode(url.Values{"parcel": {"PCL-MANUAL", "PCL-OTHER"}})
+	if err != nil {
+		t.Fatalf("解 parcel：%v", err)
+	}
+	if hit, err := rowsOf(fixture.etas.ListCurrentETAPredictions(ctx, tenant, customerscope.All(), 10, named)); err != nil || len(hit) != 1 || hit[0].Version != "ETAV-M1" {
+		t.Fatalf("点名几件包裹走样：%v %+v", err, hit)
+	}
 	// 游标翻页：页大小 1 逐页取完两条线，不重不漏。
 	var walked []string
 	after := url.Values{}

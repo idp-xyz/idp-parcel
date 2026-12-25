@@ -180,7 +180,7 @@ export function SpanField({ label, must, value, issue, hint, onChange }: { label
 }
 
 /** 两态切换。 */
-export function Choice<Value extends string>({ label, options, value, wrong, onChange }: { label: string; options: readonly { value: Value; label: string }[]; value: Value; wrong?: boolean; onChange: (value: Value) => void }) {
+export function Choice<Value extends string>({ label, options, value, wrong, onChange }: { label: string; options: readonly { value: Value; label: string }[]; /** 空着是一个都没选。 */ value: Value | ''; wrong?: boolean; onChange: (value: Value) => void }) {
   return (
     <span role="group" aria-label={label} className="bp-seg w-fit type-body" data-wrong={wrong ? '' : undefined}>
       {options.map((o) => (

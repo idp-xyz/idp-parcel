@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { StatusPill } from '../../components/StatusPill';
 import { formatInstant } from '../moment';
+import { trackingHash } from '../tracking/tracking-address';
 import { etaSourceLabels, type ETAPredictionRecord } from '../visibility/eta-predictions';
 import type { ResumeNote } from './last-attempt';
 import { ParcelNo } from './refs';
@@ -203,7 +204,7 @@ export function JourneyNow({
               ) : (
                 <>
                   可在
-                  <a href="#/tracking-projection" className={linkClass}>
+                  <a href={trackingHash({ show: 'etas' })} className={linkClass}>
                     物流动态
                   </a>
                   里录入

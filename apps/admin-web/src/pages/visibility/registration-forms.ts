@@ -1,4 +1,4 @@
-// 追踪规则、对客显示与通知、索赔范围与申请人三页各册，外加录入预计到达的逐格表单（纯 TypeScript，node:test 钉着）。
+// 追踪规则、对客显示与通知、索赔范围与申请人三页各册的逐格表单（纯 TypeScript，node:test 钉着）。
 //
 // 表单装出的就是受控登记命令 parcel-ve-register 吃的那一份快照，只差 tenantId 一格：在线口的租户取登录的操作者，带了即拒。
 // 键与形状照服务端 VE 登记的译装（registrationjson 包）写；同一版里两条管同一件事、要告诉客户却没写文案这类，都归受理门答。
@@ -10,9 +10,6 @@ import type { GuidedFieldSpec, GuidedFormDefinition, GuidedSelectOption } from '
 import { labelFor, scopeLabels } from '../../vocabulary/status';
 import type { VisibilityCatalogueKind } from './catalogue-api';
 import { sourceContextLabels } from './presentation';
-
-/** 有逐格表单的各口：七本规则册、两本索赔前置册，外加录入预计到达；索赔材料收讫在「索赔与追偿」的索赔详情里逐件登，不走这里。 */
-export type VisibilityFormKind = VisibilityCatalogueKind | 'ETA_ENTRY';
 
 /** 挑选框的候选，都取已有的读口；读不回时是空表，格照样能手填。 */
 export interface VisibilityFormChoices {
@@ -32,8 +29,6 @@ export interface ContractChoice extends GuidedSelectOption {
   /** 合同指名的客户账户；合同正文没登记时缺席。 */
   customer?: string;
 }
-
-export const emptyVisibilityFormChoices: VisibilityFormChoices = { customers: [], toldVersions: [], claimKinds: [], contracts: [] };
 
 function optionsOf(labels: Readonly<Record<string, string>>): GuidedSelectOption[] {
   return Object.entries(labels).map(([value, label]) => ({ value, label }));
@@ -144,7 +139,7 @@ function customerField(choices: VisibilityFormChoices): GuidedFieldSpec {
 }
 
 /** 一口的逐格表单。choices 只供挑选，不进报文；读不回时传空表。 */
-export function visibilityRegistrationForm(kind: VisibilityFormKind, choices: VisibilityFormChoices): GuidedFormDefinition {
+export function visibilityRegistrationForm(kind: VisibilityCatalogueKind, choices: VisibilityFormChoices): GuidedFormDefinition {
   switch (kind) {
     case 'MILESTONE_MAPPING':
       return {
@@ -318,28 +313,6 @@ export function visibilityRegistrationForm(kind: VisibilityFormKind, choices: Vi
           },
         ],
       };
-    case 'ETA_ENTRY':
-      return {
-        fields: [
-          text('parcel', '包裹号'),
-          text('milestone', '到哪个里程碑', { suggestions: milestoneSuggestions }),
-          {
-            path: 'source',
-            label: '从哪来',
-            kind: 'select',
-            required: true,
-            options: [
-              { value: 'CARRIER_PROVIDED', label: '承运商告知的' },
-              { value: 'OPERATOR_DERIVED', label: '我们自己估的' },
-            ],
-            hint: '两种各算各的',
-          },
-          { path: 'rangeFrom', label: '最早', kind: 'datetime', required: true },
-          { path: 'rangeTo', label: '最晚', kind: 'datetime', required: true, hint: '要晚于最早；只知道一个时间点时照材料给出前后的余量' },
-          text('confidence', '可信度'),
-          text('original', '所凭原件', { hint: '承运商邮件、通话记录或内部估算单的编号或存档引用' }),
-        ],
-      };
   }
 }
 
@@ -347,7 +320,7 @@ export function visibilityRegistrationForm(kind: VisibilityFormKind, choices: Vi
  * 表单装出的报文 → 登记口吃的快照。只有异常告知要补一格：不告诉客户时「怎么发出」收起了，快照里照命令行的写法写 false
  * （译装对缺席也读成 false，补上是为了两口写出同一份）。
  */
-export function visibilitySnapshotOf(kind: VisibilityFormKind, payload: unknown): unknown {
+export function visibilitySnapshotOf(kind: VisibilityCatalogueKind, payload: unknown): unknown {
   if (kind !== 'EXCEPTION_DISCLOSURE_RULE' || typeof payload !== 'object' || payload === null || Array.isArray(payload)) return payload;
   const document = payload as Record<string, unknown>;
   if (!Array.isArray(document.entries)) return payload;

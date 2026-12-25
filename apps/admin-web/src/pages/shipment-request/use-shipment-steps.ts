@@ -2,7 +2,7 @@ import { useAnswer } from '../../query/answers';
 import { labelFor } from '../../vocabulary/status';
 import { shortInstant } from './shipment-journey';
 import { findCurrentProjection, listTrackingProjections, type TrackingProjectionRecord } from '../visibility/api';
-import { trackingRowOf } from '../visibility/tracking-list';
+import { timelineOf } from '../visibility/tracking-list';
 import { lookUpParcelNumbers, parcelNumbersPerRequest, type ShipmentRequestSummary } from './api';
 import { parcelIdBatches } from './parcel-numbers';
 
@@ -14,10 +14,11 @@ const parcelsPerRequest = 100;
 export function stepWord(records: readonly TrackingProjectionRecord[]): string {
   const steps = new Map<string, { count: number; at: string }>();
   for (const record of records) {
-    const row = trackingRowOf(record);
-    if (!row.latestMilestone) continue;
-    const word = labelFor(row.latestMilestone);
-    const at = row.latestBySource[row.latestBySource.length - 1]?.occurredAt ?? '';
+    const entries = timelineOf(record.entries);
+    const milestone = entries.find((entry) => entry.milestone)?.milestone;
+    if (!milestone) continue;
+    const word = labelFor(milestone);
+    const at = entries[0].occurredAt;
     const step = steps.get(word);
     steps.set(word, { count: (step?.count ?? 0) + 1, at: step && step.at > at ? step.at : at });
   }

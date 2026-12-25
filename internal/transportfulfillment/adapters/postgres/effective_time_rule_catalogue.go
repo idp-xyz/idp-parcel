@@ -93,6 +93,21 @@ func (catalogue *EffectiveTimeRuleCatalogue) ListVersions(
 		tenant.String(), source.String())
 }
 
+// ListCurrent 列一个租户各家源此刻在用的那一版，按源排序。
+func (catalogue *EffectiveTimeRuleCatalogue) ListCurrent(ctx context.Context, tenant domain.TenantID) ([]ports.EffectiveTimeRuleRecord, error) {
+	return catalogue.query(ctx, "list current effective time rules",
+		`SELECT `+effectiveTimeRuleColumns+`
+		   FROM transport_fulfillment.effective_time_rule AS current
+		  WHERE tenant_id = $1
+		    AND NOT EXISTS (
+		        SELECT 1 FROM transport_fulfillment.effective_time_rule AS successor
+		         WHERE successor.tenant_id = current.tenant_id
+		           AND successor.source_ref = current.source_ref
+		           AND successor.supersedes_version = current.version)
+		  ORDER BY source_ref`,
+		tenant.String())
+}
+
 // JudgeEffectiveTime 答该源此刻有没有可用规则、有则按当前版形成有效时间。**没有版本答 RULE_ABSENT**，
 // 不拿发生时间顶上（ADR-0102 Alternatives 第二条否决的正是它）；输入里的状态词不参与——规则不解释状态词。
 // 目录读不回来是 error 不是`无`：执行器据以答`未决`，而`无`会让事实静默留在待判断。

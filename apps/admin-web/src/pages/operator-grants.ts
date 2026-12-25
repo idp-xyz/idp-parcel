@@ -249,6 +249,10 @@ export const authorizedRerouteDecision = 'AUTHORIZED_REROUTE';
 export const deliveryHandoverConfirmationDecision = 'DELIVERY_HANDOVER_CONFIRMATION';
 /** 外部轨迹有效时间判断，原词取自 accessidentity.DecisionEffectiveTimeJudgment。 */
 export const effectiveTimeJudgmentDecision = 'EFFECTIVE_TIME_JUDGMENT';
+/** 录入承运商轨迹，原词取自 accessidentity.DecisionExternalTrackingEntry。 */
+export const externalTrackingEntryDecision = 'EXTERNAL_TRACKING_ENTRY';
+/** 录入预计到达，原词取自 accessidentity.DecisionETAEntry。 */
+export const etaEntryDecision = 'ETA_ENTRY';
 /** 待识别复核，原词取自 accessidentity.DecisionPendingIdentityRecheck。 */
 export const pendingIdentityRecheckDecision = 'PENDING_IDENTITY_RECHECK';
 /** 身份冲突处置，原词取自 accessidentity.DecisionIdentityConflictDisposition。 */

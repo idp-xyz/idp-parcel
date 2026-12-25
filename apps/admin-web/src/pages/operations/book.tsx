@@ -1,5 +1,6 @@
 import type { MouseEvent, ReactNode } from 'react';
 import { moduleInfoById } from '../../navigation';
+import type { QueryDomain } from '../../query/resources';
 import { toggleWorkbenchSort, WorkbenchPageTemplate, type ListCursorPaginationProps, type WorkbenchColumn, type WorkbenchHeadParts, type WorkbenchSort } from '../../templates';
 import type { ApiResult } from '../catalogue-api';
 import { catalogueConditionsNarrow, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
@@ -33,8 +34,8 @@ export interface BookMenuRow {
 export function bookOf({ page, prefix, endpoint }: { page: keyof typeof moduleInfoById; prefix: string; endpoint: string }) {
   const module = moduleInfoById[page];
   /** 一张表翻到的这一页。 */
-  function usePage<Body extends { page: CataloguePage }, Row>(name: string, conditions: CatalogueConditions, load: (conditions: CatalogueConditions, after: string | null) => Promise<ApiResult<Body>>, rowsOf: (body: Body) => readonly Row[]) {
-    const { answer, pagination, retry } = useCatalogueCursor('operations', conditions, load, `${prefix}.${name}`);
+  function usePage<Body extends { page: CataloguePage }, Row>(name: string, conditions: CatalogueConditions, load: (conditions: CatalogueConditions, after: string | null) => Promise<ApiResult<Body>>, rowsOf: (body: Body) => readonly Row[], /** 册在哪一块：那一块登了什么，这张表就重读。 */ domain: QueryDomain = 'operations') {
+    const { answer, pagination, retry } = useCatalogueCursor(domain, conditions, load, `${prefix}.${name}`);
     const rows = answer?.kind === 'outcome' ? [...rowsOf(answer.body)] : [];
     useBackWhenEmptied(rows.length, pagination);
     return { name, conditions, answer, pagination, retry, rows };

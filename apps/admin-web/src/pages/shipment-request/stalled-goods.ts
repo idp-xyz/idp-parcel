@@ -70,7 +70,7 @@ export function stalledObjectTurn(row: StalledObjectRecord, shipmentRequestId?: 
       return row.onwardNode
         ? {
             who: '调度',
-            todo: '问承运商货在哪：到了就登交接，没到就在「外部轨迹时间确认」录一条轨迹',
+            todo: '问承运商货在哪：到了就登交接，没到就在「物流动态」录一条轨迹',
             label: '登交接',
             ...manualFact('handover', { objects: [row.object], releasedBy: row.carrier, receivedBy: row.onwardNode, receivingNode: row.onwardNode }),
           }

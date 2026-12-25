@@ -143,20 +143,41 @@ func (repository *Projections) LockCurrent(
 }
 
 // trackingProjectionPages 把 ports.TrackingProjectionPages 落到列上。可排维与标识都取版本行上的列：包裹引用在两表上相等（联接
-// 条件），取版本行那份，键集比较才落在同一张表的索引列上。q 在包裹与版本标识上做字面包含。
+// 条件），取版本行那份，键集比较才落在同一张表的索引列上。q 在包裹与版本标识上做字面包含。最近一次动静取自 trackingProjectionSource
+// 那个侧联。
 var trackingProjectionPages = ports.TrackingProjectionPages.MustBind(cataloguepage.Columns{
-	Sorts:    map[string]string{"derivedAt": "v.derived_at", "parcel": "v.parcel_ref"},
-	Identity: []string{"v.parcel_ref"},
-	Filters:  map[string]string{"parcel": "v.parcel_ref"},
-	Keyword:  []string{"v.parcel_ref", "v.version_id"},
+	Sorts:     map[string]string{"derivedAt": "v.derived_at", "lastMovedAt": "moved.last_moved_at", "parcel": "v.parcel_ref"},
+	Identity:  []string{"v.parcel_ref"},
+	Filters:   map[string]string{"parcel": "v.parcel_ref", "standing": projectionStanding},
+	Keyword:   []string{"v.parcel_ref", "v.version_id"},
+	KeywordOr: "parcel",
 })
+
+// projectionStanding 是 domain.TrackingProjection.Standing 落在存下来的条目上的同一句话。
+var projectionStanding = fmt.Sprintf(`CASE WHEN v.entries @> '[{"source":"%s","kind":"%s"}]' THEN '%s' WHEN v.entries @> '[{"kind":"%s"}]' THEN '%s' ELSE '%s' END`,
+	domain.SourceParcelShipment, domain.FinalOutcomeAdoptedFactKind, domain.ProjectionConcluded,
+	domain.EffectiveDeliveryFactKind, domain.ProjectionDelivered, domain.ProjectionMoving)
+
+const (
+	trackingProjectionSource = `visibility_exception.tracking_projection_current AS c
+		JOIN visibility_exception.tracking_projection_version AS v
+		  ON v.tenant_id = c.tenant_id
+		 AND v.parcel_ref = c.parcel_ref
+		 AND v.version_id = c.version_id`
+	// lastMovedLateral 要把每一行的条目都拆开，只在按它排的时候连。
+	lastMovedLateral = `
+		CROSS JOIN LATERAL (
+		    SELECT max((entry->>'occurredAt')::timestamptz) AS last_moved_at
+		      FROM jsonb_array_elements(v.entries) AS entry) AS moved`
+)
 
 // scannedProjection 是取页读回的一行。parcel 与 derivedAt 取自 ORDER BY 用的列，游标位置与排序是同一个值
 // （cataloguepage.Finish 头注）。
 type scannedProjection struct {
-	parcel     string
-	derivedAt  time.Time
-	projection domain.TrackingProjection
+	parcel      string
+	derivedAt   time.Time
+	lastMovedAt *time.Time
+	projection  domain.TrackingProjection
 }
 
 // ListCurrent 按租户列出各包裹的当前投影版本（运营追踪查阅的列表读面,ADR-0076），按查询的 q 与排序取游标之后的一页；缺省是
@@ -168,17 +189,16 @@ func (repository *Projections) ListCurrent(
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[domain.TrackingProjection], error) {
-	const source = `visibility_exception.tracking_projection_current AS c
-		JOIN visibility_exception.tracking_projection_version AS v
-		  ON v.tenant_id = c.tenant_id
-		 AND v.parcel_ref = c.parcel_ref
-		 AND v.version_id = c.version_id`
+	source, lastMoved := trackingProjectionSource, "NULL::timestamptz"
+	if query.Sort.Field == "lastMovedAt" {
+		source, lastMoved = trackingProjectionSource+lastMovedLateral, "moved.last_moved_at"
+	}
 	page, err := readVisiblePage(ctx, repository.db, trackingProjectionPages, query, tenant, "c.tenant_id = $1", customers,
 		customerscope.Parcel("c.parcel_ref"), limit,
 		pageSources{
-			count:     source,
+			count:     trackingProjectionSource,
 			page:      source,
-			selection: "v.version_id, v.parcel_ref, v.derived_at, v.prior_version, v.entries",
+			selection: "v.version_id, v.parcel_ref, v.derived_at, v.prior_version, v.entries, " + lastMoved,
 		},
 		scanProjection, trackingProjectionPosition)
 	if err != nil {
@@ -196,7 +216,7 @@ func scanProjection(rows pgx.Rows) (scannedProjection, error) {
 	var versionID string
 	var priorVersion *string
 	var entriesRaw []byte
-	if err := rows.Scan(&versionID, &row.parcel, &row.derivedAt, &priorVersion, &entriesRaw); err != nil {
+	if err := rows.Scan(&versionID, &row.parcel, &row.derivedAt, &priorVersion, &entriesRaw, &row.lastMovedAt); err != nil {
 		return scannedProjection{}, err
 	}
 	parcel, err := domain.NewTrackedParcelReference(row.parcel)
@@ -211,8 +231,11 @@ func scanProjection(rows pgx.Rows) (scannedProjection, error) {
 
 func trackingProjectionPosition(row scannedProjection, sortField string) cataloguepage.Position {
 	value := row.parcel
-	if sortField == "derivedAt" {
+	switch {
+	case sortField == "derivedAt":
 		value = cataloguepage.FormatInstant(row.derivedAt)
+	case sortField == "lastMovedAt" && row.lastMovedAt != nil:
+		value = cataloguepage.FormatInstant(*row.lastMovedAt)
 	}
 	return cataloguepage.Position{Value: value, Identity: []string{row.parcel}}
 }

@@ -395,12 +395,12 @@ func TestSelectorEndpointsAnswerTheUnconfiguredChannelBeforeReadingSelectors(t *
 	}
 }
 
-// Covers: 单条读取不迁（票 catalogue-read-pagination-rollout/03）——按包裹、按版本取单件的两支在解码之前分派走：翻页集外
-// 的参数照旧不看，答复不带 page，列表读口不被调用。
+// Covers: 单条读取不迁（票 catalogue-read-pagination-rollout/03）——按版本、只按一件包裹取单件的两支在解码之前分派走：答复
+// 不带 page，列表读口不被调用；按版本那一支连集外的参数也不看。
 func TestTrackingSingleProjectionBranchesAreNotDecoded(t *testing.T) {
 	projection := operationsProjection(t)
 	for _, target := range []string{
-		"/tracking-projections?parcel=" + projection.Parcel().String() + "&sort=SYN-unknown&after=SYN-not-a-cursor",
+		"/tracking-projections?parcel=" + projection.Parcel().String(),
 		"/tracking-projections?version=" + projection.Version().String() + "&tenant=SYN-TENANT-02",
 	} {
 		reader := opsReader(t, projection)

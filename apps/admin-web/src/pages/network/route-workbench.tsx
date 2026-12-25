@@ -1,181 +1,13 @@
-import { useTabViewState } from '../../templates/workspace-view-state';
-import { type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
-import {
-  WorkbenchPageTemplate,
-  toggleWorkbenchSort,
-  type ListCursorPaginationProps,
-  type TemplateViewState,
-  type WorkbenchChip,
-  type WorkbenchColumn,
-  type WorkbenchSort,
-} from '../../templates';
-import type { StateSlotProps } from '../../templates/state-slot';
-import { EmptyState } from '../../components/states';
 import { TechnicalDetails, type TechnicalRow } from '../../components/TechnicalDetails';
-import { matchesSearch } from '../party/list-order';
-import { countByStatus, sortRowsBy, type RowStatus, type SortAccessor } from '../visibility/exception-list';
-import { statusFilterParts } from '../visibility/status-filter';
+import type { RowStatus } from '../visibility/exception-list';
 import { RowStatusPill } from '../visibility/ExceptionDetailPanel';
 
-// 线路与运力区各页的工作台外壳：网络与网点、路线规划、网点作业、运输班次、外部轨迹时间确认共用。
-// 形状是全站的单据工作台（templates/WorkbenchPageTemplate）：状态胶囊计数既是页头指标也是筛选、表头排序、右栏详情、键盘；
-// 这里只多管一件事——各页都有几本册在同一页里切换，切册的那排签放进工具条（sections），换册时由调用方给新的 key 重挂本件，
-// 筛选与选中跟着清掉，上一册的选中行不会落到下一册的同号行上。
-//
-// 行状态、计数、排序、检索的纯函数借异常区那一份（visibility/exception-list、status-filter），不另写第二份。
+// 登记册各页共用的几件：切册的一排签、右栏详情、技术行。
 
-export type { RowStatus, SortAccessor };
-
-export interface RouteWorkbenchProps<Row> {
-  title: string;
-  subtitle: string;
-  /** 切册的签（工具条里）；一页只有一本册时不给。 */
-  sections?: ReactNode;
-  /** 工具条上本册特有的筛选（如订舱号、轨迹来源）。 */
-  extraFilters?: ReactNode;
-  primaryAction?: ReactNode;
-  /** 拿到业务答案了没有：没拿到时不报计数，免得「0 条」与状态区的「这不是没有记录」打架。 */
-  answered: boolean;
-  rows: readonly Row[];
-  rowKey: (row: Row) => string;
-  /** 行的状态胶囊；给了才有指标格与状态胶囊计数。 */
-  statusOf?: (row: Row) => RowStatus | undefined;
-  /** 检索命中哪几格；检索已下推到读口时（search 由调用方持有）不在这里再筛。 */
-  searchCells: (row: Row) => readonly (string | undefined)[];
-  search?: { value: string; onChange: (value: string) => void; pushedDown?: boolean };
-  searchPlaceholder: string;
-  columns: WorkbenchColumn<Row>[];
-  sortAccessors?: Readonly<Record<string, SortAccessor<Row>>>;
-  defaultSort?: WorkbenchSort;
-  /**
-   * 已下推到读口的表头先后（调用方持有）：给了就把表头的点击交给调用方、不在本件里按到手的行排——读口分页时到手的只是一页，
-   * 页内重排只排这一页。与 sortAccessors 二选一。
-   */
-  pushedSort?: { value: WorkbenchSort; onChange: (sort: WorkbenchSort) => void };
-  rowAttention?: (row: Row) => boolean;
-  renderDetail: (row: Row, close: () => void) => ReactNode;
-  viewState: TemplateViewState;
-  stateOverride?: StateSlotProps['override'];
-  onRefresh?: () => void;
-  /**
-   * 读口分页时的游标（useCatalogueCursor 交回的那一份）；给了就在列表栏的底摆翻页条（模板的 pagination）。分页时到手的只是一页，
-   * 工具条右端不再报「共几条」——总数在翻页条上；在本页里筛过才说本页几条、显示几条。
-   */
-  pagination?: ListCursorPaginationProps;
-  /**
-   * 调用方持有的状态胶囊：已下推到读口的筛选维，或字面注明只筛本页的页内筛选。给了就不摆本件按到手行计数的胶囊与指标，也不在本件里
-   * 按状态再筛——读口分页时到手的只是一页，按它计的数不是总数。
-   */
-  statusChips?: WorkbenchChip[];
-  /** 「清除筛选」时调用方一并清掉的那几格（它持有的胶囊、页内筛选框）。 */
-  onClearFilters?: () => void;
-  noun?: string;
-}
-
-export function RouteWorkbench<Row>({
-  title,
-  subtitle,
-  sections,
-  extraFilters,
-  primaryAction,
-  answered,
-  rows,
-  rowKey,
-  statusOf,
-  searchCells,
-  search: externalSearch,
-  searchPlaceholder,
-  columns,
-  sortAccessors,
-  defaultSort,
-  pushedSort,
-  rowAttention,
-  renderDetail,
-  viewState,
-  stateOverride,
-  onRefresh,
-  pagination,
-  statusChips,
-  onClearFilters,
-  noun = '条',
-}: RouteWorkbenchProps<Row>) {
-  const [localSearch, setLocalSearch] = useTabViewState(`route.${title}.localSearch`, '');
-  const [status, setStatus] = useTabViewState(`route.${title}.status`, 'ALL');
-  const [sort, setSort] = useTabViewState<WorkbenchSort>(`route.${title}.sort`, defaultSort ?? { key: '', dir: 1 });
-  const [selectedKey, setSelectedKey] = useTabViewState<string | null>(`route.${title}.selectedKey`, null);
-
-  const search = externalSearch ?? { value: localSearch, onChange: setLocalSearch };
-  const pushedDown = externalSearch?.pushedDown === true;
-  const statusLabel = (row: Row) => statusOf?.(row)?.label;
-  const counts = statusOf ? countByStatus(rows.filter((row) => statusOf(row) !== undefined), (row) => statusOf(row)!) : [];
-  const filtered = rows.filter(
-    (row) =>
-      (status === 'ALL' || statusLabel(row) === status) &&
-      (pushedDown || matchesSearch(search.value, [...searchCells(row), statusLabel(row)])),
-  );
-  const visible = sortAccessors && !pushedSort ? sortRowsBy(filtered, sort, sortAccessors) : filtered;
-  const filter = answered && statusOf && !statusChips ? statusFilterParts(counts, rows.length, status, setStatus) : undefined;
-  const close = () => setSelectedKey(null);
-
-  const narrowedNote = visible.length === rows.length ? '' : `，当前显示 ${visible.length} ${noun}`;
-  const summary = !answered
-    ? undefined
-    : pagination
-      ? narrowedNote === ''
-        ? undefined
-        : `本页 ${rows.length} ${noun}${narrowedNote}`
-      : `共 ${rows.length} ${noun}${narrowedNote}`;
-
-  return (
-    <WorkbenchPageTemplate<Row>
-      title={title}
-      subtitle={subtitle}
-      kpis={filter?.kpis}
-      onRefresh={onRefresh}
-      primaryAction={primaryAction}
-      search={{ value: search.value, onChange: search.onChange, placeholder: searchPlaceholder }}
-      statusChips={statusChips ?? filter?.chips}
-      extraFilters={
-        sections || extraFilters ? (
-          <>
-            {sections ? <div className="flex flex-wrap items-center gap-1 border-l border-idpxyz-border pl-3">{sections}</div> : null}
-            {extraFilters}
-          </>
-        ) : undefined
-      }
-      toolbarRight={summary}
-      pagination={pagination}
-      columns={columns}
-      rows={visible}
-      rowKey={rowKey}
-      selectedKey={selectedKey}
-      onSelect={setSelectedKey}
-      rowAttention={rowAttention}
-      sort={pushedSort ? pushedSort.value : sortAccessors ? sort : undefined}
-      onSort={
-        pushedSort
-          ? (key) => pushedSort.onChange(toggleWorkbenchSort(pushedSort.value, key))
-          : sortAccessors
-            ? (key) => setSort(toggleWorkbenchSort(sort, key))
-            : undefined
-      }
-      noMatchText="当前筛选条件下没有匹配的记录"
-      onClearFilters={() => {
-        search.onChange('');
-        setStatus('ALL');
-        onClearFilters?.();
-      }}
-      renderDetail={(key) => {
-        const row = visible.find((candidate) => rowKey(candidate) === key);
-        return row ? renderDetail(row, close) : null;
-      }}
-      viewState={viewState}
-      stateOverride={stateOverride}
-    />
-  );
-}
+export type { RowStatus };
 
 /** 切册签：与工具条的状态胶囊同一种按钮样子，当前册高亮。 */
 export function SectionTabs<Id extends string>({
@@ -215,7 +47,7 @@ export interface DetailFact {
 
 /**
  * 右栏详情：头部是对象名与状态胶囊，下面几格业务事实，正文人话，动作区，底部「技术详情」收编号、版本、引用与原码。
- * 形状照异常区的 ExceptionDetailPanel 与物流动态的 TrackingDetailPanel。
+ * 形状照异常区的 ExceptionDetailPanel。
  */
 export function RecordDetailPanel({
   title,
@@ -283,15 +115,6 @@ export function RecordDetailPanel({
       </div>
     </div>
   );
-}
-
-/**
- * 还没接进管理台的册（存储上没有登记表，查询口刻意不收这一册）：说「还不能在这里查看」，与「没有记录」和「接入渠道未配置」
- * 都分开。共享的未配置状态件会把 ACCESS_CHANNEL_NOT_CONFIGURED 折进技术详情——那个码说的是这一口没接渠道，不是这一册没建，
- * 所以这里走状态位的覆盖，不改共享件。
- */
-export function notConnectedOverride(title: string, description: string): StateSlotProps['override'] {
-  return { unconfigured: () => <EmptyState title={title} description={description} /> };
 }
 
 /** 版本、引用这类可缺席的技术行：空的不进折叠。 */

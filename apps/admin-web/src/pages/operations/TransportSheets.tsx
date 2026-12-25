@@ -58,13 +58,13 @@ interface SheetProps {
   onClose: () => void;
 }
 const waiting = { page: transportPage, endpoint: 'GET /transport-fulfillment-records' } as const;
-const Head = ({ pill, children }: { pill: Pill; children?: ReactNode }) => (
+export const Head = ({ pill, children }: { pill: Pill; children?: ReactNode }) => (
   <p className="flex flex-wrap items-center gap-2">
     <StatusPill label={pill.label} tone={pill.tone} />
     {children ? <span className="text-idpxyz-breadcrumb">{children}</span> : null}
   </p>
 );
-const Facts = ({ rows }: { rows: readonly (readonly [string, ReactNode])[] }) => (
+export const Facts = ({ rows }: { rows: readonly (readonly [string, ReactNode])[] }) => (
   <dl className="space-y-1.5 type-body">
     {rows.map(([label, value]) =>
       value ? (
@@ -75,7 +75,7 @@ const Facts = ({ rows }: { rows: readonly (readonly [string, ReactNode])[] }) =>
     )}
   </dl>
 );
-function useWho() {
+export function useWho() {
   const operators = useOperatorNames();
   return (evidence: string | undefined) => (evidence ? (operatorLabel(operatorOfEvidence(evidence), operators) ?? evidence) : '');
 }

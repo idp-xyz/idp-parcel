@@ -10,7 +10,6 @@ import {
   defaultCaseSort,
   defaultEpisodeSort,
   defaultRequestSort,
-  defaultTrackingSort,
   dispositionRequestConditions,
   episodeOnPage,
   exceptionCaseConditions,
@@ -18,7 +17,6 @@ import {
   requestOnPage,
   signalEpisodeConditions,
   supersededOnPage,
-  trackingListConditions,
   untriagedOnPage,
   workbenchSortParam,
 } from './list-conditions';
@@ -26,24 +24,17 @@ import { claimsAwaitingUs } from './claim-stages';
 import { recoveriesAwaitingUs } from './recovery-stages';
 import type { SignalEpisodeRecord } from './case-api';
 
-// 本文件钉物流动态与异常区各页屏上的检索、胶囊与表头怎么换成读口的条件（票 catalogue-read-pagination-rollout/14）：缺省序不进
+// 本文件钉异常区各页屏上的检索、胶囊与表头怎么换成读口的条件（票 catalogue-read-pagination-rollout/14）：缺省序不进
 // 查询串，第一页不带检索即裸路径；读口点名的维下推，读口不认的派生状态留成只筛本页、不进查询串。
 
 test('表头排序态换成读口的 sort：缺省序不写，正序写维名，倒序加 -，没对应维的列当缺省', () => {
   const fields = { parcel: 'parcel', 'derived-at': 'derivedAt' };
-  equal(workbenchSortParam(defaultTrackingSort, fields, defaultTrackingSort), undefined);
-  equal(workbenchSortParam({ key: 'derived-at', dir: 1 }, fields, defaultTrackingSort), 'derivedAt');
-  equal(workbenchSortParam({ key: 'parcel', dir: -1 }, fields, defaultTrackingSort), '-parcel');
-  equal(workbenchSortParam({ key: 'parcel', dir: 1 }, fields, defaultTrackingSort), 'parcel');
-  equal(workbenchSortParam({ key: 'number', dir: 1 }, fields, defaultTrackingSort), undefined);
-});
-
-test('物流动态：检索词与表头下推，不带检索的第一页是裸路径', () => {
-  equal(catalogueRequestPath('/tracking-projections', trackingListConditions('', defaultTrackingSort), null), '/tracking-projections');
-  equal(
-    catalogueRequestPath('/tracking-projections', trackingListConditions('DPCL', { key: 'parcel', dir: 1 }), null),
-    '/tracking-projections?sort=parcel&q=DPCL',
-  );
+  const newest = { key: 'derived-at', dir: -1 } as const;
+  equal(workbenchSortParam(newest, fields, newest), undefined);
+  equal(workbenchSortParam({ key: 'derived-at', dir: 1 }, fields, newest), 'derivedAt');
+  equal(workbenchSortParam({ key: 'parcel', dir: -1 }, fields, newest), '-parcel');
+  equal(workbenchSortParam({ key: 'parcel', dir: 1 }, fields, newest), 'parcel');
+  equal(workbenchSortParam({ key: 'number', dir: 1 }, fields, newest), undefined);
 });
 
 test('异常案件：状态胶囊下推成 phase，「全部」不带这一维', () => {

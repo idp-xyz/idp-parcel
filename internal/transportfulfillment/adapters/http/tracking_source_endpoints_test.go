@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	tfhttp "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
@@ -17,7 +18,7 @@ import (
 )
 
 // 本文件证轨迹源端点两个口的传输层纪律：登记落成 201 带那条修订、不成立 200 `INPUT_NOT_ACCEPTED` 带哪一格；查阅口照实
-// 转写本租户每个源的最新修订、凭据只显示变量名；405 与读不动的分法。编排是真处理器接内存登记册替身。
+// 转写本租户各家源的现状、凭据只显示变量名；405 与读不动的分法。编排是真处理器接内存登记册替身。
 
 type trackingEndpointRegistryDouble struct {
 	records []ports.TrackingSourceEndpointRecord
@@ -139,46 +140,72 @@ func TestRegisteringATrackingSourceEndpointAnswersTheRevisionOrTheRefusedField(t
 	}
 }
 
-// Covers: 查阅口——按信封的租户读，照实转写每个源的最新修订；没登过答空表而不是 404；读不动 500；只收 GET。
-func TestQueryingTrackingSourceEndpointsListsTheTenantsCurrentRevisions(t *testing.T) {
-	registry, register := newTrackingEndpointHTTPFixture(t)
-	query := tfhttp.NewQueryTrackingSourceEndpointsEndpoint(grantedIntake(), registry)
+type trackingSourcesDouble struct {
+	sources []ports.TrackingSourceOverview
+	err     error
+	asked   string
+}
 
-	get := func() (*httptest.ResponseRecorder, struct {
-		Outcome   string            `json:"outcome"`
-		Endpoints []json.RawMessage `json:"endpoints"`
-	}) {
+func (double *trackingSourcesDouble) ListTrackingSources(_ context.Context, tenant domain.TenantID, _ customerscope.Visibility) ([]ports.TrackingSourceOverview, error) {
+	double.asked = tenant.String()
+	return double.sources, double.err
+}
+
+// Covers: 各家轨迹源的现状——按信封的租户读，规则与端点登过才在场、没有等着的就没有「最早一条」；一家都没有答空表而不是 404；读不动
+// 500；只收 GET。
+func TestQueryingTrackingSourcesSaysWhatEachSourceHasAndLacks(t *testing.T) {
+	registry, register := newTrackingEndpointHTTPFixture(t)
+	register.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", strings.NewReader(trackingEndpointRegistrationBody)))
+	rule, err := domain.RegisterEffectiveTimeRule(domain.EffectiveTimeRuleSpec{
+		TenantID: httpValue(t, domain.NewTenantID, "TENANT-1"),
+		Source:   httpValue(t, domain.NewTrackingSourceReference, "SYN-USPS"),
+		Version:  httpValue(t, domain.NewEffectiveTimeRuleVersion, "SYN-RULE/1"),
+		Content:  domain.EffectiveTimeRuleContent{SourceTimeMeaning: domain.SourceTimeIsEventOccurrence, Anchor: domain.AnchoredAtOccurrence, Offset: 90 * time.Second},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldest := trackingEndpointRegisteredAt.Add(-time.Hour)
+	reader := &trackingSourcesDouble{}
+	query := tfhttp.NewQueryTrackingSourcesEndpoint(grantedIntake(), reader)
+	get := func() *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()
 		query.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
-		var view struct {
-			Outcome   string            `json:"outcome"`
-			Endpoints []json.RawMessage `json:"endpoints"`
+		return recorder
+	}
+
+	if recorder := get(); recorder.Code != http.StatusOK || strings.TrimSpace(recorder.Body.String()) != `{"outcome":"TRACKING_SOURCES_LISTED","sources":[]}` {
+		t.Fatalf("一家都没有：status = %d body = %s", recorder.Code, recorder.Body.String())
+	}
+	if reader.asked != "TENANT-1" {
+		t.Fatalf("读的是租户 %q，want 信封里的 TENANT-1", reader.asked)
+	}
+
+	reader.sources = []ports.TrackingSourceOverview{
+		{Source: "SYN-HAND", Pending: 2, OldestPendingAt: &oldest, LastReceivedAt: &trackingEndpointRegisteredAt},
+		{Source: "SYN-USPS", Endpoint: &registry.records[0], Rule: &ports.EffectiveTimeRuleRecord{Rule: rule, RecordedAt: trackingEndpointRegisteredAt}},
+	}
+	var view struct{ Sources []json.RawMessage }
+	if err := json.Unmarshal(get().Body.Bytes(), &view); err != nil || len(view.Sources) != 2 {
+		t.Fatalf("两家源 = %v %+v", err, view)
+	}
+	if got, want := string(view.Sources[0]), `{"source":"SYN-HAND","pending":2,"oldestPendingAt":"2026-12-02T08:00:00Z","lastReceivedAt":"2026-12-02T09:00:00Z"}`; got != want {
+		t.Fatalf("只有手工录入的那家 = %s, want %s", got, want)
+	}
+	for _, wanted := range []string{
+		`"rule":{"version":"SYN-RULE/1","sourceTimeMeaning":"EVENT_OCCURRENCE","anchor":"OCCURRED_AT","offsetSeconds":90,"recordedAt":"2026-12-02T09:00:00Z"}`,
+		`"credentialVar":"IDP_PARCEL_TRACKING_TENANT_1__USPS"`, `"revision":1`, `"pending":0`,
+	} {
+		if !strings.Contains(string(view.Sources[1]), wanted) {
+			t.Fatalf("登过规则与端点的那家缺 %s：%s", wanted, view.Sources[1])
 		}
-		_ = json.Unmarshal(recorder.Body.Bytes(), &view)
-		return recorder, view
 	}
 
-	recorder, view := get()
-	if recorder.Code != http.StatusOK || view.Outcome != "TRACKING_SOURCE_ENDPOINTS_LISTED" || view.Endpoints == nil || len(view.Endpoints) != 0 {
-		t.Fatalf("没登过：status = %d body = %s", recorder.Code, recorder.Body.String())
-	}
-	if registry.asked != "TENANT-1" {
-		t.Fatalf("读的是租户 %q，want 信封里的 TENANT-1", registry.asked)
-	}
-
-	register.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", strings.NewReader(trackingEndpointRegistrationBody)))
-	recorder, view = get()
-	if len(view.Endpoints) != 1 || !strings.Contains(string(view.Endpoints[0]), `"credentialVar":"IDP_PARCEL_TRACKING_TENANT_1__USPS"`) ||
-		!strings.Contains(string(view.Endpoints[0]), `"revision":1`) {
-		t.Fatalf("登过一个：%s", recorder.Body.String())
-	}
-
-	registry.listErr = errors.New("synthetic: registry unavailable")
-	if recorder, _ = get(); recorder.Code != http.StatusInternalServerError {
+	reader.err = errors.New("synthetic: registry unavailable")
+	if recorder := get(); recorder.Code != http.StatusInternalServerError {
 		t.Fatalf("读不动 status = %d, want 500", recorder.Code)
 	}
-
-	recorder = httptest.NewRecorder()
+	recorder := httptest.NewRecorder()
 	query.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/", nil))
 	if recorder.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST status = %d, want 405", recorder.Code)

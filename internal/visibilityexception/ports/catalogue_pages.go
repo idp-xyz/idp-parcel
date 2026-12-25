@@ -13,21 +13,27 @@ import (
 // 各册的状态或封闭词表，q 覆盖册上列出的标识与名称（spec「可排维、筛选维从小放」）。按 registry 或 kind 分派的端点，选择器的
 // 每个取值各是一册、各有册名，选择器键登为 Selectors，不兼作筛选维（决定四）。
 
-// TrackingProjectionPages 是运营追踪投影查阅列表那一支（GET /tracking-projections，不带 version、parcel 不带或带几个）的声明；
+// TrackingProjectionPages 是运营追踪投影查阅列表那一支（GET /tracking-projections；不带 version，也不是只点名一件 parcel）的声明；
 // 按一件包裹或按版本取单件的两支不经它。
 //
 // 本册一个包裹一行（它的当前版），按包裹计量。缺省序是推导时刻倒序、同刻按包裹倒序，与迁移前同一口径。推导时刻随重推导前移：
 // 倒序翻页时，途中被重推导的包裹挪到已翻过的那头，本轮可能不再见到它；正序翻页时它挪到游标之后，可能在后面的页再出现一次。
-// 投影没有状态一格；parcel 放出作筛选维，运单列表据它一次问清一页运单的各件走到哪一步。q 覆盖包裹与版本。
+// lastMovedAt 按货最近一次有动静的业务时刻排，正序就是最久没动静的在前；standing 是旅程此刻在哪一格（domain.ProjectionStanding），
+// 两样都从投影条目派生。parcel 放出作筛选维，运单列表据它一次问清一页运单的各件走到哪一步。q 覆盖包裹与版本，与 parcel 同时给时
+// 两边认到哪边都算：照号认到的包裹与按字面搜到的一起列出来。
 var TrackingProjectionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "tracking-projections",
 	Sorts: []cataloguepage.SortDimension{
 		{Name: "derivedAt", Kind: cataloguepage.Instant},
+		{Name: "lastMovedAt", Kind: cataloguepage.Instant},
 		{Name: "parcel", Kind: cataloguepage.Text},
 	},
 	DefaultSort: cataloguepage.Sort{Field: "derivedAt", Descending: true},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
-	Filters:     []cataloguepage.FilterDimension{{Name: "parcel"}},
+	Filters: []cataloguepage.FilterDimension{
+		{Name: "parcel"},
+		{Name: "standing", Vocabulary: cataloguepage.Words[domain.ProjectionStanding]()},
+	},
 })
 
 // ExceptionCasePages 是异常案件查阅（GET /exception-case-records）的声明。
@@ -198,8 +204,8 @@ func keyedCataloguePages(name, key string) *cataloguepage.Catalogue {
 // ETAPredictionPages 是 ETA 预测查阅（GET /eta-prediction-records）的声明。
 //
 // 一条预测线（包裹、里程碑、来源）一行，上列它的当前版。缺省序是预测时刻倒序：新近形成的在前。预测时刻随新版本前移——倒序翻页时
-// 途中出了新版的那条线挪到已翻过的那头，本轮可能不再见到它。行标识是版本标识（租户内唯一）。预测没有状态一格，不放筛选维；
-// q 覆盖包裹、里程碑、来源与版本。
+// 途中出了新版的那条线挪到已翻过的那头，本轮可能不再见到它。行标识是版本标识（租户内唯一）。parcel 放出作
+// 筛选维：物流动态据它一次问清一页包裹各自几时到。q 覆盖包裹、里程碑、来源与版本，与 parcel 同时给时两边认到哪边都算。
 var ETAPredictionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "eta-prediction-records",
 	Sorts: []cataloguepage.SortDimension{
@@ -207,4 +213,5 @@ var ETAPredictionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	},
 	DefaultSort: cataloguepage.Sort{Field: "predictedAt", Descending: true},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
+	Filters:     []cataloguepage.FilterDimension{{Name: "parcel"}},
 })

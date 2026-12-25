@@ -16,16 +16,17 @@ import (
 
 var _ ports.ExternalTrackingFactReviewRead = (*ExternalTrackingFacts)(nil)
 
-// externalTrackingFactPages 把 ports.ExternalTrackingFactPages 落到列上。q 在事实、对象、源事件与状态引用上做字面包含。列都带
+// externalTrackingFactPages 把 ports.ExternalTrackingFactPages 落到列上。q 在事实、对象、承运凭证、源事件与状态引用上做字面包含。列都带
 // 别名 current：「当前」由回指同表的反连接派生，两份表要分得开。
 var externalTrackingFactPages = ports.ExternalTrackingFactPages.MustBind(cataloguepage.Columns{
-	Sorts:    map[string]string{"occurredAt": "current.occurred_at", "receivedAt": "current.received_at"},
-	Identity: []string{"current.fact_ref", "current.version"},
-	Filters:  map[string]string{"effectiveBasis": "current.effective_basis"},
-	Keyword:  []string{"current.fact_ref", "current.object_ref", "current.source_event", "current.status_ref"},
+	Sorts:     map[string]string{"occurredAt": "current.occurred_at", "receivedAt": "current.received_at"},
+	Identity:  []string{"current.fact_ref", "current.version"},
+	Filters:   map[string]string{"effectiveBasis": "current.effective_basis", "object": "current.object_ref"},
+	Keyword:   []string{"current.fact_ref", "current.object_ref", "current.credential_ref", "current.source_event", "current.status_ref"},
+	KeywordOr: "object",
 })
 
-// ListCurrentExternalTrackingFacts 上列某源的当前版（label-channel/21）。「当前」照 FindCurrent 的派生法
+// ListCurrentExternalTrackingFacts 上列当前版，source 不是零值时只列那一家源的（label-channel/21）。「当前」照 FindCurrent 的派生法
 // ——没有任何行回指它——不另存标记；待判断过滤落在 effective_basis 上，库面 CHECK 已保证它与
 // effective_at 的缺席同真（迁移 0011）。
 //
@@ -55,12 +56,18 @@ func (repository *ExternalTrackingFacts) ListCurrentExternalTrackingFacts(
 	default:
 		return fail(fmt.Errorf("filter %d is not one of pending-only, every-current-version", filter))
 	}
-	base, args := customers.Cut(`current.tenant_id = $1 AND current.source_ref = $2
+	args := []any{tenant.String()}
+	var sourceClause string
+	if source.String() != "" {
+		args = append(args, source.String())
+		sourceClause = ` AND current.source_ref = $2`
+	}
+	base, args := customers.Cut(`current.tenant_id = $1`+sourceClause+`
 		    AND NOT EXISTS (
 		        SELECT 1 FROM transport_fulfillment.external_carrier_tracking_fact AS successor
 		         WHERE successor.tenant_id = current.tenant_id
 		           AND successor.fact_ref = current.fact_ref
-		           AND successor.supersedes_version = current.version)`+pendingClause, []any{tenant.String(), source.String()},
+		           AND successor.supersedes_version = current.version)`+pendingClause, args,
 		customerscope.Object("current.object_ref"))
 	plan, err := externalTrackingFactPages.Plan(query, base, args, limit)
 	if err != nil {
@@ -77,6 +84,7 @@ func (repository *ExternalTrackingFacts) ListCurrentExternalTrackingFacts(
 		 current.source_event, current.status_ref, current.occurred_at, current.received_at,
 		 current.effective_basis, current.effective_at, current.effective_rule, current.effective_rule_version,
 		 current.supersedes_version, current.version_origin, current.recorded_at, current.effective_judged_by,
+		 `+credentialAssignerColumn+`,
 		 `+manualTrackingEntryColumn, facts),
 		scanExternalTrackingFactReviewRow, externalTrackingFactPosition)
 	if err != nil {
@@ -84,6 +92,12 @@ func (repository *ExternalTrackingFacts) ListCurrentExternalTrackingFacts(
 	}
 	return page, nil
 }
+
+// credentialAssignerColumn 取发出这份凭证的那一家。作废、失效、替代各成一版，分配方不变，取哪一版都一样。
+const credentialAssignerColumn = `COALESCE((SELECT credential.assigner_ref
+		   FROM transport_fulfillment.external_carrier_credential AS credential
+		  WHERE credential.tenant_id = current.tenant_id AND credential.credential_ref = current.credential_ref
+		  LIMIT 1), '')`
 
 // manualTrackingEntryColumn 取这条事实最近一次人工录入的留痕。按事实取、不按当前版取：判断会在素材版之上另成一版，
 // 当前版自己没有留痕行，而「这条事实是人录的」不因判过有效时间就不成立。
@@ -127,7 +141,7 @@ func scanExternalTrackingFactReviewRow(scanned pgx.Row) (ports.ExternalTrackingF
 		&row.Fact, &row.Version, &row.Source, &row.Credential, &row.Object,
 		&sourceEvent, &row.Status, &row.OccurredAt, &row.ReceivedAt,
 		&row.EffectiveBasis, &effectiveAt, &effectiveRule, &effectiveRuleVersion,
-		&supersedes, &row.Origin, &row.RecordedAt, &judgedBy, &manualEntry,
+		&supersedes, &row.Origin, &row.RecordedAt, &judgedBy, &row.Assigner, &manualEntry,
 	); err != nil {
 		return ports.ExternalTrackingFactReviewRow{}, err
 	}

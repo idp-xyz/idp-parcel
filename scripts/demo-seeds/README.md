@@ -68,7 +68,7 @@ C 字典序逐个 `source`。步骤文件里直接写 `"$BIN/<CLI>" … "$SEEDS/
    `data/governance/` 里能力为 `OPERATION_DECISION`、`EXTERNAL_FACT`、`CUSTOMER_COMMAND` 的权威区间才认得上。取值与隔离形态的权威串同串，
    隔离写开关开着而两值不等进程启动即拒。隔离写开关不放行任何命令面（提交口已换首方客户渠道，票 first-party-api/00），
    运营决定各口都只能经这一件认区间。管理台上提交运营决定的地方，如「运单」（复核、拒绝、付款检查没过时定去向）、
-   「外部轨迹时间确认」，不设这一件时提交答的就是 `OUTSIDE_ADMISSION_SCOPE`；管理台上没有页面的运营决定口只能直接调 API。
+   「物流动态」（定承运商轨迹从何时起算），不设这一件时提交答的就是 `OUTSIDE_ADMISSION_SCOPE`；管理台上没有页面的运营决定口只能直接调 API。
 
    三件的取值只属这个演示部署，产品侧不给缺省值：三件都不设，操作者族整族答 403 `ACCESS_CHANNEL_NOT_CONFIGURED`；
    只设一部分，进程启动即拒。发行方地址与 Dex 发现文档里的 `issuer` 逐字相同——`parcel-api` 逐字比较 `iss`，多一个

@@ -9,6 +9,8 @@ import {
   supplierBillReceptionDecision,
   deliveryHandoverConfirmationDecision,
   effectiveTimeJudgmentDecision,
+  etaEntryDecision,
+  externalTrackingEntryDecision,
   entryHint,
   entryGateFor,
   mayActForCustomer,
@@ -102,6 +104,8 @@ test('线路与运力区的决定授予原词与收起时的说明', () => {
   equal(supplierBillDisputeDecision, 'SUPPLIER_BILL_DISPUTE_DECISION');
   equal(deliveryHandoverConfirmationDecision, 'DELIVERY_HANDOVER_CONFIRMATION');
   equal(effectiveTimeJudgmentDecision, 'EFFECTIVE_TIME_JUDGMENT');
+  equal(externalTrackingEntryDecision, 'EXTERNAL_TRACKING_ENTRY');
+  equal(etaEntryDecision, 'ETA_ENTRY');
   equal(pendingIdentityRecheckDecision, 'PENDING_IDENTITY_RECHECK');
   const held = { faces: new Set<string>(), decisions: new Set([deliveryHandoverConfirmationDecision]) };
   equal(mayMakeDecision(held, deliveryHandoverConfirmationDecision), true);

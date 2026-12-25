@@ -402,6 +402,57 @@ func (projection TrackingProjection) CarriesCustomerServiceFinal() bool {
 	return false
 }
 
+// ProjectionStanding 是一件包裹的旅程此刻在哪一格：还在路上、签收了、客户服务终局形成了。
+//
+// 它不是源上下文之外的一套状态机：三格都只问投影里在不在场某一种事实——终局在场就是 CONCLUDED，不论送到、退回还是别的结局；
+// 没有终局而有效交付在场是 DELIVERED；两样都没有是 MOVING。签收撤销以后有效交付退出投影，这一件随之回到 MOVING。
+type ProjectionStanding uint8
+
+const (
+	ProjectionStandingInvalid ProjectionStanding = iota
+	ProjectionMoving
+	ProjectionDelivered
+	ProjectionConcluded
+)
+
+func (standing ProjectionStanding) String() string {
+	switch standing {
+	case ProjectionMoving:
+		return "MOVING"
+	case ProjectionDelivered:
+		return "DELIVERED"
+	case ProjectionConcluded:
+		return "CONCLUDED"
+	default:
+		return ""
+	}
+}
+
+// Standing 回答这份投影此刻在哪一格。替代关系的前提与 CarriesCustomerServiceFinal 相同。
+func (projection TrackingProjection) Standing() ProjectionStanding {
+	if projection.CarriesCustomerServiceFinal() {
+		return ProjectionConcluded
+	}
+	for _, entry := range projection.entries {
+		if entry.fact.kind.String() == EffectiveDeliveryFactKind {
+			return ProjectionDelivered
+		}
+	}
+	return ProjectionMoving
+}
+
+// LastMovedAt 是这件包裹最近一次有动静的业务时刻：各条里最晚的发生时间。补录的更早一条不把它往回拉，重新派生也不把它往前推——
+// 派生时刻说的是系统几时重算过，不是货几时动过。
+func (projection TrackingProjection) LastMovedAt() time.Time {
+	var last time.Time
+	for _, entry := range projection.entries {
+		if entry.fact.occurredAt.After(last) {
+			last = entry.fact.occurredAt
+		}
+	}
+	return last
+}
+
 // CarriesClassifiedMilestone 回答这份投影里有没有至少一条已归类为标准追踪里程碑的条目。
 // 未归类条目如实保留在投影里，但客户视图的公开里程碑只能来自已归类的那些——一条都没有，
 // 客户就没有里程碑可看。与 CarriesCustomerServiceFinal 同理，这里不看替代关系，被替代事实

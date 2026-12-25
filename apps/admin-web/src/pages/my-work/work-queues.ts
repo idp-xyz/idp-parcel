@@ -336,7 +336,7 @@ export function segmentAwaitingClosureTally(
 }
 
 /**
- * 外部轨迹时间确认：读口按来源答待确认的条数与最早一条的接收时刻。条数是各来源之和；每个来源只有最早那一刻，
+ * 等定时间的承运商轨迹：读口按来源答等着的条数与最早一条的接收时刻。条数是各来源之和；每个来源只有最早那一刻，
  * 但最久的一件必在其中。
  */
 export function pendingEffectiveTimeTally(body: { sources: { pending: number; oldestReceivedAt?: string }[] }): QueueTally {

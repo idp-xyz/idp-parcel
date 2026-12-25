@@ -6,12 +6,13 @@ import (
 	"net/http"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
 
-// 本文件是轨迹源端点登记册的在线面：登记口（登记册配置写）与查阅口（主数据与运营查阅读）。端点登进来之后，拉取节拍
+// 本文件是轨迹源的在线面：连接器端点的登记口（登记册配置写）与各家源现状的查阅口（主数据与运营查阅读）。端点登进来之后，拉取节拍
 // （cmd/parcel-dispatch）每一拍按它去问那家源；这两个口自己不发起任何出向调用。
 
 // TrackingSourceEndpointIntake 把已认证的接入请求翻译成登记命令。租户只来自认证结果。
@@ -143,21 +144,43 @@ func NewRegisterTrackingSourceEndpointEndpoint(intake TrackingSourceEndpointInta
 	})
 }
 
-// TrackingSourceEndpointsReader 是查阅口读的窄面。
-type TrackingSourceEndpointsReader interface {
-	ListCurrent(ctx context.Context, tenant domain.TenantID) ([]ports.TrackingSourceEndpointRecord, error)
+// TrackingSourcesReader 是查阅口读的窄面。
+type TrackingSourcesReader interface {
+	ListTrackingSources(ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility) ([]ports.TrackingSourceOverview, error)
 }
 
-type trackingSourceEndpointsListResponse struct {
-	Outcome   string                       `json:"outcome"`
-	Endpoints []trackingSourceEndpointBody `json:"endpoints"`
+var _ TrackingSourcesReader = ports.TrackingSourceRead(nil)
+
+// trackingSourceBody 是一家轨迹源的现状。rule、endpoint 与两个时刻没有即整键缺席：没有规则是报来的轨迹逐条等人判，没有端点是轨迹
+// 靠手工录入，都不是缺数据。
+type trackingSourceBody struct {
+	Source          string                      `json:"source"`
+	Rule            *trackingSourceRuleBody     `json:"rule,omitempty"`
+	Endpoint        *trackingSourceEndpointBody `json:"endpoint,omitempty"`
+	Pending         int64                       `json:"pending"`
+	OldestPendingAt string                      `json:"oldestPendingAt,omitempty"`
+	LastReceivedAt  string                      `json:"lastReceivedAt,omitempty"`
 }
 
-const outcomeTrackingSourceEndpointsListed = "TRACKING_SOURCE_ENDPOINTS_LISTED"
+// trackingSourceRuleBody 是此刻在用的那一版有效时间规则，三件正文与登记口同词。
+type trackingSourceRuleBody struct {
+	Version           string `json:"version"`
+	SourceTimeMeaning string `json:"sourceTimeMeaning"`
+	Anchor            string `json:"anchor"`
+	OffsetSeconds     int64  `json:"offsetSeconds"`
+	RecordedAt        string `json:"recordedAt"`
+}
 
-// NewQueryTrackingSourceEndpointsEndpoint 交回查阅口（GET /transport-fulfillment-tracking-source-endpoints）：本租户每个源的
-// 最新修订。一个租户登的源是个位数，不翻页。
-func NewQueryTrackingSourceEndpointsEndpoint(intake CatalogueQueryIntake, reader TrackingSourceEndpointsReader) http.Handler {
+type trackingSourceListResponse struct {
+	Outcome string               `json:"outcome"`
+	Sources []trackingSourceBody `json:"sources"`
+}
+
+const outcomeTrackingSourcesListed = "TRACKING_SOURCES_LISTED"
+
+// NewQueryTrackingSourcesEndpoint 交回查阅口（GET /transport-fulfillment-tracking-sources）：本租户的各家轨迹源，各有没有规则、接没接
+// 连接器、几条轨迹等人判、最近一条几时收到。一个租户的源是个位数到几十家，不收查询参数、不翻页。
+func NewQueryTrackingSourcesEndpoint(intake CatalogueQueryIntake, reader TrackingSourcesReader) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if !guardGet(response, request) {
 			return
@@ -166,15 +189,30 @@ func NewQueryTrackingSourceEndpointsEndpoint(intake CatalogueQueryIntake, reader
 		if !ok {
 			return
 		}
-		records, err := reader.ListCurrent(request.Context(), query.Scope.Tenant())
+		sources, err := reader.ListTrackingSources(request.Context(), query.Scope.Tenant(), query.Scope.Customers())
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
 		}
-		bodies := make([]trackingSourceEndpointBody, 0, len(records))
-		for _, record := range records {
-			bodies = append(bodies, trackingSourceEndpointBodyOf(record))
+		bodies := make([]trackingSourceBody, 0, len(sources))
+		for _, source := range sources {
+			body := trackingSourceBody{
+				Source: source.Source, Pending: source.Pending,
+				OldestPendingAt: optionalInstant(source.OldestPendingAt), LastReceivedAt: optionalInstant(source.LastReceivedAt),
+			}
+			if source.Rule != nil {
+				content := source.Rule.Rule.Content()
+				body.Rule = &trackingSourceRuleBody{
+					Version: source.Rule.Rule.Version().String(), SourceTimeMeaning: content.SourceTimeMeaning.String(),
+					Anchor: content.Anchor.String(), OffsetSeconds: int64(content.Offset / time.Second), RecordedAt: rfc3339(source.Rule.RecordedAt),
+				}
+			}
+			if source.Endpoint != nil {
+				endpoint := trackingSourceEndpointBodyOf(*source.Endpoint)
+				body.Endpoint = &endpoint
+			}
+			bodies = append(bodies, body)
 		}
-		writeJSON(response, http.StatusOK, trackingSourceEndpointsListResponse{Outcome: outcomeTrackingSourceEndpointsListed, Endpoints: bodies})
+		writeJSON(response, http.StatusOK, trackingSourceListResponse{Outcome: outcomeTrackingSourcesListed, Sources: bodies})
 	})
 }

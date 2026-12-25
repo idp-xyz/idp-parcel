@@ -110,9 +110,9 @@ step "登记轨迹源端点（指向合成 USPS 对端）" "$OP" POST /transport
   "$(pj source="$TRACKING_SOURCE" kind=USPS endpoint="$IDP_PARCEL_DEMO_USPS_PEER" credentialVar=IDP_PARCEL_TRACKING_SYN_TENANT_01__USPS timeoutMs:=5000 \
       assigner="$SERVICER" pullIntervalSeconds:=60 pullWindowSeconds:=86400 maxSubjectsPerBeat:=10)" \
   201:ENDPOINT_REGISTERED endpoint.source endpoint.assigner endpoint.revision
-# 管理台外部轨迹时间确认页「轨迹源端点」签读的就是这一口。
-step "轨迹源端点查看" "$OP" GET /transport-fulfillment-tracking-source-endpoints - 200:TRACKING_SOURCE_ENDPOINTS_LISTED
-_expect "查看口上这个源的分配方" "$(jsel "$LAST" endpoints source "$TRACKING_SOURCE" assigner)" "$SERVICER"
+# 管理台「物流动态」页的「轨迹来源」读的就是这一口。
+step "轨迹来源查看" "$OP" GET /transport-fulfillment-tracking-sources - 200:TRACKING_SOURCES_LISTED
+_expect "查看口上这个源的分配方" "$(jsel "$LAST" sources source "$TRACKING_SOURCE" endpoint.assigner)" "$SERVICER"
 _pulled() {
   # 读口一页只交回一部分：按包裹号收窄，这个源下攒多了也读得到这一件的。
   curl -sS -H "Authorization: Bearer $OP" "$API_BASE/transport-fulfillment-external-tracking-facts?source=${TRACKING_SOURCE}&view=current&q=${PARCEL}" > "$LAST" || return 1

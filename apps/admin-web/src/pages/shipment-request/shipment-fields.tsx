@@ -21,11 +21,11 @@ export interface SheetForm {
 }
 
 /** 几件一起办的，结果一样的合成一句。 */
-export function sumUp(results: readonly Settled[]): string {
+function sumUp(results: readonly Settled[], unit: string): string {
   if (results.length <= 1) return results[0]?.text ?? '';
   const words = new Map<string, string[]>();
   for (const { name, text } of results) words.set(text, [...(words.get(text) ?? []), name ?? '']);
-  return [...words].map(([text, names]) => `${names.length === results.length ? `${names.length} 件` : names.join('、')}：${text}`).join('；');
+  return [...words].map(([text, names]) => `${names.length === results.length ? `${names.length} ${unit}` : names.join('、')}：${text}`).join('；');
 }
 
 export function useShipmentWrite({ unsaved, unit = '件', domain = 'shipment-request', onDirty, onDone }: { unsaved: boolean; /** 几样一起办时按什么数。 */ unit?: string; /** 登的是哪一块的册：没等到答复时，那一块的旧答案一并作废。 */ domain?: QueryDomain } & Pick<SheetForm, 'onDirty' | 'onDone'>) {
@@ -50,7 +50,7 @@ export function useShipmentWrite({ unsaved, unit = '件', domain = 'shipment-req
       finish();
       // 办完以后留着给人看结果的表单，不能还停在「正在办」：一按就关的那些随后就不在了。
       setState({ busy: false, doing: '', alarm: '', tried: false, results });
-      return onDone(sumUp(results), results);
+      return onDone(sumUp(results, unit), results);
     }
     // 没等到答复的那一件可能已经登上了：别的页手里的旧答案一并作废。
     invalidateAnswers([domain]);

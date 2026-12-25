@@ -15,9 +15,11 @@ import (
 
 // etaPredictionPages 把 ports.ETAPredictionPages 落到列上；q 在包裹、里程碑、来源与版本上做字面包含。
 var etaPredictionPages = ports.ETAPredictionPages.MustBind(cataloguepage.Columns{
-	Sorts:    map[string]string{"predictedAt": "v.predicted_at"},
-	Identity: []string{"v.version_id"},
-	Keyword:  []string{"v.parcel_ref", "v.milestone_ref", "v.source", "v.version_id"},
+	Sorts:     map[string]string{"predictedAt": "v.predicted_at"},
+	Identity:  []string{"v.version_id"},
+	Filters:   map[string]string{"parcel": "v.parcel_ref"},
+	Keyword:   []string{"v.parcel_ref", "v.milestone_ref", "v.source", "v.version_id"},
+	KeywordOr: "parcel",
 })
 
 // ListCurrentETAPredictions 上列各预测线的当前版。「当前」照当前版指针表取，不按时刻另算；列面照实转写、不经领域重建门——

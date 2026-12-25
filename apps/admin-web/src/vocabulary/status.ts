@@ -366,7 +366,7 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   FULFILLMENT_SEGMENT_SELF_PERFORMANCE_WITHDRAWAL: muted('运段自营声明解除'),
   TRANSPORT_CHARGE_OCCURRENCE_REGISTRATION: muted('运输收费发生项登记'),
   TRANSPORT_CHARGE_OCCURRENCE_INVALIDATION: muted('运输收费发生项失效'),
-  EFFECTIVE_TIME_JUDGMENT: muted('外部轨迹时间确认'),
+  EFFECTIVE_TIME_JUDGMENT: muted('定承运商轨迹从何时起算'),
   PARTICIPATION_TERMINATION: muted('参与终止'),
   CONTROLLED_CLOSURE: muted('受控关闭'),
   CONTROLLED_REOPENING: muted('受控重开'),

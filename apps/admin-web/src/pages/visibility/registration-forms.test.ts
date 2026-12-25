@@ -3,16 +3,19 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { buildGuidedPayload, guidedValuesOf, initialGuidedValues, type GuidedFormValues } from '../../components/guided-form/guided-forms';
 import { scopeLabels } from '../../vocabulary/status';
-import { emptyVisibilityFormChoices, visibilityRegistrationForm, visibilitySnapshotOf, type VisibilityFormKind } from './registration-forms';
+import type { VisibilityCatalogueKind } from './catalogue-api';
+import { visibilityRegistrationForm, visibilitySnapshotOf, type VisibilityFormChoices } from './registration-forms';
 
 // 本文件钉的是「表单装出的就是命令行吃的那一份」：演示租户的追踪与索赔种子（scripts/demo-seeds/data/visibility，哪份是哪一册
 // 照灌种脚本 300-visibility.sh 认）与租户验收走查登过的几份（形状照抄，编码一律用 SYN-FRESH- 开头的合成值），逐份摊回表单值、再由表单装出报文，
 // 与原件逐键相等；没有种子的口手搭一份。种子带 tenantId 是受控批量口的写法，在线口不收，比对前拿掉。
 
+/** 候选一个都没读回来。 */
+const noChoices: VisibilityFormChoices = { customers: [], toldVersions: [], claimKinds: [], contracts: [] };
 const seedRoot = '../../scripts/demo-seeds';
 
 /** 灌种脚本里的命令行子命令 → 表单口；索赔材料收讫在页面上逐件登，没有逐格表单，这里答 null。 */
-const kindOfCommand: Record<string, VisibilityFormKind | null> = {
+const kindOfCommand: Record<string, VisibilityCatalogueKind | null> = {
   'milestone-mapping': 'MILESTONE_MAPPING',
   'triage-rules': 'TRIAGE_RULE',
   'notification-policy': 'NOTIFICATION_POLICY',
@@ -26,15 +29,15 @@ const kindOfCommand: Record<string, VisibilityFormKind | null> = {
   'departure-gate-signal-rule': 'DEPARTURE_GATE_SIGNAL_RULE',
 };
 
-function roundTrip(kind: VisibilityFormKind, snapshot: Record<string, unknown>, label: string): void {
-  const form = visibilityRegistrationForm(kind, emptyVisibilityFormChoices);
+function roundTrip(kind: VisibilityCatalogueKind, snapshot: Record<string, unknown>, label: string): void {
+  const form = visibilityRegistrationForm(kind, noChoices);
   const values = initialGuidedValues(form.fields, guidedValuesOf(form.fields, snapshot));
   const built = buildGuidedPayload(form, values);
   ok(built.ok, `${label}：表单没装出来 ${JSON.stringify(built.ok ? null : built)}`);
   if (built.ok) deepEqual(visibilitySnapshotOf(kind, built.payload), snapshot, label);
 }
 
-const allKinds: VisibilityFormKind[] = [
+const allKinds: VisibilityCatalogueKind[] = [
   'MILESTONE_MAPPING',
   'TRIAGE_RULE',
   'NOTIFICATION_POLICY',
@@ -44,10 +47,9 @@ const allKinds: VisibilityFormKind[] = [
   'EXCEPTION_DISCLOSURE_RULE',
   'CONFLICT_SIGNAL_RULE',
   'DEPARTURE_GATE_SIGNAL_RULE',
-  'ETA_ENTRY',
 ];
 
-const covered = new Set<VisibilityFormKind>();
+const covered = new Set<VisibilityCatalogueKind>();
 
 test('演示种子逐份经表单装回原样', () => {
   const script = readFileSync(`${seedRoot}/steps/300-visibility.sh`, 'utf8');
@@ -64,7 +66,7 @@ test('演示种子逐份经表单装回原样', () => {
 });
 
 test('租户验收走查登过的几份经表单装回原样', () => {
-  const walked: [VisibilityFormKind, string, Record<string, unknown>][] = [
+  const walked: [VisibilityCatalogueKind, string, Record<string, unknown>][] = [
     [
       'CLAIM_ELIGIBILITY',
       'e1',
@@ -128,21 +130,7 @@ test('租户验收走查登过的几份经表单装回原样', () => {
   for (const [kind, label, snapshot] of walked) roundTrip(kind, snapshot, label);
 });
 
-test('没有种子的写法手搭一份：录入预计到达、不用再确认的异常告知、带截止的一版', () => {
-  roundTrip(
-    'ETA_ENTRY',
-    {
-      parcel: 'SYN-PARCEL-01',
-      milestone: 'DELIVERED',
-      source: 'CARRIER_PROVIDED',
-      rangeFrom: '2026-12-11T01:00:00Z',
-      rangeTo: '2026-12-11T09:00:00+08:00',
-      confidence: 'CARRIER_CONFIRMED',
-      original: 'SYN-MAIL-ETA-01',
-    },
-    '录入预计到达',
-  );
-  covered.add('ETA_ENTRY');
+test('没有种子的写法手搭一份：不用再确认的异常告知、带截止的一版', () => {
   roundTrip(
     'EXCEPTION_DISCLOSURE_RULE',
     {
@@ -162,13 +150,13 @@ test('十个口都有一份经表单装回原样', () => {
   deepEqual([...covered].sort(), [...allKinds].sort());
 });
 
-function build(kind: VisibilityFormKind, values: GuidedFormValues) {
-  const form = visibilityRegistrationForm(kind, emptyVisibilityFormChoices);
+function build(kind: VisibilityCatalogueKind, values: GuidedFormValues) {
+  const form = visibilityRegistrationForm(kind, noChoices);
   return buildGuidedPayload(form, { ...initialGuidedValues(form.fields), ...values });
 }
 
 test('异常分流：信号与可信度是词典两册的下拉，处理方式四选一，负责团队只在自动立案时有', () => {
-  const entries = visibilityRegistrationForm('TRIAGE_RULE', emptyVisibilityFormChoices).fields.find((field) => field.path === 'entries');
+  const entries = visibilityRegistrationForm('TRIAGE_RULE', noChoices).fields.find((field) => field.path === 'entries');
   const sub = (path: string) => entries?.rowFields?.find((field) => field.path === path);
   deepEqual(sub('kind')?.options?.map((option) => option.value), Object.keys(scopeLabels('exception-signal')));
   deepEqual(sub('confidence')?.options?.map((option) => option.value), Object.keys(scopeLabels('signal-confidence')));
@@ -253,7 +241,7 @@ test('对客户显示：只有选了显示的那一项才有文案格', () => {
 });
 
 test('放行拦截：形同动态矛盾，信号与可信度是词典两册的下拉，四格都必填', () => {
-  const form = visibilityRegistrationForm('DEPARTURE_GATE_SIGNAL_RULE', emptyVisibilityFormChoices);
+  const form = visibilityRegistrationForm('DEPARTURE_GATE_SIGNAL_RULE', noChoices);
   deepEqual(
     form.fields.map((field) => field.path),
     ['signalKind', 'version', 'confidence', 'approvedBy'],
@@ -274,7 +262,7 @@ test('可索赔范围的合同从生效合同里选，客户与合同指名的�
     { value: 'C-QH-SH', label: 'C-QH-SH（ACCT-QH-SH）', customer: 'ACCT-QH-SH' },
     { value: 'C-OLD', label: 'C-OLD' },
   ];
-  const form = visibilityRegistrationForm('CLAIM_ELIGIBILITY', { ...emptyVisibilityFormChoices, contracts });
+  const form = visibilityRegistrationForm('CLAIM_ELIGIBILITY', { ...noChoices, contracts });
   const contract = form.fields.find((field) => field.path === 'contract');
   equal(contract?.kind, 'select');
   deepEqual(contract?.options?.map((option) => option.value), ['C-QH-SH', 'C-OLD']);
@@ -283,5 +271,5 @@ test('可索赔范围的合同从生效合同里选，客户与合同指名的�
   // 合同正文没登客户的旧合同不替人判。
   equal(form.validate?.({}, { contract: 'C-OLD', customer: 'ACCT-ANY' }), null);
   // 合同读不回时退回手填。
-  equal(visibilityRegistrationForm('CLAIM_ELIGIBILITY', emptyVisibilityFormChoices).fields.find((field) => field.path === 'contract')?.kind, 'text');
+  equal(visibilityRegistrationForm('CLAIM_ELIGIBILITY', noChoices).fields.find((field) => field.path === 'contract')?.kind, 'text');
 });

@@ -23,10 +23,12 @@ import (
 // EffectiveRule 与 EffectiveRuleVersion 只在按规则判断时在场；Supersedes 首版为空；Origin 说这一版是素材
 // 到达形成的（MATERIAL）还是一次判断形成的（JUDGMENT）。状态词原样透出，不解释、不映射（ADR-0102 决定五）。
 type ExternalTrackingFactReviewRow struct {
-	Fact                 string
-	Version              string
-	Source               string
-	Credential           string
+	Fact       string
+	Version    string
+	Source     string
+	Credential string
+	// Assigner 是发出这份承运凭证的那一家，照外部承运凭证登记册；凭证没登记过即空。
+	Assigner             string
 	Object               string
 	SourceEvent          string
 	Status               string
@@ -73,9 +75,8 @@ func (filter EffectiveTimeReviewFilter) String() string {
 	}
 }
 
-// ExternalTrackingFactReviewRead 按（租户，轨迹源）上列当前版。租户与源都在签名上（ADR-0077 决定五）：
-// 源是这本册子的分组维——规则按源登记、回填按源重判，判断人也是一家源一家源地看。Limit 必须为正；
-// 没有事实的源如实交回空列表。翻页、排序与筛选照 ADR-0144：查询对象由端点按 ExternalTrackingFactPages 解出，
+// ExternalTrackingFactReviewRead 按租户上列当前版，source 点名只看一家轨迹源；零值即各家都列——判断人照货看时不必先知道这件货的
+// 轨迹是哪家报来的。Limit 必须为正；没有事实的源如实交回空列表。翻页、排序与筛选照 ADR-0144：查询对象由端点按 ExternalTrackingFactPages 解出，
 // 读口答「本页行 + 下一游标 + 总数」。
 type ExternalTrackingFactReviewRead interface {
 	ListCurrentExternalTrackingFacts(
@@ -101,7 +102,7 @@ type PendingEffectiveTimeSource struct {
 const PendingEffectiveTimeSourceLimit = 200
 
 // PendingEffectiveTimeSourceRead 按租户答「此刻哪些轨迹源有待判断的当前版」，等得最久的源在前。没有待判断的源不在其中——
-// 判断人不必知道源的编码就能找到该判的那几家。「待判断的当前版」与 ExternalTrackingFactReviewRead 的待判断视图同一口径。
+// 首页据它数这支队列。「待判断的当前版」与 ExternalTrackingFactReviewRead 的待判断视图同一口径。
 type PendingEffectiveTimeSourceRead interface {
 	ListPendingEffectiveTimeSources(ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility) ([]PendingEffectiveTimeSource, error)
 }

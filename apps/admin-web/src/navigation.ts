@@ -10,7 +10,6 @@ import {
   Boxes,
   Building2,
   Calculator,
-  CalendarClock,
   ClipboardCheck,
   Coins,
   Eye,
@@ -90,8 +89,6 @@ export const parcelNavigationSections: NavigationSection[] = [
       { id: 'route-plans', label: '路线规划', icon: 'route-plans' },
       { id: 'node-operations-review', label: '网点作业', icon: 'node-operations-review' },
       { id: 'transport-fulfillment-review', label: '运输', icon: 'transport-fulfillment-review' },
-      // 唯一一个带写面的作业条目：不是现场作业（ADR-0021），是所有者对外部承运轨迹事实的显式判断（ADR-0102 决定三）。
-      { id: 'effective-time-judgment', label: '外部轨迹时间确认', icon: 'effective-time-judgment' },
     ],
   },
   {
@@ -293,7 +290,6 @@ export const sidebarIconMap: Record<string, ElementType> = {
   'route-plans': Route,
   'node-operations-review': Warehouse,
   'transport-fulfillment-review': Truck,
-  'effective-time-judgment': CalendarClock,
   'customs-cases': Stamp,
   'compliance-rules': Library,
   'warehouse-dashboard': LayoutDashboard,
@@ -620,13 +616,6 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
     owner: '运输履约（transport-fulfillment）',
     source: 'dox/contexts/transport-fulfillment.md 权威交接、实际履约段、派送与有效交付、委托与订舱',
   },
-  'effective-time-judgment': {
-    title: '外部轨迹时间确认',
-    summary: '承运商回传的轨迹从何时起算，由我们确认。',
-    owner: '运输履约（transport-fulfillment）',
-    source:
-      'docs/domain/transport-fulfillment/CONTEXT.md 外部承运轨迹事实；ADR-0102 决定三——有效时间由所有者显式判断或按该源已登记规则形成，不得默默等于发生时间；本页是判断人的读写面，不解释状态词、不建议时间',
-  },
 
   // —— 清关（customs-compliance）——
   'customs-cases': {
@@ -651,7 +640,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   // —— 运单 · 物流动态 / 异常与索赔（visibility-exception）——
   'tracking-projection': {
     title: '物流动态',
-    summary: '每件包裹现在到哪一步、最近一条动态是什么。',
+    summary: '每件货走到哪了、多久没动静、预计几时到；承运商的轨迹也在这里录、定时间。',
     owner: '全程追踪与异常（visibility-exception）',
     source: 'docs/domain/visibility-exception/CONTEXT.md 全程追踪投影、标准追踪里程碑、版本化 ETA 与客户隔离视图',
   },

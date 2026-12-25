@@ -288,9 +288,9 @@ var PendingAttemptResultPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 
 // ExternalTrackingFactPages 是外部承运轨迹事实当前版（GET /transport-fulfillment-external-tracking-facts）的声明。
 //
-// source 与 view 是迁移前就有的必给参数，登为选择器，照旧由端点在准入之后读、判：源是这本册子的分组维，视图选待判断的当前版还是
+// source 与 view 登为选择器，由端点在准入之后读、判：source 点名只看一家轨迹源，不带即各家都列；view 必给，选待判断的当前版还是
 // 全部当前版。行标识是（事实，版本）。缺省序是发生时刻升序，与迁移前同一口径：判断人按事实发生的先后一条条判；接收时刻另作
-// 一维可排。effectiveBasis 放出作筛选维，词表取自领域 EffectiveTimeBasis。一条外部轨迹事件一行，是按事件计量的大册。
+// 一维可排。effectiveBasis 放出作筛选维，词表取自领域 EffectiveTimeBasis；object 点名看哪几件货的，与 q 同时给时两边认到哪边都算。一条外部轨迹事件一行，是按事件计量的大册。
 var ExternalTrackingFactPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "transport-fulfillment-external-tracking-facts",
 	Sorts: []cataloguepage.SortDimension{
@@ -301,6 +301,7 @@ var ExternalTrackingFactPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text, cataloguepage.Text},
 	Filters: []cataloguepage.FilterDimension{
 		{Name: "effectiveBasis", Vocabulary: cataloguepage.Words[domain.EffectiveTimeBasis]()},
+		{Name: "object"},
 	},
 	Selectors: []string{"source", "view"},
 })

@@ -18,7 +18,7 @@ import (
 
 // 本文件证外部承运轨迹事实查阅端点（GET /transport-fulfillment-external-tracking-facts，label-channel/21）
 // 的传输层纪律：两格视图各有自己的 outcome 词、行照实转写（待判断不带有效时间、判断版本带依据与前版）、
-// 源与视图缺席或集外 400 且不触读口、405/403/500 分法、未配置 Intake 在读口之前。
+// 视图缺席或集外、源空白 400 且不触读口、405/403/500 分法、未配置 Intake 在读口之前。
 
 type stubFactReview struct {
 	rows []ports.ExternalTrackingFactReviewRow
@@ -60,6 +60,7 @@ func pendingReviewRow() ports.ExternalTrackingFactReviewRow {
 		Version:        "EXTV-1",
 		Source:         "aggregator-a",
 		Credential:     "carrier-x/1Z999",
+		Assigner:       "SYN-CARRIER-X",
 		Object:         "PCL-1",
 		SourceEvent:    "evt-1",
 		Status:         "IN_TRANSIT",
@@ -90,6 +91,7 @@ type factReviewView struct {
 		Version              string  `json:"version"`
 		Source               string  `json:"source"`
 		Credential           string  `json:"credential"`
+		Assigner             string  `json:"assigner"`
 		Object               string  `json:"object"`
 		SourceEvent          *string `json:"sourceEvent"`
 		Status               string  `json:"status"`
@@ -140,10 +142,13 @@ func TestPendingViewListsFactsWithoutAnyEffectiveTime(t *testing.T) {
 	if view.Outcome != "PENDING_EFFECTIVE_TIME_FACTS_LISTED" || len(view.Facts) != 1 {
 		t.Fatalf("view = %+v", view)
 	}
+	if everywhere := getFacts(t, endpoint, "/x?view=pending"); everywhere.Code != http.StatusOK || reader.gotSource != "" {
+		t.Fatalf("不点名源即各家都列：status = %d source = %q", everywhere.Code, reader.gotSource)
+	}
 	fact := view.Facts[0]
 	if fact.Fact != "EXTF-1" || fact.Version != "EXTV-1" || fact.Source != "aggregator-a" ||
 		fact.Credential != "carrier-x/1Z999" || fact.Object != "PCL-1" || fact.Status != "IN_TRANSIT" ||
-		fact.SourceEvent == nil || *fact.SourceEvent != "evt-1" || fact.Origin != "MATERIAL" {
+		fact.Assigner != "SYN-CARRIER-X" || fact.SourceEvent == nil || *fact.SourceEvent != "evt-1" || fact.Origin != "MATERIAL" {
 		t.Fatalf("身份与源给的内容没有原样透出：%+v", fact)
 	}
 	if fact.OccurredAt != "2026-09-04T06:00:00Z" || fact.ReceivedAt != "2026-09-04T06:01:30Z" ||
@@ -185,11 +190,10 @@ func TestCurrentViewCarriesTheJudgmentBasisAndThePriorVersion(t *testing.T) {
 	}
 }
 
-// Covers: 源与视图是请求形状的事，缺席或集外 400 且不触读口。判它在渠道准入之后（spec「端点先 Intake、后解码查询参数」）：
+// Covers: 源与视图是请求形状的事，视图缺席或集外、源带了却空白，都是 400 且不触读口。判它在渠道准入之后（spec「端点先 Intake、后解码查询参数」）：
 // 渠道未配置时同一问答 403，答复不随请求内容变（ADR-0055 决定三）。
-func TestFactQueryRefusesMissingSourceOrUnknownViewBeforeReadingAnything(t *testing.T) {
+func TestFactQueryRefusesABlankSourceOrUnknownViewBeforeReadingAnything(t *testing.T) {
 	for name, target := range map[string]string{
-		"source missing":  "/x?view=pending",
 		"source blank":    "/x?source=%20&view=pending",
 		"view missing":    "/x?source=SYN-SOURCE-A",
 		"view outside":    "/x?source=SYN-SOURCE-A&view=all",

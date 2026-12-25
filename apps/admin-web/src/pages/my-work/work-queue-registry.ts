@@ -8,6 +8,7 @@ import { nodeOpsHash, nodeOpsPage, type NodeOpsTask } from '../operations/node-o
 import { transportHash, transportPage, type TransportTask } from '../operations/transport-address';
 import { labelHash, labelPage, type LabelTask } from '../shipment-request/label-address';
 import { shipmentPage, shipmentTaskHash, type ShipmentTask } from '../shipment-request/shipment-address';
+import { trackingHash, trackingPage } from '../tracking/tracking-address';
 import type { ClaimStageCode } from '../visibility/claim-stages';
 import { claimsAtStageHash, compensationsAtHash, progressAwaitingPayment, progressToPay, recoveriesAtHash } from '../visibility/claims-address';
 import type { RecoveryStageCode } from '../visibility/recovery-stages';
@@ -189,12 +190,13 @@ export const workQueues: readonly WorkQueueSpec[] = [
   transportQueue('uncosted', { part: '没算出成本', waiting: '货运完了，照委托上的协议算不出供应商成本', decisions: ['TRANSPORT_COMMISSION_AGREEMENT_REVISION'] }),
   transportQueue('close', { part: '等关段', waiting: '货都离开了，运输段还没关', decisions: ['SEGMENT_CLOSURE'] }),
   {
-    key: 'effective-time-judgment',
-    page: 'effective-time-judgment',
-    waiting: '承运商回传的轨迹等人确认从什么时候起算',
+    key: 'tracking-time',
+    page: trackingPage,
+    part: '等定时间',
+    hash: trackingHash({ task: 'time' }),
+    waiting: '承运商报来的轨迹，定了从何时起算才进物流动态',
     decisions: ['EFFECTIVE_TIME_JUDGMENT'],
-    load: async () =>
-      readingOf(await (await import('../operations/effective-time-judgment-api')).listPendingEffectiveTimeSources(), pendingEffectiveTimeTally),
+    load: async () => readingOf(await (await import('../tracking/tracking-registers')).listWaitingSources(), pendingEffectiveTimeTally),
   },
   {
     key: 'customs-held',

@@ -1,8 +1,6 @@
 import { afterEach, test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import { listDeliveryHandoverNotes, listDeliveryPreAdvices } from './delivery-scope-api';
-import { externalTrackingFactConditions, listExternalTrackingFacts } from './effective-time-judgment-api';
-import { effectiveBasisStatus, reviewListConditions } from './list-conditions';
 import {
   listNodeOperationsRecords,
   listTransportFulfillmentRecords,
@@ -10,9 +8,8 @@ import {
   transportFulfillmentConditions,
 } from './records-api';
 
-// 本文件钉运输履约与外部轨迹几条列表读口在 api 层带上的查询参数与答复的 page（契约 ADR-0144 决定一、四、五）：registry、
-// source / view 是选择器，按参数名排在最前；排序、筛选维、检索词、游标经 catalogueRequestPath 拼成同一个查询串。条件经页面用的
-// 那几个拼法（reviewListConditions）组出来，钉的是页面真会发出去的那一串。
+// 本文件钉运输履约几条列表读口在 api 层带上的查询参数与答复的 page（契约 ADR-0144 决定一、四、五）：registry 是选择器，排在
+// 最前；排序、筛选维、检索词、游标经 catalogueRequestPath 拼成同一个查询串。
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -46,20 +43,6 @@ test('运输履约各册以 registry 选册，筛选维、检索词与游标跟�
   ]);
 });
 
-// Covers: 外部轨迹——source、view 两个选择器按参数名排；effectiveBasis 胶囊下推；不翻页的视图也带着选择器。
-test('外部轨迹以 source、view 选册，确认方式、检索词与游标跟在后面', async () => {
-  const urls = captureRequests();
-  await listExternalTrackingFacts(externalTrackingFactConditions('SYN-SRC-01', 'pending'));
-  await listExternalTrackingFacts(
-    externalTrackingFactConditions('SYN-SRC-01', 'current', reviewListConditions('SYN-DPCL', effectiveBasisStatus, 'JUDGED_BY_RULE')),
-    'c1',
-  );
-  deepEqual(urls, [
-    '/transport-fulfillment-external-tracking-facts?source=SYN-SRC-01&view=pending',
-    '/transport-fulfillment-external-tracking-facts?source=SYN-SRC-01&view=current&effectiveBasis=JUDGED_BY_RULE&q=SYN-DPCL&after=c1',
-  ]);
-});
-
 // Covers: 答复的 page 原样交出，翻页条据它算页数与下一页。
 test('答复的 page 原样交出', async () => {
   captureRequests();
@@ -68,7 +51,6 @@ test('答复的 page 原样交出', async () => {
     await listNodeOperationsRecords(nodeOperationsConditions('unidentified-item')),
     await listDeliveryPreAdvices({}),
     await listDeliveryHandoverNotes({}),
-    await listExternalTrackingFacts(externalTrackingFactConditions('SYN-SRC-01', 'current')),
   ]) {
     if (result.kind !== 'outcome') throw new Error(`读口答 ${result.kind}`);
     deepEqual(result.body.page, page);

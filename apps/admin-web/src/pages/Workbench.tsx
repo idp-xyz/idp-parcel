@@ -320,7 +320,7 @@ const entryCandidates: readonly { page: string; hint: string; decision?: string;
   { page: 'charges-billing', hint: '确认费用、出账', decision: 'CHARGE_CONFIRMATION' },
   { page: 'supplier-bills', hint: '收供应商账单、核对', decision: 'SUPPLIER_BILL_RECEPTION' },
   { page: 'operator-access', hint: '加人、调授予', administer: true },
-  { page: 'tracking-projection', hint: '按单号看走到哪了' },
+  { page: 'tracking-projection', hint: '按单号看走到哪了，多久没动静' },
   { page: 'pricing-estimate', hint: '先算一笔报价' },
   { page: 'party-contracts', hint: '客户资料与合同' },
 ];

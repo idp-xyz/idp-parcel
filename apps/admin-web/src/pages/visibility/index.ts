@@ -8,7 +8,6 @@
 // 六类规则与策略目录页(对 GET /visibility-catalogues 取数,票
 // admin-web-page-wiring-frontier/02)也从这里出:页面归导航主数据区,文件归本目录
 // ——目录的主责上下文是 visibility-exception,呈现分组不改变所有权。
-export { TrackingProjectionPage } from './TrackingProjectionPage';
 export { ExceptionCasesPage } from './ExceptionCasesPage';
 export { ClaimsRecoveryPage } from './ClaimsRecoveryPage';
 export { ExceptionTriagePage } from './ExceptionTriagePage';

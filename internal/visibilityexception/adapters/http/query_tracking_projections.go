@@ -72,7 +72,7 @@ const (
 // NewQueryTrackingProjectionsEndpoint 交回运营追踪查阅的 HTTP 入口
 // (GET /tracking-projections,ADR-0076)。
 //
-// 列表、单件当前版与按版本读回共用一个端点,按 `parcel` / `version` 查询参数分派;`parcel` 给了几个就是列表,只列这几件。查询参数
+// 列表、单件当前版与按版本读回共用一个端点,按 `parcel` / `version` 查询参数分派;`parcel` 给了几个、或者连着别的参数一起给,就是列表,只列这几件。查询参数
 // 一律在 Intake 之后才读,定位参数也不例外:未配置 Intake 对一切请求同答 403(ADR-0055 决定三),
 // 答复不随分支、也不随参数写对写错而变。两个定位参数同时在场按坏请求拒:选哪个都是替调用方猜。
 //
@@ -108,7 +108,7 @@ func NewQueryTrackingProjectionsEndpoint(
 		tenant := query.Scope.Tenant()
 
 		switch {
-		case len(values["parcel"]) == 1:
+		case len(values) == 1 && len(values["parcel"]) == 1:
 			serveCurrentProjection(response, request, values, reader, tenant, query.Scope.Customers())
 		case hasVersion:
 			serveProjectionVersion(response, request, values, reader, tenant, query.Scope.Customers())
@@ -248,12 +248,15 @@ type projectionDetailResponse struct {
 // projectionBody 逐字段透出投影版本:条目含来源上下文、事实类型、三个时间与替代
 // 关系,不经客户披露删减(CONTEXT:运营查阅「面向投影的全部并行维度、冲突关系与
 // 被替代条目」)——它不是 trackingViewBody 的放宽版,是另一个对象的如实转写。
-// 并行维度(物流/关务/交付退运等)由读侧按条目的来源与类型派生,传输层只转写原词。
+// 并行维度(物流/关务/交付退运等)由读侧按条目的来源与类型派生,传输层只转写原词。standing 与 lastMovedAt 是投影自己答的两问,
+// 与列表上的筛选维、可排维同一口径。
 type projectionBody struct {
 	Version      string                `json:"version"`
 	Parcel       string                `json:"parcel"`
 	DerivedAt    string                `json:"derivedAt"`
 	PriorVersion string                `json:"priorVersion,omitempty"`
+	Standing     string                `json:"standing"`
+	LastMovedAt  string                `json:"lastMovedAt"`
 	Entries      []projectionEntryBody `json:"entries"`
 }
 
@@ -276,10 +279,12 @@ type projectionEntryBody struct {
 func projectionBodyOf(projection domain.TrackingProjection) projectionBody {
 	entries := projection.Entries()
 	body := projectionBody{
-		Version:   projection.Version().String(),
-		Parcel:    projection.Parcel().String(),
-		DerivedAt: projection.DerivedAt().UTC().Format(time.RFC3339Nano),
-		Entries:   make([]projectionEntryBody, 0, len(entries)),
+		Version:     projection.Version().String(),
+		Parcel:      projection.Parcel().String(),
+		DerivedAt:   projection.DerivedAt().UTC().Format(time.RFC3339Nano),
+		Standing:    projection.Standing().String(),
+		LastMovedAt: projection.LastMovedAt().UTC().Format(time.RFC3339Nano),
+		Entries:     make([]projectionEntryBody, 0, len(entries)),
 	}
 	if prior, superseding := projection.PriorVersion(); superseding {
 		body.PriorVersion = prior.String()

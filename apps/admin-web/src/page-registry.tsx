@@ -31,6 +31,7 @@ const loadNetwork = domain(() => import('./pages/network'));
 const loadOperations = domain(() => import('./pages/operations'));
 const loadSettlement = domain(() => import('./pages/settlement'));
 const loadCollection = domain(() => import('./pages/collection'));
+const loadTracking = domain(() => import('./pages/tracking'));
 const loadVisibility = domain(() => import('./pages/visibility'));
 const loadCustoms = domain(() => import('./pages/customs'));
 const loadParty = domain(() => import('./pages/party'));
@@ -52,6 +53,7 @@ const domainLoaders = [
   loadOperations,
   loadSettlement,
   loadCollection,
+  loadTracking,
   loadVisibility,
   loadCustoms,
   loadParty,
@@ -118,11 +120,10 @@ export const pageById: Record<string, ComponentType> = {
   'route-plans': page(loadNetwork, (m) => m.RoutePlansPage),
   'node-operations-review': page(loadOperations, (m) => m.NodeOpsPage),
   'transport-fulfillment-review': page(loadOperations, (m) => m.TransportPage),
-  'effective-time-judgment': page(loadOperations, (m) => m.EffectiveTimeJudgmentPage),
   'charges-billing': page(loadSettlement, (m) => m.ChargesBillingPage),
   'operating-metrics': page(loadSettlement, (m) => m.OperatingMetricsPage),
   'cod-ledger': page(loadCollection, (m) => m.CodLedgerPage),
-  'tracking-projection': page(loadVisibility, (m) => m.TrackingProjectionPage),
+  'tracking-projection': page(loadTracking, (m) => m.TrackingPage),
   'exception-cases': page(loadVisibility, (m) => m.ExceptionCasesPage),
   'claims-recovery': page(loadVisibility, (m) => m.ClaimsRecoveryPage),
   'tracking-judgment-rules': page(loadVisibility, (m) => m.TrackingJudgmentRulesPage),
@@ -213,7 +214,6 @@ export const liveIds: ReadonlySet<string> = new Set([
   'golive-guide',
   'node-operations-review',
   'transport-fulfillment-review',
-  'effective-time-judgment',
   'exception-triage',
   'exception-cases',
   'claims-recovery',
