@@ -172,11 +172,11 @@ const segmentGapWords: Record<string, string> = {
   SEGMENT_COST_PENDING: '上这一票的运费还在算：算完自己更新，不用处理',
 };
 
-// 海关全部放行了、报关费还没落定的批次：一批一句，点名批次。写明由谁报关、看缺什么都在清关单的报关批次签。
-const customsUnitsHash = casesHash('#/customs-cases', { tab: 'units', unadmittedOnly: false });
+// 海关全部放行了、报关费还没落定的批次：一批一句，点名批次。写明由谁报关、看缺什么都在那张清关单的右栏。
+const customsUnitHash = (unit: string) => casesHash({ keyword: unit });
 const customsGapWords: Record<string, string> = {
-  CUSTOMS_HANDLER_UNSTATED: '已放行，还没写由谁报关：在报关批次里写明',
-  CUSTOMS_CHARGE_UNRESOLVED: '已放行，报关费算不出来：在报关批次里看缺什么，也可以照报关行的账单登一笔人工成本',
+  CUSTOMS_HANDLER_UNSTATED: '已放行，还没写由谁报关：打开清关单写明',
+  CUSTOMS_CHARGE_UNRESOLVED: '已放行，报关费算不出来：打开清关单看缺什么，也可以照报关行的账单登一笔人工成本',
 };
 
 const stallsLink = { label: '去结算参数 › 待处理', href: settlementStallsHash };
@@ -215,7 +215,7 @@ export function dispositionClauses(record: Pick<DirectOperatingDispositionRecord
       const units = gaps.map((gap) => gap.declaration ?? gap.segment);
       return {
         lead: '报关批次 ',
-        refs: units.map((unit) => ({ label: unit, href: customsUnitsHash })),
+        refs: units.map((unit) => ({ label: unit, href: customsUnitHash(unit) })),
         rest: ` ${customs}`,
         link: reason === 'CUSTOMS_CHARGE_UNRESOLVED' && units.length === 1 ? { label: '照账单登一笔', href: manualCustomsFeeHash(units[0]) } : undefined,
       };
@@ -312,6 +312,6 @@ export function componentFacts(
   if (component.supplier) facts.supplier = partyName(component.supplier) ?? component.supplier;
   if (component.feeItem) facts.feeItem = feeItemLabel(component.feeItem);
   if (component.segment) facts.place = { lead: '运输段', label: component.segment, href: segmentHash(component.segment) };
-  else if (component.declaration) facts.place = { lead: '报关批次', label: component.declaration, href: customsUnitsHash };
+  else if (component.declaration) facts.place = { lead: '报关批次', label: component.declaration, href: customsUnitHash(component.declaration) };
   return facts;
 }

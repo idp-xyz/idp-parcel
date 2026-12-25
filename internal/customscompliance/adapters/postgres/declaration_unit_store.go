@@ -33,7 +33,10 @@ func NewDeclarationUnits(db *bentopg.DB) (*DeclarationUnits, error) {
 	return &DeclarationUnits{db: db}, nil
 }
 
-var _ ports.DeclarationUnitStore = (*DeclarationUnits)(nil)
+var (
+	_ ports.DeclarationUnitStore        = (*DeclarationUnits)(nil)
+	_ ports.DeclarationUnitReplacements = (*DeclarationUnits)(nil)
+)
 
 func (repository *DeclarationUnits) Save(
 	ctx context.Context,
@@ -60,10 +63,16 @@ func (repository *DeclarationUnits) Save(
 		return ports.DeclarationUnitSaveOutcomeInvalid, fmt.Errorf("save declaration unit: %w", err)
 	}
 
+	var replaces *string
+	if replaced, has := unit.Replaces(); has {
+		value := replaced.String()
+		replaces = &value
+	}
+
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO customs_compliance.declaration_unit
-			(tenant_id, unit_id, case_id, procedure_ref, members, formed_at)
-		 VALUES ($1, $2, $3, $4, $5, $6)
+			(tenant_id, unit_id, case_id, procedure_ref, members, formed_at, replaces_unit_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)
 		 ON CONFLICT (tenant_id, unit_id) DO NOTHING`,
 		tenant.String(),
 		unit.ID().String(),
@@ -71,6 +80,7 @@ func (repository *DeclarationUnits) Save(
 		unit.Procedure().String(),
 		membersRaw,
 		formedAt.UTC(),
+		replaces,
 	)
 	if err != nil {
 		return ports.DeclarationUnitSaveOutcomeInvalid, fmt.Errorf("save declaration unit: %w", err)
@@ -96,13 +106,14 @@ func (repository *DeclarationUnits) FindByID(
 	var (
 		caseID, procedure string
 		membersRaw        []byte
+		replaces          *string
 	)
 	err = querier.QueryRow(ctx,
-		`SELECT case_id, procedure_ref, members
+		`SELECT case_id, procedure_ref, members, replaces_unit_id
 		   FROM customs_compliance.declaration_unit
 		  WHERE tenant_id = $1 AND unit_id = $2`,
 		tenant.String(), unitID.String(),
-	).Scan(&caseID, &procedure, &membersRaw)
+	).Scan(&caseID, &procedure, &membersRaw, &replaces)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.DeclarationUnit{}, false, nil
 	}
@@ -134,5 +145,43 @@ func (repository *DeclarationUnits) FindByID(
 	if err != nil {
 		return domain.DeclarationUnit{}, false, fmt.Errorf("rebuild declaration unit: %w", err)
 	}
+	if replaces != nil {
+		replaced, err := domain.NewDeclarationUnitID(*replaces)
+		if err != nil {
+			return domain.DeclarationUnit{}, false, fmt.Errorf("rebuild declaration unit: replaces: %w", err)
+		}
+		if unit, err = unit.Replacing(replaced); err != nil {
+			return domain.DeclarationUnit{}, false, fmt.Errorf("rebuild declaration unit: replaces: %w", err)
+		}
+	}
 	return unit, true, nil
+}
+
+func (repository *DeclarationUnits) FindReplacementOf(
+	ctx context.Context,
+	tenant domain.TenantID,
+	unitID domain.DeclarationUnitID,
+) (domain.DeclarationUnitID, bool, error) {
+	querier, err := repository.db.ReadExecutor(ctx)
+	if err != nil {
+		return domain.DeclarationUnitID{}, false, fmt.Errorf("find replacement unit: %w", err)
+	}
+	var found string
+	err = querier.QueryRow(ctx,
+		`SELECT unit_id FROM customs_compliance.declaration_unit
+		  WHERE tenant_id = $1 AND replaces_unit_id = $2
+		  ORDER BY formed_at, unit_id LIMIT 1`,
+		tenant.String(), unitID.String(),
+	).Scan(&found)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.DeclarationUnitID{}, false, nil
+	}
+	if err != nil {
+		return domain.DeclarationUnitID{}, false, fmt.Errorf("find replacement unit: %w", err)
+	}
+	replacement, err := domain.NewDeclarationUnitID(found)
+	if err != nil {
+		return domain.DeclarationUnitID{}, false, fmt.Errorf("find replacement unit: %w", err)
+	}
+	return replacement, true, nil
 }

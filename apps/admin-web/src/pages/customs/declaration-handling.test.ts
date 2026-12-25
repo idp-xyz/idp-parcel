@@ -14,7 +14,6 @@ import {
   handlingText,
   lastHandlingChoice,
   manualCustomsFeeHash,
-  manualCustomsFeeNote,
   unstatedUnitsAlike,
 } from './declaration-handling';
 
@@ -30,13 +29,13 @@ function agreement(over: Partial<SupplierAgreementRecord> = {}): SupplierAgreeme
 const names = (id: string) => ({ 'SYN-PARTY-1': '合成报关行', 'SYN-PARTY-2': '合成承运商' })[id] ?? id;
 
 function unit(over: Partial<DeclarationUnitBody> = {}): DeclarationUnitBody {
-  return { unit: 'SYN-DU-1', procedure: 'SYN-PROC', members: ['SYN-PARCEL-1'], formedAt: at, ...over };
+  return { unit: 'SYN-DU-1', procedure: 'SYN-PROC', members: ['SYN-PARCEL-1'], formedAt: at, versions: 0, results: [], ...over };
 }
 
 function record(units: DeclarationUnitBody[], over: Partial<CustomsCaseBody> = {}): CustomsCaseBody {
   return {
     case: 'SYN-CASE-1', jurisdiction: 'CN', direction: 'EXPORT', procedure: 'SYN-PROC', obligation: 'SYN-OBL', establishedAt: at,
-    parcels: [], roles: [], units, ...over,
+    parcels: [], roles: [], units, nextStep: 'DECLARE', lastMovedAt: at, ...over,
   };
 }
 
@@ -95,7 +94,6 @@ test('报关费那一格：每一种现况都有说法，算不出来的说下�
   equal(note('HANDLER_NOT_STATED', false).tone, 'muted');
   equal(customsChargeNote({}).text, '先写由谁报关');
   equal(note('SYN-NEW').text, 'SYN-NEW');
-  deepEqual(manualCustomsFeeNote('800.00 CNY'), { text: '已人工登记 800.00 CNY', tone: 'good' });
 });
 
 test('同一条线最近写过的那一家带出来；辖区、方向、程序有一样不同就不算', () => {

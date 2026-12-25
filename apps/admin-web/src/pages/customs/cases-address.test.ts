@@ -1,32 +1,30 @@
+import { deepEqual, equal } from 'node:assert/strict';
 import { test } from 'node:test';
-import { equal } from 'node:assert/strict';
-import { casesHash, casesTabOf, unadmittedObjectsHash, unadmittedOnlyOf } from './cases-address';
+import { casesHash, casesPlaceOf, caseTasks, migrateCasesHash, unadmittedObjectsHash } from './cases-address';
 
-test('地址里没写签时落在清关单签、不只看卡关', () => {
-  equal(casesTabOf('#/customs-cases'), 'cases');
-  equal(unadmittedOnlyOf('#/customs-cases'), false);
+test('地址说得出看哪一种、等人的哪一队，读得回来；认不得的落在清关单', () => {
+  equal(casesHash(), '#/customs-cases');
+  equal(casesHash({ keyword: 'SYN-DU-1' }), '#/customs-cases?q=SYN-DU-1');
+  for (const task of caseTasks) equal(casesPlaceOf(casesHash({ task })).task, task);
+  deepEqual(casesPlaceOf(unadmittedObjectsHash), { show: 'checks', task: 'stuck' });
+  deepEqual(casesPlaceOf(casesHash({ show: 'receipts' })), { show: 'receipts', task: '' });
+  deepEqual(casesPlaceOf('#/customs-cases?show=held&task=x'), { show: 'cases', task: '' });
 });
 
-test('首页卡关那一格的地址落在放行记录签、只看卡关', () => {
-  equal(unadmittedObjectsHash, '#/customs-cases?tab=admission&only=unadmitted');
-  equal(casesTabOf(unadmittedObjectsHash), 'admission');
-  equal(unadmittedOnlyOf(unadmittedObjectsHash), true);
-});
-
-test('只看卡关只跟着放行记录签走；换签清掉，别的键原样', () => {
-  equal(casesHash('#/customs-cases?q=PCL&tab=admission&only=unadmitted', { tab: 'results', unadmittedOnly: true }), '#/customs-cases?q=PCL&tab=results');
-  equal(casesHash(unadmittedObjectsHash, { tab: 'admission', unadmittedOnly: false }), '#/customs-cases?tab=admission');
-  equal(casesHash(unadmittedObjectsHash, { tab: 'cases', unadmittedOnly: false }), '#/customs-cases');
-});
-
-test('待建清关单与批量办理两签写进地址、读得回来', () => {
-  for (const tab of ['pending', 'batch'] as const) {
-    equal(casesHash('#/customs-cases', { tab, unadmittedOnly: false }), `#/customs-cases?tab=${tab}`);
-    equal(casesTabOf(`#/customs-cases?tab=${tab}`), tab);
+test('原来各签的地址改道到新的去处；带着检索词的在全部里搜', () => {
+  for (const [before, after] of [
+    ['#/customs-cases?tab=pending', '#/customs-cases?task=establish'],
+    ['#/customs-cases?tab=batch', '#/customs-cases'],
+    ['#/customs-cases?tab=decisions', '#/customs-cases'],
+    ['#/customs-cases?tab=results&q=5316', '#/customs-cases?show=receipts&q=5316'],
+    ['#/customs-cases?tab=admission&only=unadmitted', '#/customs-cases?task=stuck'],
+    ['#/customs-cases?tab=admission&only=unadmitted&q=PCL', '#/customs-cases?show=checks&q=PCL'],
+    ['#/customs-cases?tab=pending&q=PCL', '#/customs-cases?q=PCL'],
+    ['#/customs-cases?tab=credentials', '#/customs-cases?show=credentials'],
+    ['#/customs-cases?q=PCL', '#/customs-cases?q=PCL'],
+    ['#/customs-restrictions?tab=pending', '#/customs-restrictions?tab=pending'],
+  ]) {
+    equal(migrateCasesHash(before), after);
+    equal(migrateCasesHash(after), after);
   }
-});
-
-test('认不得的签与筛选退回缺省，不猜', () => {
-  equal(casesTabOf('#/customs-cases?tab=held'), 'cases');
-  equal(unadmittedOnlyOf('#/customs-cases?tab=admission&only=blocked'), false);
 });

@@ -723,6 +723,16 @@ type DeclarationUnitStore interface {
 	) (domain.DeclarationUnit, bool, error)
 }
 
+// DeclarationUnitReplacements 答一个申报单元有没有被别的单元替代。
+type DeclarationUnitReplacements interface {
+	// FindReplacementOf 交回替代了这个单元的那一个；还没有被替代时第二个返回值为假。
+	FindReplacementOf(
+		ctx context.Context,
+		tenant domain.TenantID,
+		unit domain.DeclarationUnitID,
+	) (domain.DeclarationUnitID, bool, error)
+}
+
 // DeclarationSubmissionKey 是提交申报的幂等键：同一逻辑申报目标（租户+申报单元+监管
 // 程序）重复提交返回原版本，不重复形成（CONTEXT「首次实际对外发送前都必须形成不可覆盖的提交版本」）。
 type DeclarationSubmissionKey struct {

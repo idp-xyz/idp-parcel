@@ -213,7 +213,7 @@ test('报关费没落定的点名报关批次：没写由谁报关去写明，�
   ok(text.includes('报关批次 SYN-DU-1 已放行，还没写由谁报关'), text);
   ok(text.includes('报关批次 SYN-DU-2 已放行，报关费算不出来') && text.includes('人工成本'), text);
   const [handler, charge] = dispositionClauses(record);
-  equal(handler.refs[0].href, '#/customs-cases?tab=units');
+  equal(handler.refs[0].href, '#/customs-cases?q=SYN-DU-1');
   equal(handler.link, undefined);
   ok(charge.link?.href.includes('declaration=SYN-DU-2'), charge.link?.href);
 });
@@ -246,7 +246,7 @@ test('组成项说是谁的、哪一段或哪个报关批次、什么费用：�
   deepEqual(componentFacts({ supplier: 'SYN-PARTY-BROKER', feeItem: 'SYN-CUSTOM-FEE', declaration: 'SYN-DU-1' }, names), {
     supplier: 'SYN-PARTY-BROKER',
     feeItem: 'SYN-CUSTOM-FEE',
-    place: { lead: '报关批次', label: 'SYN-DU-1', href: '#/customs-cases?tab=units' },
+    place: { lead: '报关批次', label: 'SYN-DU-1', href: '#/customs-cases?q=SYN-DU-1' },
   });
   deepEqual(componentFacts({ feeItem: 'SYN-FEE-ITEM-FREIGHT' }, names), { feeItem: '运费' });
   deepEqual(componentFacts({}, names), {});

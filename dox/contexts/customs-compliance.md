@@ -103,7 +103,7 @@
 - 目标没登申报发送通道就不发送；登记之后就绪或授权失效了也不发。尝试保持`已登记待发送`。
 - 超时或结果缺失保持待确认，不读作失败。只有安全再次发送判断成立，同一提交版本才可以有新的受控尝试。
 - 更正或补充在原案件内形成新提交版本，原提交及其结果保留。
-- 重报替代先形成拟替代关系；只有外部结果成立才生效，原对象不回退为从未提交。
+- 重报替代先形成拟替代关系；只有外部结果成立才生效，原对象不回退为从未提交。没递给海关就撤销了就绪或授权的批次例外：海关没见过它，重报用新的批次号提交并写明换掉哪一批，提交即生效，被换的那批留着、不再算数；递给过海关的、就绪与授权都还有效的、已经被换掉的，都不能这样换。
 
 **外部结果**
 
@@ -162,7 +162,7 @@
 **外部监管舱单与处置核对（处置核对无生产入口，见末节）**
 
 - 舱单引用由责任承运商的集成客户端交来，承运商责任取客户端在册上绑定的来源身份，不收载荷自报。引用按（承运商责任，舱单身份）成行：舱单号只在承运商自己的编号空间里唯一，别家用同一个号读不到也占不住它。
-- 更正或替代走版本推进口，形成新版本并指向前一版；基于旧前版的推进答版本冲突，不盖掉先落的。同舱单异版本走首登口是版本冲突，同版本而程序、方向或范围不同是内容冲突。人录的与承运商系统声明的不同时以承运商系统为准：它从首登口送来完整的一份即取代人录的（版本推进口不带程序与方向，不取代；它完整声明过之后重发的旧版仍答版本冲突），人当时录的内容留在留痕上、读面照显；人录的盖不掉它声明的。能唯一匹配申报单元才关联，否则待关联，不猜。
+- 更正或替代走版本推进口，形成新版本并指向前一版；基于旧前版的推进答版本冲突，不盖掉先落的。同舱单异版本走首登口是版本冲突，同版本而程序、方向或范围不同是内容冲突。人录的与承运商系统声明的不同时以承运商系统为准：它从首登口送来完整的一份即取代人录的（版本推进口不带程序与方向，不取代；它完整声明过之后重发的旧版仍答版本冲突），人当时录的内容留在留痕上、读面照显；人录的盖不掉它声明的。舱单写明的范围恰好是同一程序、同一方向下一个没被替代的申报单元的标识，就与它关联；对不上或对上几个的待关联，不猜。
 - 处置执行核对逐范围比较执行事实与处置决定；执行方标记完成不自动终结监管义务。
 
 ## 生命周期
@@ -183,7 +183,7 @@
 | 线下递交标记 `/customs-declaration-manual-lodgements`：没有对接报关行时，一版申报在线下递交后记一笔；落的是与系统发送同一种发送事实、守同一组门（尝试仍待发送、单元仍就绪且授权仍有效），结果恒为待确认，必带递交凭据，递交人与凭据另记留痕。外部舱单引用的手工首登与版本推进 `/customs-external-manifest-reference-manual-registrations` `/customs-external-manifest-reference-revision-manual-registrations`：同一只编排、同一条引用（一份舱单一条，不因谁录的分成两条），承运商由录入的人指名，必带原件，每版另记留痕。集成客户端送入（外部结果另有手工录入口 `/customs-external-result-manual-registrations`：关务人员照回执录入，进同一只接收编排，必带所凭原件，录入人与原件记在结果上、不进内容指纹；来源标识由服务端加 `MANUAL/` 前缀，与接口来的各自成行；更正接口送来的结果，或更正链往前指到接口结果的那一份，要另有 `CUSTOMS_INTERFACE_RESULT_CORRECTION` 授予） | `/customs/external-results` `/customs/technical-receipts` `/customs-regulatory-credential-registrations` `/customs/external-manifest-references` `/customs/external-manifest-reference-revisions` |
 | 动作准入 | `/customs-action-admission-judgements` `/customs-unadmitted-objects` |
 | 登记 | `/customs-case-requirement-registrations` `/customs-jurisdiction-coverage-registrations` `/customs-interpretation-rule-registrations` `/customs-gate-catalog-registrations` `/customs-duty-payment-gate-rule-registrations` `/customs-weight-discrepancy-gate-rule-registrations` `/customs-payer-requirement-registrations` `/customs-candidate-port-registrations` `/customs-declaration-path-registrations` `/customs-node-zone-registrations` `/customs-duty-collaboration-registrations` `/customs-duty-payment-verification-registrations` |
-| 查阅 | `/customs-pending-case-parcels`（待建清关单） `/customs-jurisdiction-coverages` `/customs-case-records` `/customs-submission-records` `/customs-external-result-records` `/customs-external-manifest-reference-records` `/customs-case-registers` `/customs-compliance-rules` `/customs-gate-conditions` `/customs-gate-rules`（`registry` 分税费付款、毛重差异、付款人要求） `/customs-restrictions`（`registry` 分监管限制、内部合规限制，解除过的也列） `/customs-ports-paths`（`registry` 分口岸、申报路径、节点关务区域） `/customs-credentials` `/customs-duty-collaborations` `/customs-duty-verifications` |
+| 查阅 | `/customs-pending-case-parcels`（待建清关单） `/customs-jurisdiction-coverages` `/customs-case-records`（每张附着下一步该办什么：先弄清答复、申报、递交、等海关、关单、已关；由在册的申报、发送事实与作数的答复推出来，不存；还有货没报进作数的批次、有批次没递出去就撤销了的，轮到申报；放行只认说的就是这一批的，可照它筛与计数） `/customs-submission-records` `/customs-external-result-records` `/customs-external-manifest-reference-records` `/customs-case-registers` `/customs-compliance-rules` `/customs-gate-conditions` `/customs-gate-rules`（`registry` 分税费付款、毛重差异、付款人要求） `/customs-restrictions`（`registry` 分监管限制、内部合规限制，解除过的也列） `/customs-ports-paths`（`registry` 分口岸、申报路径、节点关务区域） `/customs-credentials` `/customs-duty-collaborations` `/customs-duty-verifications` |
 
 没有启用接入渠道时，这些口答 `ACCESS_CHANNEL_NOT_CONFIGURED`。申报提交、线下递交标记与外部结果接收（接口与人工录入两路）答未受理时带 `cause`（一句中文）与指得到的 `field`（线格式字段名）。
 

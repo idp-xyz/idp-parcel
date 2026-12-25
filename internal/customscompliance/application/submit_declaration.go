@@ -135,6 +135,8 @@ type SubmitDeclarationCommand struct {
 	Target        string
 	InitialResult domain.AttemptResult
 	SentAt        time.Time
+	// Replaces 是这一批换掉的那一批，可空：撤销了就绪或授权、又没递出去的批次再也递不出去，它的货换一个批次重报。
+	Replaces string
 }
 
 type SubmitDeclarationResult struct {
@@ -202,6 +204,10 @@ type SubmitDeclarationDeps struct {
 	Downstream   ports.DeclarationSubmissionHandoff
 	Clock        ports.Clock
 	Measurements ports.MemberMeasuredWeightView
+	// Replacements、SendFacts 与 Lock 只在换掉一批时用：核那一批换过没有、递出去没有，核的时候不让它同时被递出去。
+	Replacements ports.DeclarationUnitReplacements
+	SendFacts    ports.SubmissionSendFactStore
+	Lock         ports.SubmissionSendLock
 }
 
 type SubmitDeclarationHandler struct {
@@ -229,6 +235,12 @@ func NewSubmitDeclarationHandler(deps SubmitDeclarationDeps) (*SubmitDeclaration
 	case deps.Measurements == nil:
 		// 缺了读口不能当成「都没称过」：没称过与读不动是两种答复。
 		return nil, fmt.Errorf("%w: declaration submission member measurements", ErrNilDependency)
+	case deps.Replacements == nil:
+		return nil, fmt.Errorf("%w: declaration submission unit replacements", ErrNilDependency)
+	case deps.SendFacts == nil:
+		return nil, fmt.Errorf("%w: declaration submission send facts", ErrNilDependency)
+	case deps.Lock == nil:
+		return nil, fmt.Errorf("%w: declaration submission send lock", ErrNilDependency)
 	}
 	return &SubmitDeclarationHandler{deps: deps}, nil
 }
@@ -314,6 +326,11 @@ func (handler *SubmitDeclarationHandler) Handle(
 			continuation: declarationContinuation("CASE_LOOKUP_UNAVAILABLE", command.UnitID)}, nil
 	} else if !caseFound {
 		return SubmitDeclarationResult{outcome: DeclarationCaseUnknown}, nil
+	}
+	if replaced, has := unit.Replaces(); has {
+		if answer, stop := handler.checkReplaced(ctx, command.TenantID, unit, replaced); stop {
+			return answer, nil
+		}
 	}
 
 	readiness, configured, err := handler.deps.Readiness.LoadReadiness(ctx, command.TenantID, unit.ID())
@@ -435,13 +452,83 @@ func formUnit(command SubmitDeclarationCommand) (domain.DeclarationUnit, error) 
 		// 各格都单独核过了，剩下的只有同一件包裹列了两次。
 		return domain.DeclarationUnit{}, fieldRefusal{cause: "组成里同一件包裹列了两次。", field: "members"}
 	}
+	if command.Replaces == "" {
+		return unit, nil
+	}
+	replaced, err := domain.NewDeclarationUnitID(command.Replaces)
+	if err != nil {
+		return domain.DeclarationUnit{}, fieldRefusal{cause: "要换掉的那一批是空白的：不换就不填。", field: "replacesUnit"}
+	}
+	if unit, err = unit.Replacing(replaced); err != nil {
+		return domain.DeclarationUnit{}, fieldRefusal{cause: "一批换不掉它自己：重报要用新的批次号。", field: "replacesUnit"}
+	}
 	return unit, nil
 }
 
-// sameUnitIdentity 比较单元身份内容：案件、程序与组成集合。组成按排序比——形成顺序
+// checkReplaced 核要换掉的那一批换不换得：同一张清关单上的、撤销过就绪或授权的、没递出去的、还没被别的批次换掉的。递出去了的海关已经
+// 收到，换一个批次再报就是同一批货报两次。第二个返回值为真就停在这里，答第一个。
+func (handler *SubmitDeclarationHandler) checkReplaced(
+	ctx context.Context,
+	tenant domain.TenantID,
+	unit domain.DeclarationUnit,
+	replaced domain.DeclarationUnitID,
+) (SubmitDeclarationResult, bool) {
+	refuse := func(cause string) (SubmitDeclarationResult, bool) {
+		return declarationNotAccepted(cause, "replacesUnit"), true
+	}
+	stored, found, err := handler.deps.Units.FindByID(ctx, tenant, replaced)
+	switch {
+	case err != nil:
+		return unitStoreUndecided(unit.ID().String()), true
+	case !found:
+		return refuse("要换掉的那一批不在册。")
+	case stored.Case() != unit.Case():
+		return refuse("要换掉的那一批不是这张清关单上的。")
+	}
+	record, submitted, err := handler.deps.Submissions.FindByKey(ctx, ports.DeclarationSubmissionKey{
+		TenantID: tenant, Unit: replaced, Procedure: stored.Procedure(),
+	})
+	if err != nil {
+		return submissionStoreUndecided(unit.ID().String()), true
+	}
+	if submitted {
+		if err := handler.deps.Lock.LockSubmissionSend(ctx, tenant, record.Version.ID()); err != nil {
+			return submissionStoreUndecided(unit.ID().String()), true
+		}
+		_, sent, err := handler.deps.SendFacts.FindSendFact(ctx, tenant, record.Version.ID(), record.Attempt.Sequence())
+		if err != nil {
+			return submissionStoreUndecided(unit.ID().String()), true
+		}
+		if sent || record.Attempt.Result() != domain.AttemptRegisteredPendingSend {
+			return refuse("那一批已经递给海关了，不能换一个批次再报一次。")
+		}
+	}
+	// 取了锁再看有没有被换掉：两个人同时拿两个新批次换同一批，后到的那个要看得见先到的。
+	if replacement, already, err := handler.deps.Replacements.FindReplacementOf(ctx, tenant, replaced); err != nil {
+		return unitStoreUndecided(unit.ID().String()), true
+	} else if already && replacement != unit.ID() {
+		return refuse("那一批已经换成 " + replacement.String() + " 了。")
+	}
+	lapsed, err := unitLapsed(ctx, handler.deps.Readiness, handler.deps.Authority, tenant, replaced)
+	if err != nil {
+		return SubmitDeclarationResult{outcome: DeclarationUndecided, reason: ReadinessUnavailable,
+			continuation: declarationContinuation("READINESS_UNAVAILABLE", unit.ID().String())}, true
+	}
+	if !lapsed {
+		return refuse("那一批还有效，照它递就行；要重报先撤销它。")
+	}
+	return SubmitDeclarationResult{}, false
+}
+
+// sameUnitIdentity 比较单元身份内容：案件、程序、替代了谁与组成集合。组成按排序比——形成顺序
 // 不构成不同的组成（与提交内容指纹同一口径）；形成时刻是记录事实不是身份内容，不比。
 func sameUnitIdentity(stored, formed domain.DeclarationUnit) bool {
 	if stored.Case() != formed.Case() || stored.Procedure() != formed.Procedure() {
+		return false
+	}
+	storedReplaces, _ := stored.Replaces()
+	formedReplaces, _ := formed.Replaces()
+	if storedReplaces != formedReplaces {
 		return false
 	}
 	storedMembers := memberStrings(stored)

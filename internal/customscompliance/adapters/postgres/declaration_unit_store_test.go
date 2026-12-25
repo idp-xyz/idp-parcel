@@ -106,6 +106,42 @@ func TestASavedDeclarationUnitIsReadBackWithItsCase(t *testing.T) {
 	if len(members) != 2 || members[0].String() != "parcel-1" || members[1].String() != "parcel-2" {
 		t.Fatalf("组成走样：%v", members)
 	}
+	if _, has := loaded.Replaces(); has {
+		t.Fatal("没换掉谁的单元读回来说换掉了一个")
+	}
+}
+
+// 替代关系随单元落册，两头都读得到；别的租户看不见。
+func TestAReplacementIsReadFromBothEnds(t *testing.T) {
+	fixture := newUnitStoreFixture(t)
+	tenant := crgValue(t, domain.NewTenantID, "tenant-a")
+	customsCase := fixture.establishCase(t, "tenant-a", "case-1")
+	old := formedUnit(t, "unit-1", customsCase, "parcel-1")
+	replacement, err := formedUnit(t, "unit-2", customsCase, "parcel-1").Replacing(old.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, unit := range []domain.DeclarationUnit{old, replacement} {
+		if outcome, err := fixture.saveUnit(t, tenant, unit); err != nil || outcome != ports.DeclarationUnitSaved {
+			t.Fatalf("落库 %s：%v %v", unit.ID(), outcome, err)
+		}
+	}
+	loaded, _, err := fixture.units.FindByID(t.Context(), tenant, replacement.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replaced, has := loaded.Replaces(); !has || replaced != old.ID() {
+		t.Errorf("读回换掉的是 %v（%v）", replaced, has)
+	}
+	if found, has, err := fixture.units.FindReplacementOf(t.Context(), tenant, old.ID()); err != nil || !has || found != replacement.ID() {
+		t.Errorf("被谁换掉：%v %v %v", found, has, err)
+	}
+	if _, has, err := fixture.units.FindReplacementOf(t.Context(), tenant, replacement.ID()); err != nil || has {
+		t.Errorf("新的那一批没被换掉：%v %v", has, err)
+	}
+	if _, has, err := fixture.units.FindReplacementOf(t.Context(), crgValue(t, domain.NewTenantID, "tenant-b"), old.ID()); err != nil || has {
+		t.Errorf("别的租户看见了：%v %v", has, err)
+	}
 }
 
 // 案件维成立即定：同键再登另一案件改不动已在册那一行——换案件即替代单元，本表无

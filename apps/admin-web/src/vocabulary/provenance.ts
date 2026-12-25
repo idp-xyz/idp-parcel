@@ -13,20 +13,7 @@ export interface ManualEntryRecord {
   enteredAt?: string;
 }
 
-export const manualEntryWord = '人工录入';
-export const interfaceDeliveredWord = '接口送达';
-
-/** 来源两格之一。 */
-export function entrySourceWord(entry: ManualEntryRecord | undefined): string {
-  return entry ? manualEntryWord : interfaceDeliveredWord;
-}
-
 /** 谁、凭哪份原件。verb 是这一环节的动词（录入、递交、告知）。 */
 export function manualTrace(who: string, original: string, verb = '录入'): string {
   return `${shortenEmbeddedPrincipalRefs(who)} ${verb}，原件：${original}`;
-}
-
-/** 一格文字：人工录入的带出谁与原件，接口来的只说「接口送达」。 */
-export function entrySourceLine(entry: ManualEntryRecord | undefined): string {
-  return entry ? `${manualEntryWord}｜${manualTrace(entry.enteredBy, entry.original)}` : interfaceDeliveredWord;
 }

@@ -13,6 +13,7 @@ import { useKept } from '../party/use-party-network';
 import { useSheetForm } from '../party/WorkspaceFrame';
 import { listSettlementFundsApplications, type ExternalFundsFactRecord } from '../settlement/api';
 import { formatMoney } from '../settlement/money';
+import { casesHash } from './cases-address';
 import { stepLabel, stepsOf } from './customs-book';
 import type { PayerChoice } from './customs-draft';
 import { KnownInput, PayerField } from './customs-fields';
@@ -50,6 +51,8 @@ import { batchNote, batchTitle, dutyKey, dutyTitle, holdKey, holdReason, holdTit
 import { everyPage } from './every-page';
 import { customsAnswersDomain } from './use-customs-book';
 
+/** 海关核的税、作的决定都录在清关单上：直接打开这一批的那一张。 */
+const caseHref = (batch: BatchEntry | undefined) => casesHash({ open: batch?.case?.case });
 const everyFunds = () => everyPage((after) => listSettlementFundsApplications({ pageSize: 200 }, after), (body) => body.facts);
 /** 登过的收付款；没读到是空。 */
 export function useFunds(): { facts: ExternalFundsFactRecord[] | null; pending: boolean; retry: () => void } {
@@ -186,7 +189,7 @@ export function AssignForm({ batch, duty, waive, book, nameOf, onDirty, onClose,
         <Note>
           {assessed ? '海关核下来的税费都定过谁付、或者登过不用付了。' : '海关核了多少税还没录进来。'}
           要付的，先到
-          <a className={linkClass} href="#/customs-cases?tab=decisions">
+          <a className={linkClass} href={caseHref(base)}>
             清关单
           </a>
           里录入海关核定的税费，再回来定谁付。
@@ -378,7 +381,7 @@ export function HoldForm({ batch, free, decision, rights, book, onDirty, onClose
         ) : (
           <Note>
             {entry.decisions.some((row) => entry.torn.has(row.source)) ? '海关对这一批给过两种说法，弄清哪一份作数以前哪一份都不能照着扣。哪一份作数，就按它的原文再录一份、写明更正另一份：先到' : '这一批没有能拿来扣货的海关决定。先到'}
-            <a className={linkClass} href="#/customs-cases?tab=decisions">
+            <a className={linkClass} href={caseHref(entry)}>
               清关单
             </a>
             {entry.decisions.some((row) => entry.torn.has(row.source)) ? '里录。' : '里录入海关的查验或处置决定。'}
@@ -439,7 +442,7 @@ export function ReleaseForm({ hold, batch, book, onDirty, onClose, onDone }: Dut
         none ? (
           <Note>
             海关还没有能拿来放的结果：要扣货以后来的「全部放行」，或者另一条决定；部分放行、附条件放行、两份对不上的都不行。海关给了结果，先到
-            <a className={linkClass} href="#/customs-cases?tab=decisions">
+            <a className={linkClass} href={caseHref(homeOf(opened))}>
               清关单
             </a>
             里录入。

@@ -288,6 +288,16 @@ export const statementDisputeResolutionDecision = 'STATEMENT_DISPUTE_RESOLUTION'
 
 /** 提交申报，也管写明一个报关批次由谁报关，原词取自 accessidentity.DecisionCustomsDeclarationSubmission。 */
 export const customsDeclarationSubmissionDecision = 'CUSTOMS_DECLARATION_SUBMISSION';
+/** 清关单从建到关各一种，词以 internal/accessidentity 的 DecisionKind 为准。 */
+export const customsCaseEstablishmentDecision = 'CUSTOMS_CASE_ESTABLISHMENT';
+export const customsSubmissionAuthorizationDecision = 'CUSTOMS_SUBMISSION_AUTHORIZATION';
+export const customsManualLodgementDecision = 'CUSTOMS_MANUAL_LODGEMENT';
+export const customsResultEntryDecision = 'CUSTOMS_EXTERNAL_RESULT_ENTRY';
+/** 更正接口送来的海关结果另有这一种；更正人工录入的只要上面那一种。 */
+export const customsInterfaceCorrectionDecision = 'CUSTOMS_INTERFACE_RESULT_CORRECTION';
+export const customsCaseClosureDecision = 'CUSTOMS_CASE_CLOSURE';
+export const externalManifestEntryDecision = 'EXTERNAL_MANIFEST_ENTRY';
+export const regulatoryCredentialDecision = 'REGULATORY_CREDENTIAL_REGISTRATION';
 
 /** 放行门禁核对，也管卡关清单上的「重新检查」与「了结」，原词取自 accessidentity.DecisionReleaseGateVerification。 */
 export const releaseGateVerificationDecision = 'RELEASE_GATE_VERIFICATION';

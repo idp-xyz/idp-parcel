@@ -176,6 +176,7 @@ func TestReadinessAndAuthorityStatusDimensionAgreesWithTheEffectiveField(t *test
 		"已失效":       {values: url.Values{"effective": {"false"}}, units: units("SYN-UNIT-02")},
 		"维内为或":      {values: url.Values{"effective": {"true", "false"}}, units: units("SYN-UNIT-01", "SYN-UNIT-02", "SYN-UNIT-03")},
 		"已失效且 q 不中": {values: url.Values{"effective": {"false"}, "q": {"SYN-UNIT-01"}}, units: units()},
+		"点名几个单元":    {values: url.Values{"unit": {"SYN-UNIT-01", "SYN-UNIT-02", "SYN-UNIT-0"}}, units: units("SYN-UNIT-01", "SYN-UNIT-02")},
 	}
 	for name, test := range readiness {
 		t.Run("就绪判断/"+name, func(t *testing.T) {
@@ -197,8 +198,9 @@ func TestReadinessAndAuthorityStatusDimensionAgreesWithTheEffectiveField(t *test
 	}
 
 	authorities := map[string]statusCase{
-		"仍有效": {values: url.Values{"effective": {"true"}}, units: units("SYN-UNIT-02")},
-		"已失效": {values: url.Values{"effective": {"false"}}, units: units("SYN-UNIT-01", "SYN-UNIT-03")},
+		"仍有效":    {values: url.Values{"effective": {"true"}}, units: units("SYN-UNIT-02")},
+		"已失效":    {values: url.Values{"effective": {"false"}}, units: units("SYN-UNIT-01", "SYN-UNIT-03")},
+		"点名且已失效": {values: url.Values{"effective": {"false"}, "unit": {"SYN-UNIT-01", "SYN-UNIT-02"}}, units: units("SYN-UNIT-01")},
 	}
 	for name, test := range authorities {
 		t.Run("提交授权/"+name, func(t *testing.T) {

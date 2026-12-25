@@ -620,9 +620,9 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   // —— 清关（customs-compliance）——
   'customs-cases': {
     title: '清关单',
-    summary: '每件包裹的清关单、报关批次与海关回执。',
+    summary: '哪些货要立清关单，立了的走到哪一步、海关怎么答的；申报、录回执、关单都在这里办，几张一样的一起办。',
     owner: '关务与贸易合规（customs-compliance）',
-    source: 'docs/domain/customs-compliance/CONTEXT.md 稳定关务案件、申报单元、正式申报资料快照与不可覆盖提交版本',
+    source: 'dox/contexts/customs-compliance.md 建案、申报、外部结果、放行检查与关闭',
   },
   'compliance-rules': {
     title: '清关设置',

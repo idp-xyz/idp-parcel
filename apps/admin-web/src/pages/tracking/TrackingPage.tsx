@@ -160,19 +160,20 @@ export function TrackingPage() {
   const ruleSource = (row?: TrackingSourceRecord) => openForm({ kind: 'rule', row }, row?.source);
   const waitingFrom = (source: string) => go({ show: 'facts', task: timeTask }, { source });
   const sheetOf = (id: string): ReactNode => {
-    const look = { key: id, id, names, onClose: () => setPicked(null) };
+    const look = { id, names, onClose: () => setPicked(null) };
     if (show === 'parcels')
       return (
         <ParcelSheet
+          key={id}
           {...look}
           onRule={mayRule ? (parcel) => openForm({ kind: 'start', parcel }) : undefined}
           onEnter={enter && ((parcel, credential) => enter({ parcel, credential }))}
           onEta={eta && ((parcel, before) => eta({ parcel, eta: before }))}
         />
       );
-    if (show === 'facts') return <TraceSheet {...look} onRule={mayRule ? (parcel) => openForm({ kind: 'start', parcel, fact: id }) : undefined} onCorrect={enter && ((correct) => enter({ parcel: correct.object, correct }))} />;
-    if (show === 'etas') return <EtaSheet {...look} onEta={eta && ((parcel, before) => eta({ parcel, eta: before }))} />;
-    return <SourceSheet {...look} row={known.find((each) => each.source === id)} loading={!sources.answer} onWaiting={waitingFrom} onRule={mayWrite ? ruleSource : undefined} onEndpoint={mayWrite ? (row) => openForm({ kind: 'endpoint', row }) : undefined} />;
+    if (show === 'facts') return <TraceSheet key={id} {...look} onRule={mayRule ? (parcel) => openForm({ kind: 'start', parcel, fact: id }) : undefined} onCorrect={enter && ((correct) => enter({ parcel: correct.object, correct }))} />;
+    if (show === 'etas') return <EtaSheet key={id} {...look} onEta={eta && ((parcel, before) => eta({ parcel, eta: before }))} />;
+    return <SourceSheet key={id} {...look} row={known.find((each) => each.source === id)} loading={!sources.answer} onWaiting={waitingFrom} onRule={mayWrite ? ruleSource : undefined} onEndpoint={mayWrite ? (row) => openForm({ kind: 'endpoint', row }) : undefined} />;
   };
   const side = form ? formOf(form) : picked ? sheetOf(picked) : null;
   const pane = useSidePane('tracking.split.layout', { open: !!side, min: 440 });

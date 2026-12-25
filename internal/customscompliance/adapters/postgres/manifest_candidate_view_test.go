@@ -108,6 +108,31 @@ func TestLoadedCandidatesDriveTheDomainsUniqueMatch(t *testing.T) {
 	}
 }
 
+// 成了形的申报单元自己就是候选，以自己的标识为范围；被替代的、另一方向的、别的租户的都不在里面。
+func TestFormedDeclarationUnitsAreCandidatesUnderTheirOwnIdentity(t *testing.T) {
+	view, fixture := newManifestCandidateView(t)
+	fixture.seed(t,
+		`INSERT INTO customs_compliance.customs_case
+			(tenant_id, jurisdiction_ref, direction, procedure_ref, obligation_ref, case_id, parcels, roles, established_at)
+		 VALUES
+			('tenant-a', 'SYN-JUR', 'IMPORT', 'IMPORT/GENERAL', 'SYN-OBL-1', 'case-1', '[{"parcel":"p-1"}]', '[]', $1),
+			('tenant-a', 'SYN-JUR', 'EXPORT', 'IMPORT/GENERAL', 'SYN-OBL-2', 'case-2', '[{"parcel":"p-2"}]', '[]', $1),
+			('tenant-b', 'SYN-JUR', 'IMPORT', 'IMPORT/GENERAL', 'SYN-OBL-1', 'case-3', '[{"parcel":"p-3"}]', '[]', $1)`, viewBaseAt)
+	fixture.seed(t,
+		`INSERT INTO customs_compliance.declaration_unit
+			(tenant_id, unit_id, case_id, procedure_ref, members, formed_at, replaces_unit_id)
+		 VALUES
+			('tenant-a', 'unit-old', 'case-1', 'IMPORT/GENERAL', '["p-1"]', $1, NULL),
+			('tenant-a', 'unit-new', 'case-1', 'IMPORT/GENERAL', '["p-1"]', $1, 'unit-old'),
+			('tenant-a', 'unit-out', 'case-2', 'IMPORT/GENERAL', '["p-2"]', $1, NULL),
+			('tenant-b', 'unit-far', 'case-3', 'IMPORT/GENERAL', '["p-3"]', $1, NULL)`, viewBaseAt)
+
+	candidates := loadCandidates(t, view, "tenant-a", "IMPORT/GENERAL", domain.ImportManifest)
+	if len(candidates) != 1 || candidates[0].Unit.String() != "unit-new" || candidates[0].Scope.String() != "unit-new" {
+		t.Fatalf("成形单元的候选走样：%+v", candidates)
+	}
+}
+
 func TestAnUnknownDirectionIsLoudRatherThanEmpty(t *testing.T) {
 	view, _ := newManifestCandidateView(t)
 	if _, err := view.LoadAssociationCandidates(t.Context(),

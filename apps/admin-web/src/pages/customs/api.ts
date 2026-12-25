@@ -11,7 +11,7 @@
 
 import type { ManualEntryRecord } from '../../vocabulary/provenance';
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
-import { catalogueRequestPath, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
+import { catalogueRequestPath, type CatalogueConditions, type CatalogueFacets, type CataloguePage } from '../catalogue-query';
 import type { RegistrationResponseBody } from '../../components/registration';
 import { declarationHandlingPath, type DeclarationHandlingPayload, type DeclarationHandlingResponseBody } from './declaration-handling';
 import { everyPage } from './every-page';
@@ -116,11 +116,13 @@ export interface SubmissionAuthorityRecord {
 export interface ClosureObligationItemRecord {
   obligation: string;
   scope: string;
-  /** 封闭三值 CONCLUDED / HANDED_OVER / UNRESOLVED;词表在 presentation.ts。 */
+  /** 封闭词 CONCLUDED / HANDED_OVER / UNRESOLVED / CONFLICT。 */
   state: string;
   basis: string;
   /** 只在承接项在场(承接必须指名接收责任方,CONTEXT「来源责任方、接收责任方、接受决定及权限」)。 */
   handedTo?: string;
+  /** 只在矛盾的那几项在场：说法不一的是哪几样。 */
+  conflictsWith?: string[];
   appliesFrom: string;
   /** 缺席即尚无终点,不是已失效。 */
   appliesUntil?: string;
@@ -762,10 +764,26 @@ export interface DeclarationUnitBody {
   members: string[];
   formedAt: string;
   replacesUnit?: string;
+  /** 资料就绪与提交授权；缺席即没登过，撤销过的在，带着撤销。 */
+  readiness?: UnitStatementBody;
+  authority?: UnitStatementBody;
+  /** 当前那一版；缺席即还没提交过。 */
+  submission?: SubmissionVersionBody;
+  /** 一共成过几版。 */
+  versions: number;
+  /** 海关对这一批各版的全部答复。 */
+  results: ExternalResultBody[];
   /** 由谁报关；缺席即还没写。 */
   handling?: UnitHandlingBody;
   /** 报关费最近一次判的结果；缺席即还没判过。 */
   charge?: UnitChargeBody;
+}
+
+export interface UnitStatementBody {
+  reference: string;
+  statedAt: string;
+  revokedBy?: string;
+  revokedAt?: string;
 }
 
 /** OWN 本公司自己报 / ENTRUSTED 交给 agreement 那份供应商协议的报关行。 */
@@ -811,13 +829,23 @@ export interface CustomsCaseBody {
   parcels: CaseParcelBody[];
   roles: CaseRoleBody[];
   units: DeclarationUnitBody[];
+  /** 关闭核对清单；缺席即还没建，建了没登事项的 items 是空数组。 */
+  checklist?: { registeredAt: string; items: ClosureObligationItemRecord[] };
   closure?: CaseClosureBody;
+  nextStep: CaseStep;
+  /** 这张单上最近一次有动静：建单、申报、递交、海关答复、关单取最晚的。 */
+  lastMovedAt: string;
 }
+
+/** 接下来卡在哪一步，词与先后以 internal/customscompliance/ports 的 CaseSteps 为准。 */
+export type CaseStep = 'REVIEW' | 'DECLARE' | 'LODGE' | 'AWAIT_RECEIPT' | 'CLOSE' | 'CLOSED';
 
 export interface CustomsCaseListResponseBody {
   outcome: 'CUSTOMS_CASES_LISTED';
   cases: CustomsCaseBody[];
   page: CataloguePage;
+  /** 除 nextStep 以外的条件都照旧时，每一步各有几张。 */
+  facets?: CatalogueFacets;
 }
 
 /** 收哪些键见 ports.CustomsCasePages。 */
@@ -963,14 +991,24 @@ export interface ExternalResultBody {
   receivedAt?: string;
   recordedAt: string;
   release?: ReleaseBody;
+  /** 此刻能不能拿来当依据，词以 internal/customscompliance/ports 的 ResultStandings 为准。 */
+  standing: ResultStanding;
+  /** 归得上的才有：哪一批、哪张清关单。 */
+  unit?: string;
+  case?: string;
+  caseNumber?: string;
   /** 只在这条结果是人工录入的时在场；缺席即接口送来的。 */
   manualEntry?: ManualEntryRecord;
 }
+
+/** 作数 / 被更正过 / 与同层另一条矛盾 / 归属不上任何一版。 */
+export type ResultStanding = 'IN_FORCE' | 'SUPERSEDED' | 'CONFLICTING' | 'UNATTRIBUTABLE';
 
 export interface ExternalResultListResponseBody {
   outcome: 'EXTERNAL_RESULTS_LISTED';
   results: ExternalResultBody[];
   page: CataloguePage;
+  facets?: CatalogueFacets;
 }
 
 /** 收哪些键见 ports.ExternalResultPages；按归属的提交版本收窄是选择器 version，本目录的页面不用。 */

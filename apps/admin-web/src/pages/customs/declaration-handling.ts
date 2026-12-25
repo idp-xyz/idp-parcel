@@ -134,11 +134,6 @@ export interface CustomsChargeNote {
   manual?: true;
 }
 
-/** 系统没算出报关费的那一批，有人照账单登过的那一笔，写成一格：「已人工登记 800.00 CNY」。 */
-export function manualCustomsFeeNote(amount: string): CustomsChargeNote {
-  return { text: `已人工登记 ${amount}`, tone: 'good' };
-}
-
 /** 报关费此刻的说法：有没有、没有是因为哪一格、下一步去哪里。 */
 export function customsChargeNote(unit: Pick<DeclarationUnitBody, 'handling' | 'charge'>): CustomsChargeNote {
   const charge = unit.charge;

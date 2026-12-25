@@ -422,6 +422,14 @@ func TestCustomsCaseAuthorizationAndSubmissionRunThroughTheProductionFaces(t *te
 	if n := fixture.count(t, `SELECT count(*) FROM customs_compliance.submission_send_fact WHERE tenant_id = $1 AND version_id = $2 AND channel_message IS NULL`, customsDecisionTenant, versionID); n != 1 {
 		t.Fatalf("发送事实 = %d 笔，想要 1", n)
 	}
+
+	// 递出去了的批次换不掉：换一个批次再报就是同一批货报两次。
+	again := strings.Replace(customsSubmissionBody(caseID), `"unitId":"`+customsDecisionUnit+`"`,
+		`"unitId":"`+customsDecisionUnit+`-R1","replacesUnit":"`+customsDecisionUnit+`"`, 1)
+	if status, answer := fixture.post(t, "/customs-declaration-submissions", customsSubmitter, again); status != http.StatusOK ||
+		answer["outcome"] != "SOURCE_NOT_ACCEPTED" || answer["field"] != "replacesUnit" {
+		t.Fatalf("换掉已经递出去的一批 = %d %v", status, answer)
+	}
 }
 
 // Covers: AT-CC-445、AT-CC-112（生产装配半边）——三口各按自己那一种决定认证：建案官、批准人、提交人互相用不了别人的口，答

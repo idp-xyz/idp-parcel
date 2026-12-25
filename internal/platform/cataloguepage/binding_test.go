@@ -153,6 +153,16 @@ func TestTheKeywordAndItsNamedDimensionAreAlternatives(t *testing.T) {
 			t.Errorf("%s：%s（%d 个参数），想要 %s", raw, plan.Where, len(plan.Args), want)
 		}
 	}
+
+	columns.MultiValued = []string{"customerPartyId"}
+	query, err := accounts.DecodeRaw("q=mark&customerPartyId=SYN-P-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "(tenant_id = $1) AND (account_id ILIKE $2 OR party_name ILIKE $2 OR customer_party_id && $3)"
+	if plan := planOf(t, accounts.MustBind(columns), query); plan.Where != want {
+		t.Errorf("多值维与 q 取并：%s，想要 %s", plan.Where, want)
+	}
 }
 
 func TestACursorAddsTheKeysetAfterTheConditions(t *testing.T) {

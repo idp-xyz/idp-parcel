@@ -55,7 +55,7 @@ const revocationAbsent = "(revoked_at IS NULL)::text"
 var readinessJudgmentPages = ports.ReadinessJudgmentPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"unit": "unit_id", "judgedAt": "judged_at"},
 	Identity: []string{"unit_id"},
-	Filters:  map[string]string{"effective": revocationAbsent},
+	Filters:  map[string]string{"effective": revocationAbsent, "unit": "unit_id"},
 	Keyword:  []string{"unit_id", "basis_ref", "revoked_by"},
 })
 
@@ -141,7 +141,7 @@ func (catalogue *CaseRegisterCatalogue) ListReadinessJudgments(
 var submissionAuthorityPages = ports.SubmissionAuthorityPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"unit": "unit_id", "grantedAt": "granted_at"},
 	Identity: []string{"unit_id"},
-	Filters:  map[string]string{"effective": revocationAbsent},
+	Filters:  map[string]string{"effective": revocationAbsent, "unit": "unit_id"},
 	Keyword:  []string{"unit_id", "authority_ref", "revoked_by"},
 })
 
@@ -266,6 +266,27 @@ func (document closureObligationItemDocument) registration() (ports.ObligationRe
 	return registration, nil
 }
 
+// closureObligationItems 是一份关闭义务目录（别名 catalog）的各项。
+const closureObligationItems = `(SELECT COALESCE(
+	            json_agg(
+	                json_build_object(
+	                    'obligation',   item.obligation,
+	                    'scope',        item.scope,
+	                    'state',        item.item_state,
+	                    'basis',        item.basis,
+	                    'handedTo',     item.handed_to,
+	                    'conflictsWith', item.conflicts_with,
+	                    'appliesFrom',  item.applies_from,
+	                    'appliesUntil', item.applies_until
+	                )
+	                ORDER BY item.obligation, item.applies_from
+	            ),
+	            '[]'::json
+	        )
+	   FROM customs_compliance.closure_obligation_item AS item
+	  WHERE item.tenant_id = catalog.tenant_id
+	    AND item.case_ref  = catalog.case_ref)`
+
 // closureObligationPages 把 ports.ClosureObligationPages 落到目录表的列上。q 只在案件引用上做字面包含：义务项是另一张表里
 // 的子集，进检索就得为每行另做一次子查询，本册的行是「一个案件的义务目录」，按案件找就够。
 var closureObligationPages = ports.ClosureObligationPages.MustBind(cataloguepage.Columns{
@@ -300,25 +321,7 @@ func (catalogue *CaseRegisterCatalogue) ListClosureObligations(
 	}
 	rows, err := page.rows(ctx,
 		`catalog.case_ref, catalog.registered_at,
-		        (SELECT COALESCE(
-		                    json_agg(
-		                        json_build_object(
-		                            'obligation',   item.obligation,
-		                            'scope',        item.scope,
-		                            'state',        item.item_state,
-		                            'basis',        item.basis,
-		                            'handedTo',     item.handed_to,
-		                            'conflictsWith', item.conflicts_with,
-		                            'appliesFrom',  item.applies_from,
-		                            'appliesUntil', item.applies_until
-		                        )
-		                        ORDER BY item.obligation, item.applies_from
-		                    ),
-		                    '[]'::json
-		                )
-		           FROM customs_compliance.closure_obligation_item AS item
-		          WHERE item.tenant_id = catalog.tenant_id
-		            AND item.case_ref  = catalog.case_ref)`,
+		        `+closureObligationItems,
 		source)
 	if err != nil {
 		return fail(err)

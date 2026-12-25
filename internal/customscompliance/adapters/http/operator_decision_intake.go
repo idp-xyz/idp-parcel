@@ -133,6 +133,8 @@ type DeclarationSubmissionPayload struct {
 	Dossier   string   `json:"dossier"`
 	Roles     string   `json:"roles"`
 	Target    string   `json:"target"`
+	// ReplacesUnit 是这一批换掉的那一批，可缺：撤销了、没递出去的批次换一个批次重报时指明它。
+	ReplacesUnit string `json:"replacesUnit"`
 }
 
 func (payload DeclarationSubmissionPayload) Command(tenant domain.TenantID) application.SubmitDeclarationCommand {
@@ -145,6 +147,7 @@ func (payload DeclarationSubmissionPayload) Command(tenant domain.TenantID) appl
 		Dossier:       payload.Dossier,
 		Roles:         payload.Roles,
 		Target:        payload.Target,
+		Replaces:      payload.ReplacesUnit,
 		InitialResult: domain.AttemptRegisteredPendingSend,
 	}
 }

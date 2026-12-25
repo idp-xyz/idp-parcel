@@ -44,6 +44,66 @@ type DeclarationUnitRecord struct {
 	// Handling 空即还没写由谁报关；Charge 空即还没判过报关费。
 	Handling *UnitHandlingRecord
 	Charge   *UnitChargeRecord
+	// Readiness 与 Authority 空即没登记过；登记过又撤销的在，带着撤销。
+	Readiness *UnitStatementRecord
+	Authority *UnitStatementRecord
+	// Submission 是当前那一版，空即还没提交过；Versions 是一共成过几版。
+	Submission *SubmissionVersionRecord
+	Versions   int
+	// Results 是挂在本单元任何一版上的海关结果，按记下的先后。
+	Results []ExternalResultViewRecord
+}
+
+// UnitStatementRecord 是申报单元上的一道陈述（资料就绪或提交授权）：凭什么、什么时候，和撤销没有。
+type UnitStatementRecord struct {
+	Reference string
+	StatedAt  time.Time
+	RevokedBy string
+	RevokedAt time.Time
+}
+
+// CaseStep 是一张清关单此刻轮到的那一步。各格互斥。
+type CaseStep string
+
+const (
+	// CaseReview 是还没全部放行、海关或通道的答复要人看：发送失败、同一层两份答复对不上、海关最后一句是过程决定或处置决定、只放行了
+	// 一部分或带条件。
+	CaseReview CaseStep = "REVIEW"
+	// CaseDeclare 是有一批还没提交申报、有包裹还没成批，或提交了没递出去就撤销了就绪或授权，要换一个批次重报。
+	CaseDeclare CaseStep = "DECLARE"
+	// CaseLodge 是提交了还没递到海关：没有发送事实。
+	CaseLodge CaseStep = "LODGE"
+	// CaseAwaitReceipt 是递到了，等海关答复。
+	CaseAwaitReceipt CaseStep = "AWAIT_RECEIPT"
+	// CaseClose 是各批都放行了，剩关闭核对。
+	CaseClose CaseStep = "CLOSE"
+	// CaseClosed 是已关闭。
+	CaseClosed CaseStep = "CLOSED"
+)
+
+// CaseSteps 是各步，几批落在不同步上时取排在最前面的那一步：要人动手的在等别人的前面。
+func CaseSteps() []string {
+	return []string{
+		string(CaseReview), string(CaseDeclare), string(CaseLodge), string(CaseAwaitReceipt), string(CaseClose), string(CaseClosed),
+	}
+}
+
+// CaseChecklistRecord 是一张清关单的关闭核对清单。Items 空是登了目录而没有事项；整份缺席是还没登目录。
+type CaseChecklistRecord struct {
+	RegisteredAt time.Time
+	Items        []CaseChecklistItemRecord
+}
+
+// CaseChecklistItemRecord 是清单上的一项。HandedTo 只在承接项有，ConflictsWith 只在冲突项有，AppliesUntil 为零即还没被新的顶替。
+type CaseChecklistItemRecord struct {
+	Obligation    string
+	Scope         string
+	State         string
+	Basis         string
+	HandedTo      string
+	ConflictsWith []string
+	AppliesFrom   time.Time
+	AppliesUntil  time.Time
 }
 
 // UnitHandlingRecord 是一个申报单元此刻由谁报关（最近一条陈述）。Agreement 只在委托报关行时有。
@@ -87,7 +147,11 @@ type CustomsCaseRecord struct {
 	Parcels               []CaseParcelRecord
 	Roles                 []CaseRoleRecord
 	Units                 []DeclarationUnitRecord
+	Checklist             *CaseChecklistRecord
 	Closure               *CaseClosureRecord
+	NextStep              CaseStep
+	// LastMovedAt 是这张清关单上最近一次有事实落下的时刻；关了的就是关闭那一刻。
+	LastMovedAt time.Time
 }
 
 // CustomsCaseRecordRead 按租户上列案件。单份读回是按 case 筛选维收窄（CustomsCasePages）。
@@ -196,9 +260,32 @@ type ExternalResultReleaseRecord struct {
 	Condition string
 }
 
+// ResultStanding 是一份海关结果此刻能不能拿来当依据，与 AcceptedRegulatoryResults 的 Contest 同一口径。
+type ResultStanding string
+
+const (
+	ResultInForce ResultStanding = "IN_FORCE"
+	// ResultSuperseded 是被来源后来的更正取代了。
+	ResultSuperseded ResultStanding = "SUPERSEDED"
+	// ResultConflicting 是同一版、同一层、同一范围上另有一份说得不一样，两份都标。
+	ResultConflicting ResultStanding = "CONFLICTING"
+	// ResultUnattributable 是归不到任何一版提交上。
+	ResultUnattributable ResultStanding = "UNATTRIBUTABLE"
+)
+
+// ResultStandings 是 ResultStanding 的全部取值。
+func ResultStandings() []string {
+	return []string{string(ResultInForce), string(ResultSuperseded), string(ResultConflicting), string(ResultUnattributable)}
+}
+
 // ExternalResultViewRecord 是一份已接收的外部监管结果。Unattributable 为真即归属不上任何提交版本：
-// 留存原始语义，不猜版本、不补造层次。
+// 留存原始语义，不猜版本、不补造层次。Unit、Case 与 CaseNumber 由归属的那一版认出来，归不上的都空；没有单据号的清关单
+// CaseNumber 空。
 type ExternalResultViewRecord struct {
+	Standing          ResultStanding
+	Unit              string
+	Case              string
+	CaseNumber        string
 	Source            string
 	Layer             string
 	Role              string

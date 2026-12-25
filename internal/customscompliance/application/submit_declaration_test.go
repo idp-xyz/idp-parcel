@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -146,10 +147,28 @@ func (double *unitStoreDouble) FindByID(
 	return stored, found, nil
 }
 
+func (double *unitStoreDouble) FindReplacementOf(
+	_ context.Context,
+	tenant domain.TenantID,
+	unit domain.DeclarationUnitID,
+) (domain.DeclarationUnitID, bool, error) {
+	if double.findErr != nil {
+		return domain.DeclarationUnitID{}, false, double.findErr
+	}
+	for key, stored := range double.units {
+		if replaced, has := stored.Replaces(); has && replaced == unit && key == unitKey(tenant, stored.ID()) {
+			return stored.ID(), true, nil
+		}
+	}
+	return domain.DeclarationUnitID{}, false, nil
+}
+
 type readinessViewDouble struct {
 	configured bool
 	revoked    bool
-	err        error
+	// revokedUnits 只撤销点了名的单元，其余照 revoked。
+	revokedUnits map[string]bool
+	err          error
 }
 
 func (double *readinessViewDouble) LoadReadiness(
@@ -171,7 +190,7 @@ func (double *readinessViewDouble) LoadReadiness(
 	if err != nil {
 		return domain.ReadinessJudgment{}, false, err
 	}
-	if double.revoked {
+	if double.revoked || double.revokedUnits[unit.String()] {
 		judgment, err = judgment.Revoke("dossier-changed", declarationJudgedAt.Add(time.Minute))
 		if err != nil {
 			return domain.ReadinessJudgment{}, false, err
@@ -256,6 +275,8 @@ type declarationFixture struct {
 	versions  *versionFactoryDouble
 	handoff   *declarationHandoffDouble
 	weights   *memberWeightDouble
+	sends     *sendBooksDouble
+	lock      *sendLockDouble
 	handler   *application.SubmitDeclarationHandler
 }
 
@@ -270,6 +291,8 @@ func newDeclarationFixture(t *testing.T) *declarationFixture {
 		versions:  &versionFactoryDouble{},
 		handoff:   &declarationHandoffDouble{},
 		weights:   &memberWeightDouble{},
+		sends:     &sendBooksDouble{facts: map[string]domain.SubmissionSendFact{}},
+		lock:      &sendLockDouble{},
 	}
 	handler, err := application.NewSubmitDeclarationHandler(application.SubmitDeclarationDeps{
 		Submissions:  fixture.store,
@@ -281,6 +304,9 @@ func newDeclarationFixture(t *testing.T) *declarationFixture {
 		Downstream:   fixture.handoff,
 		Clock:        declarationClock{at: declarationFixedAt},
 		Measurements: fixture.weights,
+		Replacements: fixture.units,
+		SendFacts:    fixture.sends,
+		Lock:         fixture.lock,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -660,5 +686,82 @@ func TestMalformedInputsAndRecoveryDiscipline(t *testing.T) {
 		if _, err := fixture.handler.Handle(context.Background(), declarationCommand(t)); !errors.Is(err, application.ErrUnexpectedSubmissionSave) {
 			t.Fatalf("error = %v, want ErrUnexpectedSubmissionSave", err)
 		}
+	})
+}
+
+// 撤销了就绪、又没递出去的批次换一个批次重报：新的记下换掉了谁，旧的留在册上。换不得的各有一句说法。
+func TestARevokedUnsentUnitIsReplacedByANewOne(t *testing.T) {
+	begin := func(t *testing.T) (*declarationFixture, application.SubmitDeclarationCommand) {
+		t.Helper()
+		fixture := newDeclarationFixture(t)
+		first := declarationCommand(t)
+		first.InitialResult, first.SentAt = domain.AttemptRegisteredPendingSend, time.Time{}
+		if result, err := fixture.handler.Handle(context.Background(), first); err != nil || result.Outcome() != application.DeclarationSubmitted {
+			t.Fatalf("先提交一批：%q %v", result.Outcome(), err)
+		}
+		fixture.readiness.revokedUnits = map[string]bool{first.UnitID: true}
+		again := first
+		again.UnitID, again.Replaces = "declaration-unit-2", first.UnitID
+		return fixture, again
+	}
+	refused := func(t *testing.T, fixture *declarationFixture, command application.SubmitDeclarationCommand, words string) {
+		t.Helper()
+		units := len(fixture.units.units)
+		result, err := fixture.handler.Handle(context.Background(), command)
+		if err != nil || result.Outcome() != application.DeclarationNotAccepted || result.Field() != "replacesUnit" ||
+			!strings.Contains(result.Cause(), words) || len(fixture.units.units) != units {
+			t.Errorf("要拒在换掉的那一批上并说「%s」：%q %q %q %v，单元 %d→%d", words, result.Outcome(), result.Field(), result.Cause(), err, units, len(fixture.units.units))
+		}
+	}
+
+	t.Run("换得了，重放认得出，换过了不能再换", func(t *testing.T) {
+		fixture, again := begin(t)
+		result, err := fixture.handler.Handle(context.Background(), again)
+		if err != nil || result.Outcome() != application.DeclarationSubmitted {
+			t.Fatalf("换一批重报：%q %q %v", result.Outcome(), result.Cause(), err)
+		}
+		stored := fixture.units.units["tenant-1|declaration-unit-2"]
+		if replaced, has := stored.Replaces(); !has || replaced.String() != "declaration-unit-1" || len(fixture.lock.locked) != 1 {
+			t.Errorf("新的没记下换掉了谁，或没取发送那把锁：%v %v %v", replaced, has, fixture.lock.locked)
+		}
+		if replay, err := fixture.handler.Handle(context.Background(), again); err != nil || replay.Outcome() != application.DeclarationExistingVersion {
+			t.Errorf("重放：%q %v", replay.Outcome(), err)
+		}
+		without := again
+		without.Replaces = ""
+		if changed, err := fixture.handler.Handle(context.Background(), without); err != nil || changed.Outcome() != application.DeclarationUnitConflict {
+			t.Errorf("同一批次改口说没换掉谁：%q %v", changed.Outcome(), err)
+		}
+		third := again
+		third.UnitID = "declaration-unit-3"
+		refused(t, fixture, third, "已经换成 declaration-unit-2")
+	})
+	t.Run("还有效的不用换", func(t *testing.T) {
+		fixture, again := begin(t)
+		fixture.readiness.revokedUnits = nil
+		refused(t, fixture, again, "还有效")
+	})
+	t.Run("递出去了的不能再报一次", func(t *testing.T) {
+		fixture, again := begin(t)
+		record := fixture.store.records["tenant-1|declaration-unit-1|US-IMPORT-T86"]
+		fact, err := domain.RecordSubmissionSend(record.Version.ID(), record.Attempt.Sequence(), declarationSentAt, domain.AttemptPendingConfirmation, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixture.sends.facts[factKey(record.Version.ID(), record.Attempt.Sequence())] = fact
+		refused(t, fixture, again, "已经递给海关")
+	})
+	t.Run("不在册、别的单上的、换自己", func(t *testing.T) {
+		fixture, again := begin(t)
+		unknown := again
+		unknown.Replaces = "declaration-unit-9"
+		refused(t, fixture, unknown, "不在册")
+		fixture.cases.ids["case-2"] = true
+		elsewhere := again
+		elsewhere.CaseID = "case-2"
+		refused(t, fixture, elsewhere, "不是这张清关单上的")
+		itself := again
+		itself.UnitID, itself.Replaces = "declaration-unit-4", "declaration-unit-4"
+		refused(t, fixture, itself, "换不掉它自己")
 	})
 }

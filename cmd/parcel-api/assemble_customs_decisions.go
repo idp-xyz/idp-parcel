@@ -175,6 +175,10 @@ func buildCustomsDecisionFaces(db *bentopg.DB, numbers docnumbering.Components) 
 	if err != nil {
 		return none, err
 	}
+	submissionSends, err := ccpostgres.NewSubmissionSends(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: submission sends: %w", err)
+	}
 	submission, err := customsapp.NewSubmitDeclarationHandler(customsapp.SubmitDeclarationDeps{
 		Submissions:  submissions,
 		Cases:        cases,
@@ -185,6 +189,9 @@ func buildCustomsDecisionFaces(db *bentopg.DB, numbers docnumbering.Components) 
 		Downstream:   submissionHandoff,
 		Clock:        clock,
 		Measurements: memberWeights,
+		Replacements: units,
+		SendFacts:    submissionSends,
+		Lock:         submissionSends,
 	})
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: declaration submission: %w", err)

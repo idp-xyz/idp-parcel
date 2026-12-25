@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import { equal, ok } from 'node:assert/strict';
 import {
+  customsCaseClosureDecision,
+  customsCaseEstablishmentDecision,
+  customsInterfaceCorrectionDecision,
+  customsManualLodgementDecision,
+  customsResultEntryDecision,
+  customsSubmissionAuthorizationDecision,
+  externalManifestEntryDecision,
+  regulatoryCredentialDecision,
   authorizedRerouteDecision,
   statementDisputeRegistrationDecision,
   statementDisputeResolutionDecision,
@@ -107,6 +115,14 @@ test('线路与运力区的决定授予原词与收起时的说明', () => {
   equal(externalTrackingEntryDecision, 'EXTERNAL_TRACKING_ENTRY');
   equal(etaEntryDecision, 'ETA_ENTRY');
   equal(pendingIdentityRecheckDecision, 'PENDING_IDENTITY_RECHECK');
+  equal(customsCaseEstablishmentDecision, 'CUSTOMS_CASE_ESTABLISHMENT');
+  equal(customsSubmissionAuthorizationDecision, 'CUSTOMS_SUBMISSION_AUTHORIZATION');
+  equal(customsManualLodgementDecision, 'CUSTOMS_MANUAL_LODGEMENT');
+  equal(customsResultEntryDecision, 'CUSTOMS_EXTERNAL_RESULT_ENTRY');
+  equal(customsInterfaceCorrectionDecision, 'CUSTOMS_INTERFACE_RESULT_CORRECTION');
+  equal(customsCaseClosureDecision, 'CUSTOMS_CASE_CLOSURE');
+  equal(externalManifestEntryDecision, 'EXTERNAL_MANIFEST_ENTRY');
+  equal(regulatoryCredentialDecision, 'REGULATORY_CREDENTIAL_REGISTRATION');
   const held = { faces: new Set<string>(), decisions: new Set([deliveryHandoverConfirmationDecision]) };
   equal(mayMakeDecision(held, deliveryHandoverConfirmationDecision), true);
   equal(mayMakeDecision(held, authorizedRerouteDecision), false);

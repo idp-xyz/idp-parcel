@@ -1,9 +1,11 @@
-// 清关批量办理里的回执（纯函数，node:test 直接跑）：一张单一行，填了哪几格就登哪几步；清单可以整份贴进来。
+// 照海关或报关行给的回执登（纯函数，node:test 直接跑）：一张单一行，填了哪几格就登哪几步；清单可以整份贴进来。
 
-import { formatInstant } from '../catalogue-view';
-import { wallTimeToRfc3339 } from '../moment';
+import { labelFor } from '../../vocabulary/status';
+import { formatInstant, wallTimeToRfc3339 } from '../moment';
+import { customsManualLodgementDecision, customsResultEntryDecision } from '../operator-grants';
 import { parcelNoOf } from '../shipment-request/ref-no';
-import type { ReceiptRow } from './batch-plan';
+import type { ReceiptRow } from './case-plan';
+import { waybillOf } from './duty-book';
 
 /** 一张单的回执。raw 是从清单上贴过来的那一行，作为回执原文留下。 */
 export interface ReceiptEntry {
@@ -27,25 +29,53 @@ export function receiptBlank(entry: ReceiptEntry): boolean {
   return entry.lodgedAt === '' && entry.acceptedAt === '' && entry.releasedAt === '';
 }
 
-/** 这一张要登的还差什么。 */
-export function receiptGaps(row: ReceiptRow, entry: ReceiptEntry, shared: ReceiptShared): string[] {
+const later = (decision: string) => `要由有「${labelFor(decision)}」授予的同事录`;
+/**
+ * 填的几格里这一次真要登的。累计清单上常连先前登过的几步一起列着，那几步不再登；自己没有授予的留给有授予的人。`skipped` 说没登
+ * 的是哪几格、为什么：一格都不剩的那一批跳过，不挡别的批。
+ */
+export function receiptNow(row: Pick<ReceiptRow, 'sent' | 'accepted'>, entry: ReceiptEntry, may: (decision: string) => boolean): { entry: ReceiptEntry; skipped: string } {
+  const lodges = !row.sent && may(customsManualLodgementDecision);
+  // 递交没记过、自己又记不了的，后面的答复也还不能录。
+  const answers = may(customsResultEntryDecision) && (row.sent || lodges);
+  const now = { ...entry, lodgedAt: lodges ? entry.lodgedAt : '', acceptedAt: answers && !row.accepted ? entry.acceptedAt : '', releasedAt: answers ? entry.releasedAt : '' };
+  const said = entry.acceptedAt !== '' || entry.releasedAt !== '';
+  const waits = !row.sent && !lodges && !receiptBlank(entry) ? `还没记过递交，${later(customsManualLodgementDecision)}` : said && !answers ? `受理和放行${later(customsResultEntryDecision)}` : '';
+  return { entry: now, skipped: waits || (receiptBlank(now) && !receiptBlank(entry) ? '这几步都登过了，这次不记' : '') };
+}
+
+/** 这一张要登的还差什么；`entry` 是去掉了这次不登的几格之后的。 */
+export function receiptGaps(row: ReceiptRow, entry: ReceiptEntry, shared: ReceiptShared, now: number): string[] {
   const gaps = [...row.gaps];
-  if (receiptBlank(entry)) return [...gaps, '填回执上的时间，或粘贴回执清单'];
-  const answered = (entry.acceptedAt !== '' && !row.accepted) || entry.releasedAt !== '';
-  // 清单上常连先前登过的几步一起列着：没有一步要新登的不算可以办，免得什么都没送却说办好了。
-  if (!answered && (row.sent || entry.lodgedAt === '')) return [...gaps, '清单上的这几步都登过了，等下一步的回执'];
+  if (receiptBlank(entry)) return [...gaps, '填回执上的时间'];
+  const answered = entry.acceptedAt !== '' || entry.releasedAt !== '';
   for (const [label, at] of [
     ['递交时间', entry.lodgedAt],
     ['受理时间', entry.acceptedAt],
     ['放行时间', entry.releasedAt],
   ]) {
-    if (at !== '' && Number.isNaN(Date.parse(at))) gaps.push(`${label}没填全`);
+    if (at === '') continue;
+    if (Number.isNaN(Date.parse(at))) gaps.push(`${label}没填全`);
+    else if (Date.parse(at) > now + 60_000) gaps.push(`${label}不能晚于现在`);
   }
+  if (!row.sent && Date.parse(entry.lodgedAt) < Date.parse(row.fixedAt)) gaps.push(`递交时间不能早于提交申报的 ${formatInstant(row.fixedAt)}`);
   if (!row.sent && entry.lodgedAt === '' && answered) gaps.push('还没记过递交，先填递交时间');
   if (answered && entry.number === '') gaps.push('填受理号');
   if (answered && (shared.role || row.role) === '') gaps.push('填发出机构');
   if (shared.original === '') gaps.push('填所凭原件');
   return gaps;
+}
+
+/** 先后对不上的：两边的钟可能差几分钟，只提醒，不拦。 */
+export function receiptDoubt(row: Pick<ReceiptRow, 'sentAt' | 'acceptedAt'>, entry: ReceiptEntry): string {
+  const steps: [string, string][] = [
+    ['递交', entry.lodgedAt || row.sentAt],
+    ['受理', entry.acceptedAt || row.acceptedAt],
+    ['放行', entry.releasedAt],
+  ];
+  const known = steps.filter(([, at]) => at !== '' && !Number.isNaN(Date.parse(at)));
+  const at = known.findIndex(([, moment], index) => index > 0 && Date.parse(moment) < Date.parse(known[index - 1][1]));
+  return at < 0 ? '' : `${known[at][0]}比${known[at - 1][0]}还早，核对一下时间和时区`;
 }
 
 export type ReceiptLayer = 'BUSINESS_ACCEPTANCE' | 'RELEASE_RESULT';
@@ -69,9 +99,12 @@ const headerWords: readonly [RegExp, ReceiptField][] = [
   [/清关单|运单|包裹|批次|单号/, 'key'],
 ];
 
-function headerOf(cells: readonly string[]): (ReceiptField | undefined)[] | null {
+/** 认得出两列以上、又没有一格带日期的是表头；缺了要紧的一列时说缺哪一列。 */
+function headerOf(cells: readonly string[]): { columns: (ReceiptField | undefined)[]; missing: string } | null {
   const columns = cells.map((cell) => headerWords.find(([word]) => word.test(cell))?.[1]);
-  return columns.includes('key') && columns.includes('number') ? columns : null;
+  if (columns.filter(Boolean).length < 2 || cells.some((cell) => /\d{4}[-/.年]/.test(cell))) return null;
+  const answered = columns.includes('acceptedAt') || columns.includes('releasedAt');
+  return { columns, missing: !columns.includes('key') ? '单号' : answered && !columns.includes('number') ? '受理号' : '' };
 }
 
 /** 清单上的时刻：带时区的照认，没带的按页面显示的时区读。认不出交回 null。 */
@@ -87,15 +120,15 @@ export function receiptInstant(text: string, timeZone: string): string | null {
 }
 
 /** 一张单在清单上可能写成哪几种：清关单号、报关批次、包裹号，与关务义务后面带的那个运单号。 */
-function namesOf(row: ReceiptRow): string[] {
-  const { obligation, parcels } = row.record;
-  const slash = obligation.lastIndexOf('/');
-  return [row.number, row.record.case, row.unit, ...(slash > 0 ? [obligation.slice(slash + 1)] : []), ...parcels.flatMap(({ parcel }) => [parcel, parcelNoOf(parcel)])];
+function namesOf({ number, unit, record }: ReceiptRow): string[] {
+  const waybill = waybillOf(record);
+  return [number, record.case, unit, ...(waybill ? [waybill] : []), ...record.parcels.flatMap(({ parcel }) => [parcel, parcelNoOf(parcel)])];
 }
 
 /**
  * 把报关行或单一窗口给的回执清单贴进来，一行一张。列照表头认，没有表头按「单号、受理号、递交、受理、放行」的顺序。认不出的
- * 行逐行说为什么；同一个运单号对得上出口与进口两张时不挑，要写清关单号。
+ * 行逐行说为什么；同一个运单号对得上出口与进口两张时不挑，要写清关单号。表头缺了要紧的一列时整份不填：照固定顺序硬认会把时间
+ * 填到别的格里。
  */
 export function parseReceipts(
   text: string,
@@ -105,18 +138,19 @@ export function parseReceipts(
   const entries = new Map<string, ReceiptEntry>();
   const problems: string[] = [];
   let columns: readonly (ReceiptField | undefined)[] = receiptOrder;
+  let missing = '';
 
   const read = (line: string): string | null => {
     const cells = line.split(line.includes('\t') ? '\t' : /[,，;；]| {2,}/).map((cell) => cell.trim());
     const header = headerOf(cells);
     if (header) {
-      columns = header;
-      return null;
+      ({ columns, missing } = header);
+      return missing ? `表头里没有「${missing}」这一列，整份都没填；补上这一列再贴` : null;
     }
     const cellOf = (field: ReceiptField) => cells[columns.indexOf(field)] ?? '';
     const name = cellOf('key');
     const matched = rows.filter((row) => namesOf(row).includes(name));
-    if (matched.length === 0) return `「${name}」不在等回执的清关单里`;
+    if (matched.length === 0) return `「${name}」不在这几张里`;
     if (matched.length > 1) return `「${name}」对得上 ${matched.map((row) => row.number).join('、')}，改写清关单号`;
     const [row] = matched;
     if (entries.has(row.key)) return `${row.number} 前面已经有一行`;
@@ -133,9 +167,10 @@ export function parseReceipts(
   };
 
   text.split(/\r?\n/).forEach((line, index) => {
-    if (line.trim() === '') return;
+    if (line.trim() === '' || missing) return;
     const problem = read(line);
     if (problem !== null) problems.push(`第 ${index + 1} 行：${problem}`);
   });
-  return { entries, problems };
+  if (missing) entries.clear();
+  return { entries, problems: missing ? problems.slice(-1) : problems };
 }

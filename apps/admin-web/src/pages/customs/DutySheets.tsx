@@ -14,6 +14,7 @@ import { fundsHash } from '../settlement/funds-address';
 import { technicalRows } from '../settlement/ops-ui';
 import { operatorWords } from '../settlement/supplier-bills';
 import type { ExternalResultBody } from './api';
+import { casesHash } from './cases-address';
 import { stepLabel } from './customs-book';
 import { Frame, Part, type SheetProps } from './CustomsSheets';
 import { fundsText } from './DutyForms';
@@ -139,7 +140,7 @@ export function BatchSheet({ batch, nameOf, blind, onOpen, usable, onHoldBy, ...
         {batch.procedure ? <DetailRow label="清关方式">{batch.procedure}</DetailRow> : null}
         {batch.case ? (
           <DetailRow label="清关单">
-            <a className={linkClass} href="#/customs-cases">
+            <a className={linkClass} href={casesHash({ open: batch.case.case })}>
               {batch.case.documentNumber ?? batch.case.case}
             </a>
           </DetailRow>

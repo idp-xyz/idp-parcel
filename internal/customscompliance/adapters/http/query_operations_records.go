@@ -108,9 +108,11 @@ func serveRecordList[Record any, Body any](
 		for _, record := range page.Rows {
 			bodies = append(bodies, transcribe(record))
 		}
-		writeJSON(response, http.StatusOK, map[string]any{
-			"outcome": outcome, key: bodies, "page": page.Page(query.Limit),
-		})
+		answer := map[string]any{"outcome": outcome, key: bodies, "page": page.Page(query.Limit)}
+		if page.Facets != nil {
+			answer["facets"] = page.Facets
+		}
+		writeJSON(response, http.StatusOK, answer)
 	})
 }
 
@@ -166,7 +168,16 @@ type customsCaseBody struct {
 	Parcels               []caseParcelBody      `json:"parcels"`
 	Roles                 []caseRoleBody        `json:"roles"`
 	Units                 []declarationUnitBody `json:"units"`
-	Closure               *caseClosureBody      `json:"closure,omitempty"`
+	// Checklist 缺席即还没登关闭核对清单；登了而没有事项时 items 是空数组。
+	Checklist   *caseChecklistBody `json:"checklist,omitempty"`
+	Closure     *caseClosureBody   `json:"closure,omitempty"`
+	NextStep    string             `json:"nextStep"`
+	LastMovedAt string             `json:"lastMovedAt"`
+}
+
+type caseChecklistBody struct {
+	RegisteredAt string                      `json:"registeredAt"`
+	Items        []closureObligationItemBody `json:"items"`
 }
 
 type caseParcelBody struct {
@@ -190,6 +201,30 @@ type declarationUnitBody struct {
 	// Handling 缺席即还没写由谁报关；Charge 缺席即还没判过报关费。
 	Handling *unitHandlingBody `json:"handling,omitempty"`
 	Charge   *unitChargeBody   `json:"charge,omitempty"`
+	// Readiness 与 Authority 缺席即没登记过；登记过又撤销的在，带着撤销。
+	Readiness *unitStatementBody `json:"readiness,omitempty"`
+	Authority *unitStatementBody `json:"authority,omitempty"`
+	// Submission 是当前那一版，缺席即还没提交过；versions 是一共成过几版。
+	Submission *submissionVersionBody `json:"submission,omitempty"`
+	Versions   int                    `json:"versions"`
+	Results    []externalResultBody   `json:"results"`
+}
+
+type unitStatementBody struct {
+	Reference string `json:"reference"`
+	StatedAt  string `json:"statedAt"`
+	RevokedBy string `json:"revokedBy,omitempty"`
+	RevokedAt string `json:"revokedAt,omitempty"`
+}
+
+func unitStatementOf(record *ports.UnitStatementRecord) *unitStatementBody {
+	if record == nil {
+		return nil
+	}
+	return &unitStatementBody{
+		Reference: record.Reference, StatedAt: instant(record.StatedAt),
+		RevokedBy: record.RevokedBy, RevokedAt: instantIfSet(record.RevokedAt),
+	}
 }
 
 type unitHandlingBody struct {
@@ -232,9 +267,10 @@ func NewQueryCustomsCasesEndpoint(intake CatalogueQueryIntake, reader CustomsCas
 				Case: record.Case, DocumentNumber: record.DocumentNumber, DocumentNumberAbsence: record.DocumentNumberAbsence,
 				Jurisdiction: record.Jurisdiction, Direction: record.Direction,
 				Procedure: record.Procedure, Obligation: record.Obligation, EstablishedAt: instant(record.EstablishedAt),
-				Parcels: make([]caseParcelBody, 0, len(record.Parcels)),
-				Roles:   make([]caseRoleBody, 0, len(record.Roles)),
-				Units:   make([]declarationUnitBody, 0, len(record.Units)),
+				Parcels:  make([]caseParcelBody, 0, len(record.Parcels)),
+				Roles:    make([]caseRoleBody, 0, len(record.Roles)),
+				Units:    make([]declarationUnitBody, 0, len(record.Units)),
+				NextStep: string(record.NextStep), LastMovedAt: instant(record.LastMovedAt),
 			}
 			for _, parcel := range record.Parcels {
 				body.Parcels = append(body.Parcels, caseParcelBody(parcel))
@@ -250,6 +286,15 @@ func NewQueryCustomsCasesEndpoint(intake CatalogueQueryIntake, reader CustomsCas
 				entry := declarationUnitBody{
 					Unit: unit.Unit, Procedure: unit.Procedure, Members: members,
 					FormedAt: instant(unit.FormedAt), ReplacesUnit: unit.ReplacesUnit,
+					Readiness: unitStatementOf(unit.Readiness), Authority: unitStatementOf(unit.Authority),
+					Versions: unit.Versions, Results: make([]externalResultBody, 0, len(unit.Results)),
+				}
+				if unit.Submission != nil {
+					submission := submissionVersionOf(*unit.Submission)
+					entry.Submission = &submission
+				}
+				for _, result := range unit.Results {
+					entry.Results = append(entry.Results, externalResultOf(result))
 				}
 				if handling := unit.Handling; handling != nil {
 					entry.Handling = &unitHandlingBody{
@@ -263,6 +308,17 @@ func NewQueryCustomsCasesEndpoint(intake CatalogueQueryIntake, reader CustomsCas
 					}
 				}
 				body.Units = append(body.Units, entry)
+			}
+			if checklist := record.Checklist; checklist != nil {
+				body.Checklist = &caseChecklistBody{
+					RegisteredAt: instant(checklist.RegisteredAt), Items: make([]closureObligationItemBody, 0, len(checklist.Items)),
+				}
+				for _, item := range checklist.Items {
+					body.Checklist.Items = append(body.Checklist.Items, closureObligationItemBody{
+						Obligation: item.Obligation, Scope: item.Scope, State: item.State, Basis: item.Basis, HandedTo: item.HandedTo,
+						ConflictsWith: item.ConflictsWith, AppliesFrom: instant(item.AppliesFrom), AppliesUntil: instantIfSet(item.AppliesUntil),
+					})
+				}
 			}
 			if closure := record.Closure; closure != nil {
 				body.Closure = &caseClosureBody{
@@ -371,51 +427,54 @@ func NewQuerySubmissionVersionsEndpoint(
 			attachMeasurementsNow(request.Context(), weights, tenant, page.Rows)
 			return page, nil
 		},
-		func(record ports.SubmissionVersionRecord) submissionVersionBody {
-			members := record.Members
-			if members == nil {
-				members = []string{}
+		submissionVersionOf)
+}
+
+func submissionVersionOf(record ports.SubmissionVersionRecord) submissionVersionBody {
+	members := record.Members
+	if members == nil {
+		members = []string{}
+	}
+	body := submissionVersionBody{
+		Version: record.Version, Unit: record.Unit, Procedure: record.Procedure,
+		ContentDigest: record.ContentDigest, Members: members, Dossier: record.Dossier, Roles: record.Roles,
+		ReadinessBasis: record.ReadinessBasis, Authority: record.Authority, FixedAt: instant(record.FixedAt),
+		IsCurrent: record.IsCurrent, CorrectedFrom: record.CorrectedFrom,
+		MemberWeights: memberWeightBodies(record.MemberWeights),
+		Attempts:      make([]submissionAttempt, 0, len(record.Attempts)),
+	}
+	// 没去查过的不带这一格：空数组说的是「查过了，此刻没有要说的」。清关单那一口不查，只有提交版本那一口查。
+	if record.IsCurrent && record.MeasurementsNow != nil {
+		now := measurementNowBodies(record.MeasurementsNow)
+		body.MeasurementsNow = &now
+	}
+	for _, attempt := range record.Attempts {
+		entry := submissionAttempt{
+			Sequence: attempt.Sequence, Target: attempt.Target, Result: attempt.Result,
+			SafeResend: attempt.SafeResend, SentAt: instantIfSet(attempt.SentAt),
+			Receipts: make([]receiptBody, 0, len(attempt.Receipts)),
+		}
+		if fact := attempt.SendFact; fact != nil {
+			entry.SendFact = &sendFactBody{
+				SentAt: instant(fact.SentAt), Outcome: fact.Outcome,
+				ChannelMessage: fact.ChannelMessage, ResponseRef: fact.ResponseRef,
 			}
-			body := submissionVersionBody{
-				Version: record.Version, Unit: record.Unit, Procedure: record.Procedure,
-				ContentDigest: record.ContentDigest, Members: members, Dossier: record.Dossier, Roles: record.Roles,
-				ReadinessBasis: record.ReadinessBasis, Authority: record.Authority, FixedAt: instant(record.FixedAt),
-				IsCurrent: record.IsCurrent, CorrectedFrom: record.CorrectedFrom,
-				MemberWeights: memberWeightBodies(record.MemberWeights),
-				Attempts:      make([]submissionAttempt, 0, len(record.Attempts)),
-			}
-			if record.IsCurrent {
-				now := measurementNowBodies(record.MeasurementsNow)
-				body.MeasurementsNow = &now
-			}
-			for _, attempt := range record.Attempts {
-				entry := submissionAttempt{
-					Sequence: attempt.Sequence, Target: attempt.Target, Result: attempt.Result,
-					SafeResend: attempt.SafeResend, SentAt: instantIfSet(attempt.SentAt),
-					Receipts: make([]receiptBody, 0, len(attempt.Receipts)),
+			if lodgement := fact.ManualLodgement; lodgement != nil {
+				entry.SendFact.ManualLodgement = &manualLodgementBody{
+					LodgedBy: lodgement.LodgedBy, Original: lodgement.Original,
+					Reference: lodgement.Reference, RecordedAt: instant(lodgement.RecordedAt),
 				}
-				if fact := attempt.SendFact; fact != nil {
-					entry.SendFact = &sendFactBody{
-						SentAt: instant(fact.SentAt), Outcome: fact.Outcome,
-						ChannelMessage: fact.ChannelMessage, ResponseRef: fact.ResponseRef,
-					}
-					if lodgement := fact.ManualLodgement; lodgement != nil {
-						entry.SendFact.ManualLodgement = &manualLodgementBody{
-							LodgedBy: lodgement.LodgedBy, Original: lodgement.Original,
-							Reference: lodgement.Reference, RecordedAt: instant(lodgement.RecordedAt),
-						}
-					}
-				}
-				for _, receipt := range attempt.Receipts {
-					entry.Receipts = append(entry.Receipts, receiptBody{
-						Source: receipt.Source, Outcome: receipt.Outcome,
-						OccurredAt: instant(receipt.OccurredAt), ReceivedAt: instant(receipt.ReceivedAt),
-					})
-				}
-				body.Attempts = append(body.Attempts, entry)
 			}
-			return body
-		})
+		}
+		for _, receipt := range attempt.Receipts {
+			entry.Receipts = append(entry.Receipts, receiptBody{
+				Source: receipt.Source, Outcome: receipt.Outcome,
+				OccurredAt: instant(receipt.OccurredAt), ReceivedAt: instant(receipt.ReceivedAt),
+			})
+		}
+		body.Attempts = append(body.Attempts, entry)
+	}
+	return body
 }
 
 func memberWeightBodies(weights []ports.MemberMeasuredWeightRecord) []memberWeightBody {
@@ -514,7 +573,12 @@ func compareMemberMeasurementsNow(
 // —— 外部监管结果与放行 ——
 
 type externalResultBody struct {
-	Source            string       `json:"source"`
+	Source string `json:"source"`
+	// Standing 是此刻能不能拿来当依据；unit、case 与 caseNumber 由归属的那一版认出来，归不上的都不带。
+	Standing          string       `json:"standing"`
+	Unit              string       `json:"unit,omitempty"`
+	Case              string       `json:"case,omitempty"`
+	CaseNumber        string       `json:"caseNumber,omitempty"`
 	Layer             string       `json:"layer,omitempty"`
 	Role              string       `json:"role,omitempty"`
 	RawSemantics      string       `json:"rawSemantics,omitempty"`
@@ -554,25 +618,28 @@ func NewQueryExternalResultsEndpoint(intake CatalogueQueryIntake, reader Externa
 		) (cataloguepage.Result[ports.ExternalResultViewRecord], error) {
 			return reader.ListExternalResults(request.Context(), tenant, customers, values.Get("version"), limit, query)
 		},
-		func(record ports.ExternalResultViewRecord) externalResultBody {
-			body := externalResultBody{
-				Source: record.Source, Layer: record.Layer, Role: record.Role, RawSemantics: record.RawSemantics,
-				Rule: record.Rule, SubmissionVersion: record.SubmissionVersion, ClaimedVersion: record.ClaimedVersion,
-				Scope: record.Scope, Unattributable: record.Unattributable, LayerConflict: record.LayerConflict,
-				CorrectsSource: record.CorrectsSource, CorrectionInForce: record.CorrectionInForce,
-				OccurredAt: instantIfSet(record.OccurredAt), ReceivedAt: instantIfSet(record.ReceivedAt),
-				RecordedAt: instant(record.RecordedAt),
-			}
-			if release := record.Release; release != nil {
-				body.Release = &releaseBody{
-					Kind: release.Kind, Authority: release.Authority, Scope: release.Scope, Condition: release.Condition,
-				}
-			}
-			if record.EnteredBy != "" {
-				body.ManualEntry = &manualEntryBody{EnteredBy: record.EnteredBy, Original: record.Original}
-			}
-			return body
-		})
+		externalResultOf)
+}
+
+func externalResultOf(record ports.ExternalResultViewRecord) externalResultBody {
+	body := externalResultBody{
+		Source: record.Source, Standing: string(record.Standing), Unit: record.Unit, Case: record.Case, CaseNumber: record.CaseNumber,
+		Layer: record.Layer, Role: record.Role, RawSemantics: record.RawSemantics,
+		Rule: record.Rule, SubmissionVersion: record.SubmissionVersion, ClaimedVersion: record.ClaimedVersion,
+		Scope: record.Scope, Unattributable: record.Unattributable, LayerConflict: record.LayerConflict,
+		CorrectsSource: record.CorrectsSource, CorrectionInForce: record.CorrectionInForce,
+		OccurredAt: instantIfSet(record.OccurredAt), ReceivedAt: instantIfSet(record.ReceivedAt),
+		RecordedAt: instant(record.RecordedAt),
+	}
+	if release := record.Release; release != nil {
+		body.Release = &releaseBody{
+			Kind: release.Kind, Authority: release.Authority, Scope: release.Scope, Condition: release.Condition,
+		}
+	}
+	if record.EnteredBy != "" {
+		body.ManualEntry = &manualEntryBody{EnteredBy: record.EnteredBy, Original: record.Original}
+	}
+	return body
 }
 
 // —— 动作准入判断册 ——

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	customshttp "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
@@ -112,5 +113,56 @@ func TestCustomsCaseRecordsCarryTheDocumentNumberOrItsAbsence(t *testing.T) {
 		if _, present := body.Cases[i]["documentNumber"]; present || body.Cases[i]["documentNumberAbsence"] != want {
 			t.Fatalf("无号的案件 %d：%v", i, body.Cases[i])
 		}
+	}
+}
+
+// 一张清关单带着下一步、各批的两道陈述、当前那一版与海关答过的，和关单前的核对；没有的那几格不在场，不写成空对象。
+func TestCustomsCaseRecordsCarryTheNextStepAndEachUnitsCourse(t *testing.T) {
+	at := time.Date(2026, 12, 25, 4, 0, 0, 0, time.UTC)
+	stub := &stubCaseRecords{records: []ports.CustomsCaseRecord{
+		{
+			Case: "CASE-1", NextStep: ports.CaseClose, LastMovedAt: at,
+			Units: []ports.DeclarationUnitRecord{{
+				Unit: "SYN-DU-1", Versions: 2,
+				Readiness:  &ports.UnitStatementRecord{Reference: "SYN-CHECK-1", StatedAt: at},
+				Authority:  &ports.UnitStatementRecord{Reference: "SYN-GRANT@SYN-OPERATOR", StatedAt: at, RevokedBy: "SYN-OPERATOR", RevokedAt: at},
+				Submission: &ports.SubmissionVersionRecord{Version: "SYN-V-2", IsCurrent: true},
+				Results:    []ports.ExternalResultViewRecord{{Source: "SYN-RESULT-1", Standing: ports.ResultInForce, Unit: "SYN-DU-1", Case: "CASE-1"}},
+			}},
+			Checklist: &ports.CaseChecklistRecord{RegisteredAt: at, Items: []ports.CaseChecklistItemRecord{{Obligation: "放行", State: "CONCLUDED", AppliesFrom: at}}},
+		},
+		{Case: "CASE-2", NextStep: ports.CaseDeclare, LastMovedAt: at, Units: []ports.DeclarationUnitRecord{{Unit: "SYN-DU-2"}}},
+	}}
+	response := httptest.NewRecorder()
+	customshttp.NewQueryCustomsCasesEndpoint(grantedCatalogueIntake{tenant: "T1", limit: 5}, stub).
+		ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/customs-case-records", nil))
+	var body struct {
+		Cases []map[string]any `json:"cases"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || len(body.Cases) != 2 {
+		t.Fatalf("答复读不出两张：%v %s", err, response.Body.String())
+	}
+	full, bare := body.Cases[0], body.Cases[1]
+	unit := full["units"].([]any)[0].(map[string]any)
+	if full["nextStep"] != "CLOSE" || full["lastMovedAt"] != "2026-12-25T04:00:00Z" ||
+		unit["versions"] != float64(2) || unit["submission"].(map[string]any)["version"] != "SYN-V-2" ||
+		unit["readiness"].(map[string]any)["reference"] != "SYN-CHECK-1" ||
+		unit["authority"].(map[string]any)["revokedBy"] != "SYN-OPERATOR" ||
+		unit["results"].([]any)[0].(map[string]any)["standing"] != "IN_FORCE" ||
+		full["checklist"].(map[string]any)["items"].([]any)[0].(map[string]any)["obligation"] != "放行" {
+		t.Errorf("走了一程的那张走样：%v", full)
+	}
+	// 这一口不查复测：给个空的会被读成查过了、没有变。
+	if _, present := unit["submission"].(map[string]any)["measurementsNow"]; present {
+		t.Errorf("没查过复测却带了那一格：%v", unit["submission"])
+	}
+	plain := bare["units"].([]any)[0].(map[string]any)
+	for _, key := range []string{"readiness", "authority", "submission"} {
+		if _, present := plain[key]; present {
+			t.Errorf("还没有的 %s 却在场：%v", key, plain)
+		}
+	}
+	if _, present := bare["checklist"]; present || len(plain["results"].([]any)) != 0 {
+		t.Errorf("还没核对、没答复的那张走样：%v", bare)
 	}
 }

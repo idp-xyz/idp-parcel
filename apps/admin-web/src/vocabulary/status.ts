@@ -301,13 +301,6 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   DISPOSITION_DECISION: bad('海关处置决定'),
   // 税费付款的义务依据：明确无需付款是一条带依据的结论，不是「没有结果所以不用付」。
   EXPLICITLY_NOT_REQUIRED: muted('明确无需付款'),
-  // 清关单的最新进展（页面按已有事实取最靠后的一层，见 pages/customs/record-rows.ts 的 caseProgress）。
-  CUSTOMS_PENDING_DECLARATION: warn('待申报'),
-  DECLARATION_PENDING_SEND: warn('待发送'),
-  DECLARATION_SENT: info('已发送'),
-  DECLARATION_SEND_FAILED: bad('发送失败'),
-  CUSTOMS_RELEASED: good('已放行'),
-  CUSTOMS_CASE_CLOSED: muted('已关案'),
 
   // —— 扫描设备与试点治理的作业范围种类 ——
   NODE: muted('网点'),

@@ -53,6 +53,7 @@ type DeclarationUnit struct {
 	customsCase CustomsCaseID
 	procedure   CustomsProcedureReference
 	members     []DeclaredParcelReference
+	replaces    DeclarationUnitID
 }
 
 func FormDeclarationUnit(
@@ -77,6 +78,21 @@ func FormDeclarationUnit(
 		procedure:   procedure,
 		members:     append([]DeclaredParcelReference(nil), members...),
 	}, nil
+}
+
+// Replacing 交回替代了 replaced 的这个单元：撤销了的批次不能再递，货换一个批次重报，由新的指明换掉哪一个，旧的留在册上但不再算数。
+// 替代随形成即定，与案件维一样没有改的方法；一个单元替代不了它自己。
+func (unit DeclarationUnit) Replacing(replaced DeclarationUnitID) (DeclarationUnit, error) {
+	if !replaced.valid() || replaced == unit.id {
+		return DeclarationUnit{}, ErrInvalidDeclarationUnit
+	}
+	unit.replaces = replaced
+	return unit, nil
+}
+
+// Replaces 交回本单元替代的那一个；没有替代谁时第二个返回值为假。
+func (unit DeclarationUnit) Replaces() (DeclarationUnitID, bool) {
+	return unit.replaces, unit.replaces.valid()
 }
 
 func (unit DeclarationUnit) ID() DeclarationUnitID {

@@ -2,17 +2,7 @@
 // 填写提示、错误码的人话。状态与枚举码的中文与色调一律在 src/vocabulary/status.ts（界面用语词典，一处定义），页面经
 // labelFor / StatusPill 取，本文件不再另存一份。
 
-import type {
-  CaseRegisterRegistry,
-  CustomsRegistrationKind,
-  DutyRegistrationKind,
-} from './api';
-
-export const caseRegisterLabels: Record<CaseRegisterRegistry, string> = {
-  readiness: '申报就绪判断',
-  'submission-authority': '提交授权',
-  'closure-obligation': '关闭核对清单',
-};
+import type { CustomsRegistrationKind, DutyRegistrationKind } from './api';
 
 export function labelOf(table: Record<string, string>, code: string): string {
   return table[code] ?? code;

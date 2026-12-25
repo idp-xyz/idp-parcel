@@ -30,6 +30,9 @@ func NewManifestCandidateView(db *bentopg.DB) (*ManifestCandidateView, error) {
 
 var _ ports.ManifestCandidateView = (*ManifestCandidateView)(nil)
 
+// 候选有两处来：成了形、没被替代的申报单元，各以自己的标识为范围；与候选册上另写了范围的那几行。只读候选册的话，册上没有
+// 写入方，舱单写明了是哪一批也永远对不上。
+//
 // LoadAssociationCandidates 交回该程序与方向下的全部候选。范围逐行取回而不在这里
 // 过滤：唯一匹配由领域 Associate 逐维比对判定，适配器先替它挑一遍就等于把那条
 // 「恰一个才关联」的规则挪出领域，挪走之后零个与多个的分界也跟着没人守。
@@ -53,6 +56,13 @@ func (view *ManifestCandidateView) LoadAssociationCandidates(
 		`SELECT unit_id, scope_ref
 		   FROM customs_compliance.association_candidate
 		  WHERE tenant_id = $1 AND procedure_ref = $2 AND direction = $3
+		  UNION
+		 SELECT u.unit_id, u.unit_id
+		   FROM customs_compliance.declaration_unit u
+		   JOIN customs_compliance.customs_case c ON c.tenant_id = u.tenant_id AND c.case_id = u.case_id
+		  WHERE u.tenant_id = $1 AND u.procedure_ref = $2 AND c.direction = $3
+		    AND NOT EXISTS (SELECT 1 FROM customs_compliance.declaration_unit later
+		                     WHERE later.tenant_id = u.tenant_id AND later.replaces_unit_id = u.unit_id)
 		  ORDER BY unit_id, scope_ref`,
 		tenant.String(), procedure.String(), directionText,
 	)

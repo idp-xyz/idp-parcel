@@ -72,7 +72,7 @@ const (
 		`"parcels":["DPCL-1"],"roles":[{"role":"DECLARANT","party":"SYN-PARTY-BROKER-01","authority":"SYN-MANDATE-01"}]}`
 	authorizationBody = `{"unitId":"SYN-UNIT-01"}`
 	submissionBody    = `{"unitId":"SYN-UNIT-01","caseId":"CASE-1","procedure":"SYN-PROC-CN-EXPORT","members":["DPCL-1"],` +
-		`"dossier":"SYN-DOSSIER-01","roles":"SYN-ROLES-01","target":"SYN-CHANNEL-01"}`
+		`"dossier":"SYN-DOSSIER-01","roles":"SYN-ROLES-01","target":"SYN-CHANNEL-01","replacesUnit":"SYN-UNIT-00"}`
 )
 
 func post(target, body string) *http.Request {
@@ -113,6 +113,7 @@ func TestEachCustomsDecisionFaceAuthenticatesItsOwnKindAndTakesIdentityFromTheEn
 	}
 	submitted := submitter.command
 	if submitted.TenantID.String() != "SYN-TENANT-01" || submitted.CaseID != "CASE-1" || submitted.Target != "SYN-CHANNEL-01" ||
+		submitted.Replaces != "SYN-UNIT-00" ||
 		submitted.InitialResult != domain.AttemptRegisteredPendingSend || !submitted.SentAt.IsZero() {
 		t.Fatalf("submission command = %+v", submitted)
 	}

@@ -18,18 +18,24 @@ import (
 //
 // 缺省序是案件标识升序。行标识取案件标识而不是主键：主键（辖区、方向、程序、义务）是「同一法律行为一案」的幂等键，
 // 案件标识在租户内同样唯一（customs_case_id_unique），又是答复与各册引用案件时用的那一格。case 是按案件收窄的筛选维——
-// 单份读回用的就是它，名字即答复体的字段名；direction 是封闭词表一维。
+// 单份读回用的就是它，名字即答复体的字段名；direction 与 nextStep 是封闭词表，nextStep 答分面。parcel 点名包裹，一张单有几件；
+// 与 q 一起给时命中哪一个都算：运单号认成了包裹的，照样按包裹找得到。
 var CustomsCasePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "customs-case-records",
 	Sorts: []cataloguepage.SortDimension{
 		{Name: "case", Kind: cataloguepage.Text},
 		{Name: "establishedAt", Kind: cataloguepage.Instant},
+		{Name: "lastMovedAt", Kind: cataloguepage.Instant},
 	},
 	DefaultSort: cataloguepage.Sort{Field: "case"},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
 	Filters: []cataloguepage.FilterDimension{
 		{Name: "case"},
 		{Name: "direction", Vocabulary: cataloguepage.Words[domain.ManifestDirection]()},
+		{Name: "jurisdiction"},
+		{Name: "procedure"},
+		{Name: "parcel"},
+		{Name: "nextStep", Facet: true, Vocabulary: CaseSteps()},
 	},
 })
 
@@ -37,7 +43,7 @@ var CustomsCasePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 //
 // 缺省序是申报单元升序。行标识是（单元、程序、固定时刻、版本号），比主键多插一段固定时刻：版本号随机签发、不带先后，
 // 同一申报目标下的更正链只有按固定时刻排才读得出先后。version 是按版本收窄的筛选维——单份读回用的就是它；isCurrent 是版本
-// 现行与否，词即答复体里那个布尔的两种写法。
+// 现行与否，词即答复体里那个布尔的两种写法；unit 看一个申报单元历来的各版。
 var SubmissionVersionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "customs-submission-records",
 	Sorts: []cataloguepage.SortDimension{
@@ -50,6 +56,7 @@ var SubmissionVersionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	},
 	Filters: []cataloguepage.FilterDimension{
 		{Name: "version"},
+		{Name: "unit"},
 		{Name: "isCurrent", Vocabulary: cataloguepage.BooleanVocabulary()},
 	},
 })
@@ -58,7 +65,7 @@ var SubmissionVersionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 //
 // 缺省序是记下时刻升序：结果按到达的先后读。行标识是来源标识（主键）。version 是选择器而不是筛选维：它按结果归属的提交版本
 // 收窄、空即不收窄，原义不动；答复体里那一格叫 submissionVersion，筛选维的名字取不到 version（决定四）。layer 是结果层的
-// 封闭词表——归属不上的响应没有层，按层筛时不在其中。
+// 封闭词表——归属不上的响应没有层，按层筛时不在其中。standing 是此刻能不能拿来当依据，答分面。
 var ExternalResultPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "customs-external-result-records",
 	Sorts: []cataloguepage.SortDimension{
@@ -68,6 +75,7 @@ var ExternalResultPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
 	Filters: []cataloguepage.FilterDimension{
 		{Name: "layer", Vocabulary: cataloguepage.Words[domain.ResultLayer]()},
+		{Name: "standing", Facet: true, Vocabulary: ResultStandings()},
 	},
 	Selectors: []string{"version"},
 })
@@ -156,7 +164,8 @@ var InterpretationRulePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 // ReadinessJudgmentPages 是就绪判断（GET /customs-case-registers?registry=readiness）的声明。
 //
 // 缺省序是申报单元升序，行标识是单元（主键）。effective 是状态维（决定四「有状态的册至少放出状态一维」）：失效与否由本行的撤销
-// 两列在场与否定，读面在 SQL 里由本行导出，筛的与答复体里 effective 那一格是同一格事实。
+// 两列在场与否定，读面在 SQL 里由本行导出，筛的与答复体里 effective 那一格是同一格事实。unit 逐字比、可多值：就绪登在提交之前，那时申报单元还没成形，
+// 清关单一行带不出它，要拿着单元号来问。
 var ReadinessJudgmentPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "customs-case-registers/readiness",
 	Sorts: []cataloguepage.SortDimension{
@@ -165,7 +174,7 @@ var ReadinessJudgmentPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	},
 	DefaultSort: cataloguepage.Sort{Field: "unit"},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
-	Filters:     []cataloguepage.FilterDimension{{Name: "effective", Vocabulary: cataloguepage.BooleanVocabulary()}},
+	Filters:     []cataloguepage.FilterDimension{{Name: "effective", Vocabulary: cataloguepage.BooleanVocabulary()}, {Name: "unit"}},
 	Selectors:   []string{"registry"},
 })
 
@@ -180,7 +189,7 @@ var SubmissionAuthorityPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	},
 	DefaultSort: cataloguepage.Sort{Field: "unit"},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
-	Filters:     []cataloguepage.FilterDimension{{Name: "effective", Vocabulary: cataloguepage.BooleanVocabulary()}},
+	Filters:     []cataloguepage.FilterDimension{{Name: "effective", Vocabulary: cataloguepage.BooleanVocabulary()}, {Name: "unit"}},
 	Selectors:   []string{"registry"},
 })
 

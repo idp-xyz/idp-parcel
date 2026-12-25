@@ -201,7 +201,7 @@ export const workQueues: readonly WorkQueueSpec[] = [
   {
     key: 'customs-held',
     page: 'customs-cases',
-    part: '卡关',
+    part: '货走不了',
     hash: unadmittedObjectsHash,
     waiting: '运单最近一次放行检查被拦下或没有结论',
     decisions: ['CUSTOMS_CASE_ESTABLISHMENT', 'CUSTOMS_DECLARATION_SUBMISSION', 'CUSTOMS_EXTERNAL_RESULT_ENTRY', 'CUSTOMS_MANUAL_LODGEMENT'],
@@ -210,8 +210,8 @@ export const workQueues: readonly WorkQueueSpec[] = [
   {
     key: 'customs-pending-cases',
     page: 'customs-cases',
-    part: '待建清关单',
-    hash: casesHash('#/customs-cases', { tab: 'pending', unadmittedOnly: false }),
+    part: '待建单',
+    hash: casesHash({ task: 'establish' }),
     waiting: '包裹要清关，清关单还没建',
     decisions: ['CUSTOMS_CASE_ESTABLISHMENT'],
     load: async () => readingOf(await (await import('../customs/api')).listPendingCaseParcels(), pendingCaseParcelTally),
@@ -410,7 +410,7 @@ export const workQueues: readonly WorkQueueSpec[] = [
     page: 'customs-cases',
     part: '配置没配完',
     hash: unadmittedObjectsHash,
-    waiting: '放行检查答「未配置」：节点没登关区或规则没配全。这不是海关扣货：补上配置（关区的起点要早于那次动作），再由能做「放行门禁核对」的人到清单上点「重新检查」',
+    waiting: '放行检查答「未配置」：节点没登关区或规则没配全。这不是海关扣货：补上配置（关区的起点要早于那次动作），再由能做放行检查的人到清单上点「再查一次」',
     registryWrite: true,
     configuration: true,
     load: async () => readingOf(await unadmittedObjects(), customsNotConfiguredTally),
