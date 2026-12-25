@@ -433,6 +433,8 @@ export function singleVersionVerdict(cards: readonly CardInForce[], now: Date): 
 export interface CardDocument {
   planId: string;
   planVersion: string;
+  /** SELL 是给客户的价，BUY 是供应商的价。 */
+  direction?: string;
   document: unknown;
 }
 
@@ -590,22 +592,23 @@ export function feeItemMappingVerdict(rows: readonly SettlementParameterRow[], c
 }
 
 /**
- * 在用价卡映射到的每个费用项目都登了确认条件与归属日：缺确认条件的费用确认不了，缺归属日的进不了对账期。看的是在用价卡上的计价
- * 费用代码经映射落到的那几个项目——映射里还有、在用价卡已不出的项目不挡；还没映射的码由映射那一项说。
+ * 在用的销售价卡映射到的每个费用项目都定了几时算数与归在哪天：缺前一样的费用确认不了，缺后一样的进不了对账期。两样只管客户费用，
+ * 只记成本的项目不用定。看的是销售价卡上的计价费用代码经映射落到的那几个项目——映射里还有、在用价卡已不出的项目不挡；还没映射
+ * 的码由映射那一项说。
  */
 export function feeItemTermsVerdict(rows: readonly SettlementParameterRow[], cards: readonly CardDocument[]): CheckVerdict {
   const confirmed = valuesOf(rows, 'charge-confirmation-condition', 'fee_item');
   const attributed = valuesOf(rows, 'charge-attribution', 'fee_item');
-  const codes = new Set(cards.flatMap((card) => chargeCodesOf(card.document)));
-  if (codes.size === 0) return { met: false, fact: '暂无在用的价卡' };
+  const codes = new Set(cards.filter(({ direction }) => direction !== 'BUY').flatMap((card) => chargeCodesOf(card.document)));
+  if (codes.size === 0) return { met: false, fact: '暂无在用的销售价卡' };
   return everyCovered(
     unique(fieldsOf(rows, 'fee-item-mapping').filter((fields) => codes.has(fields.pricing_charge_code)).map((fields) => fields.fee_item)),
     (item) => {
-      const gaps = [confirmed.has(item) ? '' : '确认条件', attributed.has(item) ? '' : '归属日'].filter(Boolean);
+      const gaps = [confirmed.has(item) ? '' : '几时算数', attributed.has(item) ? '' : '归在哪天'].filter(Boolean);
       return gaps.length === 0 ? null : `${item}（${gaps.join('、')}）`;
     },
-    '个在用价卡映射到的费用项目',
-    '在用价卡的计价费用代码尚未映射到费用项目',
+    '个在用销售价卡映射到的费用项目',
+    '在用销售价卡的计价费用代码尚未映射到费用项目',
   );
 }
 

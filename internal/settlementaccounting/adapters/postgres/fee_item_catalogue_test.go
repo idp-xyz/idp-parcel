@@ -49,6 +49,22 @@ func TestFeeItemCatalogueAppendsARevisionPerRenameAndReadsTheLatest(t *testing.T
 	save("SYN-FEE-FREIGHT", "基础运费", ports.CatalogueRegistered)
 	save("SYN-FEE-FREIGHT", "运费", ports.CatalogueRegistered)
 	save("SYN-FEE-CUSTOMS", "报关费", ports.CatalogueRegistered)
+	// 照着的已不是最新一版的不追加；同名的照样是重放。
+	for name, want := range map[string]ports.CatalogueRegistrationEffect{"别的名称": ports.CatalogueConflict, "运费": ports.CatalogueReplay} {
+		seen, err := domain.NewSeenRevision(1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Transactor().WithinTransaction(t.Context(), func(ctx context.Context) error {
+			effect, err := items.SaveFeeItem(ctx, tenant, feeItemRegistration(t, "SYN-FEE-FREIGHT", name).Seeing(seen), at)
+			if err != nil || effect != want {
+				return errOrEffect(err, effect, want)
+			}
+			return nil
+		}); err != nil {
+			t.Fatalf("照着第 1 版登 %s：%v", name, err)
+		}
+	}
 
 	listed, err := items.ListFeeItems(t.Context(), tenant)
 	if err != nil {

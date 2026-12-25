@@ -37,6 +37,7 @@ func NewFeeItemName(value string) (FeeItemName, error) {
 type FeeItemRegistration struct {
 	feeItem FeeItemReference
 	name    FeeItemName
+	seen    SeenRevision
 }
 
 func NewFeeItemRegistration(feeItem FeeItemReference, name FeeItemName) (FeeItemRegistration, error) {
@@ -51,3 +52,10 @@ func NewFeeItemRegistration(feeItem FeeItemReference, name FeeItemName) (FeeItem
 
 func (registration FeeItemRegistration) FeeItem() FeeItemReference { return registration.feeItem }
 func (registration FeeItemRegistration) Name() FeeItemName         { return registration.name }
+
+// Seeing 带上登记的人照着哪一版。
+func (registration FeeItemRegistration) Seeing(seen SeenRevision) FeeItemRegistration {
+	registration.seen = seen
+	return registration
+}
+func (registration FeeItemRegistration) Seen() SeenRevision { return registration.seen }

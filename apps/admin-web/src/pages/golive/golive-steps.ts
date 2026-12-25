@@ -305,7 +305,7 @@ const inForceCardDocuments = shared(async (): Promise<Collected<CardDocument>> =
     const answer = answers[index];
     if (answer.kind !== 'outcome') return { kind: 'state', state: checkStateOf(answer, () => ({ met: false })) };
     const document = answer.body.outcome === 'PRICE_CARD_CONTENT_FOUND' ? answer.body.document : undefined;
-    rows.push({ planId: live[index].planId, planVersion: live[index].planVersion, document });
+    rows.push({ planId: live[index].planId, planVersion: live[index].planVersion, direction: live[index].direction, document });
   }
   return { kind: 'rows', rows };
 });
@@ -813,8 +813,8 @@ const feeItemMappingCheck: GoLiveCheck = {
 };
 
 const feeItemTermsCheck: GoLiveCheck = {
-  label: '在用价卡映射到的每个费用项目都已登记确认条件与归属日',
-  page: 'settlement-parameters',
+  label: '在用销售价卡映射到的每个费用项目都定了几时算数与归在哪天',
+  page: 'fee-items',
   judge: async () => fromAll(await Promise.all([settlementParameters(), inForceCardDocuments()]), ([rows, cards]) => feeItemTermsVerdict(rows, cards)),
 };
 

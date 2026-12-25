@@ -14,7 +14,7 @@ const shared: Readonly<Record<string, Said | ((body: Answer) => Said)>> = {
   SETTLEMENT_MOMENT_NOT_ACCEPTED: `${settlementDecisionOutcomeLabels.SETTLEMENT_MOMENT_NOT_ACCEPTED}，过了那个时点再来。`,
 };
 const undecided: Readonly<Record<string, string>> = {
-  CONDITION_UNCONFIGURED: '这个费用项目还没登确认条件，去「结算参数 › 确认与对账」登上再来。',
+  CONDITION_UNCONFIGURED: '这个费用项目还没定几时算数，去「费用项目」定了再来。',
   CONFIRMATION_FACTS_UNCONFIGURED: '这笔费用没有记下向谁收、记进哪个结算账户，确认不了。这几样是算出费用那一刻系统记的，页面上补不了，请系统管理员从后台补登。',
 };
 const later = '系统这会儿读不全要核的几样，没有确认。过一会儿再按一次。';

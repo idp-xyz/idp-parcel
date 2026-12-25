@@ -9,19 +9,19 @@ export const chargeAdjustmentDecision = 'CHARGE_ADJUSTMENT_REGISTRATION';
 export type ChargeAct = 'confirm' | 'adjust' | 'rate' | 'condition';
 export interface Hands {
   may: May;
-  /** 登不登得了结算参数：收费比例与确认条件都登在那里。 */
+  /** 登不登得了配置：收费比例与确认条件都定在费用项目上。 */
   registers: boolean;
 }
-const atParameters = (hands: Hands, act: NextAct<ChargeAct>): Turn<ChargeAct> => (hands.registers ? act : { waits: '等登结算参数', title: '要由能登结算参数的同事办' });
+const atFeeItem = (hands: Hands, act: NextAct<ChargeAct>): Turn<ChargeAct> => (hands.registers ? act : { waits: '等定费用项目', title: '要由能登记费用项目的同事办' });
 
 export function chargeTurn({ progress }: Pick<CustomerChargeRecord, 'progress'>, hands: Hands): Turn<ChargeAct> {
   switch (progress) {
     case 'READY':
       return gated(hands.may, chargeConfirmationDecision, { act: 'confirm', label: '确认', title: '确认了才进得了对账单' });
     case 'RATE_MISSING':
-      return atParameters(hands, { act: 'rate', label: '登比例', title: '去「结算参数 › 确认与对账」登「未签收收费比例」，登好再回来确认' });
+      return atFeeItem(hands, { act: 'rate', label: '定比例', title: '去「费用项目」定没签收的收几成，定好再回来确认' });
     case 'CONDITION_MISSING':
-      return atParameters(hands, { act: 'condition', label: '登条件', title: '去「结算参数 › 确认与对账」登「确认条件」' });
+      return atFeeItem(hands, { act: 'condition', label: '定几时算数', title: '去「费用项目」定这一项几时算数' });
     default:
       return null;
   }

@@ -42,7 +42,13 @@ func (repository *ChargeCodes) ChargeCodeUsage(ctx context.Context, tenant domai
 	if err != nil {
 		return fail(err)
 	}
-	plans := map[string]map[string]struct{}{}
+	plans, sells := map[string]map[string]struct{}{}, map[string]map[string]struct{}{}
+	note := func(into map[string]map[string]struct{}, code, plan string) {
+		if into[code] == nil {
+			into[code] = map[string]struct{}{}
+		}
+		into[code][plan] = struct{}{}
+	}
 	for rows.Next() {
 		selectable, err := scanSelectablePriceCardRow(rows)
 		if err != nil {
@@ -58,10 +64,10 @@ func (repository *ChargeCodes) ChargeCodeUsage(ctx context.Context, tenant domai
 			continue
 		}
 		for _, code := range plan.SettledChargeCodes() {
-			if plans[code] == nil {
-				plans[code] = map[string]struct{}{}
+			note(plans, code, selectable.planID)
+			if plan.Direction() == domain.PricingDirectionSell {
+				note(sells, code, selectable.planID)
 			}
-			plans[code][selectable.planID] = struct{}{}
 		}
 	}
 	rows.Close()
@@ -70,7 +76,7 @@ func (repository *ChargeCodes) ChargeCodeUsage(ctx context.Context, tenant domai
 	}
 	for code, ids := range plans {
 		entry := usage[code]
-		entry.PriceCards = len(ids)
+		entry.PriceCards, entry.SellPriceCards = len(ids), len(sells[code])
 		usage[code] = entry
 	}
 

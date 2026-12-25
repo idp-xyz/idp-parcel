@@ -9,6 +9,7 @@ import { need, wrongIn } from '../claims/claim-issues';
 import { listCustomsCases } from '../customs/api';
 import { useBrokerAgreements } from '../customs/use-broker-agreements';
 import { goodsNames } from '../exceptions/exception-words';
+import { feeItemHash } from '../fee-items/fee-items-address';
 import { formatInstant } from '../moment';
 import { Choice, FormFrame } from '../network/network-fields';
 import type { TransportNames } from '../operations/use-transport-names';
@@ -159,9 +160,9 @@ export function ManualCostForm({ declaration, names, ...sheet }: ManualProps & {
       <PickOne label="费用项目" options={feeItems} value={draft.feeItem} issue={shown.feeItem} empty="选一项" hint={parameters && !feeItems.length ? '还没有费用项目，先到「费用项目」里登' : undefined} onChange={(feeItem) => edit({ feeItem })} />
       {sharedWithoutRule(members, draft.feeItem, ruled) ? (
         <Note>
-          {`这一笔由 ${members} 件分摊，「${feeItemLabel(draft.feeItem)}」还没登怎么分摊：照样登得上，这几件的毛利要等登了`}
-          <a className={linkClass} href="#/settlement-parameters?tab=operating">
-            共享金额分摊规则
+          {`这一笔由 ${members} 件分摊，「${feeItemLabel(draft.feeItem)}」还没定怎么分到各件：照样登得上，这几件的毛利要等定了`}
+          <a className={linkClass} href={feeItemHash(draft.feeItem)}>
+            去定怎么分
           </a>
           才算得出来。
         </Note>

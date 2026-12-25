@@ -114,7 +114,7 @@ type chargeCodeListResponse struct {
 }
 
 // chargeCodeBody 是目录上一个代码的最新一版。名称为空（迁移收进来还没起名）时缺键；内置码没登过时没有版次与登记时刻。
-// 两个在用数总在场，零也照写：零是「此刻没有在用的卡出这个码」，与缺键不是一回事。
+// 几个在用数总在场，零也照写：零是「此刻没有在用的卡出这个码」，与缺键不是一回事。
 type chargeCodeBody struct {
 	ChargeCode          string `json:"chargeCode"`
 	Name                string `json:"name,omitempty"`
@@ -122,6 +122,7 @@ type chargeCodeBody struct {
 	RegisteredAt        string `json:"registeredAt,omitempty"`
 	BuiltIn             bool   `json:"builtIn,omitempty"`
 	PriceCardsInUse     int    `json:"priceCardsInUse"`
+	SellPriceCardsInUse int    `json:"sellPriceCardsInUse"`
 	WarehousePlansInUse int    `json:"warehousePlansInUse"`
 }
 
@@ -147,7 +148,7 @@ func NewQueryChargeCodesEndpoint(intake PricingCatalogueIntake, reader ChargeCod
 		for _, listing := range listings {
 			body := chargeCodeBody{
 				ChargeCode: listing.Code, Name: listing.Name, Revision: listing.Revision, BuiltIn: listing.BuiltIn,
-				PriceCardsInUse: listing.InUse.PriceCards, WarehousePlansInUse: listing.InUse.WarehousePlans,
+				PriceCardsInUse: listing.InUse.PriceCards, SellPriceCardsInUse: listing.InUse.SellPriceCards, WarehousePlansInUse: listing.InUse.WarehousePlans,
 			}
 			if !listing.RegisteredAt.IsZero() {
 				body.RegisteredAt = rfc3339(listing.RegisteredAt)

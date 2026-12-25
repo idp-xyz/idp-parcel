@@ -56,7 +56,12 @@ export function useShipmentWrite({ unsaved, unit = '件', domain = 'shipment-req
     invalidateAnswers([domain]);
     setState({ busy: false, doing: '', tried: true, results, alarm: halted || (jobs.length === 1 ? failed[0].text : `${failed.length} ${unit}没办成，原因写在各${unit}后面。`) });
   };
-  return { ...state, form, write, edited: () => setState((now) => (now.alarm ? { ...now, alarm: '' } : now)) };
+  /** 这张表单送过的一件：登上了，或没等到答复、说不准登没登上。答了没收的不算。 */
+  const sent = (key: string): Settled | undefined => {
+    const one = landed.current.get(key);
+    return one && (one.done || (one.stop && !one.refused)) ? one : undefined;
+  };
+  return { ...state, form, sent, write, edited: () => setState((now) => (now.alarm ? { ...now, alarm: '' } : now)) };
 }
 export function Note({ good, children }: { good?: boolean; children: ReactNode }) {
   const Icon = good ? CircleCheck : CircleAlert;
@@ -186,6 +191,14 @@ export function Line({ label, value, issue, hint, placeholder, onChange }: { lab
     </Slot>
   );
 }
+
+/** 送出去就不能改的一格：接着办的时候照送的那一份写着，不再给改。 */
+export const Sent = ({ label, value, by }: { label: string; value: string; by: Settled }) => (
+  <Slot label={label} as="div">
+    <span className="block break-words type-body text-idpxyz-textBright">{value}</span>
+    <Hint>{by.done ? '已经登上了' : '已经送出去，没等到答复，说不准登没登上；接着办还照它'}</Hint>
+  </Slot>
+);
 
 /** 几件一起办、有没办成的：各件说到哪了。 */
 export function Results({ results }: { results: readonly Settled[] }) {

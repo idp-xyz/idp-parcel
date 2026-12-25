@@ -63,7 +63,7 @@ test('三队各有一枚键，别的没有要办的；没有授予的说等谁',
   deepEqual(chargeTasks.map((task) => turn(progressOfTask[task], everything)), ['confirm', 'rate', 'condition']);
   for (const task of chargeTasks) equal(turn(progressOfTask[task], nothing), 'waits', task);
   for (const progress of ['AWAITING_BASIS', 'UNBILLED', 'BILLED', 'SUPERSEDED', undefined]) equal(turn(progress, everything), null, String(progress));
-  // 会确认费用的不一定登得了结算参数，反过来也一样。
+  // 会确认费用的不一定登得了费用项目，反过来也一样。
   equal(turn('RATE_MISSING', { may: holds(chargeConfirmationDecision), registers: false }), 'waits');
   equal(turn('READY', { may: holds(), registers: true }), 'waits');
 });
@@ -201,7 +201,7 @@ test('确认的每一种答复都说得清：确认过的算办成，没登全�
     equal(reading.done, false, outcome);
     ok(!/[A-Z]{3}/.test(reading.text), reading.text);
   }
-  match(readConfirmation(said('CONFIRM_UNDECIDED', { undecidedReason: 'CONDITION_UNCONFIGURED' })).text, /结算参数/);
+  match(readConfirmation(said('CONFIRM_UNDECIDED', { undecidedReason: 'CONDITION_UNCONFIGURED' })).text, /费用项目/);
   match(readConfirmation(said('CONFIRM_UNDECIDED', { undecidedReason: 'CHARGE_UNAVAILABLE' })).text, /再按一次/);
 });
 test('调整照填的送；没等到答复再按一次还是同一个标识', async () => {

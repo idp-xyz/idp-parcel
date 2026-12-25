@@ -28,7 +28,7 @@ const shared: Words = {
 // ── 出单 ──
 
 /** 归属日判不出来，缺的是哪一册。 */
-const registers: Readonly<Record<string, string>> = { STATEMENT_ARRANGEMENT: '对账安排', CHARGE_ATTRIBUTION_FORM: '归属日形态' };
+const registers: Readonly<Record<string, string>> = { STATEMENT_ARRANGEMENT: '「结算参数」里没登对账安排', CHARGE_ATTRIBUTION_FORM: '「费用项目」里没定归在哪天' };
 /** 勾上了却没进单的几笔，按缘故合起来说。 */
 export function leftOut(exclusions: readonly Exclusion[] = []): string {
   const why = ({ cause, billedOn, missing = [] }: Exclusion) => {
@@ -38,7 +38,7 @@ export function leftOut(exclusions: readonly Exclusion[] = []): string {
       case 'ATTRIBUTED_AFTER_PERIOD':
         return '归在截止那天以后';
       case 'CHARGE_ATTRIBUTION_UNCONFIGURED':
-        return `定不出归在哪天，「结算参数」里缺${missing.map((each) => registers[each] ?? each).join('、') || '参数'}`;
+        return `定不出归在哪天：${missing.map((each) => registers[each] ?? each).join('，') || '「费用项目」或「结算参数」里有一样没定'}`;
       case 'SOURCE_INSTANT_MISSING':
         return '没有记下事情是几时发生的，定不出归在哪天';
       default:

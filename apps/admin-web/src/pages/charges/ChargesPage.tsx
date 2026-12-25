@@ -6,10 +6,11 @@ import { primaryActionClass } from '../../components/primary-action';
 import { moduleInfoById } from '../../navigation';
 import { invalidateAnswers, useAnswer } from '../../query/answers';
 import { useAddressKeyword, type WorkbenchHeadParts } from '../../templates';
-import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
+import { hashQueryValue } from '../../templates/address-query';
 import { useAddressArrival, useOwnHash } from '../../templates/use-own-address-change';
 import { useTabViewRef, useTabViewState } from '../../templates/workspace-view-state';
 import { shipmentDetailHash } from '../channel-selection/channel-selection-decisions';
+import { feeItemHash } from '../fee-items/fee-items-address';
 import { mayCallEntry, mayMakeDecision, seesNoCustomer } from '../operator-grants';
 import type { BookMenuRow } from '../operations/book';
 import { useTransportNames } from '../operations/use-transport-names';
@@ -22,7 +23,6 @@ import { ListBar, TaskBar, useLeaveGuard, useSidePane, WorkspaceBody, WorkspaceH
 import { listSettlementCharges, listSettlementParameters, registryConditions, type CustomerChargeRecord } from '../settlement/api';
 import { customerChargeStallNote, customerChargeStallsOf, settlementStallsHash } from '../settlement/charge-stalls';
 import { feeItemLabel } from '../settlement/fee-item-names';
-import { SETTLEMENT_PARAMETERS_TAB_PARAM } from '../settlement/parameters-address';
 import { useFeeItemNames } from '../settlement/use-fee-item-names';
 import { useSheetKeys } from '../shipment-request/use-sheet-keys';
 import { useHeldGrants } from '../use-operator-grants';
@@ -42,8 +42,6 @@ const views: readonly WorkspaceView<ChargeShow>[] = [
 const whole = (show: ChargeShow): ChargePlace => ({ show, task: '', only: '' });
 /** 眼前看的是哪里、搜着什么；再进来时对得上，才算是回到原处。 */
 const lookAt = ({ show, task, only }: ChargePlace, search: string) => JSON.stringify([show, task, only, search]);
-/** 收费比例与确认条件都登在结算参数的这一签。 */
-const parametersHash = hashWithQueryValue('#/settlement-parameters', SETTLEMENT_PARAMETERS_TAB_PARAM, 'confirmation');
 
 type OpenForm = { kind: 'confirm'; ids: readonly string[] } | { kind: 'adjust'; id: string };
 const noTicks: ReadonlyMap<string, CustomerChargeRecord> = new Map();
@@ -140,10 +138,11 @@ export function ChargesPage() {
   // 开着表单时点别处先问一句；点的就是手上这一行，只收起表单、回到它的详情。
   const pick = (next: string | null) => leave(() => (form && !next ? undefined : setPicked(next)));
   const refreshed = () => invalidateAnswers(['settlement']);
-  const act = (next: ChargeAct, { charge }: CustomerChargeRecord) => {
+  const act = (next: ChargeAct, { charge, feeItem }: CustomerChargeRecord) => {
     if (next === 'confirm') return openForm({ kind: 'confirm', ids: [charge] }, charge);
     if (next === 'adjust') return openForm({ kind: 'adjust', id: charge }, charge);
-    window.location.hash = parametersHash;
+    // 收费比例与确认条件都定在费用项目上。
+    window.location.hash = feeItemHash(feeItem);
   };
   const formOf = (open: OpenForm & { key: number }): ReactNode => {
     const { key } = open;

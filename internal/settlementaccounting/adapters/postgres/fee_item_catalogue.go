@@ -31,7 +31,8 @@ var (
 	_ ports.FeeItemCatalogueRead = (*FeeItems)(nil)
 )
 
-// SaveFeeItem 登一版。两拍并发追加同一版次，后到者撞主键，回滚到保存点后按提交后的目录再判一次：赢家与这一份同名就是重放。
+// SaveFeeItem 登一版。两拍并发追加同一版次，后到者撞主键，回滚到保存点后按提交后的目录再判一次：赢家与这一份同名就是重放。照着的
+// 已不是最新一版的答冲突，不追加。
 func (repository *FeeItems) SaveFeeItem(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -76,6 +77,9 @@ func (repository *FeeItems) saveOnce(
 	}
 	if latestName != nil && *latestName == registration.Name().String() {
 		return ports.CatalogueReplay, false, nil
+	}
+	if !registration.Seen().Allows(latestRevision) {
+		return ports.CatalogueConflict, false, nil
 	}
 	if _, err := executor.Exec(ctx, "SAVEPOINT fee_item"); err != nil {
 		return 0, false, err

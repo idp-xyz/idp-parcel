@@ -713,7 +713,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   'fee-items': {
     title: '费用项目',
-    summary: '本公司结算与经营核算用的费用归类：费用代码归入其中一项，确认条件、归属日、分摊规则按项登，经营结果按项归拢。',
+    summary: '费用代码归成几项：几时算数、归在哪天、没签收的收几成、几件货一起的怎么分，都按项定；对账和毛利照项汇总。',
     owner: '结算与经营核算（settlement-accounting）',
     source: 'dox/contexts/settlement-accounting.md 费用形成与确认',
   },

@@ -71,7 +71,7 @@ func (double chargeCodeListDouble) Handle(context.Context, domain.TenantID) ([]a
 func TestTheChargeCodeListTranscribesEachCode(t *testing.T) {
 	at := time.Date(2026, 12, 18, 2, 0, 0, 0, time.UTC)
 	reader := chargeCodeListDouble{listings: []application.ChargeCodeListing{
-		{Code: "BASE_FREIGHT", Name: "基础运费", Revision: 2, RegisteredAt: at, InUse: ports.ChargeCodeUsage{PriceCards: 3, WarehousePlans: 1}},
+		{Code: "BASE_FREIGHT", Name: "基础运费", Revision: 2, RegisteredAt: at, InUse: ports.ChargeCodeUsage{PriceCards: 3, SellPriceCards: 2, WarehousePlans: 1}},
 		{Code: "MAXIMUM_CHARGE", Name: "最高收费", BuiltIn: true},
 		{Code: "SYN_HANDLING", Revision: 1, RegisteredAt: at},
 	}}
@@ -94,10 +94,10 @@ func TestTheChargeCodeListTranscribesEachCode(t *testing.T) {
 	if string(body.Items[0]["registeredAt"]) != `"2026-12-18T02:00:00Z"` || string(body.Items[0]["revision"]) != "2" {
 		t.Fatalf("登过的码 = %v", body.Items[0])
 	}
-	if string(body.Items[0]["priceCardsInUse"]) != "3" || string(body.Items[0]["warehousePlansInUse"]) != "1" {
+	if string(body.Items[0]["priceCardsInUse"]) != "3" || string(body.Items[0]["sellPriceCardsInUse"]) != "2" || string(body.Items[0]["warehousePlansInUse"]) != "1" {
 		t.Fatalf("在用数 = %v", body.Items[0])
 	}
-	if string(body.Items[2]["priceCardsInUse"]) != "0" || string(body.Items[2]["warehousePlansInUse"]) != "0" {
+	if string(body.Items[2]["priceCardsInUse"]) != "0" || string(body.Items[2]["sellPriceCardsInUse"]) != "0" || string(body.Items[2]["warehousePlansInUse"]) != "0" {
 		t.Fatalf("没在用的码也要照写零：%v", body.Items[2])
 	}
 	if _, has := body.Items[1]["revision"]; has || string(body.Items[1]["builtIn"]) != "true" {

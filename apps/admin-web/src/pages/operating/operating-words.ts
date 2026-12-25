@@ -50,7 +50,7 @@ interface Lack {
   /** 去哪里补。要知道是哪一段、哪一批才去得了的，没点名就没有。 */
   go?: (gap: Gap) => Going | undefined;
 }
-/** 换算、分摊规则与分法都登在结算参数的这一签。 */
+/** 本位币换算登在结算参数的这一签；几件货一起的怎么分，定在费用项目上。 */
 const operatingParametersHash = hashWithQueryValue('#/settlement-parameters', SETTLEMENT_PARAMETERS_TAB_PARAM, 'operating');
 const stalls = () => ({ label: '去看停在哪一步', href: settlementStallsHash });
 const parameters = (label: string) => () => ({ label, href: operatingParametersHash });
@@ -67,7 +67,7 @@ const lacks: Readonly<Record<ReasonCode, Lack>> = {
   CUSTOMS_HANDLER_UNSTATED: { short: '没写由谁报关', text: '所在的报关批次已放行，还没写由谁报关', go: (gap) => (gap?.declaration ? { label: '去写由谁报关', href: customsUnitHash(gap.declaration) } : undefined) },
   CUSTOMS_CHARGE_UNRESOLVED: { short: '报关费算不出来', text: '所在的报关批次已放行，报关费算不出来', go: (gap) => (gap?.declaration ? { label: '照账单登一笔', href: manualCustomsFeeHash(gap.declaration) } : undefined) },
   CUSTOMER_SIDE_MISSING: { short: '没有客户费用', text: '只有供应商成本，客户费用还没算出来', go: stalls },
-  SHARED_COST_UNCONFIGURED: { short: '没登怎么分摊', text: '有一笔几件货一起的成本，它的费用项目还没登按什么分摊', go: parameters('去登分摊规则') },
+  SHARED_COST_UNCONFIGURED: { short: '没登怎么分摊', text: '有一笔几件货一起的成本，它的费用项目还没登按什么分摊', go: () => ({ label: '去定怎么分', href: '#/fee-items' }) },
   ALLOCATION_BASIS_MISSING: { short: '分摊缺重量或收入', text: '有一笔几件货一起的成本，同摊的货里有一件没有计费重量或收入，分不了' },
   ALLOCATION_MEMBERS_UNRESOLVED: { short: '同摊的货认不全', text: '有一笔几件货一起的成本，集运单元里有的货认不出是哪一件，分不了' },
   CURRENCY_MIXED: { short: '没登本位币换算', text: '客户费用和成本不是一个币种，还没登折成哪种本位币', go: parameters('去登换算') },

@@ -60,6 +60,29 @@ func TestRegisteringAFeeItemPassesTheCatalogueAnswerThrough(t *testing.T) {
 	}
 }
 
+// Covers: 照着的已不是最新一版时不收，说清是刚有人登了还是刚有人改了名。
+func TestALateFeeItemRegistrationIsRefusedInWords(t *testing.T) {
+	registration, err := domain.NewFeeItemRegistration(
+		mustAccountValue(t, domain.NewFeeItemReference, "SYN-FEE-FREIGHT"), mustAccountValue(t, domain.NewFeeItemName, "运费"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := application.NewRegisterFeeItemHandler(&feeItemRegisterDouble{effect: ports.CatalogueConflict}, fixedClock{at: feeItemAt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for revision, want := range []string{"SYN-FEE-FREIGHT 刚有人登了；没有动它", "SYN-FEE-FREIGHT 的名称刚有人改过；没有动它，关上再打开，照现在的改"} {
+		seen, err := domain.NewSeenRevision(revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stale *application.StaleRegistrationError
+		if _, err := handler.RegisterFeeItem(t.Context(), mustAccountValue(t, domain.NewTenantID, "SYN-T1"), registration.Seeing(seen)); !errors.As(err, &stale) || stale.Error() != want {
+			t.Fatalf("照着第 %d 版 err = %v", revision, err)
+		}
+	}
+}
+
 // Covers: 引用费用项目的参数册只收目录里有的编码——不在目录里答 FeeItemNotCataloguedError（说出是哪个编码），册一次都不碰；
 // BUY 触发没登费用项目的那一版不问目录。
 func TestRegistersReferringToAFeeItemRefuseCodesOutsideTheCatalogue(t *testing.T) {

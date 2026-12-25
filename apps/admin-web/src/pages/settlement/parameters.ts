@@ -278,6 +278,7 @@ export const parameterRegisters: readonly ParameterRegister[] = [
     label: '确认条件',
     group: 'confirmation',
     purpose: '一个费用项目要等到哪件事发生才能确认。',
+    maintainedOn: { href: '#/fee-items', label: '账务 › 费用项目', what: '去维护' },
     columns: [
       { field: 'fee_item', label: '费用项目' },
       { field: 'required_basis_kind', label: '要等的事' },
@@ -290,6 +291,7 @@ export const parameterRegisters: readonly ParameterRegister[] = [
     group: 'confirmation',
     purpose:
       '包裹没签收就结束了（退件、终止、丢失、监管处置），这个费用项目按原费用收几成。没登的停着等登记，不会默认收或不收；改比例追加一版，只管之后结束的包裹。',
+    maintainedOn: { href: '#/fee-items', label: '账务 › 费用项目', what: '去维护' },
     columns: [
       { field: 'fee_item', label: '费用项目' },
       { field: 'outcome_kind', label: '怎么结束的' },
@@ -311,6 +313,7 @@ export const parameterRegisters: readonly ParameterRegister[] = [
     label: '归属日',
     group: 'confirmation',
     purpose: '一个费用项目按哪一天归进账期。',
+    maintainedOn: { href: '#/fee-items', label: '账务 › 费用项目', what: '去维护' },
     columns: [
       { field: 'fee_item', label: '费用项目' },
       { field: 'form', label: '归属日' },
@@ -452,6 +455,7 @@ export const parameterRegisters: readonly ParameterRegister[] = [
     // 挂在费用项目上而不是逐条来源：同一种钱该怎么摊是租户对这项费用的口径（dox/decisions.md「包裹的直接成本经营结果」）。
     purpose:
       '一车拉多票的干线、集运单元、订舱上的供应商成本，与按票计的客户费用，按它的费用项目找这里登的分摊规则版本，再按那一版的分法分到各件包裹。',
+    maintainedOn: { href: '#/fee-items', label: '账务 › 费用项目', what: '去维护' },
     columns: [
       { field: 'fee_item', label: '费用项目' },
       { field: 'rule_version', label: '分摊规则版本' },
@@ -468,6 +472,7 @@ export const parameterRegisters: readonly ParameterRegister[] = [
     label: '分摊分法',
     group: 'operating',
     purpose: '一版分摊规则按什么分：按重取各件计费评价上的计价重量，按件每件一份，按收入取各件直接记在它上面的客户费用。不分摊也要登一行。',
+    maintainedOn: { href: '#/fee-items', label: '账务 › 费用项目', what: '去维护' },
     columns: [
       { field: 'rule_version', label: '分摊规则版本' },
       { field: 'form', label: '分法' },

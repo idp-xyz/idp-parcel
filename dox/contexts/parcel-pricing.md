@@ -157,7 +157,7 @@
 | 参考序列 | `/pricing-reference-series` `/pricing-reference-series-previews` `/pricing-reference-series-registrations` `/pricing-reference-series-reviews` `/pricing-reference-series-coverage` `/pricing-reference-series-schedule-registrations` |
 | 分区与偏远目录 | `/pricing-reference-catalogues` `/pricing-reference-catalogue-registrations` `/pricing-reference-catalogue-reviews` |
 | 职责规则 | `/pricing-duty-rules-administration` `/pricing-price-card-approval-duty-rule-registrations` `/pricing-reference-review-duty-rule-registrations` |
-| 计价费用代码目录 | `/pricing-charge-codes`（读，含内置两码，每个码带此刻用到它的在用价卡数与在用仓储计费方案数：价卡按方案算、取此刻选得中的版本，码取含总额上下限内置码的那一份；方案取每个范围此刻生效的那一版） `/pricing-charge-code-registrations`（登记与改名，持登记册配置写授予） |
+| 计价费用代码目录 | `/pricing-charge-codes`（读，含内置两码，每个码带此刻用到它的在用价卡数、其中的销售价卡数与在用仓储计费方案数：价卡按方案算、取此刻选得中的版本，码取含总额上下限内置码的那一份；方案取每个范围此刻生效的那一版） `/pricing-charge-code-registrations`（登记与改名，持登记册配置写授予） |
 
 离线口（运营在数据库网络内手跑，不监听端口）：`cmd/parcel-pricing-register`（配置登记，费用代码用 `-kind charge-code`）、`cmd/parcel-pricing-feed`（序列批量喂价）、`cmd/parcel-pricing-template`（写出价卡导入空白模板）。
 

@@ -9,7 +9,7 @@ import { ledgerSideLabels, templatePlan, toggleTemplateEntry, type MappedChargeC
 import { ledgerBooksHash } from '../settlement/ledger-books-address';
 import { first } from '../settlement/registration-reading';
 import { PickOne, useTouched } from '../shipment-request/sheet-parts';
-import { Line, Note, Results, useShipmentWrite, type SheetForm } from '../shipment-request/shipment-fields';
+import { Line, Note, Results, Sent, useShipmentWrite, type SheetForm } from '../shipment-request/shipment-fields';
 import { accountCategories } from './accounts-address';
 import { registerJob, renameJob, repickJob, standJob, templateJobs } from './accounts-run';
 import { nameIssue, newAccountIssues, nextCode, repickChoices, stopBlocks, usualDirection, type Account, type BooksRead, type NewAccount } from './accounts-words';
@@ -27,13 +27,14 @@ export function AddForm({ parent, rows, booksRead, ...sheet }: SheetForm & { par
   const { draft, touched, put } = useTouched<NewAccount & { move: 'here' | 'later' }>(() => ({ code: parent ? nextCode(parent.code, rows) : '', name: '', category: parent?.category ?? '', direction: parent?.direction ?? '', parent: parent?.code ?? '', move: 'here' }));
   const write = useAccountWrite(sheet, touched.current, '样');
   // 登上的那一个随后就在册上了，没等到答复的也可能已经登上：接着办的时候，不能说它登重了。
-  const sent = write.results.some(({ key, done, stop, refused }) => (done || (stop && !refused)) && key === draft.code.trim());
+  const sent = write.sent(draft.code.trim());
   const issues = newAccountIssues(draft, sent ? [] : rows);
   const shown = write.tried ? issues : {};
   const edit = (next: Partial<typeof draft>) => (write.edited(), put(next));
   // 头一个明细一加，凭证就记不到上级了：原来记在上级的要跟着挪。
   const eldest = !!parent && !parent.childCount;
   const stranded = eldest ? parent.chargeCodes : [];
+  const moved = stranded.some((each) => write.sent(repickJob(each, draft.code.trim(), '').key));
   const booked = eldest && rows.some(({ code, books }) => code === parent.code && books.length > 0);
   const send = () => {
     const { move, category, direction, ...rest } = draft;
@@ -43,25 +44,31 @@ export function AddForm({ parent, rows, booksRead, ...sheet }: SheetForm & { par
   };
   return (
     <FormFrame icon={parent ? BookPlus : FilePlus2} title={parent ? '加明细' : '加一级科目'} intro={parent ? `在 ${parent.code} ${parent.fullName} 下面` : '照财务系统里的登，一字不差凭证才导得进去'} write={write} submit="登记" onSubmit={send} onClose={sheet.onClose}>
-      <Line label="编码" value={draft.code} issue={shown.code} placeholder={parent ? `${parent.code}01` : '如 6001'} hint={parent ? '上级编码后面接 1 到 4 位数字，中间有没有点照财务系统的写法' : '会计准则附录上的 4 位编号'} onChange={(code) => edit({ code })} />
-      <Line label="名称" value={draft.name} issue={shown.name} placeholder="和财务系统里的一致" onChange={(name) => edit({ name })} />
-      {parent ? null : (
-        <PickOne
-          label="类别"
-          empty="未选"
-          options={accountCategories.map((value) => ({ value, label: ledgerAccountCategoryLabels[value] }))}
-          value={draft.category}
-          issue={shown.category}
-          onChange={(value) => edit({ category: value as LedgerAccountCategory, direction: usualDirection(value as LedgerAccountCategory) })}
-        />
+      {sent ? (
+        <Sent label="编码与名称" value={`${draft.code.trim()} ${draft.name.trim()}`} by={sent} />
+      ) : (
+        <>
+          <Line label="编码" value={draft.code} issue={shown.code} placeholder={parent ? `${parent.code}01` : '如 6001'} hint={parent ? '上级编码后面接 1 到 4 位数字，中间有没有点照财务系统的写法' : '会计准则附录上的 4 位编号'} onChange={(code) => edit({ code })} />
+          <Line label="名称" value={draft.name} issue={shown.name} placeholder="和财务系统里的一致" onChange={(name) => edit({ name })} />
+          {parent ? null : (
+            <PickOne
+              label="类别"
+              empty="未选"
+              options={accountCategories.map((value) => ({ value, label: ledgerAccountCategoryLabels[value] }))}
+              value={draft.category}
+              issue={shown.category}
+              onChange={(value) => edit({ category: value as LedgerAccountCategory, direction: usualDirection(value as LedgerAccountCategory) })}
+            />
+          )}
+          <Slot label="余额方向" must as="div" issue={shown.direction}>
+            <Choice<BalanceDirection> label="余额方向" options={directions} value={draft.direction} wrong={!!shown.direction} onChange={(direction) => edit({ direction })} />
+            {parent || draft.category !== 'PROFIT_LOSS' ? null : <Hint>收入在贷方，成本和费用在借方</Hint>}
+          </Slot>
+        </>
       )}
-      <Slot label="余额方向" must as="div" issue={shown.direction}>
-        <Choice<BalanceDirection> label="余额方向" options={directions} value={draft.direction} wrong={!!shown.direction} onChange={(direction) => edit({ direction })} />
-        {parent || draft.category !== 'PROFIT_LOSS' ? null : <Hint>收入在贷方，成本和费用在借方</Hint>}
-      </Slot>
       {stranded.length ? (
         <Slot label={`还记在 ${parent?.code} 上的 ${stranded.length} 处费用代码`} must as="div">
-          <Choice label="费用代码怎么办" options={[{ value: 'here', label: '改记到这个明细' }, { value: 'later', label: '以后再改选' }]} value={draft.move} onChange={(move) => edit({ move })} />
+          <Choice label="费用代码怎么办" options={[{ value: 'here', label: '改记到这个明细' }, ...(moved ? [] : [{ value: 'later' as const, label: '以后再改选' }])]} value={draft.move} onChange={(move) => edit({ move })} />
           <Hint>{draft.move === 'here' ? `有了明细，凭证就只记到明细上，不再记 ${parent?.code}` : '改选以前，用到这些费用代码的业务出不了凭证'}</Hint>
         </Slot>
       ) : null}

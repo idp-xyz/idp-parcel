@@ -17,6 +17,8 @@ export interface ChargeCodeRecord {
   builtIn?: boolean;
   /** 此刻用到这个码的在用价卡数（按方案算）。 */
   priceCardsInUse?: number;
+  /** 其中向客户收费的几张；后台还没升级时缺席。 */
+  sellPriceCardsInUse?: number;
   /** 此刻用到这个码的在用仓储计费方案数（每个范围生效的那一版）。 */
   warehousePlansInUse?: number;
 }

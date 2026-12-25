@@ -206,7 +206,7 @@ test('第 10 步拆成逐本参数的判据，除账套只作提醒外每项都�
     ['做接受前财务控制的客户，其应收结算账户都已采用受理前估价', 'settlement-parameters', false],
     ['财务控制使用预付冻结时，已有到账记入客户余额', 'settlement-application', false],
     ['在用价卡上的每个计价费用代码都已映射到费用项目', 'charge-codes', false],
-    ['在用价卡映射到的每个费用项目都已登记确认条件与归属日', 'settlement-parameters', false],
+    ['在用销售价卡映射到的每个费用项目都定了几时算数与归在哪天', 'fee-items', false],
     ['结算时点「确认费用」与「截单出账」都已登记', 'settlement-parameters', false],
     ['每个应收结算账户都已登记对账安排与对账周期', 'settlement-parameters', false],
     ['每家有协议的供应商都已登记应付账户、审核授权与升级上限', 'settlement-parameters', false],
@@ -351,7 +351,7 @@ test('应收结算账户逐个对计费时点、对账安排与对账周期；�
   deepEqual(billingMomentVerdict([]), { met: false, fact: '暂无应收结算账户' });
 });
 
-test('在用价卡映射到的费用项目逐个对确认条件与归属日，结算时点两步都要登', () => {
+test('在用销售价卡映射到的费用项目逐个对几时算数与归在哪天，结算时点两步都要登', () => {
   const rows = [
     row('fee-item-mapping', { pricing_charge_code: 'SYN_FREIGHT', fee_item: 'SYN-FEE-01' }),
     row('fee-item-mapping', { pricing_charge_code: 'SYN_FUEL', fee_item: 'SYN-FEE-01' }),
@@ -362,11 +362,14 @@ test('在用价卡映射到的费用项目逐个对确认条件与归属日，�
     row('charge-confirmation-condition', { fee_item: 'SYN-FEE-02' }),
     row('settlement-moment', { moment: 'CONFIRM' }),
   ];
-  const cards = [{ planId: 'SYN-PLAN-01', planVersion: 'v1', document: { baseChargeCode: 'SYN_FREIGHT', rules: [{ code: 'SYN_HANDLING' }] } }];
-  // 映射里还有、在用价卡已不出的 SYN-FEE-09 不挡。
-  deepEqual(feeItemTermsVerdict(rows, cards), { met: false, fact: '缺：SYN-FEE-02（归属日）' });
-  deepEqual(feeItemTermsVerdict(rows, []), { met: false, fact: '暂无在用的价卡' });
-  deepEqual(feeItemTermsVerdict([], cards), { met: false, fact: '在用价卡的计价费用代码尚未映射到费用项目' });
+  const cards = [
+    { planId: 'SYN-PLAN-01', planVersion: 'v1', direction: 'SELL', document: { baseChargeCode: 'SYN_FREIGHT', rules: [{ code: 'SYN_HANDLING' }] } },
+    { planId: 'SYN-PLAN-02', planVersion: 'v1', direction: 'BUY', document: { baseChargeCode: 'SYN_RETIRED_CODE', rules: [] } },
+  ];
+  // 只在供应商价卡上、只记成本的 SYN-FEE-09 不用定。
+  deepEqual(feeItemTermsVerdict(rows, cards), { met: false, fact: '缺：SYN-FEE-02（归在哪天）' });
+  deepEqual(feeItemTermsVerdict(rows, cards.slice(1)), { met: false, fact: '暂无在用的销售价卡' });
+  deepEqual(feeItemTermsVerdict([], cards), { met: false, fact: '在用销售价卡的计价费用代码尚未映射到费用项目' });
   deepEqual(settlementMomentVerdict(rows), { met: false, fact: '缺：截单出账' });
   deepEqual(settlementMomentVerdict([...rows, row('settlement-moment', { moment: 'CUT_OFF' })]), { met: true, fact: '两个时点均已登记' });
 });

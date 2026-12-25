@@ -186,7 +186,7 @@ export function AllocationsTable(table: OperatingTableProps) {
       empty={
         task
           ? { title: taskWords[task].none, text: '每一笔都整笔分到货上了。', action: { label: '看全部分摊', onClick: onAll } }
-          : { title: '还没有分摊过成本', text: '一车拉几票、一批报关几件，这样几件货一起的成本，和整票收的客户费用，系统照「结算参数 › 经营核算」里登的规则分到每一件。只影响每件货的毛利，不改该收谁、该付谁多少。牵涉几家客户的，每一家都看得到的人才看得见。' }
+          : { title: '还没有分摊过成本', text: '一车拉几票、一批报关几件，这样几件货一起的成本，和整票收的客户费用，系统照「费用项目」里定的分法分到每一件。只影响每件货的毛利，不改该收谁、该付谁多少。牵涉几家客户的，每一家都看得到的人才看得见。' }
       }
       menuOf={(row) => ({ copies: [{ label: '分摊编号', value: row.allocation }, { label: '规则', value: row.rule }], steps: [] })}
     />

@@ -70,7 +70,7 @@ function Confirmation({ row }: { row: CustomerChargeRecord }) {
           ))}
         </ul>
       ) : null}
-      {row.progress === 'RATE_MISSING' ? <p>货没有签收就结束了。先在「结算参数」登「未签收收费比例」：这种结局按原费用收几成；登好以后回到这里确认。</p> : null}
+      {row.progress === 'RATE_MISSING' ? <p>货没有签收就结束了。先在「费用项目」定没签收的收几成；定好以后回到这里确认。</p> : null}
     </Part>
   );
 }

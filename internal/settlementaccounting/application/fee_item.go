@@ -47,7 +47,7 @@ func requireCatalogued(ctx context.Context, catalogue ports.FeeItemCatalogue, te
 	return nil
 }
 
-// RegisterFeeItemHandler 给费用项目目录登一版：新编码落第一版，同名重放，换名追加一版。落库时刻不是载荷的一格。
+// RegisterFeeItemHandler 给费用项目目录登一版：新编码落第一版，同名重放，换名追加一版；登记的人照着的已不是最新一版的不收。落库时刻不是载荷的一格。
 type RegisterFeeItemHandler struct {
 	items ports.FeeItemRegister
 	clock ports.Clock
@@ -68,5 +68,12 @@ func (handler *RegisterFeeItemHandler) RegisterFeeItem(
 	if tenant.String() == "" || registration.FeeItem().String() == "" {
 		return 0, fmt.Errorf("%w: fee item", domain.ErrBlankValue)
 	}
-	return handler.items.SaveFeeItem(ctx, tenant, registration, handler.clock.Now())
+	effect, err := handler.items.SaveFeeItem(ctx, tenant, registration, handler.clock.Now())
+	if err != nil || effect != ports.CatalogueConflict {
+		return effect, err
+	}
+	if registration.Seen().Unregistered() {
+		return 0, &StaleRegistrationError{cause: fmt.Sprintf("%s 刚有人登了；没有动它", registration.FeeItem())}
+	}
+	return 0, &StaleRegistrationError{cause: fmt.Sprintf("%s 的名称刚有人改过；没有动它，关上再打开，照现在的改", registration.FeeItem())}
 }

@@ -16,7 +16,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
 
-// Covers: 代码在用几处按此刻选得中的价卡与每个范围此刻生效的那一版仓储计费方案数——两个方案各算一张，适用期还没到的卡不算；
+// Covers: 代码在用几处按此刻选得中的价卡与每个范围此刻生效的那一版仓储计费方案数——两个方案各算一张、其中向客户收费的另数，适用期还没到的卡不算；
 // 同一范围的仓储方案只看最晚生效的那一版，早一版上的码不算；别的租户的卡不进来。夹具全部合成，证据记 `S`。
 func TestChargeCodeUsageCountsWhatIsInForceNow(t *testing.T) {
 	db, err := bentopg.NewDB(pgtest.Pool(t), bentopg.WithSchema(migrate.SchemaBento))
@@ -71,7 +71,7 @@ func TestChargeCodeUsageCountsWhatIsInForceNow(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]ports.ChargeCodeUsage{
-		"BASE_FREIGHT":     {PriceCards: 2},
+		"BASE_FREIGHT":     {PriceCards: 2, SellPriceCards: 1},
 		"INBOUND_PIECE_V2": {WarehousePlans: 1},
 	}
 	if !reflect.DeepEqual(usage, want) {

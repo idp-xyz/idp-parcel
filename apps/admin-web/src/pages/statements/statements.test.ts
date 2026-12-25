@@ -233,7 +233,7 @@ test('出单答回来的：出好了接着打开；没带上的按缘故合起�
   const issued = readPublication(said('STATEMENT_PUBLISHED', { statement: 'SYN-ST-2', exclusions: [{ charge: 'A', cause: 'ALREADY_BILLED', billedOn: 'SYN-ST-1' }] }));
   equal(issued.opens, 'SYN-ST-2');
   match(issued.text ?? '', /没有带上的：1 笔已经在 SYN-ST-1 上/);
-  equal(leftOut([{ charge: 'A', cause: 'ATTRIBUTED_AFTER_PERIOD' }, { charge: 'B', cause: 'ATTRIBUTED_AFTER_PERIOD' }, { charge: 'C', cause: 'CHARGE_ATTRIBUTION_UNCONFIGURED', missing: ['CHARGE_ATTRIBUTION_FORM'] }]), '2 笔归在截止那天以后；1 笔定不出归在哪天，「结算参数」里缺归属日形态');
+  equal(leftOut([{ charge: 'A', cause: 'ATTRIBUTED_AFTER_PERIOD' }, { charge: 'B', cause: 'ATTRIBUTED_AFTER_PERIOD' }, { charge: 'C', cause: 'CHARGE_ATTRIBUTION_UNCONFIGURED', missing: ['CHARGE_ATTRIBUTION_FORM'] }]), '2 笔归在截止那天以后；1 笔定不出归在哪天：「费用项目」里没定归在哪天');
   for (const outcome of ['PUBLICATION_INTENT_CONFLICT', 'STATEMENT_IMBALANCE', 'CHARGE_NOT_CONFIRMED', 'NO_CHARGE_IN_PERIOD', 'STATEMENT_CUT_UNCONFIGURED', 'SETTLEMENT_MOMENT_UNCONFIGURED', 'SETTLEMENT_MOMENT_NOT_ACCEPTED', 'NUMBERING_RULE_COLLISION', 'DOCUMENT_NUMBER_TOO_LONG', 'SOURCE_NOT_ACCEPTED']) {
     const reading = readPublication(said(outcome, { documentType: 'CUSTOMER_STATEMENT' }));
     deepEqual([reading.done, reading.opens, !!reading.text && !reading.text.includes(outcome)], [false, undefined, true], outcome);
@@ -250,7 +250,7 @@ test('账期：同一天出过的不重名，作废了的也算；到点自动�
 });
 test('出不了单：定不出归在哪天的说先不勾它，别的说重新打开', () => {
   const reasonOf = (cause: string) => readPublication(said('STATEMENT_IMBALANCE', { exclusions: [{ charge: 'A', cause, missing: ['CHARGE_ATTRIBUTION_FORM'] }] })).text ?? '';
-  match(reasonOf('CHARGE_ATTRIBUTION_UNCONFIGURED'), /1 笔定不出归在哪天.*缺归属日形态。先不勾写着「还没定归哪天」的/);
+  match(reasonOf('CHARGE_ATTRIBUTION_UNCONFIGURED'), /1 笔定不出归在哪天.*没定归在哪天。先不勾写着「还没定归哪天」的/);
   match(reasonOf('ATTRIBUTED_AFTER_PERIOD'), /1 笔归在截止那天以后。关掉重新打开/);
 });
 
