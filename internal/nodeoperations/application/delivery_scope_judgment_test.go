@@ -539,6 +539,16 @@ func TestARecheckJudgesThePreAdviceWindowAtTheOriginalBusinessTime(t *testing.T)
 	if result := recheckNamed(t, later, unconfigured.JudgmentVersion); result.Outcome() != application.RecheckStillUnidentified {
 		t.Fatalf("时窗收寄之后才生效，重核 = %v, want STILL_UNIDENTIFIED", result.Outcome())
 	}
+	// 管到收寄那时候的时窗后来补上了，可那份预报已经撤回：册上那一版仍说未配置，这一回问到的要另外答出来。
+	later.scope.windows = []domain.PreAdviceValidityWindow{scopeWindowFrom(t, deliveredAt.Add(-time.Hour), 24*time.Hour, 24*time.Hour)}
+	delete(later.scope.preAdvices, "PREADV-A")
+	still := recheckNamed(t, later, unconfigured.JudgmentVersion)
+	asked, present := still.AskedNow()
+	record, _ := still.Record()
+	if still.Outcome() != application.RecheckStillUnidentified || !present || len(asked.Candidates) != 1 ||
+		asked.Scope.State() != domain.DeliveryScopeUnverified || record.DeliveryScopeCheck.State() != domain.DeliveryScopeUnconfigured {
+		t.Fatalf("这一回问到的 = %v %+v（%v），册上那一版 = %v", still.Outcome(), asked, present, record.DeliveryScopeCheck.State())
+	}
 }
 
 // Covers: `AT-NO-062` 末句与 ADR-0212 决定六新补那一格——没有范围时，号码只经客户包裹件号命中一件、另有一份`已提交`委托声明，落只因

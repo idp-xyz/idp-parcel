@@ -194,8 +194,18 @@ func serveReceptions(
 			RecordedAt:           rfc3339(row.RecordedAt),
 			EnteredBy:            row.EnteredBy,
 			OriginalDocument:     row.OriginalDocument,
+			Association:          row.Association,
+			ExternalMark:         row.Mark,
 		}
 		body.deliveryScopeCheckFields = deliveryScopeCheckFieldsOf(row.DeliveryScopeCheck)
+		if row.SupplementaryMark != "" {
+			body.MarkSupplement = &markSupplementBody{
+				Mark: row.SupplementaryMark, RecordedBy: row.SupplementRecordedBy, Basis: row.SupplementBasis,
+			}
+		}
+		if row.Disposition.Recorded() {
+			body.Disposition = identityDispositionBodyOf(row.Disposition)
+		}
 		bodies = append(bodies, body)
 	}
 	writeJSON(response, http.StatusOK, receptionCatalogueListResponse{
@@ -220,33 +230,7 @@ func serveUnidentifiedItems(
 	}
 	bodies := make([]unidentifiedItemBody, 0, len(page.Rows))
 	for _, row := range page.Rows {
-		body := unidentifiedItemBody{
-			SourceID:         row.SourceID,
-			Unit:             row.Unit,
-			Node:             row.Node,
-			Candidates:       append([]string{}, row.Candidates...),
-			IdentityConflict: row.IdentityConflict,
-			ReceivedAt:       rfc3339(row.ReceivedAt),
-			Association:      row.Association,
-			RecordedAt:       rfc3339(row.RecordedAt),
-			JudgmentVersion:  row.JudgmentVersion,
-			SourcePreserved:  row.SourcePreserved,
-			SucceededBy:      row.SucceededBy,
-			IdentityCheck:    row.IdentityCheck.String(),
-		}
-		body.IdentityConflictCause = row.IdentityConflictCause.String()
-		body.deliveryScopeCheckFields = deliveryScopeCheckFieldsOf(row.DeliveryScopeCheck)
-		body.DeliveryScopeBasis, body.AssignedHandoverNote = deliveryScopeBasisBodyOf(row.DeliveryScopeBasis)
-		if row.SourcePreserved {
-			mark := row.Mark
-			body.ExternalMark = &mark
-		}
-		if row.SupplementaryMark != "" {
-			body.MarkSupplement = &markSupplementBody{
-				Mark: row.SupplementaryMark, RecordedBy: row.SupplementRecordedBy, Basis: row.SupplementBasis,
-			}
-		}
-		bodies = append(bodies, body)
+		bodies = append(bodies, unidentifiedItemBodyOf(row))
 	}
 	// units 是按实物那一册不带条件的第一页：本次的翻页、排序、筛选与 q 属于 items 那一册，不套到它头上；它的位置与总数在
 	// registry=identity-review-unit 那一口。
@@ -266,6 +250,36 @@ func serveUnidentifiedItems(
 		Units:   identityReviewUnitBodies(units.Rows),
 		Page:    page.Page(limit),
 	})
+}
+
+func unidentifiedItemBodyOf(row ports.UnidentifiedItemCatalogueRow) unidentifiedItemBody {
+	body := unidentifiedItemBody{
+		SourceID:         row.SourceID,
+		Unit:             row.Unit,
+		Node:             row.Node,
+		Candidates:       append([]string{}, row.Candidates...),
+		IdentityConflict: row.IdentityConflict,
+		ReceivedAt:       rfc3339(row.ReceivedAt),
+		Association:      row.Association,
+		RecordedAt:       rfc3339(row.RecordedAt),
+		JudgmentVersion:  row.JudgmentVersion,
+		SourcePreserved:  row.SourcePreserved,
+		SucceededBy:      row.SucceededBy,
+		IdentityCheck:    row.IdentityCheck.String(),
+	}
+	body.IdentityConflictCause = row.IdentityConflictCause.String()
+	body.deliveryScopeCheckFields = deliveryScopeCheckFieldsOf(row.DeliveryScopeCheck)
+	body.DeliveryScopeBasis, body.AssignedHandoverNote = deliveryScopeBasisBodyOf(row.DeliveryScopeBasis)
+	if row.SourcePreserved {
+		mark := row.Mark
+		body.ExternalMark = &mark
+	}
+	if row.SupplementaryMark != "" {
+		body.MarkSupplement = &markSupplementBody{
+			Mark: row.SupplementaryMark, RecordedBy: row.SupplementRecordedBy, Basis: row.SupplementBasis,
+		}
+	}
+	return body
 }
 
 func serveConsolidationUnits(
@@ -350,6 +364,11 @@ type receptionCatalogueBody struct {
 	OriginalDocument string `json:"originalDocument,omitempty"`
 	// 交付范围核对态各键与收寄答复同名同值（deliveryScopeCheckFields；ADR-0212 决定五「收寄答复与复核目录都带它」），这一版没记时整键缺席。
 	deliveryScopeCheckFields
+	// association 是这一版认成的正式包裹；externalMark 是收货时扫到的号；markSupplement 与 disposition 只在这一版带补录、由人处置时出现。
+	Association    string                   `json:"association,omitempty"`
+	ExternalMark   string                   `json:"externalMark,omitempty"`
+	MarkSupplement *markSupplementBody      `json:"markSupplement,omitempty"`
+	Disposition    *identityDispositionBody `json:"disposition,omitempty"`
 }
 
 // units 是同一页按实物列的那一半（票 no-reception-identity/06）：items 逐行列待识别，分不出哪一版仍是当前有效版本、冲突处置过没有；

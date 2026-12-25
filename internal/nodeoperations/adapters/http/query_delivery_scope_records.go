@@ -231,7 +231,7 @@ func NewQueryDeliveryHandoverNotesEndpoint(intake CatalogueQueryIntake, reader D
 			bodies = append(bodies, handoverNoteCatalogueBodyOf(row.State, row.MemberCount))
 		}
 		writeJSON(response, http.StatusOK, handoverNoteListResponse{
-			Outcome: outcomeDeliveryHandoverNotesListed, HandoverNotes: bodies, Page: page.Page(query.Limit),
+			Outcome: outcomeDeliveryHandoverNotesListed, HandoverNotes: bodies, Page: page.Page(query.Limit), Facets: page.Facets,
 		})
 	})
 }
@@ -299,6 +299,7 @@ type handoverNoteListResponse struct {
 	Outcome       string                      `json:"outcome"`
 	HandoverNotes []handoverNoteCatalogueBody `json:"handoverNotes"`
 	Page          cataloguepage.Page          `json:"page"`
+	Facets        cataloguepage.Facets        `json:"facets,omitempty"`
 }
 
 // handoverNoteFoundResponse 是详情：交接单与列表同一个形，另带名下成员（形成方式、事实身份、业务时间），按落册先后。

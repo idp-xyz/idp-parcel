@@ -96,6 +96,22 @@ type RecheckPendingIdentityResult struct {
 	rechecked domain.IntakeResultVersion
 	record    ports.ReceptionRecord
 	hasRecord bool
+	askedNow  *RecheckAskedNow
+}
+
+// RecheckAskedNow 是这一回问到的候选与重算出的交付范围。只有 RecheckStillUnidentified 带：那一格不追加，册上那一版说的仍是上一次
+// 问到的，差的那一步已经换过（公司后来定了时窗、单据后来撤回）时，照册上那一版说会叫人去办已经办过的事。
+type RecheckAskedNow struct {
+	Candidates []domain.ParcelAssociationReference
+	Scope      domain.DeliveryScopeCheck
+}
+
+// AskedNow 只随 RecheckStillUnidentified 有。
+func (result RecheckPendingIdentityResult) AskedNow() (RecheckAskedNow, bool) {
+	if result.askedNow == nil {
+		return RecheckAskedNow{}, false
+	}
+	return *result.askedNow, true
 }
 
 func (result RecheckPendingIdentityResult) Outcome() RecheckOutcome { return result.outcome }
@@ -294,7 +310,9 @@ func (handler *RecheckPendingIdentityHandler) recheck(
 	// （ParcelContainmentView）。
 	nowChecked := !judgment.identified && !judgment.conflict()
 	if nowChecked && record.IdentityCheck != ports.IdentityUnchecked && !releasedToPending {
-		return answered(RecheckStillUnidentified, record), nil
+		still := answered(RecheckStillUnidentified, record)
+		still.askedNow = &RecheckAskedNow{Candidates: judgment.candidates, Scope: judgment.scopeCheck}
+		return still, nil
 	}
 
 	appended, err := handler.appendedVersion(ctx, record, judgment)

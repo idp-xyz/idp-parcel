@@ -1,19 +1,16 @@
-// 运输班次、网点作业、送站两区与外部轨迹时间确认几页的列表条件（票 catalogue-read-pagination-rollout/14）：检索框下推成 `q`，状态胶囊能下推的
+// 运输班次与外部轨迹时间确认两页的列表条件（票 catalogue-read-pagination-rollout/14）：检索框下推成 `q`，状态胶囊能下推的
 // 下推成读口点名的筛选维；下推不了的——读口派生、不是筛选维的状态词——留成只筛本页的胶囊，页面在胶囊旁字面写明。
 // 单独成模块、不依赖 React：条件拼没拼对、页内筛没筛对，拿 node:test 就能钉住。
 
 import type { WorkbenchChip } from '../../templates';
 import type { CatalogueConditions } from '../catalogue-query';
 import { matchesSearch } from '../party/list-order';
-import { scopeLabels } from '../../vocabulary/status';
 import { effectiveBasisLabels } from './effective-time-judgment';
 import {
-  consolidationPhaseLabels,
   handoverVerdictLabels,
   masterDocumentStandingLabels,
-  receptionKindLabels,
 } from './presentation';
-import type { NodeOperationsRegistry, TransportFulfillmentRegistry } from './records-api';
+import type { TransportFulfillmentRegistry } from './records-api';
 
 export const allStatuses = 'ALL';
 
@@ -29,22 +26,8 @@ export const transportPushedStatus: Partial<Record<TransportFulfillmentRegistry,
   'carrier-master-document': { dimension: 'standing', labels: masterDocumentStandingLabels },
 };
 
-/** 节点作业各册：收货记录按 kind、集包按 phase、称重量方按 voided（ports.ReceptionPages、ConsolidationUnitPages、ActualMeasurementPages）。 */
-export const nodePushedStatus: Partial<Record<NodeOperationsRegistry, PushedStatus>> = {
-  reception: { dimension: 'kind', labels: receptionKindLabels },
-  'consolidation-unit': { dimension: 'phase', labels: consolidationPhaseLabels },
-  measurement: { dimension: 'voided', labels: scopeLabels('measurement-voided') },
-};
-
 /** 外部轨迹的确认方式按 effectiveBasis（ports.ExternalTrackingFactPages）。 */
 export const effectiveBasisStatus: PushedStatus = { dimension: 'effectiveBasis', labels: effectiveBasisLabels };
-
-/**
- * 送站两区：预报按 withdrawn、交接单按 closed（ports.DeliveryPreAdvicePages、DeliveryHandoverNotePages）。两维的词表就是答复里那个布尔的
- * 两种写法，胶囊上的字与行上「撤回了没有」「状态」两格同说一件事。交接单的「送货范围成立没有」不是读口的筛选维，不设胶囊。
- */
-export const preAdvicePushedStatus: PushedStatus = { dimension: 'withdrawn', labels: { false: '未撤回', true: '已撤回' } };
-export const handoverNotePushedStatus: PushedStatus = { dimension: 'closed', labels: { false: '开放', true: '已关闭' } };
 
 /** 下推的胶囊落成哪一维：选了「全部」或这一册没有可下推的维时，这一维缺席。 */
 export function pushedStatusFilters(pushed: PushedStatus | undefined, status: string): Record<string, readonly string[]> {

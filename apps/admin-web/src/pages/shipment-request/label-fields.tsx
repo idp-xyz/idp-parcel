@@ -38,8 +38,8 @@ export const ReadAgain = ({ what, retry }: { what: string; retry: () => void }) 
 );
 
 /** 渠道那边的时间：空着就是按下去那一刻。 */
-export const MomentField = ({ label, value, issue, hint, onChange }: { label: string; value: string; issue?: string; hint?: string; onChange: (value: string) => void }) => (
-  <Slot label={label} as="div" issue={issue}>
+export const MomentField = ({ label, must, value, issue, hint, onChange }: { label: string; must?: boolean; value: string; issue?: string; hint?: string; onChange: (value: string) => void }) => (
+  <Slot label={label} must={must} as="div" issue={issue}>
     <span role="group" aria-label={label} className="block" data-wrong={issue ? '' : undefined}>
       <InstantInput value={value} onChange={onChange} reportIncomplete />
     </span>

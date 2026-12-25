@@ -613,9 +613,9 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   // —— 运单 · 作业与履约（node-operations / transport-fulfillment，管理台只做治理查阅面）——
   'node-operations-review': {
     title: '网点作业',
-    summary: '网点收寄、集运与交接的作业记录。',
+    summary: '货到网点：收进来、认是谁的、称重；送货单、集包和称重记录也在这里。',
     owner: '节点作业（node-operations）',
-    source: 'docs/domain/node-operations/CONTEXT.md 节点收寄、集运单元、实测与交接证据；实时现场作业属一线作业端（ADR-0021），本页为治理查阅面',
+    source: 'dox/contexts/node-operations.md 收寄、认货、称重量方、送货预报与交接单、集运单元',
   },
   'transport-fulfillment-review': {
     title: '运输班次',

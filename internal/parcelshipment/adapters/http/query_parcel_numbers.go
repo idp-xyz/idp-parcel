@@ -58,6 +58,7 @@ func NewQueryParcelNumbersEndpoint(intake ShipmentRequestViewsIntake, reader Par
 			body.Matches = append(body.Matches, parcelNumberMatchBody{
 				Number: match.Number, Kind: string(match.Kind), Parcel: match.Parcel.String(), Cancelled: match.Cancelled,
 				ShipmentRequestID: match.ShipmentRequestID.String(), DocumentNumber: match.DocumentNumber,
+				CustomerAccountID: match.CustomerAccountID.String(),
 			})
 		}
 		writeJSON(response, http.StatusOK, body)
@@ -100,4 +101,5 @@ type parcelNumberMatchBody struct {
 	Cancelled         bool   `json:"cancelled,omitempty"`
 	ShipmentRequestID string `json:"shipmentRequestId"`
 	DocumentNumber    string `json:"documentNumber,omitempty"`
+	CustomerAccountID string `json:"customerAccountId"`
 }

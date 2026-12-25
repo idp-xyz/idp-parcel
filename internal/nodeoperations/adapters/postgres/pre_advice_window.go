@@ -30,7 +30,10 @@ func NewPreAdviceWindows(db *bentopg.DB) (*PreAdviceWindows, error) {
 	return &PreAdviceWindows{db: db}, nil
 }
 
-var _ ports.PreAdviceWindowRegister = (*PreAdviceWindows)(nil)
+var (
+	_ ports.PreAdviceWindowRegister  = (*PreAdviceWindows)(nil)
+	_ ports.PreAdviceWindowCatalogue = (*PreAdviceWindows)(nil)
+)
 
 // windowSource 是带着收口读时窗行的来源，windowSelect 是对应的列；effectiveSpan 是一行收口之后的有效区间：收过口的终点是收口
 // 时刻，否则是登记时给的终点（收口只落给登记时没有终点的行，两者不会同时在场）。查重叠与按时点读都经它，两处的「终点」才是同一个。
@@ -168,6 +171,34 @@ func (register *PreAdviceWindows) FindPreAdviceWindowAt(
 		return domain.PreAdviceValidityWindow{}, false, fmt.Errorf("find pre-advice window: %w", err)
 	}
 	return window, found, nil
+}
+
+// ListPreAdviceWindows 读租户在册的全部时窗，起点新的在前。
+func (register *PreAdviceWindows) ListPreAdviceWindows(ctx context.Context, tenant domain.TenantID) ([]domain.PreAdviceValidityWindow, error) {
+	querier, err := register.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list pre-advice windows: %w", err)
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT `+windowSelect+` FROM `+windowSource+` WHERE w.tenant_id = $1 ORDER BY w.effective_from DESC`,
+		tenant.String(),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list pre-advice windows: %w", err)
+	}
+	defer rows.Close()
+	windows := []domain.PreAdviceValidityWindow{}
+	for rows.Next() {
+		window, _, err := scanWindow(rows, tenant)
+		if err != nil {
+			return nil, fmt.Errorf("list pre-advice windows: %w", err)
+		}
+		windows = append(windows, window)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list pre-advice windows: %w", err)
+	}
+	return windows, nil
 }
 
 // scanWindow 按 windowSelect 的列还原一行，带收口的经领域的 Close 挂上——还原与当初落册过同一道门，册上若有一份收口挂在登记时带

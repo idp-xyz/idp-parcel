@@ -114,6 +114,13 @@ type identityRecheckResponse struct {
 	ServiceResultCheck    string   `json:"serviceResultCheck,omitempty"`
 	IdentityCheck         string   `json:"identityCheck,omitempty"`
 	deliveryScopeCheckFields
+	// AskedNow 只随 STILL_UNIDENTIFIED 出现：那一格不追加，上面几格说的仍是册上那一版，这一格说这一回问到了什么。
+	AskedNow *recheckAskedNow `json:"askedNow,omitempty"`
+}
+
+type recheckAskedNow struct {
+	Candidates []string `json:"candidates"`
+	deliveryScopeCheckFields
 }
 
 func writeRecheckOutcome(response http.ResponseWriter, result application.RecheckPendingIdentityResult) {
@@ -150,6 +157,12 @@ func writeRecheckOutcome(response http.ResponseWriter, result application.Rechec
 		body.ServiceResultCheck = record.ServiceResultCheck.String()
 		body.IdentityCheck = record.IdentityCheck.String()
 		body.deliveryScopeCheckFields = deliveryScopeCheckFieldsOf(record.DeliveryScopeCheck)
+	}
+	if asked, present := result.AskedNow(); present {
+		body.AskedNow = &recheckAskedNow{Candidates: []string{}, deliveryScopeCheckFields: deliveryScopeCheckFieldsOf(asked.Scope)}
+		for _, candidate := range asked.Candidates {
+			body.AskedNow.Candidates = append(body.AskedNow.Candidates, candidate.String())
+		}
 	}
 	writeJSON(response, status, body)
 }

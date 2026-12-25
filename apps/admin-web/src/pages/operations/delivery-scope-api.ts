@@ -4,7 +4,7 @@
 // 读行走 exchangeMasterData（主数据与运营查阅读），确认走 postMasterData（运营决定的送站交接确认一种）：两者不是同一个准入，调用点分开写。
 
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
-import { catalogueRequestPath, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
+import { catalogueRequestPath, type CatalogueConditions, type CatalogueFacets, type CataloguePage } from '../catalogue-query';
 
 export type { ApiResult } from '../catalogue-api';
 
@@ -85,6 +85,7 @@ export interface DeliveryHandoverNoteListResponseBody {
   outcome: 'DELIVERY_HANDOVER_NOTES_LISTED';
   handoverNotes: DeliveryHandoverNoteRecord[];
   page: CataloguePage;
+  facets?: CatalogueFacets;
 }
 
 export interface DeliveryHandoverNoteFoundResponseBody {

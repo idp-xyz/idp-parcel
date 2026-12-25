@@ -114,7 +114,7 @@
 
 **重核与身份冲突处置**
 
-- 重核对象：当前有效版本是待识别、不带关联、来源已保全，且不记冲突或来由是只因歧义信号。多候选、一码两物与来由未记的冲突不在其中。重核结果唯一才建立关联；关联沿用原接收时刻，不另起控制起点。重核与按号找待重核都用此刻该问的号：补录过就是补录的号，否则是原样扫到的号。**补录号码**：网点照货物再看一遍、或与交货人核对后，给一件待识别实物写下货上的号与所凭依据（归手工登记收寄同一种决定 `MANUAL_RECEPTION_ENTRY`，补录人取出示的操作者）。对象同重核对象，指名当前有效版本，同一版只接一次补录；原来源不改，补录随追加的那一版保全。补完立即按补录的号走同一份身份判断，身份仍由 `parcel-shipment` 答：唯一则形成收寄、交出意图；仍认不出也照样追加一版已核对的待识别，补录的号留在册上，日后这个号的关联形成时门铃找得到它。身份核对读不动则什么也不写。
+- 重核对象：当前有效版本是待识别、不带关联、来源已保全，且不记冲突或来由是只因歧义信号。多候选、一码两物与来由未记的冲突不在其中。重核结果唯一才建立关联；仍没认出来的不追加，答复另带这一回问到的候选与交付范围；关联沿用原接收时刻，不另起控制起点。重核与按号找待重核都用此刻该问的号：补录过就是补录的号，否则是原样扫到的号。**补录号码**：网点照货物再看一遍、或与交货人核对后，给一件待识别实物写下货上的号与所凭依据（归手工登记收寄同一种决定 `MANUAL_RECEPTION_ENTRY`，补录人取出示的操作者）。对象同重核对象，指名当前有效版本，同一版只接一次补录；原来源不改，补录随追加的那一版保全。补完立即按补录的号走同一份身份判断，身份仍由 `parcel-shipment` 答：唯一则形成收寄、交出意图；仍认不出也照样追加一版已核对的待识别，补录的号留在册上，日后这个号的关联形成时门铃找得到它。身份核对读不动则什么也不写。
 - 只因歧义信号的冲突：信号消失后重核唯一命中即解开；信号没了而只缺范围证据，追加一版不记冲突的待识别；信号还在，判断不变。其余冲突只经身份冲突处置解除；再次收寄不解除。
 - 处置要指名自己看到的那一版当前有效版本，只能在各条判断链当前有效版本记的候选与关联里指定一件，或确认都不是。指定的那一件此刻关联在别的实物上时，同一次处置给那些实物各追加「不是它」，不留空窗。
 - 处置确认过「不是」的包裹，重核再唯一命中它也不关联，照零候选办。谁持有处置授予是租户取值。
@@ -176,8 +176,8 @@
 | 送站交接单（作业端开立、归入、关闭；运营确认） | `/node-operations/delivery-handover-notes` `/node-operations/delivery-handover-assignments` `/node-operations/delivery-handover-closures` `/node-operations/delivery-handover-confirmations` |
 | 客户渠道 | `/v1/node-operations/delivery-pre-advices` `/v1/node-operations/delivery-pre-advice-withdrawals` `/v1/node-operations/delivery-handover-conclusions` |
 | 关务协作承接与执行 | `/node-operations/collaboration-acceptances` `/node-operations/collaboration-executions` |
-| 预报有效时窗登记与收口 | `/node-operations-pre-advice-window-registrations` `/node-operations-pre-advice-window-closures` |
-| 查阅 | `/node-operations-records`（`registry` 取 `reception` `unidentified-item` `identity-review-unit` `consolidation-unit` `consolidation-member` `physical-control` `measurement`） `/node-operations-delivery-pre-advices` `/node-operations-delivery-handover-notes`（各带按标识取单条） |
+| 预报有效时窗登记、收口与查阅 | `/node-operations-pre-advice-window-registrations` `/node-operations-pre-advice-window-closures` `/node-operations-pre-advice-windows` |
+| 查阅 | `/node-handling-units`（一件实物一行：各条判断链的当前有效版本、下一步该做什么、现在谁控制、作数的实测；候选只列看得见的客户的） `/node-operations-records`（`registry` 取 `reception` `unidentified-item` `identity-review-unit` `consolidation-unit` `consolidation-member` `physical-control` `measurement`） `/node-operations-delivery-pre-advices` `/node-operations-delivery-handover-notes`（各带按标识取单条） |
 
 事件消费（`cmd/parcel-dispatch`）：`transport-fulfillment.transport-handover.registered` 推进节点控制；`parcel-shipment.external-identifier-relation.formed`、`parcel-shipment.customer-parcel-number-declaration.retired`、`node-operations.unchecked-pending-identity.recorded`、`node-operations.delivery-scope.established` 触发重核。本上下文发出：`node-operations.node-intake.formed` `node-operations.actual-measurement.changed` `node-operations.sealed-snapshot.recorded` `node-operations.collaboration-acceptance.decided` `node-operations.execution-fact.recorded`。
 

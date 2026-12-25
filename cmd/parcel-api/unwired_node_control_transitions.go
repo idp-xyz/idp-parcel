@@ -28,3 +28,12 @@ func (unwiredNodeOperationsRecords) ListPhysicalControlTransitions(
 ) (cataloguepage.Result[nodeopsports.PhysicalControlTransitionCatalogueRow], error) {
 	return cataloguepage.Result[nodeopsports.PhysicalControlTransitionCatalogueRow]{}, errOrchestrationNotWired
 }
+
+func (unwiredNodeOperationsRecords) ListHandlingUnitStandings(
+	context.Context,
+	nodeopsdomain.TenantID, customerscope.Visibility,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[nodeopsports.HandlingUnitStandingRow], error) {
+	return cataloguepage.Result[nodeopsports.HandlingUnitStandingRow]{}, errOrchestrationNotWired
+}

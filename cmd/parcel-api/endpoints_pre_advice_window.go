@@ -4,12 +4,15 @@ import (
 	"net/http"
 
 	nodeopshttp "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/http"
+	nopostgres "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
+	noports "go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 )
 
 type preAdviceWindowWiring struct {
 	preAdviceWindowRegistration nodeopshttp.PreAdviceWindowRegistrar
 	preAdviceWindowClosure      nodeopshttp.PreAdviceWindowCloser
+	preAdviceWindows            noports.PreAdviceWindowCatalogue
 }
 
 func init() {
@@ -17,6 +20,7 @@ func init() {
 		lines: map[string]endpointLine{
 			"/node-operations-pre-advice-window-registrations": {method: http.MethodPost, face: registryWriteFace()},
 			"/node-operations-pre-advice-window-closures":      {method: http.MethodPost, face: registryWriteFace()},
+			"/node-operations-pre-advice-windows":              {method: http.MethodGet, face: operationsReadFace()},
 		},
 		build: func(sources endpointSources) (preAdviceWindowWiring, error) {
 			// 预报有效时窗登记口（ADR-0212 决定二末项）。
@@ -26,7 +30,11 @@ func init() {
 			}
 			// 预报有效时窗收口口（票 ps-external-mark-relations/14）。
 			closure, err := buildPreAdviceWindowClosure(sources.db)
-			return preAdviceWindowWiring{preAdviceWindowRegistration: registration, preAdviceWindowClosure: closure}, err
+			if err != nil {
+				return preAdviceWindowWiring{}, err
+			}
+			windows, err := nopostgres.NewPreAdviceWindows(sources.db)
+			return preAdviceWindowWiring{preAdviceWindowRegistration: registration, preAdviceWindowClosure: closure, preAdviceWindows: windows}, err
 		},
 		mount: func(channels endpointChannels, wiring preAdviceWindowWiring) []httpapi.BusinessEndpoint {
 			return []httpapi.BusinessEndpoint{
@@ -35,6 +43,7 @@ func init() {
 				{Pattern: "/node-operations-pre-advice-window-registrations", Handler: nodeopshttp.NewRegisterPreAdviceWindowEndpoint(channels.operatorRegistries.nodeOperations, wiring.preAdviceWindowRegistration)},
 				// 预报有效时窗收口口（票 ps-external-mark-relations/14）：给开放终点的那一行追加收口，与时窗登记口同一能力面、同一 Intake。
 				{Pattern: "/node-operations-pre-advice-window-closures", Handler: nodeopshttp.NewClosePreAdviceWindowEndpoint(channels.operatorRegistries.nodeOperations, wiring.preAdviceWindowClosure)},
+				{Pattern: "/node-operations-pre-advice-windows", Handler: nodeopshttp.NewQueryPreAdviceWindowsEndpoint(channels.nodeOperationsCatalogue(), wiring.preAdviceWindows)},
 			}
 		},
 	})

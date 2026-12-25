@@ -12,6 +12,7 @@ import (
 
 	nodeopshttp "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/http"
 	nodeopsapp "go.idp.xyz/idp-parcel/internal/nodeoperations/application"
+	nodomain "go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
@@ -157,4 +158,11 @@ func TestTheWiredPreAdviceWindowCloserClosesAgainstARealDatabase(t *testing.T) {
 	if status, code := post(closure, closures, early); status != http.StatusBadRequest || code != "MALFORMED_REQUEST" {
 		t.Fatalf("收口时刻早于起点 = %d %s", status, code)
 	}
+}
+
+// unwiredPreAdviceWindows 是端点表装配测试里时窗查阅那一格的占位。
+type unwiredPreAdviceWindows struct{}
+
+func (unwiredPreAdviceWindows) ListPreAdviceWindows(context.Context, nodomain.TenantID) ([]nodomain.PreAdviceValidityWindow, error) {
+	return nil, errOrchestrationNotWired
 }

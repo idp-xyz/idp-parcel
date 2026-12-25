@@ -14,6 +14,7 @@ import (
 
 type operationsRecordsWiring struct {
 	nodeOperationsRecords       nodeopshttp.ReviewCatalogueReader
+	handlingUnits               nodeopshttp.HandlingUnitStandingReader
 	transportFulfillmentRecords tfhttp.ReviewCatalogueReader
 	handoverScopeSummary        tfhttp.HandoverScopeSummarizer
 	commissionWorkbench         tfports.CommissionWorkbenchRead
@@ -23,6 +24,7 @@ func init() {
 	registerEndpoints(endpointFeature[operationsRecordsWiring]{
 		lines: map[string]endpointLine{
 			"/node-operations-records":                      {method: http.MethodGet, face: operationsReadFace(), probe: "/node-operations-records?registry=reception"},
+			"/node-handling-units":                          {method: http.MethodGet, face: operationsReadFace()},
 			"/transport-fulfillment-records":                {method: http.MethodGet, face: operationsReadFace(), probe: "/transport-fulfillment-records?registry=transport-schedule"},
 			"/transport-fulfillment-handover-scope-summary": {method: http.MethodGet, face: operationsReadFace(), probe: "/transport-fulfillment-handover-scope-summary?scope=scope-1"},
 			"/transport-fulfillment-commission-workbench":   {method: http.MethodGet, face: operationsReadFace()},
@@ -55,6 +57,7 @@ func init() {
 			return operationsRecordsWiring{
 				commissionWorkbench:         commissionWorkbench,
 				nodeOperationsRecords:       nodeOperationsRecords,
+				handlingUnits:               nodeOperationsRecords,
 				transportFulfillmentRecords: transportFulfillmentRecords,
 				handoverScopeSummary:        tfapp.NewSummarizeHandoverScopeHandler(transportHandovers),
 			}, nil
@@ -65,6 +68,7 @@ func init() {
 				// 命令行挂各自上下文的作业事实渠道；查阅行挂本上下文的操作者查阅读（票 operator-channel/35），两个隔离开关都换不了
 				// 这几行。
 				{Pattern: "/node-operations-records", Handler: nodeopshttp.NewQueryNodeOperationsRecordsEndpoint(channels.nodeOperationsCatalogue(), wiring.nodeOperationsRecords)},
+				{Pattern: "/node-handling-units", Handler: nodeopshttp.NewQueryHandlingUnitsEndpoint(channels.nodeOperationsCatalogue(), wiring.handlingUnits)},
 				{Pattern: "/transport-fulfillment-records", Handler: tfhttp.NewQueryTransportFulfillmentRecordsEndpoint(channels.transportCatalogue(), wiring.transportFulfillmentRecords)},
 				// 交接范围汇总（票 admin-web-audit-followups/06，读面来自 tf-unwired-seven/03）。
 				// 它是本装配表上第一行第二参不是读口而是**应用读用例**的查阅端点：汇总是派生量，

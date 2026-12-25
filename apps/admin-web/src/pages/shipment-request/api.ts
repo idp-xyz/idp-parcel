@@ -1159,6 +1159,8 @@ export interface ParcelNumberMatch {
   cancelled?: boolean;
   shipmentRequestId: string;
   documentNumber?: string;
+  /** 那张运单的客户；旧后端不答这一格。 */
+  customerAccountId?: string;
 }
 
 /** 一次最多问几个号(shipmenthttp 的上限)。 */

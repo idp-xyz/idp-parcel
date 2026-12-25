@@ -251,6 +251,8 @@ export const deliveryHandoverConfirmationDecision = 'DELIVERY_HANDOVER_CONFIRMAT
 export const effectiveTimeJudgmentDecision = 'EFFECTIVE_TIME_JUDGMENT';
 /** 待识别复核，原词取自 accessidentity.DecisionPendingIdentityRecheck。 */
 export const pendingIdentityRecheckDecision = 'PENDING_IDENTITY_RECHECK';
+/** 身份冲突处置，原词取自 accessidentity.DecisionIdentityConflictDisposition。 */
+export const identityDispositionDecision = 'IDENTITY_CONFLICT_DISPOSITION';
 /** 手工登记收寄，原词取自 accessidentity.DecisionManualReceptionEntry。 */
 export const manualReceptionDecision = 'MANUAL_RECEPTION_ENTRY';
 /** 录入称重量方，原词取自 accessidentity.DecisionManualMeasurementEntry。 */

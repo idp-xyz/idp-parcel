@@ -12,6 +12,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
@@ -369,6 +370,23 @@ func TestHandoverNotesAreListedByNodeAndOpeningWithClaimsAndMembers(t *testing.T
 	if participant, basis := operated.OperationDecisionEvidence(); operated.Route() != domain.ConcludedViaOperationDecision ||
 		participant != "SYN-PARTY-DELIVERER-PSXM13" || basis != "SYN-BASIS-PSXM13-COUNTER" {
 		t.Errorf("运营决定那一格 = %+v", operated)
+	}
+
+	// 还等着人确认的只有一家都没下结论的那张：两家都确认的、有一家否认的都不在。
+	waitingQuery, err := ports.DeliveryHandoverNotePages.DecodeRaw("awaiting=true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting, err := fixture.catalogue.ListDeliveryHandoverNotes(ctx, tenant, customerscope.All(), ports.DeliveryScopeCatalogueFilter{}, 10, waitingQuery)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := noteIDsOf(waiting.Rows); !slices.Equal(got, []string{edgeNote}) || waiting.Total != 1 {
+		t.Errorf("等着确认的 = %v、总数 %d, want %s 一张", got, waiting.Total, edgeNote)
+	}
+	if got := waiting.Facets["awaiting"]; !slices.ContainsFunc(got, func(count cataloguepage.FacetCount) bool { return count.Value == "true" && count.Count == 1 }) ||
+		!slices.ContainsFunc(got, func(count cataloguepage.FacetCount) bool { return count.Value == "false" && count.Count == 2 }) {
+		t.Errorf("等不等着确认的分面 = %+v, want 1 张等着、2 张不等", got)
 	}
 
 	day, err := rowsOf(fixture.catalogue.ListDeliveryHandoverNotes(ctx, tenant, customerscope.All(), ports.DeliveryScopeCatalogueFilter{

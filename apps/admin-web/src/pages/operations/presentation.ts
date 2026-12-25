@@ -2,18 +2,6 @@
 // 节点、载具、参与方、方向、单位等开放引用一律原词直示，翻译任何一个都是替租户
 // 造第二套口径。
 
-/** 收寄判断封闭两格（nodeoperations domain ReceptionKind）。 */
-export const receptionKindLabels: Record<string, string> = {
-  INTAKE_FORMED: '已收寄',
-  PENDING_IDENTIFICATION: '待识别',
-};
-
-/** 实物控制建立来源封闭两格（nodeoperations domain PhysicalControl）。 */
-export const controlKindLabels: Record<string, string> = {
-  NODE_INTAKE: '网点收寄',
-  HANDOVER_IN: '交接转入',
-};
-
 /** 集运单元实例阶段封闭三相，中文取 CONTEXT 生命周期原词。 */
 export const consolidationPhaseLabels: Record<string, string> = {
   OPEN: '开放装入',

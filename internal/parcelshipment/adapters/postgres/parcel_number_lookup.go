@@ -27,27 +27,27 @@ func (views *ShipmentRequestViews) LookUpParcelNumbers(
 	where, args, next := readScopeSQL(scope)
 	rows, err := querier.Query(ctx, fmt.Sprintf(`
 		WITH visible AS NOT MATERIALIZED (
-		    SELECT tenant_id, shipment_request_id, document_number, declared_parcel_ids
+		    SELECT tenant_id, shipment_request_id, document_number, customer_account_id, declared_parcel_ids
 		      FROM parcel_shipment.shipment_request
 		     WHERE %[1]s
 		       AND state = %[2]d),
 		asked AS (SELECT DISTINCT number FROM unnest($%[3]d::text[]) AS given(number)),
 		matched AS (
-		    SELECT asked.number, '%[4]s' AS kind, asked.number AS parcel_id, r.shipment_request_id, r.document_number
+		    SELECT asked.number, '%[4]s' AS kind, asked.number AS parcel_id, r.shipment_request_id, r.document_number, r.customer_account_id
 		      FROM asked
 		      JOIN visible r ON r.declared_parcel_ids @> ARRAY[asked.number]
 		    UNION ALL
-		    SELECT asked.number, '%[5]s', member.parcel_id, r.shipment_request_id, r.document_number
+		    SELECT asked.number, '%[5]s', member.parcel_id, r.shipment_request_id, r.document_number, r.customer_account_id
 		      FROM asked
 		      JOIN visible r ON r.shipment_request_id = asked.number
 		     CROSS JOIN LATERAL unnest(r.declared_parcel_ids) AS member(parcel_id)
 		    UNION ALL
-		    SELECT asked.number, '%[6]s', member.parcel_id, r.shipment_request_id, r.document_number
+		    SELECT asked.number, '%[6]s', member.parcel_id, r.shipment_request_id, r.document_number, r.customer_account_id
 		      FROM asked
 		      JOIN visible r ON r.document_number = asked.number
 		     CROSS JOIN LATERAL unnest(r.declared_parcel_ids) AS member(parcel_id)
 		    UNION ALL
-		    SELECT DISTINCT asked.number, relation.identifier_kind, relation.object_ref, r.shipment_request_id, r.document_number
+		    SELECT DISTINCT asked.number, relation.identifier_kind, relation.object_ref, r.shipment_request_id, r.document_number, r.customer_account_id
 		      FROM asked
 		      JOIN parcel_shipment.external_identifier_relation AS relation
 		        ON relation.tenant_id = $1
@@ -63,7 +63,7 @@ func (views *ShipmentRequestViews) LookUpParcelNumbers(
 		              AND change.identifier_number = relation.identifier_number
 		              AND change.object_ref = relation.object_ref
 		              AND change.basis = relation.basis))
-		SELECT matched.number, matched.kind, matched.parcel_id, matched.shipment_request_id, COALESCE(matched.document_number, ''),
+		SELECT matched.number, matched.kind, matched.parcel_id, matched.shipment_request_id, COALESCE(matched.document_number, ''), matched.customer_account_id,
 		       EXISTS (
 		           SELECT 1
 		             FROM parcel_shipment.parcel_cancellation c
@@ -83,8 +83,8 @@ func (views *ShipmentRequestViews) LookUpParcelNumbers(
 	var matches []ports.ParcelNumberMatch
 	for rows.Next() {
 		var match ports.ParcelNumberMatch
-		var kind, parcel, request string
-		if err := rows.Scan(&match.Number, &kind, &parcel, &request, &match.DocumentNumber, &match.Cancelled); err != nil {
+		var kind, parcel, request, customer string
+		if err := rows.Scan(&match.Number, &kind, &parcel, &request, &match.DocumentNumber, &customer, &match.Cancelled); err != nil {
 			return nil, fmt.Errorf("look up parcel numbers: %w", err)
 		}
 		match.Kind = ports.ParcelNumberKind(kind)
@@ -92,6 +92,9 @@ func (views *ShipmentRequestViews) LookUpParcelNumbers(
 			return nil, fmt.Errorf("look up parcel numbers: %w", err)
 		}
 		if match.ShipmentRequestID, err = domain.NewShipmentRequestID(request); err != nil {
+			return nil, fmt.Errorf("look up parcel numbers: %w", err)
+		}
+		if match.CustomerAccountID, err = domain.NewCustomerAccountID(customer); err != nil {
 			return nil, fmt.Errorf("look up parcel numbers: %w", err)
 		}
 		matches = append(matches, match)

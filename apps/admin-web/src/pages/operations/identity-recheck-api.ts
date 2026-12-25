@@ -42,6 +42,8 @@ export interface IdentityRecheckResponseBody {
   deliveryScopeCheck?: string;
   deliveryScopeUnverifiedReason?: string;
   deliveryScopeInapplicability?: string;
+  /** 只随 STILL_UNIDENTIFIED 出现：那一格不追加，上面几格说的仍是册上那一版，这一格说这一回问到了什么。 */
+  askedNow?: { candidates: string[]; deliveryScopeCheck?: string; deliveryScopeUnverifiedReason?: string; deliveryScopeInapplicability?: string };
 }
 
 export function recheckPendingIdentity(

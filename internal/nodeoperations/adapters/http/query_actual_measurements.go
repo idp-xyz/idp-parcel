@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
+	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 )
@@ -28,25 +29,7 @@ func serveActualMeasurements(
 	}
 	bodies := make([]actualMeasurementBody, 0, len(page.Rows))
 	for _, row := range page.Rows {
-		bodies = append(bodies, actualMeasurementBody{
-			SourceID:         row.SourceID,
-			ObjectKind:       row.ObjectKind,
-			ObjectID:         row.ObjectID,
-			WeightValue:      row.Weight.Value(),
-			WeightUnit:       row.Weight.Unit(),
-			Length:           row.Dimensions.Length(),
-			Width:            row.Dimensions.Width(),
-			Height:           row.Dimensions.Height(),
-			DimensionUnit:    row.Dimensions.Unit(),
-			OccurredAt:       rfc3339(row.OccurredAt),
-			RecordedAt:       rfc3339(row.RecordedAt),
-			Location:         row.Location,
-			Basis:            row.Basis,
-			PerformedBy:      row.PerformedBy,
-			Voided:           row.Voided,
-			EnteredBy:        row.EnteredBy,
-			OriginalDocument: row.OriginalDocument,
-		})
+		bodies = append(bodies, actualMeasurementBodyOf(row))
 	}
 	writeJSON(response, http.StatusOK, actualMeasurementListResponse{
 		Outcome:      outcomeActualMeasurementsListed,
@@ -81,4 +64,41 @@ type actualMeasurementBody struct {
 	Voided           bool   `json:"voided"`
 	EnteredBy        string `json:"enteredBy,omitempty"`
 	OriginalDocument string `json:"originalDocument,omitempty"`
+	// Voiding 只在已作废的行上在场。
+	Voiding *measurementVoidingBody `json:"voiding,omitempty"`
+}
+
+type measurementVoidingBody struct {
+	Reason      string `json:"reason"`
+	PerformedBy string `json:"performedBy"`
+	EnteredBy   string `json:"enteredBy,omitempty"`
+	RecordedAt  string `json:"recordedAt"`
+}
+
+func actualMeasurementBodyOf(row ports.ActualMeasurementCatalogueRow) actualMeasurementBody {
+	body := actualMeasurementBody{
+		SourceID:         row.SourceID,
+		ObjectKind:       row.ObjectKind,
+		ObjectID:         row.ObjectID,
+		WeightValue:      row.Weight.Value(),
+		WeightUnit:       row.Weight.Unit(),
+		Length:           row.Dimensions.Length(),
+		Width:            row.Dimensions.Width(),
+		Height:           row.Dimensions.Height(),
+		DimensionUnit:    row.Dimensions.Unit(),
+		OccurredAt:       rfc3339(row.OccurredAt),
+		RecordedAt:       rfc3339(row.RecordedAt),
+		Location:         row.Location,
+		Basis:            row.Basis,
+		PerformedBy:      row.PerformedBy,
+		Voided:           row.Voiding != nil,
+		EnteredBy:        row.EnteredBy,
+		OriginalDocument: row.OriginalDocument,
+	}
+	if voiding := row.Voiding; voiding != nil {
+		body.Voiding = &measurementVoidingBody{
+			Reason: voiding.Reason, PerformedBy: voiding.PerformedBy, EnteredBy: voiding.EnteredBy, RecordedAt: rfc3339(voiding.RecordedAt),
+		}
+	}
+	return body
 }

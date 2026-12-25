@@ -288,6 +288,10 @@ func TestAManualRecheckAnswersEveryUnappendedCellAsAFormedAnswer(t *testing.T) {
 		if got := decodeRecheck(t, response); got.Outcome != want || got.RecheckedVersion != version {
 			t.Fatalf("%s：响应 = %+v, want outcome %s", version, got, want)
 		}
+		// 这一回问到了什么，只有真去问过又没追加的那一格说得出。
+		if asked := strings.Contains(response.Body.String(), `"askedNow":{"candidates":[]`); asked != (want == "STILL_UNIDENTIFIED") {
+			t.Fatalf("%s：askedNow 在场 = %v：%s", version, asked, response.Body.String())
+		}
 	}
 	missing := postRecheck(endpoint, "SYN-INTAKEV-NRS03-ABSENT")
 	if missing.Code != http.StatusNotFound || problemCode(t, missing) != "JUDGMENT_NOT_VISIBLE" {

@@ -13,13 +13,13 @@ test('包裹标识去重分批，空的不问', () => {
 test('只收包裹号认到的那一条：带回运单与运单号，取消了的注明；认不到的只显包裹号', () => {
   const index = parcelNumberIndexOf([
     answer([
-      { number: 'SYN-P-1', kind: 'PARCEL_ID', parcel: 'SYN-P-1', shipmentRequestId: 'SYN-SR-1', documentNumber: 'SYN-YD-0001' },
+      { number: 'SYN-P-1', kind: 'PARCEL_ID', parcel: 'SYN-P-1', shipmentRequestId: 'SYN-SR-1', documentNumber: 'SYN-YD-0001', customerAccountId: 'SYN-CUST-1' },
       { number: 'SYN-P-2', kind: 'PARCEL_ID', parcel: 'SYN-P-2', shipmentRequestId: 'SYN-SR-2', cancelled: true },
       { number: 'SYN-P-1', kind: 'CUSTOMER_PARCEL_NUMBER', parcel: 'SYN-P-9', shipmentRequestId: 'SYN-SR-9' },
     ]),
   ]);
   const read = parcelNumberReader(index);
-  deepEqual(read('SYN-P-1'), { documentNumber: 'SYN-YD-0001', shipmentRequestId: 'SYN-SR-1', cancelled: false, note: '' });
+  deepEqual(read('SYN-P-1'), { documentNumber: 'SYN-YD-0001', shipmentRequestId: 'SYN-SR-1', customerAccountId: 'SYN-CUST-1', cancelled: false, note: '' });
   deepEqual(read('SYN-P-2'), { documentNumber: undefined, shipmentRequestId: 'SYN-SR-2', cancelled: true, note: '这张运单没有运单号' });
   deepEqual(read('SYN-CU-1'), { cancelled: false, note: '' });
 });

@@ -4,6 +4,7 @@ import { casesHash, unadmittedObjectsHash } from '../customs/cases-address';
 import { disputedStatementsHash } from '../settlement/reconciliation-address';
 import { settlementStallsHash } from '../settlement/parameters-address';
 import { routeHash, routePage, type RouteTask } from '../network/route-address';
+import { nodeOpsHash, nodeOpsPage, type NodeOpsTask } from '../operations/node-ops-address';
 import { labelHash, labelPage, type LabelTask } from '../shipment-request/label-address';
 import { shipmentPage, shipmentTaskHash, type ShipmentTask } from '../shipment-request/shipment-address';
 import type { ClaimStageCode } from '../visibility/claim-stages';
@@ -141,6 +142,14 @@ const routeQueue = (task: RouteTask, duty: Pick<WorkQueueSpec, 'part' | 'waiting
   ...duty,
 });
 
+const nodeOpsQueue = (task: NodeOpsTask, duty: Pick<WorkQueueSpec, 'part' | 'waiting' | 'decisions'>): WorkQueueSpec => ({
+  key: `node-ops-${task}`,
+  page: nodeOpsPage,
+  hash: nodeOpsHash({ task }),
+  load: async () => (await import('../operations/node-ops-tally')).readNodeOpsQueue(task),
+  ...duty,
+});
+
 export const workQueues: readonly WorkQueueSpec[] = [
   shipmentQueue('review', { part: '等人复核', waiting: '规则要求人看过才能受理', decisions: ['MANUAL_REVIEW_COMPLETION', 'ACTIVE_REJECTION'] }),
   shipmentQueue('restricted', { part: '付款检查没过', waiting: '预付的钱不够、信用超了额度这一类，等有权的人定', decisions: ['AUTHORIZED_DISPOSITION'] }),
@@ -160,6 +169,9 @@ export const workQueues: readonly WorkQueueSpec[] = [
   labelQueue('awaiting', { part: '等渠道结果', waiting: '向渠道下过单，等照回执录结果', decisions: ['LABEL_CHANNEL_RESULT_ENTRY'] }),
   routeQueue('choice', { part: '等人定走哪条', waiting: '几条线路一样便宜，系统选不出一条', decisions: ['AUTHORIZED_REROUTE'] }),
   routeQueue('reroute', { part: '等人改路', waiting: '原来的路走不了，有别的路能走，系统不能自己改', decisions: ['AUTHORIZED_REROUTE'] }),
+  nodeOpsQueue('designate', { part: '等人指定是哪件', waiting: '货上的号对上好几件包裹，要看过货才说得准', decisions: ['IDENTITY_CONFLICT_DISPOSITION'] }),
+  nodeOpsQueue('identify', { part: '认不出是谁的', waiting: '货收进来了，号码没对上，或者还没有单据说明是替谁送的', decisions: ['MANUAL_RECEPTION_ENTRY', 'PENDING_IDENTITY_RECHECK'] }),
+  nodeOpsQueue('confirm', { part: '送货单等确认', waiting: '确认了是替谁送的，单上还没认出来的货系统会自己再认', decisions: ['DELIVERY_HANDOVER_CONFIRMATION'] }),
   {
     key: 'transport-segments',
     page: 'transport-segments',

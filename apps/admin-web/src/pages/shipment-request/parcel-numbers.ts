@@ -13,6 +13,7 @@ export type ParcelNumberIndex = ReadonlyMap<string, ParcelNumberMatch> | null;
 export interface ParcelNumberCell {
   documentNumber?: string;
   shipmentRequestId?: string;
+  customerAccountId?: string;
   cancelled: boolean;
   note: string;
   /** 还在读，或者读口没答：有没有取消说不准。 */
@@ -56,6 +57,7 @@ export function parcelNumberReader(index: ParcelNumberIndex | undefined): (parce
     return {
       documentNumber: match.documentNumber,
       shipmentRequestId: match.shipmentRequestId,
+      ...(match.customerAccountId ? { customerAccountId: match.customerAccountId } : {}),
       cancelled: match.cancelled === true,
       note: match.documentNumber === undefined ? '这张运单没有运单号' : '',
     };

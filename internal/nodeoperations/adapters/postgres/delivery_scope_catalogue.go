@@ -208,7 +208,15 @@ var handoverNotePages = ports.DeliveryHandoverNotePages.MustBind(cataloguepage.C
 	Filters: map[string]string{"closed": `(EXISTS (
 		SELECT 1 FROM node_operations.delivery_handover_closure AS closure
 		 WHERE closure.tenant_id = note.tenant_id
-		   AND closure.note_id = note.note_id))::text`},
+		   AND closure.note_id = note.note_id))::text`,
+		"awaiting": `(EXISTS (
+		SELECT 1 FROM unnest(note.claimed_account_ids) AS claimed(account)
+		 WHERE NOT EXISTS (SELECT 1 FROM node_operations.delivery_handover_binding AS concluded
+		                    WHERE concluded.tenant_id = note.tenant_id AND concluded.note_id = note.note_id
+		                      AND concluded.customer_account_id = claimed.account))
+		AND NOT EXISTS (
+		SELECT 1 FROM node_operations.delivery_handover_binding AS denied
+		 WHERE denied.tenant_id = note.tenant_id AND denied.note_id = note.note_id AND denied.conclusion = 'DENIED'))::text`},
 	Keyword: []string{"note.note_id", "note.document_number", "note.node_ref", "note.delivering_party"},
 })
 
@@ -255,6 +263,14 @@ func (catalogue *DeliveryScopeCatalogue) ListDeliveryHandoverNotes(
 	if err := querier.QueryRow(ctx, plan.CountSQL(handoverNoteRegister), plan.Args...).Scan(&total); err != nil {
 		return fail(fmt.Errorf("count: %w", err))
 	}
+	facetPlans, err := handoverNotePages.FacetPlans(query, base, args)
+	if err != nil {
+		return fail(err)
+	}
+	facets, err := facetCounts(ctx, querier, "", handoverNoteRegister, facetPlans)
+	if err != nil {
+		return fail(err)
+	}
 	rows, err := querier.Query(ctx, plan.PageSQL(
 		`note.note_id, note.node_ref, note.delivering_party, note.claimed_account_ids, note.opened_at,
 		 note.document_number, note.document_number_absence,
@@ -291,7 +307,7 @@ func (catalogue *DeliveryScopeCatalogue) ListDeliveryHandoverNotes(
 		return fail(err)
 	}
 	result := cataloguepage.Result[ports.DeliveryHandoverNoteCatalogueRow]{
-		Rows: make([]ports.DeliveryHandoverNoteCatalogueRow, len(page.Rows)), Next: page.Next, Total: page.Total,
+		Rows: make([]ports.DeliveryHandoverNoteCatalogueRow, len(page.Rows)), Next: page.Next, Total: page.Total, Facets: facets,
 	}
 	if len(page.Rows) == 0 {
 		return result, nil

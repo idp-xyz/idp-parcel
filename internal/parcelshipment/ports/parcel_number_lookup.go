@@ -26,6 +26,8 @@ type ParcelNumberMatch struct {
 	ShipmentRequestID domain.ShipmentRequestID
 	// DocumentNumber 是那张运单的运单号；没有号时是空串。
 	DocumentNumber string
+	// CustomerAccountID 是那张运单的客户。
+	CustomerAccountID domain.CustomerAccountID
 }
 
 // ParcelNumberLookup 按一组号码在作用域内认包裹：单据上抄来的是包裹号、运单号、客户给的包裹号、承运商面单上的号还是平台箱标，录单据的人

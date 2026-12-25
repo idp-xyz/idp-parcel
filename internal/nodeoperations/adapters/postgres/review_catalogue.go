@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
@@ -98,7 +99,10 @@ func (catalogue *ReviewCatalogue) ListReceptions(
 		 recorded_at,
 		 identity_check,
 		 delivery_scope_check, delivery_scope_unverified_reason, delivery_scope_inapplicability,
-		 COALESCE(source_document->>'entered_by', ''), COALESCE(source_document->>'original_document', '')`,
+		 COALESCE(source_document->>'entered_by', ''), COALESCE(source_document->>'original_document', ''),
+		 COALESCE(intake->>'association', ''), COALESCE(source_document->>'mark', ''), COALESCE(source_document->>'supplementary_mark', ''),
+		 COALESCE(source_document->>'supplement_recorded_by', ''), COALESCE(source_document->>'supplement_basis', ''),
+		 disposition_document`,
 		receptionRegister), plan.PageArgs...)
 	if err != nil {
 		return fail(err)
@@ -114,6 +118,7 @@ func (catalogue *ReviewCatalogue) ListReceptions(
 			checkName   *string
 			identity    *string
 			scope       [3]*string
+			disposition []byte
 		)
 		if err := rows.Scan(
 			&row.SourceID, &row.Kind,
@@ -123,8 +128,16 @@ func (catalogue *ReviewCatalogue) ListReceptions(
 			&markersJSON, &checkName, &row.RecordedAt, &identity,
 			&scope[0], &scope[1], &scope[2],
 			&row.EnteredBy, &row.OriginalDocument,
+			&row.Association, &row.Mark, &row.SupplementaryMark, &row.SupplementRecordedBy, &row.SupplementBasis,
+			&disposition,
 		); err != nil {
 			return fail(err)
+		}
+		if len(disposition) > 0 {
+			var err error
+			if row.Disposition, err = domain.ParseIdentityDisposition(disposition); err != nil {
+				return fail(fmt.Errorf("source %q: %w", row.SourceID, err))
+			}
 		}
 		if releasedAt != nil {
 			utc := releasedAt.UTC()
@@ -212,8 +225,35 @@ func (catalogue *ReviewCatalogue) ListUnidentifiedItems(
 		return fail(fmt.Errorf("count: %w", err))
 	}
 
-	rows, err := querier.Query(ctx, plan.PageSQL(
-		`r.source_id,
+	rows, err := querier.Query(ctx, plan.PageSQL(unidentifiedItemColumns, source), plan.PageArgs...)
+	if err != nil {
+		return fail(err)
+	}
+	defer rows.Close()
+
+	fetched := make([]ports.UnidentifiedItemCatalogueRow, 0, limit+1)
+	for rows.Next() {
+		row, err := scanUnidentifiedItem(rows)
+		if err != nil {
+			return fail(err)
+		}
+		fetched = append(fetched, row)
+	}
+	if err := rows.Err(); err != nil {
+		return fail(err)
+	}
+	page, err := cataloguepage.Finish(query, fetched, limit, total,
+		func(row ports.UnidentifiedItemCatalogueRow, _ string) cataloguepage.Position {
+			return cataloguepage.Position{Value: cataloguepage.FormatInstant(row.RecordedAt), Identity: []string{row.SourceID}}
+		})
+	if err != nil {
+		return fail(err)
+	}
+	return page, nil
+}
+
+// unidentifiedItemColumns 与 scanUnidentifiedItem 的扫描顺序是同一份约定，两处一起改。外层以别名 r 引用收寄册。
+const unidentifiedItemColumns = `r.source_id,
 		 r.intake->>'unit',
 		 r.intake->>'node',
 		 r.candidates,
@@ -242,68 +282,49 @@ func (catalogue *ReviewCatalogue) ListUnidentifiedItems(
 		              AND member.unit_id = r.intake->>'unit'
 		              AND member.membership_kind = 'ASSIGNMENT'
 		            ORDER BY member.formed_at DESC, member.member_sequence DESC
-		            LIMIT 1), '')`,
-		source), plan.PageArgs...)
-	if err != nil {
-		return fail(err)
-	}
-	defer rows.Close()
+		            LIMIT 1), '')`
 
-	fetched := make([]ports.UnidentifiedItemCatalogueRow, 0, limit+1)
-	for rows.Next() {
-		var (
-			row            ports.UnidentifiedItemCatalogueRow
-			candidatesJSON []byte
-			identity       *string
-			conflictCause  *string
-			scope          [3]*string
-			basis          [3]string
-		)
-		if err := rows.Scan(
-			&row.SourceID, &row.Unit, &row.Node,
-			&candidatesJSON, &row.IdentityConflict,
-			&row.ReceivedAt, &row.Association, &row.RecordedAt,
-			&row.JudgmentVersion, &row.SourcePreserved, &row.Mark, &row.SucceededBy,
-			&identity, &conflictCause,
-			&scope[0], &scope[1], &scope[2],
-			&basis[0], &basis[1],
-			&row.SupplementaryMark, &row.SupplementRecordedBy, &row.SupplementBasis,
-			&basis[2],
-		); err != nil {
-			return fail(err)
-		}
-		check, err := identityCheckFrom(identity)
-		if err != nil {
-			return fail(fmt.Errorf("source %q: %w", row.SourceID, err))
-		}
-		row.IdentityCheck = check
-		if row.IdentityConflictCause, err = identityConflictCauseFrom(conflictCause); err != nil {
-			return fail(fmt.Errorf("source %q: %w", row.SourceID, err))
-		}
-		if row.DeliveryScopeCheck, err = deliveryScopeCheckFrom(scope[0], scope[1], scope[2]); err != nil {
-			return fail(fmt.Errorf("source %q: %w", row.SourceID, err))
-		}
-		if row.DeliveryScopeBasis, err = unitScopeBasisFrom(basis[0], basis[1], basis[2]); err != nil {
-			return fail(fmt.Errorf("source %q: delivery scope basis: %w", row.SourceID, err))
-		}
-		if err := json.Unmarshal(candidatesJSON, &row.Candidates); err != nil {
-			return fail(err)
-		}
-		row.ReceivedAt = row.ReceivedAt.UTC()
-		row.RecordedAt = row.RecordedAt.UTC()
-		fetched = append(fetched, row)
+func scanUnidentifiedItem(rows pgx.Row) (ports.UnidentifiedItemCatalogueRow, error) {
+	var (
+		row            ports.UnidentifiedItemCatalogueRow
+		candidatesJSON []byte
+		identity       *string
+		conflictCause  *string
+		scope          [3]*string
+		basis          [3]string
+	)
+	if err := rows.Scan(
+		&row.SourceID, &row.Unit, &row.Node,
+		&candidatesJSON, &row.IdentityConflict,
+		&row.ReceivedAt, &row.Association, &row.RecordedAt,
+		&row.JudgmentVersion, &row.SourcePreserved, &row.Mark, &row.SucceededBy,
+		&identity, &conflictCause,
+		&scope[0], &scope[1], &scope[2],
+		&basis[0], &basis[1],
+		&row.SupplementaryMark, &row.SupplementRecordedBy, &row.SupplementBasis,
+		&basis[2],
+	); err != nil {
+		return row, err
 	}
-	if err := rows.Err(); err != nil {
-		return fail(err)
+	var err error
+	if row.IdentityCheck, err = identityCheckFrom(identity); err != nil {
+		return row, fmt.Errorf("source %q: %w", row.SourceID, err)
 	}
-	page, err := cataloguepage.Finish(query, fetched, limit, total,
-		func(row ports.UnidentifiedItemCatalogueRow, _ string) cataloguepage.Position {
-			return cataloguepage.Position{Value: cataloguepage.FormatInstant(row.RecordedAt), Identity: []string{row.SourceID}}
-		})
-	if err != nil {
-		return fail(err)
+	if row.IdentityConflictCause, err = identityConflictCauseFrom(conflictCause); err != nil {
+		return row, fmt.Errorf("source %q: %w", row.SourceID, err)
 	}
-	return page, nil
+	if row.DeliveryScopeCheck, err = deliveryScopeCheckFrom(scope[0], scope[1], scope[2]); err != nil {
+		return row, fmt.Errorf("source %q: %w", row.SourceID, err)
+	}
+	if row.DeliveryScopeBasis, err = unitScopeBasisFrom(basis[0], basis[1], basis[2]); err != nil {
+		return row, fmt.Errorf("source %q: delivery scope basis: %w", row.SourceID, err)
+	}
+	if err := json.Unmarshal(candidatesJSON, &row.Candidates); err != nil {
+		return row, err
+	}
+	row.ReceivedAt = row.ReceivedAt.UTC()
+	row.RecordedAt = row.RecordedAt.UTC()
+	return row, nil
 }
 
 const consolidationUnitRegister = "node_operations.consolidation_unit"

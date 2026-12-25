@@ -154,7 +154,8 @@ var DeliveryPreAdvicePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 //
 // 缺省序是开立时刻倒序，与迁移前同一口径；交接单没有另立登记时刻，开立就是它进册的时刻。行标识是交接单标识。node、documentNumber
 // 与开立区间两端是端点既有的参数，登为选择器，理由同预报。closed 是状态维（CONTEXT 生命周期「开放 → 已关闭」）：关闭册上有没有这张
-// 单那一行，读面在 SQL 里由本册导出。范围成立（scopeEstablished）不放：它不是交接单的生命周期，而是领域按声称账户的绑定结论求出的
+// 单那一行，读面在 SQL 里由本册导出。awaiting 是还等着人确认：声称的账户里有一家绑定册上没有结论，且没有一家否认——被否认过的那张
+// 不再成立范围，确认剩下几家也没有用；它答分面。范围成立（scopeEstablished）不放：它不是交接单的生命周期，而是领域按声称账户的绑定结论求出的
 // 结论（domain.DeliveryHandoverNoteState 的 ScopeEstablished），SQL 里再求一遍就是同一条规则的第二处定义——这一类的取舍在
 // ADR-0372。q 覆盖交接单标识、单据号、节点与交付方线索。
 var DeliveryHandoverNotePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
@@ -162,6 +163,9 @@ var DeliveryHandoverNotePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Sorts:       []cataloguepage.SortDimension{{Name: "openedAt", Kind: cataloguepage.Instant}},
 	DefaultSort: cataloguepage.Sort{Field: "openedAt", Descending: true},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
-	Filters:     []cataloguepage.FilterDimension{{Name: "closed", Vocabulary: cataloguepage.BooleanVocabulary()}},
-	Selectors:   []string{"node", "documentNumber", "openedFrom", "openedUntil"},
+	Filters: []cataloguepage.FilterDimension{
+		{Name: "closed", Vocabulary: cataloguepage.BooleanVocabulary()},
+		{Name: "awaiting", Facet: true, Vocabulary: cataloguepage.BooleanVocabulary()},
+	},
+	Selectors: []string{"node", "documentNumber", "openedFrom", "openedUntil"},
 })

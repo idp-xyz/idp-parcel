@@ -26,7 +26,9 @@ export type NodeOperationsRegistry =
   | 'reception'
   | 'unidentified-item'
   | 'consolidation-unit'
-  | 'measurement';
+  | 'consolidation-member'
+  | 'measurement'
+  | 'physical-control';
 
 /**
  * 一行收寄登记。kind 是收寄判断的封闭词（INTAKE_FORMED / PENDING_IDENTIFICATION），
@@ -60,10 +62,15 @@ export interface ReceptionRecord {
   /** 手工登记收寄的录入人与所凭原件，成对；设备上报与批量导入的行两键都缺席。 */
   enteredBy?: string;
   originalDocument?: string;
-  /** 交付范围核对态各键（ADR-0212 决定五），与收寄答复同名同值；这一版没记时都缺席。读法在 delivery-scope-check。 */
+  /** 交付范围核对态各键（ADR-0212 决定五），与收寄答复同名同值；这一版没记时都缺席。 */
   deliveryScopeCheck?: string;
   deliveryScopeUnverifiedReason?: string;
   deliveryScopeInapplicability?: string;
+  /** 这一版怎么认的：认成的包裹、扫到的号、带的补录、人的处置；旧后端不答这几格。 */
+  association?: string;
+  externalMark?: string;
+  markSupplement?: { mark: string; recordedBy: string; basis: string };
+  disposition?: IdentityDispositionRecord;
 }
 
 /**
@@ -97,12 +104,12 @@ export interface UnidentifiedItemRecord {
   identityCheck?: string;
   /**
    * 冲突来由（ADR-0211 决定一）：AMBIGUITY_ONLY / MULTIPLE_CANDIDATES / ONE_MARK_ON_TWO_UNITS，只在这一行记了身份冲突、且记了
-   * 来由时出现。记冲突却整键缺席的是来由这一格落地之前的行，读法见 identity-conflict-cause。类型留 string，理由同上。
+   * 来由时出现。记冲突却整键缺席的是来由这一格落地之前的行，类型留 string，理由同上。
    */
   identityConflictCause?: string;
   /**
    * 交付范围核对态（ADR-0212 决定五）：VERIFIED / UNVERIFIED / UNCONFIGURED，未证另带原因，依据不适用再带细分；这一版没做范围推导（未核对、
-   * 追加给先到那件的冲突版、处置版与这一格落地之前的行）都缺席。类型留 string，理由同 serviceResultCheck。读法在 delivery-scope-check。
+   * 追加给先到那件的冲突版、处置版与这一格落地之前的行）都缺席。类型留 string，理由同 serviceResultCheck。
    */
   deliveryScopeCheck?: string;
   deliveryScopeUnverifiedReason?: string;
@@ -133,26 +140,6 @@ export interface IdentityDispositionRecord {
   basis: string;
   operator: string;
   disposedAt: string;
-}
-
-/** 一条判断链此刻的当前有效版本。disposition 只在这一版是身份冲突处置版时出现。 */
-export interface IdentityReviewHead {
-  sourceId: string;
-  kind: string;
-  node: string;
-  judgmentVersion: string;
-  association?: string;
-  candidates: string[];
-  identityConflict: boolean;
-  receivedAt: string;
-  recordedAt: string;
-  disposition?: IdentityDispositionRecord;
-}
-
-/** 待识别实物页按实物列的一件：各条判断链的当前有效版本列在一起（ADR-0210 越权风险点「逐链追加会写到操作者没看过的链上」）。 */
-export interface IdentityReviewUnit {
-  unit: string;
-  heads: IdentityReviewHead[];
 }
 
 /**
@@ -202,14 +189,43 @@ export interface ActualMeasurementRecord {
   voided: boolean;
   enteredBy?: string;
   originalDocument?: string;
+  /** 那一次作废，只在 voided 为真时在场；旧后端不答这一格。 */
+  voiding?: { reason: string; performedBy: string; enteredBy?: string; recordedAt: string };
 }
 
-/** page 说的是行所在那一册；待识别册的 units 恒是按实物那一册的第一页，往后翻走 listIdentityReviewUnits。 */
+/** 一次装进或取出：action 是 ADD_MEMBER / REMOVE_MEMBER。 */
+export interface ConsolidationMemberRecord {
+  sourceId: string;
+  action: string;
+  unitId: string;
+  member: string;
+  performedBy: string;
+  occurredAt: string;
+  recordedAt: string;
+}
+
+/** 一版交接在一个方向上推进了网点控制没有：direction 是 OUT / IN，outcome 是 ADVANCED / NOT_ADVANCED，没推进的带原因。 */
+export interface PhysicalControlTransitionRecord {
+  handoverObject: string;
+  handoverScope: string;
+  handoverVersion: string;
+  direction: string;
+  outcome: string;
+  reason?: string;
+  unit?: string;
+  node?: string;
+  transferredAt?: string;
+  occurredAt: string;
+  recordedAt: string;
+}
+
 export type NodeOperationsListResponseBody =
   | { outcome: 'RECEPTIONS_LISTED'; receptions: ReceptionRecord[]; page: CataloguePage }
-  | { outcome: 'UNIDENTIFIED_ITEMS_LISTED'; items: UnidentifiedItemRecord[]; units?: IdentityReviewUnit[]; page: CataloguePage }
+  | { outcome: 'UNIDENTIFIED_ITEMS_LISTED'; items: UnidentifiedItemRecord[]; page: CataloguePage }
   | { outcome: 'CONSOLIDATION_UNITS_LISTED'; units: ConsolidationUnitRecord[]; page: CataloguePage }
-  | { outcome: 'MEASUREMENTS_LISTED'; measurements: ActualMeasurementRecord[]; page: CataloguePage };
+  | { outcome: 'CONSOLIDATION_MEMBERS_LISTED'; members: ConsolidationMemberRecord[]; page: CataloguePage }
+  | { outcome: 'MEASUREMENTS_LISTED'; measurements: ActualMeasurementRecord[]; page: CataloguePage }
+  | { outcome: 'PHYSICAL_CONTROL_TRANSITIONS_LISTED'; transitions: PhysicalControlTransitionRecord[]; page: CataloguePage };
 
 interface NodeBodyByRegistry {
   reception: Extract<NodeOperationsListResponseBody, { outcome: 'RECEPTIONS_LISTED' }>;
@@ -221,7 +237,9 @@ interface NodeBodyByRegistry {
     NodeOperationsListResponseBody,
     { outcome: 'CONSOLIDATION_UNITS_LISTED' }
   >;
+  'consolidation-member': Extract<NodeOperationsListResponseBody, { outcome: 'CONSOLIDATION_MEMBERS_LISTED' }>;
   measurement: Extract<NodeOperationsListResponseBody, { outcome: 'MEASUREMENTS_LISTED' }>;
+  'physical-control': Extract<NodeOperationsListResponseBody, { outcome: 'PHYSICAL_CONTROL_TRANSITIONS_LISTED' }>;
 }
 
 /** 节点作业查阅一问的条件：registry 选哪本册，保持原义、不兼作筛选维（ADR-0144 决定四），但同样进游标摘要。 */
@@ -243,21 +261,6 @@ export function listNodeOperationsRecords<Registry extends NodeOperationsRegistr
 ): Promise<ApiResult<NodeBodyByRegistry[Registry]>> {
   return exchangeMasterData<NodeBodyByRegistry[Registry]>(
     catalogueRequestPath('/node-operations-records', conditions, after),
-  );
-}
-
-export interface IdentityReviewUnitListResponseBody {
-  outcome: 'IDENTITY_REVIEW_UNITS_LISTED';
-  units: IdentityReviewUnit[];
-  page: CataloguePage;
-}
-
-/** 按实物列的待识别实物册（registry=identity-review-unit，ports.IdentityReviewUnitPages）；处置面板不带条件，只翻页。 */
-export function listIdentityReviewUnits(
-  after: string | null = null,
-): Promise<ApiResult<IdentityReviewUnitListResponseBody>> {
-  return exchangeMasterData<IdentityReviewUnitListResponseBody>(
-    catalogueRequestPath('/node-operations-records', { selectors: { registry: 'identity-review-unit' } }, after),
   );
 }
 

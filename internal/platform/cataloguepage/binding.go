@@ -2,6 +2,7 @@ package cataloguepage
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -28,6 +29,9 @@ type Columns struct {
 	// Keyword 是 q 覆盖的文本列，至少一列：q 是保留键、Decode 总会收下，没落列的话检索词就被静默忽略了——
 	// 正是决定四拒收未知键要防的那种「屏上的条件与答出的列表对不上」。
 	Keyword []string
+	// KeywordOr 点名一个与 q 说同一件事的筛选维：两个一起给时，命中哪一个都算，而不是都要命中。人手里拿的号先认成标识再按这一维
+	// 点名，同一个号又可能原样记在 q 覆盖的列里；分两次问，后一次的游标与总数对不上前一次。单给时照常收窄。只收按原词比较的维。
+	KeywordOr string
 	// Comparisons 把筛选维从等值改成与一个时刻比较。键是维名，值只收 ">=" 或 "<="。
 	// 这一维一次只给一个 RFC 3339 时刻；缺席即这一端不收窄。值进游标摘要，换了区间旧游标作废。
 	Comparisons map[string]string
@@ -117,6 +121,14 @@ func (catalogue *Catalogue) Bind(columns Columns) (*Binding, error) {
 	for index, column := range columns.Keyword {
 		if strings.TrimSpace(column) == "" {
 			return fail("q 覆盖的第 %d 列为空", index+1)
+		}
+	}
+	if name := columns.KeywordOr; name != "" {
+		if _, declared := catalogue.filters[name]; !declared {
+			return fail("与 q 取并的筛选维 %s 不在声明里", name)
+		}
+		if _, compared := columns.Comparisons[name]; compared || columns.Codes[name] != nil || slices.Contains(columns.MultiValued, name) {
+			return fail("与 q 取并的筛选维 %s 须按原词比较", name)
 		}
 	}
 	return &Binding{catalogue: catalogue, columns: copyColumns(columns)}, nil
@@ -238,7 +250,7 @@ func (binding *Binding) conditions(query Query, base string, args []any, except 
 	}
 	// 按维名顺序拼，同一组条件每次拼出同一句，参数编号也稳定。
 	for _, dimension := range sortedKeys(query.Filters) {
-		if dimension == except {
+		if dimension == except || (query.Keyword != "" && dimension == binding.columns.KeywordOr) {
 			continue
 		}
 		column := binding.columns.Filters[dimension]
@@ -279,6 +291,9 @@ func (binding *Binding) conditions(query Query, base string, args []any, except 
 		matches := make([]string, len(binding.columns.Keyword))
 		for index, column := range binding.columns.Keyword {
 			matches[index] = column + " ILIKE " + keyword
+		}
+		if also := binding.columns.KeywordOr; also != "" && also != except && len(query.Filters[also]) > 0 {
+			matches = append(matches, fmt.Sprintf("%s = ANY(%s)", binding.columns.Filters[also], placeholder(append([]string(nil), query.Filters[also]...))))
 		}
 		conditions = append(conditions, "("+strings.Join(matches, " OR ")+")")
 	}
@@ -389,6 +404,7 @@ func copyColumns(columns Columns) Columns {
 		Filters:     make(map[string]string, len(columns.Filters)),
 		Codes:       make(map[string]func(string) (int64, error), len(columns.Codes)),
 		Keyword:     append([]string(nil), columns.Keyword...),
+		KeywordOr:   columns.KeywordOr,
 		Comparisons: make(map[string]string, len(columns.Comparisons)),
 	}
 	copied.MultiValued = append([]string(nil), columns.MultiValued...)

@@ -57,7 +57,12 @@ func TestAnIllFormedBindingIsRefused(t *testing.T) {
 		"代码换算为空": func(columns *cataloguepage.Columns) {
 			columns.Codes = map[string]func(string) (int64, error){"status": nil}
 		},
-		"q 没有列":   func(columns *cataloguepage.Columns) { columns.Keyword = nil },
+		"q 没有列":         func(columns *cataloguepage.Columns) { columns.Keyword = nil },
+		"与 q 取并的维不在声明里": func(columns *cataloguepage.Columns) { columns.KeywordOr = "kind" },
+		"与 q 取并的维带代码换算": func(columns *cataloguepage.Columns) {
+			columns.KeywordOr = "status"
+			columns.Codes = map[string]func(string) (int64, error){"status": statusCode}
+		},
 		"q 的一列为空": func(columns *cataloguepage.Columns) { columns.Keyword = []string{"account_id", ""} },
 	}
 	for name, change := range cases {
@@ -130,6 +135,26 @@ func TestTheKeywordMatchesLiterallyAcrossItsColumns(t *testing.T) {
 
 // Covers: ADR-0144 决定一「按『排序维值 + 标识』取严格排在其后的行」——倒序时比较号是 <；游标位置按声明的值形状
 // 换回列的 Go 值（时刻、文本、整数），参数才按列的类型比较。总数那半句不带键集，与第一页同一组条件（决定五）。
+// 与 q 取并的维：一起给时命中哪一个都算，单给时照常收窄，其余各维仍要都命中。
+func TestTheKeywordAndItsNamedDimensionAreAlternatives(t *testing.T) {
+	columns := accountsColumns()
+	columns.KeywordOr = "customerPartyId"
+	binding := accounts.MustBind(columns)
+	for raw, want := range map[string]string{
+		"q=mark&customerPartyId=SYN-P-1": "(tenant_id = $1) AND (account_id ILIKE $2 OR party_name ILIKE $2 OR customer_party_id = ANY($3))",
+		"customerPartyId=SYN-P-1":        "(tenant_id = $1) AND customer_party_id = ANY($2)",
+		"q=mark":                         "(tenant_id = $1) AND (account_id ILIKE $2 OR party_name ILIKE $2)",
+	} {
+		query, err := accounts.DecodeRaw(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if plan := planOf(t, binding, query); plan.Where != want || len(plan.Args) != strings.Count(want, "$")-strings.Count(want, "ILIKE")/2 {
+			t.Errorf("%s：%s（%d 个参数），想要 %s", raw, plan.Where, len(plan.Args), want)
+		}
+	}
+}
+
 func TestACursorAddsTheKeysetAfterTheConditions(t *testing.T) {
 	values := url.Values{"status": {"EFFECTIVE"}}
 	first := planOf(t, accountsBinding, decode(t, values))

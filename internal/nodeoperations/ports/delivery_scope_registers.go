@@ -127,3 +127,9 @@ var ErrPreAdvisedNumberNotAdmitted = errors.New("node operations: pre-advised pa
 type PreAdvisedNumberGate interface {
 	AdmitPreAdvisedNumber(value string) (domain.PreAdvisedParcelNumber, error)
 }
+
+// PreAdviceWindowCatalogue 是预报有效时窗册的运营查阅读：本租户的全部行，起点新的在前，收过口的带着收口。一个租户换一次取值才多一
+// 行，不翻页。
+type PreAdviceWindowCatalogue interface {
+	ListPreAdviceWindows(ctx context.Context, tenant domain.TenantID) ([]domain.PreAdviceValidityWindow, error)
+}

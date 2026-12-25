@@ -245,12 +245,12 @@ func TestTheMeasurementCatalogueKeepsVoidedRows(t *testing.T) {
 		t.Fatalf("全册 = total %d 行 %d", page.Total, len(page.Rows))
 	}
 	remeasured, first := page.Rows[0], page.Rows[1]
-	if remeasured.SourceID != "cat-remeasure" || remeasured.Voided ||
+	if remeasured.SourceID != "cat-remeasure" || remeasured.Voiding != nil ||
 		remeasured.Weight.Value() != "2.10" || remeasured.Weight.Unit() != "KG" ||
 		remeasured.Dimensions.Length() != "30" || remeasured.Dimensions.Width() != "25" || remeasured.Dimensions.Height() != "20" || remeasured.Dimensions.Unit() != "CM" {
 		t.Fatalf("复测行 = %+v，want 一行上同时有重量与尺寸", remeasured)
 	}
-	if first.SourceID != "cat-first" || !first.Voided ||
+	if first.SourceID != "cat-first" || first.Voiding == nil || first.Voiding.Reason == "" || first.Voiding.PerformedBy == "" ||
 		first.Weight.Value() != "2.10" || first.Dimensions.Length() != "20" || first.Dimensions.Width() != "15" || first.Dimensions.Height() != "10" {
 		t.Fatalf("被作废的那一行 = %+v，want 数字原样留着", first)
 	}

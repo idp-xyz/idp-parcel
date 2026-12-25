@@ -139,6 +139,17 @@ func TestAClosedOpenWindowAdmitsItsSuccessor(t *testing.T) {
 	if echoed, outcome, err := fixture.register(open); err != nil || outcome != ports.DeliveryScopeAlreadyRecorded || !echoed.SameContent(open) {
 		t.Fatalf("前一行原样重登 = %s %v, want ALREADY_RECORDED echoing it", outcome, err)
 	}
+
+	listed, err := fixture.windows.ListPreAdviceWindows(ctx, tenant)
+	if err != nil || len(listed) != 2 || !listed[0].SameContent(successor) || !listed[1].SameContent(open) {
+		t.Fatalf("整册 = %v %v, want 后继在前、前一行在后", listed, err)
+	}
+	if closedAt, isClosed := closedAtOf(listed[1]); !isClosed || !closedAt.Equal(jul) {
+		t.Fatalf("整册里的前一行没带着收口：%v %v", closedAt, isClosed)
+	}
+	if others, err := fixture.windows.ListPreAdviceWindows(ctx, must(t, domain.NewTenantID, "SYN-TENANT-NOBODY")); err != nil || others == nil || len(others) != 0 {
+		t.Fatalf("没登过的租户 = %v %v, want 空册", others, err)
+	}
 }
 
 // Covers: 完成判据「收口时刻、已闭合行、重复收口各一格」的真库半边——登记时带终点的行收不了口，什么也不落、回显那一行；原样重复

@@ -67,6 +67,14 @@ type ReceptionCatalogueRow struct {
 	// 一条没有设备的收寄在册面上说不出是谁凭什么认下的控制。
 	EnteredBy        string
 	OriginalDocument string
+	// 以下几格让一件货的几版判断逐版说得清「怎么认出来的」：Association 是这一版认成的正式包裹；Mark 与补录三格的读法见
+	// UnidentifiedItemCatalogueRow 的同名几格；Disposition 只在人处置出来的那一版上有记录。
+	Association          string
+	Mark                 string
+	SupplementaryMark    string
+	SupplementRecordedBy string
+	SupplementBasis      string
+	Disposition          domain.IdentityDisposition
 }
 
 // UnidentifiedItemCatalogueRow 是待识别实物册上列的一行：收寄登记里
@@ -244,7 +252,7 @@ type ReviewCatalogueRead interface {
 }
 
 // ActualMeasurementCatalogueRow 是实际测量册上列的一行。毛重与外廓尺寸都是登记时的原数，不另算、不换算。
-// Voided 只看有没有作废指过来，不把作废理解成这一行被改过。
+// Voiding 是指过来的那一次作废，没有即仍作数；作废不改这一行。
 type ActualMeasurementCatalogueRow struct {
 	SourceID         string
 	ObjectKind       string
@@ -256,7 +264,15 @@ type ActualMeasurementCatalogueRow struct {
 	Location         string
 	Basis            string
 	PerformedBy      string
-	Voided           bool
+	Voiding          *MeasurementVoiding
 	EnteredBy        string
 	OriginalDocument string
+}
+
+// MeasurementVoiding 是一次作废：为什么、谁作废的。EnteredBy 只在手工登记的作废上在场。
+type MeasurementVoiding struct {
+	Reason      string
+	PerformedBy string
+	EnteredBy   string
+	RecordedAt  time.Time
 }

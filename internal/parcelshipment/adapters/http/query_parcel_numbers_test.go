@@ -42,15 +42,20 @@ func TestParcelNumbersAreAskedOnceEachAndAnsweredByNumber(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	customer, err := domain.NewCustomerAccountID("SYN-CUST-1")
+	if err != nil {
+		t.Fatal(err)
+	}
 	reader := &parcelNumbersDouble{matches: []ports.ParcelNumberMatch{{
 		Number: "1Z-SYN", Kind: "CHANNEL_PARCEL_NUMBER", Parcel: parcel, Cancelled: true, ShipmentRequestID: request, DocumentNumber: "P1",
+		CustomerAccountID: customer,
 	}}}
 	response := getParcelNumbers(t, reader, http.MethodGet, "/shipment-parcel-numbers?numbers=1Z-SYN,%20SYN-TYPO%20,1Z-SYN")
 	if response.Code != http.StatusOK || !slices.Equal(reader.asked, []string{"1Z-SYN", "SYN-TYPO"}) {
 		t.Fatalf("status = %d asked = %q", response.Code, reader.asked)
 	}
 	want := `{"outcome":"LISTED","matches":[{"number":"1Z-SYN","kind":"CHANNEL_PARCEL_NUMBER","parcel":"DPCL-SYN-1","cancelled":true,` +
-		`"shipmentRequestId":"SHR-SYN-1","documentNumber":"P1"}]}`
+		`"shipmentRequestId":"SHR-SYN-1","documentNumber":"P1","customerAccountId":"SYN-CUST-1"}]}`
 	if got := strings.TrimSpace(response.Body.String()); got != want {
 		t.Fatalf("body = %s\nwant %s", got, want)
 	}
