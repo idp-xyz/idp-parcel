@@ -1539,10 +1539,10 @@ const steps: GoLiveStep[] = [
         page: 'operating-metrics',
         load: async () => {
           const api = await import('../settlement/api');
-          return api.listSettlementOperatingResults(api.registryConditions('operating-result', firstPage));
+          return api.listSettlementOperatingResults(api.registryConditions('operating-result', { ...firstPage, filters: { margin: ['true'] } }));
         },
         judge: (body) =>
-          body.outcome === 'OPERATING_RESULTS_LISTED' ? atLeastOne(body.results, body.page, '件') : { met: false, fact: '经营口径尚未配置' },
+          body.outcome === 'OPERATING_RESULTS_LISTED' ? atLeastOne(body.parcels, body.page, '件') : { met: false, fact: '经营口径尚未配置' },
       }),
     ],
   },

@@ -5,7 +5,6 @@
 import { customerVisibilityNotes } from '../../components/action-feedback';
 import type {
   ChargeRegistry,
-  OperatingRegistry,
   StatementRegistry,
 } from './api';
 
@@ -21,11 +20,6 @@ export const statementRegistryLabels: Record<StatementRegistry, string> = {
   'customer-statement': '客户对账单',
   'supplier-bill-reception': '供应商账单主张',
   'unbilled-account': '待出账账户',
-};
-
-export const operatingRegistryLabels: Record<OperatingRegistry, string> = {
-  'operating-result': '经营结果快照',
-  'cost-allocation': '成本分摊',
 };
 
 // 阶段、方向、资金事实种类、口径、组成项角色这些封闭集的中文与色调都在 src/vocabulary/status.ts（界面用语词典，一处定义），

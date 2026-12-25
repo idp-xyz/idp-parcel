@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"reflect"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
 	nopostgres "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	sanodeoperations "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/nodeoperations"
@@ -150,7 +152,7 @@ func TestOnlyCustomerSideIsIndeterminate(t *testing.T) {
 	if len(results) != 0 {
 		t.Fatalf("只有客户侧不应有毛利，got %+v", results)
 	}
-	dispositions, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), everyCustomer, ports.DirectOperatingDispositionFilter{})
+	dispositions, err := directDispositions(ctx, catalogue, directTenantID(t, tenant))
 	if err != nil || len(dispositions) != 2 || dispositions[0].Disposition != "INDETERMINATE" {
 		t.Fatalf("应判不出：%+v err=%v", dispositions, err)
 	}
@@ -174,7 +176,7 @@ func TestNetworkServiceDerivesOnceFinalAndEverySegmentIsCosted(t *testing.T) {
 		})
 	}
 	reasons := func() map[string]string {
-		rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), everyCustomer, ports.DirectOperatingDispositionFilter{})
+		rows, err := directDispositions(ctx, catalogue, directTenantID(t, tenant))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -235,7 +237,7 @@ func TestAStalledSupplierEvaluationLeavesTheCostIncomplete(t *testing.T) {
 		})
 	}
 	derive()
-	rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), everyCustomer, ports.DirectOperatingDispositionFilter{})
+	rows, err := directDispositions(ctx, catalogue, directTenantID(t, tenant))
 	if err != nil || len(rows) != 1 || rows[0].Basis != "ESTIMATED" || rows[0].Reason != "SUPPLIER_COST_UNFORMED" {
 		t.Fatalf("有一段停着 = %+v err=%v", rows, err)
 	}
@@ -375,7 +377,7 @@ func TestMissingOperatingBasisAdoptionReadsUnconfigured(t *testing.T) {
 	if err != nil || adoption.Configured {
 		t.Fatalf("没登记应未配置：%+v err=%v", adoption, err)
 	}
-	dispositions, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, "SYN-DIRECT-NONE"), everyCustomer, ports.DirectOperatingDispositionFilter{})
+	dispositions, err := directDispositions(ctx, catalogue, directTenantID(t, "SYN-DIRECT-NONE"))
 	if err != nil || len(dispositions) != 0 {
 		t.Fatalf("未配置不是空的判不出列表：%+v err=%v", dispositions, err)
 	}
@@ -603,7 +605,7 @@ func countOperatingResults(t *testing.T, pool *pgxpool.Pool, tenant string) int 
 
 func assertDispositions(t *testing.T, catalogue *adapter.OperatingCatalogue, tenant domain.TenantID, want string, count int) {
 	t.Helper()
-	dispositions, err := catalogue.ListDirectOperatingDispositions(t.Context(), tenant, everyCustomer, ports.DirectOperatingDispositionFilter{})
+	dispositions, err := directDispositions(t.Context(), catalogue, tenant)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -619,11 +621,36 @@ func assertDispositions(t *testing.T, catalogue *adapter.OperatingCatalogue, ten
 
 func listDirectResults(t *testing.T, catalogue *adapter.OperatingCatalogue, tenant domain.TenantID) []ports.OperatingResultCatalogueRow {
 	t.Helper()
-	page, err := catalogue.ListOperatingResults(t.Context(), tenant, everyCustomer, 20, firstPage(t, ports.OperatingResultPages))
+	page, err := catalogue.ListOperatingParcels(t.Context(), tenant, everyCustomer, 20, directPage)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return page.Rows
+	var results []ports.OperatingResultCatalogueRow
+	for _, parcel := range page.Rows {
+		results = append(results, parcel.Results...)
+	}
+	return results
+}
+
+// directPage 是按包裹排的头一页。
+var directPage = mustQuery(ports.OperatingParcelPages, url.Values{"sort": {"scope"}})
+
+func mustQuery(pages *cataloguepage.Catalogue, values url.Values) cataloguepage.Query {
+	query, err := pages.Decode(values)
+	if err != nil {
+		panic(err)
+	}
+	return query
+}
+
+// directDispositions 交回头一页各件包裹答不出的当前答案，按包裹、口径的次序。
+func directDispositions(ctx context.Context, catalogue *adapter.OperatingCatalogue, tenant domain.TenantID) ([]ports.DirectOperatingDispositionRecord, error) {
+	page, err := catalogue.ListOperatingParcels(ctx, tenant, everyCustomer, 200, directPage)
+	var dispositions []ports.DirectOperatingDispositionRecord
+	for _, parcel := range page.Rows {
+		dispositions = append(dispositions, parcel.Dispositions...)
+	}
+	return dispositions, err
 }
 
 func seedServiceForm(t *testing.T, pool *pgxpool.Pool, tenant, parcel, product, form string) {

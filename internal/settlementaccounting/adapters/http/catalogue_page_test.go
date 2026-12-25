@@ -147,11 +147,11 @@ func (stub *pagingCatalogues) ListExternalFundsFacts(
 	return pagingResult[ports.ExternalFundsFactCatalogueRow](), nil
 }
 
-func (stub *pagingCatalogues) ListOperatingResults(
+func (stub *pagingCatalogues) ListOperatingParcels(
 	_ context.Context, _ domain.TenantID, _ domain.CustomerVisibility, limit int, query cataloguepage.Query,
-) (cataloguepage.Result[ports.OperatingResultCatalogueRow], error) {
+) (cataloguepage.Result[ports.OperatingParcelRow], error) {
 	stub.record(limit, query)
-	return pagingResult[ports.OperatingResultCatalogueRow](), nil
+	return pagingResult[ports.OperatingParcelRow](), nil
 }
 
 func (stub *pagingCatalogues) ListCostAllocations(
@@ -163,10 +163,6 @@ func (stub *pagingCatalogues) ListCostAllocations(
 
 func (stub *pagingCatalogues) OperatingBasisAdoption(context.Context, domain.TenantID) (ports.OperatingBasisAdoptionAnswer, error) {
 	return ports.OperatingBasisAdoptionAnswer{Configured: true, Estimated: true, Confirmed: true}, nil
-}
-
-func (stub *pagingCatalogues) ListDirectOperatingDispositions(context.Context, domain.TenantID, domain.CustomerVisibility, ports.DirectOperatingDispositionFilter) ([]ports.DirectOperatingDispositionRecord, error) {
-	return []ports.DirectOperatingDispositionRecord{}, nil
 }
 
 func (stub *pagingCatalogues) PendingDirectOperatingRederive(context.Context, domain.TenantID) (ports.DirectOperatingRederiveStanding, bool, error) {
@@ -247,12 +243,12 @@ func pagedCatalogues() []pagedCatalogue {
 		{name: "external-funds-facts", target: "/settlement-funds-applications?", sort: "-occurredAt",
 			filter: "kind", word: "PAYMENT_FAILED", pages: ports.ExternalFundsFactPages,
 			last: cataloguepage.Position{Value: "SYN-FACT-01", Identity: []string{"SYN-FACT-01", "SYN-V1"}}, handler: funds},
-		{name: "operating-results", target: "/settlement-operating-results?registry=operating-result", sort: "-recordedAt",
-			filter: "basis", word: "SETTLED", pages: ports.OperatingResultPages,
-			last: cataloguepage.Position{Value: "SYN-SCOPE-01", Identity: []string{"SYN-SCOPE-01", "SYN-PER-01", "CONFIRMED"}}, handler: operating},
+		{name: "operating-results", target: "/settlement-operating-results?registry=operating-result", sort: "scope",
+			filter: "progress", word: "WAITING", pages: ports.OperatingParcelPages,
+			last: cataloguepage.Position{Value: "2026-08-28T09:00:00Z", Identity: []string{"SYN-SCOPE-01"}}, handler: operating},
 		{name: "cost-allocations", target: "/settlement-operating-results?registry=cost-allocation", sort: "-recordedAt",
-			pages: ports.CostAllocationPages,
-			last:  cataloguepage.Position{Value: "SYN-ALC-01", Identity: []string{"SYN-ALC-01"}}, handler: operating},
+			filter: "left", word: "true", pages: ports.CostAllocationPages,
+			last: cataloguepage.Position{Value: "SYN-ALC-01", Identity: []string{"SYN-ALC-01"}}, handler: operating},
 	}
 }
 

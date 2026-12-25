@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
@@ -73,6 +74,23 @@ const (
 	SharedPayable      SharedSide = "PAYABLE"
 	SharedCredit       SharedSide = "CREDIT"
 )
+
+const sharedAllocationPrefix = "SHARED/"
+
+// SharedAllocationID 是照直接毛利的规则分摊一笔共享金额时的分摊标识：同一笔金额在哪一侧各分一次，各有各的标识。
+func SharedAllocationID(side SharedSide, source string) string {
+	return sharedAllocationPrefix + string(side) + "/" + source
+}
+
+// SharedSideOf 从分摊标识认出它分的是哪一侧的金额；不是照直接毛利的规则分的答空。
+func SharedSideOf(allocation string) SharedSide {
+	rest, shared := strings.CutPrefix(allocation, sharedAllocationPrefix)
+	side, _, whole := strings.Cut(rest, "/")
+	if !shared || !whole {
+		return ""
+	}
+	return SharedSide(side)
+}
 
 // SharedAmount 是一笔指到不止这一件的金额：发生项按它发生那一刻展开集运单元之后落到多件包裹的预期成本与它的应付、贷项，
 // 或按票（委托）计的客户费用。Members 是它落到的全部包裹（升序，含这一件）；UnresolvedMembers 表示展开时有实物认不出是哪件
@@ -211,14 +229,6 @@ type SegmentGap struct {
 	Declaration string
 }
 
-// DirectOperatingDispositionFilter 是答不出那一份照快照的检索收窄：按包裹（维内为或）、按口径、检索词逐字包含于包裹标识
-// （不分大小写）。各格空即不收窄。
-type DirectOperatingDispositionFilter struct {
-	Scopes  []string
-	Bases   []string
-	Keyword string
-}
-
 // DirectOperatingDispositionRecord 是一件包裹在某个已采用口径下答不出毛利的当前答案。
 // 它不是经营结果快照：读口靠它把「判不出 / 成本不全 / 待判断」和「还没有结果」分开。Segments 只在缺的是某几段时才有。
 type DirectOperatingDispositionRecord struct {
@@ -253,4 +263,16 @@ type OperatingBasisAdoptionAnswer struct {
 	Configured bool
 	Estimated  bool
 	Confirmed  bool
+}
+
+// Bases 交回采用的各口径。
+func (answer OperatingBasisAdoptionAnswer) Bases() []string {
+	bases := []string{}
+	if answer.Estimated {
+		bases = append(bases, "ESTIMATED")
+	}
+	if answer.Confirmed {
+		bases = append(bases, "CONFIRMED")
+	}
+	return bases
 }

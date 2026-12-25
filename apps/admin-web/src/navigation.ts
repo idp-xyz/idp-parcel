@@ -743,9 +743,9 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   'operating-metrics': {
     title: '经营核算',
-    summary: '按口径派生的经营毛利与经营损失。',
+    summary: '每件货收了客户多少、付了供应商多少，赚了还是亏了；算不出来的缺什么、去哪里补。',
     owner: '结算与经营核算（settlement-accounting）',
-    source: 'docs/domain/settlement-accounting/CONTEXT.md 按明确口径、版本、币种及截至时点派生的经营毛利与经营损失指标',
+    source: 'dox/contexts/settlement-accounting.md 按明确口径、版本、币种及截至时点派生的经营毛利与经营损失指标',
   },
 
   // —— 账务 · 代收（collection-remittance）——

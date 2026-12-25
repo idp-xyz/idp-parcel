@@ -607,9 +607,17 @@ type AllocationPortionEntry struct {
 // 余额是第一类结果不是尾差——没有合格对象或分母为零时来源金额整笔留在这里等新依据，
 // 读面把它显式摆出来，不折进份额里凑平。
 // Portions 为空数组即「全额未分摊」，库上 portions 允许空数组正是为这一格。
+//
+// Supplier、FeeItem、Segment 与 Declaration 是读面对着来源查回、给人认这笔钱用的，同 OperatingComponentEntry；查不到的空着。
 type CostAllocationCatalogueRow struct {
-	Allocation       string
-	Source           string
+	Allocation string
+	Source     string
+	// Side 是这笔金额在哪一侧：同一笔成本预估与应付各分一次，客户费用也有按票收的。不是照直接毛利的规则分的为空。
+	Side             SharedSide
+	Supplier         string
+	FeeItem          string
+	Segment          string
+	Declaration      string
 	SourceMinor      int64
 	Currency         string
 	Rule             string
@@ -624,15 +632,17 @@ type CostAllocationCatalogueRow struct {
 // OperatingCatalogueRead 是经营核算页的伴生列表读端口：经营结果快照册与成本分摊册。
 // 两册同属 UC-SA-006（分摊与指标由同一个用例形成、经同一个 OperatingIntent 交下游），
 // 因此同页上列；分摊只改变经营归因，不转移原债权债务责任，故它不出现在费用页。两册各按
-// 自己的声明（OperatingResultPages、CostAllocationPages）取一页。
+// 自己的声明（OperatingParcelPages、CostAllocationPages）取一页。
 type OperatingCatalogueRead interface {
-	ListOperatingResults(
+	// ListOperatingParcels 一件包裹一行，已经派生的毛利与答不出的当前答案都在这一行上。判不出、成本不全、待判断与「还没有结果」
+	// 不是同一句话。
+	ListOperatingParcels(
 		ctx context.Context,
 		tenant domain.TenantID,
 		visible domain.CustomerVisibility,
 		limit int,
 		query cataloguepage.Query,
-	) (cataloguepage.Result[OperatingResultCatalogueRow], error)
+	) (cataloguepage.Result[OperatingParcelRow], error)
 
 	ListCostAllocations(
 		ctx context.Context,
@@ -647,8 +657,4 @@ type OperatingCatalogueRead interface {
 
 	// PendingDirectOperatingRederive 答这户有没有还没走完的重算请求：有，列出的毛利可能还是旧口径。
 	PendingDirectOperatingRederive(ctx context.Context, tenant domain.TenantID) (DirectOperatingRederiveStanding, bool, error)
-
-	// ListDirectOperatingDispositions 交这户答不出毛利的当前答案，不跟快照册翻页：
-	// 判不出、成本不全、待判断与「还没有结果」不是同一句话。
-	ListDirectOperatingDispositions(ctx context.Context, tenant domain.TenantID, visible domain.CustomerVisibility, filter DirectOperatingDispositionFilter) ([]DirectOperatingDispositionRecord, error)
 }

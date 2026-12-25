@@ -161,11 +161,11 @@ func (stub unreachableCatalogues) ListExternalFundsFacts(
 	return cataloguepage.Result[ports.ExternalFundsFactCatalogueRow]{}, nil
 }
 
-func (stub unreachableCatalogues) ListOperatingResults(
+func (stub unreachableCatalogues) ListOperatingParcels(
 	context.Context, domain.TenantID, domain.CustomerVisibility, int, cataloguepage.Query,
-) (cataloguepage.Result[ports.OperatingResultCatalogueRow], error) {
-	stub.refuse("operating result")
-	return cataloguepage.Result[ports.OperatingResultCatalogueRow]{}, nil
+) (cataloguepage.Result[ports.OperatingParcelRow], error) {
+	stub.refuse("operating parcel")
+	return cataloguepage.Result[ports.OperatingParcelRow]{}, nil
 }
 
 func (stub unreachableCatalogues) ListCostAllocations(
@@ -178,11 +178,6 @@ func (stub unreachableCatalogues) ListCostAllocations(
 func (stub unreachableCatalogues) OperatingBasisAdoption(context.Context, domain.TenantID) (ports.OperatingBasisAdoptionAnswer, error) {
 	stub.refuse("operating basis adoption")
 	return ports.OperatingBasisAdoptionAnswer{}, nil
-}
-
-func (stub unreachableCatalogues) ListDirectOperatingDispositions(context.Context, domain.TenantID, domain.CustomerVisibility, ports.DirectOperatingDispositionFilter) ([]ports.DirectOperatingDispositionRecord, error) {
-	stub.refuse("direct operating disposition")
-	return nil, nil
 }
 
 func (stub unreachableCatalogues) PendingDirectOperatingRederive(context.Context, domain.TenantID) (ports.DirectOperatingRederiveStanding, bool, error) {

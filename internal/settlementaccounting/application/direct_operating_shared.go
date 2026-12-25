@@ -292,7 +292,7 @@ func (handler *DeriveDirectOperatingResultsHandler) recordAllocation(
 	rule ports.SharedAllocationRule,
 	apportionment domain.AllocationApportionment,
 ) (string, string, error) {
-	allocationID := "SHARED/" + string(amount.Side) + "/" + amount.Source
+	allocationID := ports.SharedAllocationID(amount.Side, amount.Source)
 	portions := []PortionDirective{}
 	digest := rule.Rule.String() + "\x1f" + rule.Form.String() + "\x1f" + fmt.Sprint(amount.AmountMinor)
 	for _, portion := range apportionment.Portions() {

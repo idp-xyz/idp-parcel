@@ -2754,14 +2754,14 @@ func (unwiredSettlementParameters) ListFeeItems(context.Context, settlementdomai
 
 type unwiredSettlementOperatingResults struct{}
 
-func (unwiredSettlementOperatingResults) ListOperatingResults(
+func (unwiredSettlementOperatingResults) ListOperatingParcels(
 	context.Context,
 	settlementdomain.TenantID,
 	settlementdomain.CustomerVisibility,
 	int,
 	cataloguepage.Query,
-) (cataloguepage.Result[settlementports.OperatingResultCatalogueRow], error) {
-	return cataloguepage.Result[settlementports.OperatingResultCatalogueRow]{}, errOrchestrationNotWired
+) (cataloguepage.Result[settlementports.OperatingParcelRow], error) {
+	return cataloguepage.Result[settlementports.OperatingParcelRow]{}, errOrchestrationNotWired
 }
 
 func (unwiredSettlementOperatingResults) ListCostAllocations(
@@ -2779,15 +2779,6 @@ func (unwiredSettlementOperatingResults) OperatingBasisAdoption(
 	settlementdomain.TenantID,
 ) (settlementports.OperatingBasisAdoptionAnswer, error) {
 	return settlementports.OperatingBasisAdoptionAnswer{}, errOrchestrationNotWired
-}
-
-func (unwiredSettlementOperatingResults) ListDirectOperatingDispositions(
-	context.Context,
-	settlementdomain.TenantID,
-	settlementdomain.CustomerVisibility,
-	settlementports.DirectOperatingDispositionFilter,
-) ([]settlementports.DirectOperatingDispositionRecord, error) {
-	return nil, errOrchestrationNotWired
 }
 
 func (unwiredSettlementOperatingResults) PendingDirectOperatingRederive(

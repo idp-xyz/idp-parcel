@@ -3,7 +3,6 @@ package postgres_test
 import (
 	"context"
 	"testing"
-	"time"
 
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
@@ -37,58 +36,6 @@ func TestOperatingComponentsReadBackTheirSupplierFeeItemAndSegment(t *testing.T)
 		component, ok := seen[source]
 		if !ok || component.Supplier != "provider" || component.FeeItem != "freight" || component.Segment != "scope" || component.Declaration != "" {
 			t.Fatalf("%s 没认出供应商、费用项目与段：%+v（组成 %+v）", source, component, seen)
-		}
-	}
-}
-
-// 答不出那一份照快照的检索收窄：按包裹（维内为或）、按口径、检索词逐字包含，各格空即不收窄。
-func TestDispositionsNarrowByParcelBasisAndKeyword(t *testing.T) {
-	ctx := t.Context()
-	_, pool, _, catalogue := directOperatingStack(t)
-	tenant := "SYN-DIRECT-NARROW"
-	at := time.Date(2026, 11, 20, 1, 0, 0, 0, time.UTC)
-	for _, row := range [][2]string{
-		{"SYN-PARCEL-NARROW-A", "ESTIMATED"}, {"SYN-PARCEL-NARROW-A", "CONFIRMED"},
-		{"SYN-PARCEL-NARROW-B", "CONFIRMED"}, {"SYN-PARCEL-OTHER-C", "CONFIRMED"},
-	} {
-		mustExec(t, pool, ctx, `
-			INSERT INTO settlement_accounting.direct_operating_disposition (tenant_id, scope_ref, basis, disposition, recorded_at)
-			VALUES ($1, $2, $3, 'INCOMPLETE_COST', $4)`, tenant, row[0], row[1], at)
-	}
-	scopesOf := func(filter ports.DirectOperatingDispositionFilter) []string {
-		t.Helper()
-		rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant), everyCustomer, filter)
-		if err != nil {
-			t.Fatal(err)
-		}
-		scopes := []string{}
-		for _, row := range rows {
-			scopes = append(scopes, row.Scope+"/"+row.Basis)
-		}
-		return scopes
-	}
-	cases := []struct {
-		name   string
-		filter ports.DirectOperatingDispositionFilter
-		want   string
-	}{
-		{"不收窄", ports.DirectOperatingDispositionFilter{}, "SYN-PARCEL-NARROW-A/CONFIRMED SYN-PARCEL-NARROW-A/ESTIMATED SYN-PARCEL-NARROW-B/CONFIRMED SYN-PARCEL-OTHER-C/CONFIRMED"},
-		{"按包裹", ports.DirectOperatingDispositionFilter{Scopes: []string{"SYN-PARCEL-NARROW-B", "SYN-PARCEL-OTHER-C"}}, "SYN-PARCEL-NARROW-B/CONFIRMED SYN-PARCEL-OTHER-C/CONFIRMED"},
-		{"按口径", ports.DirectOperatingDispositionFilter{Bases: []string{"ESTIMATED"}}, "SYN-PARCEL-NARROW-A/ESTIMATED"},
-		{"检索词不分大小写", ports.DirectOperatingDispositionFilter{Keyword: "narrow-"}, "SYN-PARCEL-NARROW-A/CONFIRMED SYN-PARCEL-NARROW-A/ESTIMATED SYN-PARCEL-NARROW-B/CONFIRMED"},
-		{"检索词按字面，% 不是通配", ports.DirectOperatingDispositionFilter{Keyword: "%"}, ""},
-	}
-	for _, c := range cases {
-		got := scopesOf(c.filter)
-		joined := ""
-		for index, scope := range got {
-			if index > 0 {
-				joined += " "
-			}
-			joined += scope
-		}
-		if joined != c.want {
-			t.Fatalf("%s：got %q want %q", c.name, joined, c.want)
 		}
 	}
 }

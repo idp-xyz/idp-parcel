@@ -185,10 +185,16 @@ func TestTheBooksAreCutToTheCustomersTheReaderSees(t *testing.T) {
 			expect("有争议的单", "SYN-STMT-", refsOf(disputed.Statements, func(row ports.CustomerStatementCatalogueRow) string { return row.StatementNumber }), int64(disputed.Count), reader.keys, err)
 			facts, err := fixture.funds.ListExternalFundsFacts(ctx, tenant, reader.visible, 10, firstPage(t, ports.ExternalFundsFactPages))
 			expect("资金事实", "", refsOf(facts.Rows, func(row ports.ExternalFundsFactCatalogueRow) string { return row.Fact }), facts.Total, reader.facts, err)
-			results, err := fixture.operating.ListOperatingResults(ctx, tenant, reader.visible, 10, firstPage(t, ports.OperatingResultPages))
-			expect("经营结果", "SYN-PARCEL-", refsOf(results.Rows, func(row ports.OperatingResultCatalogueRow) string { return row.Scope }), results.Total, reader.keys, err)
-			dispositions, err := fixture.operating.ListDirectOperatingDispositions(ctx, tenant, reader.visible, ports.DirectOperatingDispositionFilter{})
-			expect("没算出来的包裹", "SYN-PARCEL-", refsOf(dispositions, func(row ports.DirectOperatingDispositionRecord) string { return row.Scope }), int64(len(dispositions)), reader.keys, err)
+			parcels, err := fixture.operating.ListOperatingParcels(ctx, tenant, reader.visible, 10, firstPage(t, ports.OperatingParcelPages))
+			expect("经营结果", "SYN-PARCEL-", refsOf(parcels.Rows, func(row ports.OperatingParcelRow) string { return row.Scope }), parcels.Total, reader.keys, err)
+			if counts := parcels.Facets["margin"]; counts != nil {
+				t.Errorf("没点名分面的维出了件数：%v", counts)
+			}
+			for _, count := range parcels.Facets["progress"] {
+				if want := map[string]int64{"TO_FIX": parcels.Total}[count.Value]; count.Count != want {
+					t.Errorf("看得见的件数 %s = %d，要 %d", count.Value, count.Count, want)
+				}
+			}
 			allocations, err := fixture.operating.ListCostAllocations(ctx, tenant, reader.visible, 10, firstPage(t, ports.CostAllocationPages))
 			expect("成本分摊", "SYN-ALLOC-", refsOf(allocations.Rows, func(row ports.CostAllocationCatalogueRow) string { return row.Allocation }), allocations.Total, reader.allocations, err)
 			registered, err := parameters.ListSettlementParameters(ctx, tenant, reader.visible)

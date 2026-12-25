@@ -17,23 +17,23 @@ import (
 
 // stubOperatingCatalogue 是经营核算页两本册子的读口替身。
 type stubOperatingCatalogue struct {
-	results      []ports.OperatingResultCatalogueRow
+	parcels      []ports.OperatingParcelRow
 	allocations  []ports.CostAllocationCatalogueRow
-	dispositions []ports.DirectOperatingDispositionRecord
+	facets       cataloguepage.Facets
 	err          error
 	unconfigured bool
 	rederive     *ports.DirectOperatingRederiveStanding
 
 	gotTenant string
 	gotLimit  int
-	gotFilter ports.DirectOperatingDispositionFilter
+	gotQuery  cataloguepage.Query
 }
 
-func (stub *stubOperatingCatalogue) ListOperatingResults(
-	_ context.Context, tenant domain.TenantID, _ domain.CustomerVisibility, limit int, _ cataloguepage.Query,
-) (cataloguepage.Result[ports.OperatingResultCatalogueRow], error) {
-	stub.gotTenant, stub.gotLimit = tenant.String(), limit
-	return cataloguepage.Result[ports.OperatingResultCatalogueRow]{Rows: stub.results, Total: int64(len(stub.results))}, stub.err
+func (stub *stubOperatingCatalogue) ListOperatingParcels(
+	_ context.Context, tenant domain.TenantID, _ domain.CustomerVisibility, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.OperatingParcelRow], error) {
+	stub.gotTenant, stub.gotLimit, stub.gotQuery = tenant.String(), limit, query
+	return cataloguepage.Result[ports.OperatingParcelRow]{Rows: stub.parcels, Total: int64(len(stub.parcels)), Facets: stub.facets}, stub.err
 }
 
 func (stub *stubOperatingCatalogue) ListCostAllocations(
@@ -52,13 +52,6 @@ func (stub *stubOperatingCatalogue) OperatingBasisAdoption(
 	return ports.OperatingBasisAdoptionAnswer{Configured: true, Estimated: true, Confirmed: true}, stub.err
 }
 
-func (stub *stubOperatingCatalogue) ListDirectOperatingDispositions(
-	_ context.Context, _ domain.TenantID, _ domain.CustomerVisibility, filter ports.DirectOperatingDispositionFilter,
-) ([]ports.DirectOperatingDispositionRecord, error) {
-	stub.gotFilter = filter
-	return stub.dispositions, stub.err
-}
-
 func (stub *stubOperatingCatalogue) PendingDirectOperatingRederive(
 	context.Context, domain.TenantID,
 ) (ports.DirectOperatingRederiveStanding, bool, error) {
@@ -66,6 +59,18 @@ func (stub *stubOperatingCatalogue) PendingDirectOperatingRederive(
 		return ports.DirectOperatingRederiveStanding{}, false, stub.err
 	}
 	return *stub.rederive, true, stub.err
+}
+
+// parcelsOf 把几份快照各装进一件包裹。
+func parcelsOf(results ...ports.OperatingResultCatalogueRow) []ports.OperatingParcelRow {
+	parcels := make([]ports.OperatingParcelRow, 0, len(results))
+	for _, result := range results {
+		parcels = append(parcels, ports.OperatingParcelRow{
+			Scope: result.Scope, RecordedAt: result.RecordedAt, Progress: ports.OperatingParcelAnswered,
+			Results: []ports.OperatingResultCatalogueRow{result},
+		})
+	}
+	return parcels
 }
 
 func operatingEndpoint(register *stubOperatingCatalogue) http.Handler {
@@ -76,8 +81,8 @@ func operatingEndpoint(register *stubOperatingCatalogue) http.Handler {
 // 负毛利（经营损失）仍走同一个键。查询串里自报的租户是集外键，答 400 不带任何行（ADR-0144 决定四）。
 func TestOperatingResultQueryTranscribesComponentsWithoutNetting(t *testing.T) {
 	register := &stubOperatingCatalogue{
-		results: []ports.OperatingResultCatalogueRow{
-			{
+		parcels: parcelsOf(
+			ports.OperatingResultCatalogueRow{
 				Scope:       "SYN-SCOPE-01",
 				Period:      "2026-07",
 				Basis:       "CONFIRMED",
@@ -92,7 +97,7 @@ func TestOperatingResultQueryTranscribesComponentsWithoutNetting(t *testing.T) {
 					{Source: "SYN-CREDIT-NOTE-01", Role: "SUPPLIER_CREDIT_NOTE", Effect: "INCREASES", AmountMinor: 10000},
 				},
 			},
-			{
+			ports.OperatingResultCatalogueRow{
 				Scope:       "SYN-SCOPE-02",
 				Period:      "2026-07",
 				Basis:       "ESTIMATED",
@@ -106,7 +111,7 @@ func TestOperatingResultQueryTranscribesComponentsWithoutNetting(t *testing.T) {
 					{Source: "SYN-EXPECTED-COST-01", Role: "SUPPLIER_EXPECTED_COST", Effect: "DECREASES", AmountMinor: 15000},
 				},
 			},
-		},
+		),
 	}
 	selfReported := serveGet(operatingEndpoint(register), "/settlement-operating-results?registry=operating-result&tenant=TENANT-9")
 	assertPageQueryRefused(t, selfReported)
@@ -124,26 +129,29 @@ func TestOperatingResultQueryTranscribesComponentsWithoutNetting(t *testing.T) {
 	}
 	var body struct {
 		Outcome string `json:"outcome"`
-		Results []struct {
-			Scope      string          `json:"scope"`
-			Period     string          `json:"period"`
-			Basis      string          `json:"basis"`
-			Currency   string          `json:"currency"`
-			Margin     string          `json:"margin"`
-			Version    string          `json:"version"`
-			AsOf       string          `json:"asOf"`
-			Corrects   string          `json:"corrects"`
-			RecordedAt string          `json:"recordedAt"`
-			Components json.RawMessage `json:"components"`
-		} `json:"results"`
+		Parcels []struct {
+			Scope   string `json:"scope"`
+			Results []struct {
+				Scope      string          `json:"scope"`
+				Period     string          `json:"period"`
+				Basis      string          `json:"basis"`
+				Currency   string          `json:"currency"`
+				Margin     string          `json:"margin"`
+				Version    string          `json:"version"`
+				AsOf       string          `json:"asOf"`
+				Corrects   string          `json:"corrects"`
+				RecordedAt string          `json:"recordedAt"`
+				Components json.RawMessage `json:"components"`
+			} `json:"results"`
+		} `json:"parcels"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode %s: %v", response.Body.Bytes(), err)
 	}
-	if body.Outcome != "OPERATING_RESULTS_LISTED" || len(body.Results) != 2 {
+	if body.Outcome != "OPERATING_RESULTS_LISTED" || len(body.Parcels) != 2 || len(body.Parcels[0].Results) != 1 || len(body.Parcels[1].Results) != 1 {
 		t.Fatalf("响应走样：%s", response.Body.String())
 	}
-	result := body.Results[0]
+	result := body.Parcels[0].Results[0]
 	if result.Scope != "SYN-SCOPE-01" || result.Period != "2026-07" ||
 		result.Basis != "CONFIRMED" || result.Currency != "SYN-CUR-01" ||
 		result.Margin != "30000" || result.Version != "V1" ||
@@ -180,7 +188,7 @@ func TestOperatingResultQueryTranscribesComponentsWithoutNetting(t *testing.T) {
 	// 负毛利即经营损失，走同一个键——按正负分两键会让「零」落进两键都不占的缝里。
 	// 组成不测空数组：库上 operating_result_components_shaped 要求非空数组，这一册
 	// 拿不出「零个组成」的行，测一个登记册长不出的状态只会让后来的人以为它能出现。
-	loss := body.Results[1]
+	loss := body.Parcels[1].Results[0]
 	if loss.Margin != "-15000" || loss.Corrects != "SYN-RESULT-PRIOR" {
 		t.Fatalf("经营损失行转写走样：%+v", loss)
 	}
@@ -193,6 +201,7 @@ func TestCostAllocationQueryTranscribesPortionsAndUnallocated(t *testing.T) {
 		allocations: []ports.CostAllocationCatalogueRow{
 			{
 				Allocation:       "SYN-ALLOC-SPLIT",
+				Side:             ports.SharedPayable,
 				Source:           "SYN-COST-01",
 				SourceMinor:      90000,
 				Currency:         "SYN-CUR-01",
@@ -238,6 +247,7 @@ func TestCostAllocationQueryTranscribesPortionsAndUnallocated(t *testing.T) {
 	split := body.Allocations[0]
 	if string(split["allocation"]) != `"SYN-ALLOC-SPLIT"` ||
 		string(split["source"]) != `"SYN-COST-01"` ||
+		string(split["side"]) != `"PAYABLE"` || body.Allocations[1]["side"] != nil ||
 		string(split["sourceAmount"]) != `"90000"` ||
 		string(split["rule"]) != `"SYN-RULE-V1"` ||
 		string(split["unallocatedAmount"]) != `"0"` {
@@ -272,14 +282,13 @@ func TestMissingOperatingBasisAdoptionIsNotAnEmptyResultList(t *testing.T) {
 		t.Fatalf("status = %d body = %s", response.Code, response.Body.String())
 	}
 	var body struct {
-		Outcome      string            `json:"outcome"`
-		Results      []json.RawMessage `json:"results"`
-		Dispositions []json.RawMessage `json:"dispositions"`
+		Outcome string            `json:"outcome"`
+		Parcels []json.RawMessage `json:"parcels"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Outcome != "OPERATING_BASIS_UNCONFIGURED" || len(body.Results) != 0 || len(body.Dispositions) != 0 {
+	if body.Outcome != "OPERATING_BASIS_UNCONFIGURED" || body.Parcels == nil || len(body.Parcels) != 0 {
 		t.Fatalf("未配置走样：%s", response.Body.String())
 	}
 }
@@ -289,7 +298,7 @@ func TestMissingOperatingBasisAdoptionIsNotAnEmptyResultList(t *testing.T) {
 func TestEmptyOperatingRegistersAnswerEmptyArrays(t *testing.T) {
 	endpoint := operatingEndpoint(&stubOperatingCatalogue{})
 	for registry, key := range map[string]string{
-		"operating-result": "results",
+		"operating-result": "parcels",
 		"cost-allocation":  "allocations",
 	} {
 		t.Run(registry, func(t *testing.T) {
@@ -354,29 +363,72 @@ func TestOperatingResultsCarryAPendingRederive(t *testing.T) {
 	}
 }
 
-// 答不出的那一份不分页，但页面的检索同样收窄它：按包裹筛、按口径筛与检索词原样交给读口，不然搜一票时整份答不出的照列。
-func TestDispositionsAreNarrowedByTheSameQueryAsTheResults(t *testing.T) {
-	register := &stubOperatingCatalogue{}
+// Covers: 一件包裹一行——出了的与答不出的在同一行上，没有的那一边是空数组不是缺席；走到哪、各维的件数照读口转写；各筛选维与检索词原样到
+// 读口。
+func TestOperatingParcelsCarryBothAnswersOnOneRow(t *testing.T) {
+	register := &stubOperatingCatalogue{
+		parcels: []ports.OperatingParcelRow{{
+			Scope: "SYN-PARCEL-A", RecordedAt: catalogueBaseAt, Progress: ports.OperatingParcelToFix,
+			Dispositions: []ports.DirectOperatingDispositionRecord{{
+				Scope: "SYN-PARCEL-A", Basis: "CONFIRMED", Disposition: "INCOMPLETE_COST", Reason: "SEGMENT_UNCOMMISSIONED",
+				Segments: []ports.SegmentGap{{Segment: "SYN-SEG-01", Reason: "SEGMENT_UNCOMMISSIONED"}}, RecordedAt: catalogueBaseAt,
+			}},
+		}},
+		facets: cataloguepage.Facets{"progress": {{Value: "TO_FIX", Count: 1}}},
+	}
 	response := serveGet(operatingEndpoint(register),
-		"/settlement-operating-results?registry=operating-result&scope=SYN-PARCEL-B&scope=SYN-PARCEL-A&basis=CONFIRMED&q=SYN-PARCEL")
+		"/settlement-operating-results?registry=operating-result&scope=SYN-PARCEL-B&scope=SYN-PARCEL-A&progress=TO_FIX&loss=true&reason=NOT_FINAL&margin=false&customer=SYN-ACCT-01&q=SYN-PARCEL&sort=-scope")
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", response.Code, response.Body.String())
 	}
-	got := register.gotFilter
-	if strings.Join(got.Scopes, ",") != "SYN-PARCEL-A,SYN-PARCEL-B" || strings.Join(got.Bases, ",") != "CONFIRMED" || got.Keyword != "SYN-PARCEL" {
-		t.Fatalf("答不出那一份收到的检索走样：%+v", got)
+	var body struct {
+		Parcels []struct {
+			Scope        string            `json:"scope"`
+			RecordedAt   string            `json:"recordedAt"`
+			Progress     string            `json:"progress"`
+			Results      []json.RawMessage `json:"results"`
+			Dispositions []struct {
+				Basis    string `json:"basis"`
+				Reason   string `json:"reason"`
+				Segments []struct {
+					Segment string `json:"segment"`
+				} `json:"segments"`
+			} `json:"dispositions"`
+		} `json:"parcels"`
+		Facets map[string][]cataloguepage.FacetCount `json:"facets"`
 	}
-
-	register = &stubOperatingCatalogue{}
-	serveGet(operatingEndpoint(register), "/settlement-operating-results?registry=operating-result")
-	if len(register.gotFilter.Scopes) != 0 || len(register.gotFilter.Bases) != 0 || register.gotFilter.Keyword != "" {
-		t.Fatalf("没有检索时不该收窄：%+v", register.gotFilter)
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Parcels) != 1 {
+		t.Fatalf("包裹走样：%s", response.Body.String())
+	}
+	parcel := body.Parcels[0]
+	if parcel.Scope != "SYN-PARCEL-A" || parcel.RecordedAt != catalogueBaseAt.Format(time.RFC3339Nano) || parcel.Progress != "TO_FIX" ||
+		parcel.Results == nil || len(parcel.Results) != 0 || len(parcel.Dispositions) != 1 ||
+		parcel.Dispositions[0].Basis != "CONFIRMED" || parcel.Dispositions[0].Reason != "SEGMENT_UNCOMMISSIONED" ||
+		len(parcel.Dispositions[0].Segments) != 1 || parcel.Dispositions[0].Segments[0].Segment != "SYN-SEG-01" {
+		t.Fatalf("包裹走样：%s", response.Body.String())
+	}
+	if counts := body.Facets["progress"]; len(counts) != 1 || counts[0].Value != "TO_FIX" || counts[0].Count != 1 {
+		t.Fatalf("件数走样：%s", response.Body.String())
+	}
+	got := register.gotQuery
+	for dimension, want := range map[string]string{
+		"scope": "SYN-PARCEL-A,SYN-PARCEL-B", "progress": "TO_FIX", "loss": "true", "reason": "NOT_FINAL", "margin": "false", "customer": "SYN-ACCT-01",
+	} {
+		if strings.Join(got.Filters[dimension], ",") != want {
+			t.Fatalf("筛选维 %s 到读口是 %v，要 %s", dimension, got.Filters[dimension], want)
+		}
+	}
+	if got.Keyword != "SYN-PARCEL" || got.Sort != (cataloguepage.Sort{Field: "scope", Descending: true}) {
+		t.Fatalf("检索词与排序走样：%+v", got)
 	}
 }
 
 // 组成项上认它用的几格照读口转写；读口没查到的整键缺席，页面据此退回只显来源标识。
 func TestOperatingComponentsCarryWhatTheyAreFor(t *testing.T) {
-	register := &stubOperatingCatalogue{results: []ports.OperatingResultCatalogueRow{{
+	register := &stubOperatingCatalogue{parcels: parcelsOf(ports.OperatingResultCatalogueRow{
 		Scope: "SYN-SCOPE-01", Period: "2026-07", Basis: "ESTIMATED", Currency: "SYN-CUR-01", MarginMinor: 100,
 		Version: "V1", AsOf: catalogueBaseAt, RecordedAt: catalogueBaseAt,
 		Components: []ports.OperatingComponentEntry{
@@ -386,20 +438,22 @@ func TestOperatingComponentsCarryWhatTheyAreFor(t *testing.T) {
 			{Source: "SYN-COST-02", Role: "SUPPLIER_EXPECTED_COST", Effect: "DECREASES", AmountMinor: 50,
 				Supplier: "SYN-PARTY-BROKER", Declaration: "SYN-DU-01"},
 		},
-	}}}
+	})}
 	response := serveGet(operatingEndpoint(register), "/settlement-operating-results?registry=operating-result")
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", response.Code, response.Body.String())
 	}
 	var body struct {
-		Results []struct {
-			Components []map[string]any `json:"components"`
-		} `json:"results"`
+		Parcels []struct {
+			Results []struct {
+				Components []map[string]any `json:"components"`
+			} `json:"results"`
+		} `json:"parcels"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	components := body.Results[0].Components
+	components := body.Parcels[0].Results[0].Components
 	if components[0]["feeItem"] != "SYN-FEE-ITEM-FREIGHT" || components[0]["supplier"] != nil || components[0]["segment"] != nil {
 		t.Fatalf("客户费用一项走样：%v", components[0])
 	}

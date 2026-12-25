@@ -13,13 +13,13 @@ import (
 // OperatingCatalogueReader 是本端点消费的读口：经营结果快照册与成本分摊册两本册子
 // 的列表读面。
 type OperatingCatalogueReader interface {
-	ListOperatingResults(
+	ListOperatingParcels(
 		ctx context.Context,
 		tenant domain.TenantID,
 		visible domain.CustomerVisibility,
 		limit int,
 		query cataloguepage.Query,
-	) (cataloguepage.Result[ports.OperatingResultCatalogueRow], error)
+	) (cataloguepage.Result[ports.OperatingParcelRow], error)
 	ListCostAllocations(
 		ctx context.Context,
 		tenant domain.TenantID,
@@ -28,12 +28,6 @@ type OperatingCatalogueReader interface {
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.CostAllocationCatalogueRow], error)
 	OperatingBasisAdoption(ctx context.Context, tenant domain.TenantID) (ports.OperatingBasisAdoptionAnswer, error)
-	ListDirectOperatingDispositions(
-		ctx context.Context,
-		tenant domain.TenantID,
-		visible domain.CustomerVisibility,
-		filter ports.DirectOperatingDispositionFilter,
-	) ([]ports.DirectOperatingDispositionRecord, error)
 	PendingDirectOperatingRederive(ctx context.Context, tenant domain.TenantID) (ports.DirectOperatingRederiveStanding, bool, error)
 }
 
@@ -60,9 +54,9 @@ const (
 // **本端点不下推口径参数，也不代算任何指标**：毛利只能派生不能直接修改，派生它的门
 // 在写口（重建时复验组成与毛利是否相符）；读口再算一遍就成了第二处定义，且两处一旦
 // 不一致，页面上看到的会是读口那个没人验过的数。空册就是空册——经营口径的数字造不得
-// （见 spec 事实基线）。翻页、排序与 q 由端点按各册的声明（ports.OperatingResultPages、
+// （见 spec 事实基线）。翻页、排序与 q 由端点按各册的声明（ports.OperatingParcelPages、
 // ports.CostAllocationPages）解码（ADR-0144 决定六）；按 registry 分派与解码都排在 Intake 之后
-// （catalogue-read-pagination-rollout spec「端点先 Intake、后解码查询参数」）。经营结果册的 basis 筛选只挑出册上已有的行，
+// （catalogue-read-pagination-rollout spec「端点先 Intake、后解码查询参数」）。经营结果册的各筛选维只挑出册上已有的包裹，
 // 不是让读口按某个口径重算。
 func NewQuerySettlementOperatingResultsEndpoint(
 	intake CatalogueQueryIntake,
@@ -103,7 +97,7 @@ func serveOperatingResults(
 	visible domain.CustomerVisibility,
 	limit int,
 ) {
-	pageQuery, err := ports.OperatingResultPages.Decode(values)
+	pageQuery, err := ports.OperatingParcelPages.Decode(values)
 	if err != nil {
 		writePageQueryProblem(response, err)
 		return
@@ -117,26 +111,15 @@ func serveOperatingResults(
 		return
 	}
 	if !adoption.Configured {
-		// 没登记采用不是空册。空的 results 只在已经采用、还没有快照时才是那句话。
+		// 没登记采用不是空册。空的 parcels 只在已经采用、还没有哪一件算过时才是那句话。
 		writeJSON(response, http.StatusOK, operatingResultListResponse{
-			Outcome:      outcomeOperatingBasisUnconfigured,
-			Results:      []operatingResultBody{},
-			Dispositions: []directOperatingDispositionBody{},
-			Page:         cataloguepage.Page{},
+			Outcome: outcomeOperatingBasisUnconfigured,
+			Parcels: []operatingParcelBody{},
+			Page:    cataloguepage.Page{},
 		})
 		return
 	}
-	page, err := reader.ListOperatingResults(request.Context(), tenant, visible, limit, pageQuery)
-	if err != nil {
-		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
-		return
-	}
-	// 答不出的答案不分页，但与快照受同一组检索：按包裹筛、按口径筛、检索词都照样收窄，免得搜一票时整份答不出的照列。
-	dispositions, err := reader.ListDirectOperatingDispositions(request.Context(), tenant, visible, ports.DirectOperatingDispositionFilter{
-		Scopes:  pageQuery.Filters["scope"],
-		Bases:   pageQuery.Filters["basis"],
-		Keyword: pageQuery.Keyword,
-	})
+	page, err := reader.ListOperatingParcels(request.Context(), tenant, visible, limit, pageQuery)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -150,8 +133,26 @@ func serveOperatingResults(
 	if pending {
 		rederive = &directOperatingRederiveBody{RequestedAt: rfc3339(standing.RequestedAt), Rederived: standing.Rederived}
 	}
-	bodies := make([]operatingResultBody, 0, len(page.Rows))
+	parcels := make([]operatingParcelBody, 0, len(page.Rows))
 	for _, row := range page.Rows {
+		parcels = append(parcels, operatingParcelBody{
+			Scope: row.Scope, RecordedAt: rfc3339(row.RecordedAt), Progress: string(row.Progress),
+			Results: operatingResultBodies(row.Results, visible), Dispositions: directDispositionBodies(row.Dispositions),
+		})
+	}
+	writeJSON(response, http.StatusOK, operatingResultListResponse{
+		Outcome:  outcomeOperatingResultsListed,
+		Bases:    adoption.Bases(),
+		Parcels:  parcels,
+		Rederive: rederive,
+		Page:     page.Page(limit),
+		Facets:   page.Facets,
+	})
+}
+
+func operatingResultBodies(rows []ports.OperatingResultCatalogueRow, visible domain.CustomerVisibility) []operatingResultBody {
+	bodies := make([]operatingResultBody, 0, len(rows))
+	for _, row := range rows {
 		components := make([]operatingComponentBody, 0, len(row.Components))
 		for _, component := range row.Components {
 			body := operatingComponentBody{
@@ -197,13 +198,17 @@ func serveOperatingResults(
 			Components: components,
 		})
 	}
-	dispositionBodies := make([]directOperatingDispositionBody, 0, len(dispositions))
-	for _, row := range dispositions {
+	return bodies
+}
+
+func directDispositionBodies(rows []ports.DirectOperatingDispositionRecord) []directOperatingDispositionBody {
+	bodies := make([]directOperatingDispositionBody, 0, len(rows))
+	for _, row := range rows {
 		var segments []segmentGapBody
 		for _, gap := range row.Segments {
 			segments = append(segments, segmentGapBody{Segment: gap.Segment, Reason: gap.Reason, Occurrence: gap.Occurrence, Declaration: gap.Declaration})
 		}
-		dispositionBodies = append(dispositionBodies, directOperatingDispositionBody{
+		bodies = append(bodies, directOperatingDispositionBody{
 			Scope:       row.Scope,
 			Basis:       row.Basis,
 			Disposition: row.Disposition,
@@ -212,13 +217,7 @@ func serveOperatingResults(
 			RecordedAt:  rfc3339(row.RecordedAt),
 		})
 	}
-	writeJSON(response, http.StatusOK, operatingResultListResponse{
-		Outcome:      outcomeOperatingResultsListed,
-		Results:      bodies,
-		Dispositions: dispositionBodies,
-		Rederive:     rederive,
-		Page:         page.Page(limit),
-	})
+	return bodies
 }
 
 func serveCostAllocations(
@@ -255,6 +254,11 @@ func serveCostAllocations(
 		bodies = append(bodies, costAllocationBody{
 			Allocation:        row.Allocation,
 			Source:            row.Source,
+			Side:              string(row.Side),
+			Supplier:          row.Supplier,
+			FeeItem:           row.FeeItem,
+			Segment:           row.Segment,
+			Declaration:       row.Declaration,
 			SourceAmount:      minorAmount(row.SourceMinor),
 			Currency:          row.Currency,
 			Rule:              row.Rule,
@@ -270,16 +274,31 @@ func serveCostAllocations(
 		Outcome:     outcomeCostAllocationsListed,
 		Allocations: bodies,
 		Page:        page.Page(limit),
+		Facets:      page.Facets,
 	})
 }
 
 type operatingResultListResponse struct {
-	Outcome      string                           `json:"outcome"`
-	Results      []operatingResultBody            `json:"results"`
-	Dispositions []directOperatingDispositionBody `json:"dispositions"`
+	Outcome string `json:"outcome"`
+	// Bases 是这户采用的各口径。一件包裹在其中哪一口上两个数组里都没有，是那一口两侧都还没有事实，不是没采用。
+	Bases   []string              `json:"bases,omitempty"`
+	Parcels []operatingParcelBody `json:"parcels"`
 	// Rederive 只在这户有还没走完的重算请求时在场：册上的毛利与答案可能还有一部分是旧口径。
 	Rederive *directOperatingRederiveBody `json:"rederive,omitempty"`
 	Page     cataloguepage.Page           `json:"page"`
+	// Facets 给出走到哪一步（progress）、有没有亏的（loss）、缺哪几样（reason）各有几件。
+	Facets cataloguepage.Facets `json:"facets,omitempty"`
+}
+
+// operatingParcelBody 是一件包裹：已经派生的各口径毛利，与答不出的各口径当前答案。两个数组都可以为空，不会都空。
+type operatingParcelBody struct {
+	Scope string `json:"scope"`
+	// RecordedAt 是这件包裹各口径里最近写下的一刻。
+	RecordedAt string `json:"recordedAt"`
+	// Progress 是 ports.OperatingParcelProgress 的词。
+	Progress     string                           `json:"progress"`
+	Results      []operatingResultBody            `json:"results"`
+	Dispositions []directOperatingDispositionBody `json:"dispositions"`
 }
 
 // directOperatingRederiveBody 是还没走完的那份重算请求：何时记下（再登一次会重置），本次已重算几件。读口不估还剩几件——
@@ -382,6 +401,8 @@ type costAllocationListResponse struct {
 	Outcome     string               `json:"outcome"`
 	Allocations []costAllocationBody `json:"allocations"`
 	Page        cataloguepage.Page   `json:"page"`
+	// Facets 给出还有没分出去的与分完的各有几笔（left）。
+	Facets cataloguepage.Facets `json:"facets,omitempty"`
 }
 
 // costAllocationBody 逐字段透出一次成本分摊。
@@ -390,8 +411,15 @@ type costAllocationListResponse struct {
 // 未分摊余额是第一类结果不是尾差——没有合格对象或分母为零时来源金额整笔留在这里等
 // 新依据，本端点把它显式摆出来，不折进份额里凑平。portions 为空数组即「全额未分摊」。
 type costAllocationBody struct {
-	Allocation        string                  `json:"allocation"`
-	Source            string                  `json:"source"`
+	Allocation string `json:"allocation"`
+	Source     string `json:"source"`
+	// Side 是这笔金额在哪一侧（ports.SharedSide 的词）；不是照直接毛利的规则分的整键缺席。
+	Side string `json:"side,omitempty"`
+	// Supplier、FeeItem、Segment 与 Declaration 同组成项上的那几格；查不到的整键缺席。
+	Supplier          string                  `json:"supplier,omitempty"`
+	FeeItem           string                  `json:"feeItem,omitempty"`
+	Segment           string                  `json:"segment,omitempty"`
+	Declaration       string                  `json:"declaration,omitempty"`
 	SourceAmount      string                  `json:"sourceAmount"`
 	Currency          string                  `json:"currency"`
 	Rule              string                  `json:"rule"`

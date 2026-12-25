@@ -156,29 +156,10 @@ var ExternalFundsFactPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	},
 })
 
-// OperatingResultPages 是经营结果快照册（GET /settlement-operating-results?registry=operating-result）的声明。
-//
-// 缺省序是分析范围正序，同一范围按（账期、基准），与迁移前同一口径；另放落库时刻 recordedAt。basis 放出作筛选维，词表取自
-// 领域 OperatingBasis。q 覆盖分析范围、账期与计算版本。
-var OperatingResultPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
-	Name: "operating-results",
-	Sorts: []cataloguepage.SortDimension{
-		{Name: "scope", Kind: cataloguepage.Text},
-		{Name: "recordedAt", Kind: cataloguepage.Instant},
-	},
-	DefaultSort: cataloguepage.Sort{Field: "scope"},
-	Identity:    []cataloguepage.ValueKind{cataloguepage.Text, cataloguepage.Text, cataloguepage.Text},
-	Filters: []cataloguepage.FilterDimension{
-		{Name: "basis", Vocabulary: cataloguepage.Words[domain.OperatingBasis]()},
-		// 按包裹筛，不设词表：经营核算页把运单号、客户包裹号经照号认包裹的读口认成几件包裹，再按这几件筛。
-		{Name: "scope"},
-	},
-	Selectors: []string{"registry"},
-})
-
 // CostAllocationPages 是成本分摊册（GET /settlement-operating-results?registry=cost-allocation）的声明。
 //
-// 缺省序是分摊标识正序，与迁移前同一口径；另放落库时刻 recordedAt。分摊册没有状态维。q 覆盖分摊标识、来源与规则版本。
+// 缺省序是分摊标识正序，与迁移前同一口径；另放落库时刻 recordedAt。left 是还有没分出去的余额，带分面；target 点名份额给到的对象，与 q
+// 一起给时取并。q 覆盖分摊标识、来源与规则版本。
 var CostAllocationPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "cost-allocations",
 	Sorts: []cataloguepage.SortDimension{
@@ -187,7 +168,11 @@ var CostAllocationPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	},
 	DefaultSort: cataloguepage.Sort{Field: "allocation"},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
-	Selectors:   []string{"registry"},
+	Filters: []cataloguepage.FilterDimension{
+		{Name: "left", Vocabulary: cataloguepage.BooleanVocabulary(), Facet: true},
+		{Name: "target"},
+	},
+	Selectors: []string{"registry"},
 })
 
 // AuditedPayablePages 是审核应付册（GET /settlement-audited-payables）的声明。

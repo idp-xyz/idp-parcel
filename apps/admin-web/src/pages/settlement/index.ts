@@ -3,7 +3,6 @@ export { ChargeCodesPage } from './ChargeCodesPage';
 export { FeeItemsPage } from './FeeItemsPage';
 export { LedgerAccountsPage } from './LedgerAccountsPage';
 export { LedgerBooksPage } from './LedgerBooksPage';
-export { OperatingMetricsPage } from './OperatingMetricsPage';
 export { SettlementApplicationPage } from './SettlementApplicationPage';
 export { SettlementParametersPage } from './SettlementParametersPage';
 export { VouchersPage } from './VouchersPage';

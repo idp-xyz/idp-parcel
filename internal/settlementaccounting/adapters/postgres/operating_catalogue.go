@@ -23,7 +23,7 @@ import (
 // 那个没人验过的数。写口重建时复验组成与毛利是否相符，那道门在写侧，读口不代守。
 //
 // 两册各一条语句：它们之间没有行级从属关系（分摊不挂在某个指标快照下），拼成一条
-// 只会造出一个笛卡尔积。两册各按自己的声明取页（ports.OperatingResultPages、
+// 只会造出一个笛卡尔积。两册各按自己的声明取页（ports.OperatingParcelPages、
 // ports.CostAllocationPages），总数另数一句，是此刻的大概。
 type OperatingCatalogue struct {
 	db *bentopg.DB
@@ -37,110 +37,6 @@ func NewOperatingCatalogue(db *bentopg.DB) (*OperatingCatalogue, error) {
 }
 
 var _ ports.OperatingCatalogueRead = (*OperatingCatalogue)(nil)
-
-// operatingResultPages 把经营结果册的声明落到列上。缺省序按口径三件（范围、账期、基准）升序：同一范围同一账期的三个口径
-// 相邻，「预估与已确认差在哪」在页面上才对得起来。
-var operatingResultPages = ports.OperatingResultPages.MustBind(cataloguepage.Columns{
-	Sorts:    map[string]string{"scope": "scope_ref", "recordedAt": "recorded_at"},
-	Identity: []string{"scope_ref", "period_ref", "basis"},
-	Filters:  map[string]string{"basis": "basis", "scope": "scope_ref"},
-	Keyword:  []string{"scope_ref", "period_ref", "version"},
-})
-
-func (catalogue *OperatingCatalogue) ListOperatingResults(
-	ctx context.Context,
-	tenant domain.TenantID,
-	visible domain.CustomerVisibility,
-	limit int,
-	query cataloguepage.Query,
-) (cataloguepage.Result[ports.OperatingResultCatalogueRow], error) {
-	fail := func(err error) (cataloguepage.Result[ports.OperatingResultCatalogueRow], error) {
-		return cataloguepage.Result[ports.OperatingResultCatalogueRow]{}, fmt.Errorf("list operating results: %w", err)
-	}
-	if limit < 1 {
-		return fail(fmt.Errorf("limit must be positive, got %d", limit))
-	}
-	base, args := cutToVisible("tenant_id = $1", []any{tenant.String()}, visible, visibleParcelScope("scope_ref"))
-	plan, err := operatingResultPages.Plan(query, base, args, limit)
-	if err != nil {
-		return fail(err)
-	}
-	querier, err := catalogue.db.ReadExecutor(ctx)
-	if err != nil {
-		return fail(err)
-	}
-	const source = `settlement_accounting.operating_result`
-	var total int64
-	if err := querier.QueryRow(ctx, plan.CountSQL(source), plan.Args...).Scan(&total); err != nil {
-		return fail(fmt.Errorf("count: %w", err))
-	}
-	rows, err := querier.Query(ctx, plan.PageSQL(
-		`scope_ref, period_ref, basis, currency, margin_minor, version, as_of,
-		        corrects, recorded_at, components`, source), plan.PageArgs...)
-	if err != nil {
-		return fail(err)
-	}
-	defer rows.Close()
-
-	entries := make([]ports.OperatingResultCatalogueRow, 0, limit)
-	for rows.Next() {
-		var (
-			row            ports.OperatingResultCatalogueRow
-			asOf           time.Time
-			corrects       *string
-			recordedAt     time.Time
-			componentsJSON []byte
-		)
-		if err := rows.Scan(
-			&row.Scope, &row.Period, &row.Basis, &row.Currency, &row.MarginMinor,
-			&row.Version, &asOf, &corrects, &recordedAt, &componentsJSON,
-		); err != nil {
-			return fail(err)
-		}
-		row.AsOf = asOf.UTC()
-		row.Corrects = catalogueText(corrects)
-		row.RecordedAt = recordedAt.UTC()
-
-		// 词形复用写侧的 componentRow：组成列由它写下，读回换一套字段名就等于在同一
-		// 列上摆了两份契约，其中一份没有任何东西在守。
-		var documents []componentRow
-		if err := json.Unmarshal(componentsJSON, &documents); err != nil {
-			return fail(fmt.Errorf("组成集解码：%w", err))
-		}
-		components := make([]ports.OperatingComponentEntry, 0, len(documents))
-		for _, document := range documents {
-			components = append(components, ports.OperatingComponentEntry{
-				Source:      document.Source,
-				Role:        document.Role,
-				Effect:      document.Effect,
-				AmountMinor: document.AmountMinor,
-				Conversion:  document.Conversion.domain(),
-				Allocation:  document.Allocation.domain(),
-			})
-		}
-		row.Components = components
-		entries = append(entries, row)
-	}
-	if err := rows.Err(); err != nil {
-		return fail(err)
-	}
-	rows.Close()
-	if err := labelComponents(ctx, querier, tenant, entries); err != nil {
-		return fail(err)
-	}
-	page, err := cataloguepage.Finish(query, entries, limit, total,
-		func(row ports.OperatingResultCatalogueRow, sortField string) cataloguepage.Position {
-			position := cataloguepage.Position{Value: row.Scope, Identity: []string{row.Scope, row.Period, row.Basis}}
-			if sortField == "recordedAt" {
-				position.Value = cataloguepage.FormatInstant(row.RecordedAt)
-			}
-			return position
-		})
-	if err != nil {
-		return fail(err)
-	}
-	return page, nil
-}
 
 // componentLabelSQL 对着组成项的来源查回认它用的几格。来源是客户费用、供应商预期成本、人工登记的成本、审核应付或贷项的标识
 // （写侧组成项取的就是这几种，parcel_direct_facts.go 的各条取数语句）；应付与贷项经它所依的那一版预期成本或人工登记的成本
@@ -196,49 +92,42 @@ SELECT DISTINCT ON (source) source, supplier, fee_item, segment, declaration
 
 type componentLabel struct{ supplier, feeItem, segment, declaration string }
 
-// labelComponents 给这一页各组成项填上认它用的几格，一页一句。
-func labelComponents(ctx context.Context, querier directAmountQuery, tenant domain.TenantID, entries []ports.OperatingResultCatalogueRow) error {
-	sources := []string{}
-	for _, row := range entries {
-		for _, component := range row.Components {
-			sources = append(sources, component.Source)
-		}
-	}
+// labelsOf 查回一页各来源认它用的几格，一页一句。
+func labelsOf(ctx context.Context, querier directAmountQuery, tenant domain.TenantID, sources []string) (map[string]componentLabel, error) {
+	labels := map[string]componentLabel{}
 	if len(sources) == 0 {
-		return nil
+		return labels, nil
 	}
 	rows, err := querier.Query(ctx, componentLabelSQL, tenant.String(), sources)
 	if err != nil {
-		return fmt.Errorf("component labels: %w", err)
+		return nil, fmt.Errorf("component labels: %w", err)
 	}
 	defer rows.Close()
-	labels := map[string]componentLabel{}
 	for rows.Next() {
 		var source string
 		var label componentLabel
 		if err := rows.Scan(&source, &label.supplier, &label.feeItem, &label.segment, &label.declaration); err != nil {
-			return fmt.Errorf("component labels: %w", err)
+			return nil, fmt.Errorf("component labels: %w", err)
 		}
 		labels[source] = label
 	}
 	if err := rows.Err(); err != nil {
-		return fmt.Errorf("component labels: %w", err)
+		return nil, fmt.Errorf("component labels: %w", err)
 	}
-	for rowIndex := range entries {
-		for componentIndex := range entries[rowIndex].Components {
-			component := &entries[rowIndex].Components[componentIndex]
-			label := labels[component.Source]
-			component.Supplier, component.FeeItem, component.Segment, component.Declaration = label.supplier, label.feeItem, label.segment, label.declaration
-		}
-	}
-	return nil
+	return labels, nil
 }
 
 // costAllocationPages 把成本分摊册的声明落到列上。
 var costAllocationPages = ports.CostAllocationPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"allocation": "allocation_id", "recordedAt": "recorded_at"},
 	Identity: []string{"allocation_id"},
-	Keyword:  []string{"allocation_id", "source_ref", "rule_ref"},
+	Filters: map[string]string{
+		"left":   "(unallocated_minor <> 0)::text",
+		"target": "ARRAY(SELECT portion->>'target' FROM jsonb_array_elements(portions) AS portion)",
+	},
+	MultiValued: []string{"target"},
+	KeywordOr:   "target",
+	Keyword:     []string{"allocation_id", "source_ref", "rule_ref"},
 })
 
 func (catalogue *OperatingCatalogue) ListCostAllocations(
@@ -276,7 +165,7 @@ func (catalogue *OperatingCatalogue) ListCostAllocations(
 	}
 	defer rows.Close()
 
-	entries := make([]ports.CostAllocationCatalogueRow, 0, limit)
+	entries, sources := make([]ports.CostAllocationCatalogueRow, 0, limit), []string{}
 	for rows.Next() {
 		var (
 			row          ports.CostAllocationCatalogueRow
@@ -292,6 +181,7 @@ func (catalogue *OperatingCatalogue) ListCostAllocations(
 		); err != nil {
 			return fail(err)
 		}
+		row.Side = ports.SharedSideOf(row.Allocation)
 		row.AllocatedAt = allocatedAt.UTC()
 		row.Corrects = catalogueText(corrects)
 		row.RecordedAt = recordedAt.UTC()
@@ -309,10 +199,20 @@ func (catalogue *OperatingCatalogue) ListCostAllocations(
 			})
 		}
 		row.Portions = portions
+		sources = append(sources, row.Source)
 		entries = append(entries, row)
 	}
 	if err := rows.Err(); err != nil {
 		return fail(err)
+	}
+	rows.Close()
+	labels, err := labelsOf(ctx, querier, tenant, sources)
+	if err != nil {
+		return fail(err)
+	}
+	for index := range entries {
+		label := labels[entries[index].Source]
+		entries[index].Supplier, entries[index].FeeItem, entries[index].Segment, entries[index].Declaration = label.supplier, label.feeItem, label.segment, label.declaration
 	}
 	page, err := cataloguepage.Finish(query, entries, limit, total,
 		func(row ports.CostAllocationCatalogueRow, sortField string) cataloguepage.Position {
@@ -323,6 +223,9 @@ func (catalogue *OperatingCatalogue) ListCostAllocations(
 			return position
 		})
 	if err != nil {
+		return fail(err)
+	}
+	if page.Facets, err = countFacets(ctx, querier, costAllocationPages, query, base, args, source); err != nil {
 		return fail(err)
 	}
 	return page, nil
@@ -350,59 +253,4 @@ func (catalogue *OperatingCatalogue) OperatingBasisAdoption(
 		return ports.OperatingBasisAdoptionAnswer{}, fmt.Errorf("operating basis adoption: %w", err)
 	}
 	return ports.OperatingBasisAdoptionAnswer{Configured: true, Estimated: estimated, Confirmed: confirmed}, nil
-}
-
-func (catalogue *OperatingCatalogue) ListDirectOperatingDispositions(
-	ctx context.Context,
-	tenant domain.TenantID,
-	visible domain.CustomerVisibility,
-	filter ports.DirectOperatingDispositionFilter,
-) ([]ports.DirectOperatingDispositionRecord, error) {
-	querier, err := catalogue.db.ReadExecutor(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list direct operating dispositions: %w", err)
-	}
-	// 检索词用 strpos 比字面包含，与快照那边 ILIKE 的字面包含同义，又不用转义通配符。
-	condition, args := cutToVisible(`tenant_id = $1
-		    AND (cardinality($2::text[]) = 0 OR scope_ref = ANY($2))
-		    AND (cardinality($3::text[]) = 0 OR basis = ANY($3))
-		    AND ($4 = '' OR strpos(lower(scope_ref), lower($4)) > 0)`,
-		[]any{tenant.String(), nonNilStrings(filter.Scopes), nonNilStrings(filter.Bases), filter.Keyword},
-		visible, visibleParcelScope("scope_ref"))
-	rows, err := querier.Query(ctx,
-		`SELECT scope_ref, basis, disposition, reason, segments, recorded_at
-		   FROM settlement_accounting.direct_operating_disposition
-		  WHERE `+condition+`
-		  ORDER BY scope_ref, basis`,
-		args...,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("list direct operating dispositions: %w", err)
-	}
-	defer rows.Close()
-	records := []ports.DirectOperatingDispositionRecord{}
-	for rows.Next() {
-		var record ports.DirectOperatingDispositionRecord
-		var segments []byte
-		if err := rows.Scan(&record.Scope, &record.Basis, &record.Disposition, &record.Reason, &segments, &record.RecordedAt); err != nil {
-			return nil, fmt.Errorf("list direct operating dispositions: %w", err)
-		}
-		if record.Segments, err = segmentGapsFrom(segments); err != nil {
-			return nil, fmt.Errorf("list direct operating dispositions: segments: %w", err)
-		}
-		record.RecordedAt = record.RecordedAt.UTC()
-		records = append(records, record)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list direct operating dispositions: %w", err)
-	}
-	return records, nil
-}
-
-// nonNilStrings 让空筛选落成空数组而不是 NULL：cardinality(NULL) 是 NULL，整条条件就不成立了。
-func nonNilStrings(values []string) []string {
-	if values == nil {
-		return []string{}
-	}
-	return values
 }

@@ -63,11 +63,11 @@ test('册名与排序、筛选维、检索词、游标一并下推', async () =>
     'c1',
   );
   await listSettlementStatements(registryConditions('supplier-bill-reception', { q: 'INV-2610', sort: 'period' }), 'c2');
-  await listSettlementOperatingResults(registryConditions('operating-result', { filters: { basis: ['SETTLED', 'ESTIMATED'] } }));
+  await listSettlementOperatingResults(registryConditions('operating-result', { filters: { progress: ['WAITING', 'TO_FIX'] } }));
   deepEqual(urls, [
     '/settlement-charges?registry=customer-charge&sort=-formedAt&stage=CONFIRMED&q=SYN-PCL-01&after=c1',
     '/settlement-statements?registry=supplier-bill-reception&sort=period&q=INV-2610&after=c2',
-    '/settlement-operating-results?registry=operating-result&basis=ESTIMATED&basis=SETTLED',
+    '/settlement-operating-results?registry=operating-result&progress=TO_FIX&progress=WAITING',
   ]);
 });
 

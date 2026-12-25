@@ -723,9 +723,16 @@ export interface AllocationPortionRecord {
 export interface CostAllocationRecord {
   allocation: string;
   source: string;
+  /** 在哪一侧：预估或应收的客户费用、预期成本、审核应付、供应商贷项；不是照直接毛利的规则分的没有。 */
+  side?: string;
   sourceAmount: string;
   currency: string;
   rule: string;
+  /** 下面四键同组成项上的那几格：读口对着来源查回，查不到的整键缺席。 */
+  supplier?: string;
+  feeItem?: string;
+  segment?: string;
+  declaration?: string;
   unallocatedAmount: string;
   version: string;
   allocatedAt: string;
@@ -764,19 +771,35 @@ export interface DirectOperatingRederiveRecord {
   rederived: number;
 }
 
-export interface OperatingResultListResponseBody {
-  /** LISTED 是已经采用；UNCONFIGURED 是册上没有这一户，不是空的 results。 */
-  outcome: 'OPERATING_RESULTS_LISTED' | 'OPERATING_BASIS_UNCONFIGURED';
+/** 一件包裹：已经派生的各口径毛利，与答不出的各口径当前答案。 */
+export interface OperatingParcelRecord {
+  scope: string;
+  /** 各口径里最近写下的一刻。 */
+  recordedAt: string;
+  /** TO_FIX 要人补 / WAITING 等着 / NOT_ALLOCATED 登了不分摊 / ANSWERED 都出了。 */
+  progress: string;
   results: OperatingResultRecord[];
   dispositions: DirectOperatingDispositionRecord[];
+}
+
+export interface OperatingResultListResponseBody {
+  /** LISTED 是已经采用；UNCONFIGURED 是册上没有这一户，不是空的 parcels。 */
+  outcome: 'OPERATING_RESULTS_LISTED' | 'OPERATING_BASIS_UNCONFIGURED';
+  /** 这户采用的各口径；没采用过就没有。 */
+  bases?: string[];
+  parcels: OperatingParcelRecord[];
   /** 只在这户有还没走完的重算请求时在场：册上的毛利与答案可能还有一部分是旧口径。 */
   rederive?: DirectOperatingRederiveRecord;
+  /** 走到哪（progress）、有没有亏的（loss）、缺哪几样（reason）各几件。 */
+  facets?: CatalogueFacets;
   page: CataloguePage;
 }
 
 export interface CostAllocationListResponseBody {
   outcome: 'COST_ALLOCATIONS_LISTED';
   allocations: CostAllocationRecord[];
+  /** 还有没分出去的与分完的各几笔（left）。 */
+  facets?: CatalogueFacets;
   page: CataloguePage;
 }
 
@@ -785,7 +808,7 @@ interface OperatingBodyByRegistry {
   'cost-allocation': CostAllocationListResponseBody;
 }
 
-/** 收哪些键见 ports.OperatingResultPages 与 CostAllocationPages。 */
+/** 收哪些键见 ports.OperatingParcelPages 与 CostAllocationPages。 */
 export function listSettlementOperatingResults<Registry extends OperatingRegistry>(
   conditions: RegistryConditions<Registry>,
   after: string | null = null,

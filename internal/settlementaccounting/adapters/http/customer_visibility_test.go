@@ -193,9 +193,9 @@ func TestRevenueSharesDoNotRevealOtherCustomersIncome(t *testing.T) {
 			Allocation: "SYN-ALLOC", SourceMinor: 1000, Currency: "CNY", Form: form, Weight: "10000", TotalWeight: "83000", Unit: "CNY",
 		}}
 	}
-	reader := &stubOperatingCatalogue{results: []ports.OperatingResultCatalogueRow{{
+	reader := &stubOperatingCatalogue{parcels: parcelsOf(ports.OperatingResultCatalogueRow{
 		Scope: "SYN-PARCEL-A", Components: []ports.OperatingComponentEntry{share("BY_REVENUE"), share("BY_WEIGHT")},
-	}}}
+	})}
 	for _, narrowed := range []bool{true, false} {
 		reading := grantedIntake()
 		if narrowed {

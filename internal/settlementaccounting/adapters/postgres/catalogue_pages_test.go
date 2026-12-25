@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"reflect"
 	"slices"
@@ -739,90 +740,147 @@ func TestExternalFundsFactsPageOneChainHeadPerFact(t *testing.T) {
 	}, list, id)
 }
 
-// Covers: spec「行标识取登记表主键去掉租户那几段」——经营结果册按分析范围正序、同一范围按（账期、基准）翻页：翻页期间新登的快照不让后面的页重出或漏行；页大小 1
-// 逐行走，只差基准的两行之间也接得上；basis 落在基准列上，维内为或；q 命中账期，% 按字面；recordedAt 落在落库时刻列上。
-func TestOperatingResultsPageAcrossTheThreePartIdentity(t *testing.T) {
+// Covers: dox/contexts/settlement-accounting.md「调整、分摊与经营结果」——经营结果册一件包裹一行，出了的与答不出的几口不拆开翻页，总数数的是
+// 包裹；走到哪从原因词现算，几样都占时先说要人补的；点名缺哪一样、有没有亏、有没有毛利、哪家客户都筛得出，件数与筛出来的行对得上；翻页期间
+// 新写下的不让后面的页重出或漏行。
+func TestOperatingParcelsPageOneRowPerParcel(t *testing.T) {
 	fixture := newCatalogueFixture(t)
 	tenant := catalogueTenantID(t, catalogueTenant)
-	result := func(scope, period, basis string, recordedAfter time.Duration) {
+	result := func(scope, basis string, margin int64, recordedAfter time.Duration) {
 		fixture.seed(t,
 			`INSERT INTO settlement_accounting.operating_result
 				(tenant_id, scope_ref, period_ref, basis, currency, components, margin_minor,
 				 version, as_of, content_digest, recorded_at)
-			 VALUES ($1, $2, $3, $4, 'SYN-CUR-01',
+			 VALUES ($1, $2, 'DIRECT', $3, 'SYN-CUR-01',
 			         '[{"source":"SYN-RECEIVABLE-01","role":"CUSTOMER_OPERATING_RECEIVABLE","effect":"INCREASES","amountMinor":1000}]'::jsonb,
-			         1000, 'SYN-RESV-01', $5, 'SYN-DIGEST', $6)`,
-			catalogueTenant, scope, period, basis, catalogueBaseAt, catalogueBaseAt.Add(recordedAfter))
+			         $4, 'SYN-RESV-01', $5, 'SYN-DIGEST', $6)`,
+			catalogueTenant, scope, basis, margin, catalogueBaseAt, catalogueBaseAt.Add(recordedAfter))
 	}
-	result("SYN-SCOPE-1", "SYN-PER-1", "ESTIMATED", time.Hour)
-	result("SYN-SCOPE-1", "SYN-PER-1", "CONFIRMED", 3*time.Hour)
-	result("SYN-SCOPE-1", "SYN-PER-2", "CONFIRMED", 0)
-	result("SYN-SCOPE-2", "SYN-PER-1", "SETTLED", 2*time.Hour)
-	listBy := func(size int) func(cataloguepage.Query) (cataloguepage.Result[ports.OperatingResultCatalogueRow], error) {
-		return func(query cataloguepage.Query) (cataloguepage.Result[ports.OperatingResultCatalogueRow], error) {
-			return fixture.operating.ListOperatingResults(t.Context(), tenant, everyCustomer, size, query)
+	stuck := func(scope, basis, reason, segments string, recordedAfter time.Duration) {
+		fixture.seed(t,
+			`INSERT INTO settlement_accounting.direct_operating_disposition (tenant_id, scope_ref, basis, disposition, reason, segments, recorded_at)
+			 VALUES ($1, $2, $3, 'INCOMPLETE_COST', $4, $5::jsonb, $6)`,
+			catalogueTenant, scope, basis, reason, segments, catalogueBaseAt.Add(recordedAfter))
+	}
+	adopt := func(estimated, confirmed bool) {
+		fixture.seed(t, `INSERT INTO settlement_accounting.operating_basis_adoption (tenant_id, adopt_estimated, adopt_confirmed, recorded_at) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (tenant_id) DO UPDATE SET adopt_estimated = $2, adopt_confirmed = $3`, catalogueTenant, estimated, confirmed, catalogueBaseAt)
+	}
+	adopt(true, true)
+	const none = `[]`
+	result("SYN-P-1", "ESTIMATED", 500, time.Hour)
+	result("SYN-P-1", "CONFIRMED", 400, 8*time.Hour)
+	result("SYN-P-2", "ESTIMATED", -20, 7*time.Hour)
+	stuck("SYN-P-2", "CONFIRMED", "SUPPLIER_COST_UNAUDITED", none, 2*time.Hour)
+	stuck("SYN-P-3", "ESTIMATED", "NOT_FINAL", none, 6*time.Hour)
+	stuck("SYN-P-3", "CONFIRMED", "NOT_FINAL", none, 6*time.Hour)
+	// 一口里头一样只要等、后一样要人补：算要人补。
+	stuck("SYN-P-4", "ESTIMATED", "SEGMENT_COST_PENDING",
+		`[{"segment":"SYN-S-1","reason":"SEGMENT_COST_PENDING"},{"segment":"SYN-S-2","reason":"SEGMENT_UNCOMMISSIONED"}]`, 5*time.Hour)
+	stuck("SYN-P-4", "CONFIRMED", "SEGMENT_COST_PENDING",
+		`[{"segment":"SYN-S-1","reason":"SEGMENT_COST_PENDING"},{"segment":"SYN-S-2","reason":"SEGMENT_UNCOMMISSIONED"}]`, 5*time.Hour)
+	// 客户费用算出来了、还没确认，是等着；连预估都没有，是没算出来。
+	result("SYN-P-5", "ESTIMATED", 10, 4*time.Hour)
+	stuck("SYN-P-5", "CONFIRMED", "CUSTOMER_SIDE_MISSING", none, 4*time.Hour)
+	stuck("SYN-P-6", "ESTIMATED", "CUSTOMER_SIDE_MISSING", none, 3*time.Hour)
+	stuck("SYN-P-7", "ESTIMATED", "SHARED_COST_NOT_ALLOCATED", none, 2*time.Hour)
+	stuck("SYN-P-7", "CONFIRMED", "SHARED_COST_NOT_ALLOCATED", none, 2*time.Hour)
+	// 没记原因的旧答案说不出在等什么：算要人看。
+	stuck("SYN-P-8", "ESTIMATED", "", none, time.Hour)
+	fixture.seed(t, `INSERT INTO parcel_shipment.shipment_request
+		(tenant_id, customer_account_id, source, source_request_key, shipment_request_id, revision, state, snapshot, submitted_at,
+		 current_submission_version_id, declared_parcel_ids, task_waiting_on)
+		VALUES ($1, 'SYN-ACCT-A', 'SYN', 'SYN-REQ-A', 'SYN-REQ-A', 1, 2, '{}', $2, 'v1', ARRAY['SYN-P-2', 'SYN-P-4'], 0)`,
+		catalogueTenant, catalogueBaseAt)
+
+	list := func(query cataloguepage.Query) (cataloguepage.Result[ports.OperatingParcelRow], error) {
+		return fixture.operating.ListOperatingParcels(t.Context(), tenant, everyCustomer, 3, query)
+	}
+	id := func(row ports.OperatingParcelRow) string {
+		return fmt.Sprintf("%s/%s/%d+%d", row.Scope, row.Progress, len(row.Results), len(row.Dispositions))
+	}
+	catalogueWalkCases(t, ports.OperatingParcelPages, map[string]catalogueWalkCase{
+		"最近写下的在前": {values: url.Values{}, total: 8, want: [][]string{
+			{"SYN-P-1/ANSWERED/2+0", "SYN-P-2/WAITING/1+1", "SYN-P-3/WAITING/0+2"},
+			{"SYN-P-4/TO_FIX/0+2", "SYN-P-5/WAITING/1+1", "SYN-P-6/TO_FIX/0+1"},
+			{"SYN-P-7/NOT_ALLOCATED/0+2", "SYN-P-8/TO_FIX/0+1"},
+		}},
+		"要人补的": {values: url.Values{"progress": {"TO_FIX"}, "sort": {"scope"}}, total: 3, want: [][]string{
+			{"SYN-P-4/TO_FIX/0+2", "SYN-P-6/TO_FIX/0+1", "SYN-P-8/TO_FIX/0+1"},
+		}},
+		"亏的":      {values: url.Values{"loss": {"true"}}, total: 1, want: [][]string{{"SYN-P-2/WAITING/1+1"}}},
+		"缺的几样里有它": {values: url.Values{"reason": {"SEGMENT_UNCOMMISSIONED"}}, total: 1, want: [][]string{{"SYN-P-4/TO_FIX/0+2"}}},
+		"一口毛利都没有": {values: url.Values{"margin": {"false"}, "sort": {"scope"}}, total: 5, want: [][]string{
+			{"SYN-P-3/WAITING/0+2", "SYN-P-4/TO_FIX/0+2", "SYN-P-6/TO_FIX/0+1"}, {"SYN-P-7/NOT_ALLOCATED/0+2", "SYN-P-8/TO_FIX/0+1"},
+		}},
+		"点名客户":      {values: url.Values{"customer": {"SYN-ACCT-A"}}, total: 2, want: [][]string{{"SYN-P-2/WAITING/1+1", "SYN-P-4/TO_FIX/0+2"}}},
+		"客户与检索词取并":  {values: url.Values{"customer": {"SYN-ACCT-A"}, "q": {"p-7"}}, total: 3, want: [][]string{{"SYN-P-2/WAITING/1+1", "SYN-P-4/TO_FIX/0+2", "SYN-P-7/NOT_ALLOCATED/0+2"}}},
+		"点名几件":      {values: url.Values{"scope": {"SYN-P-1", "SYN-P-6"}}, total: 2, want: [][]string{{"SYN-P-1/ANSWERED/2+0", "SYN-P-6/TO_FIX/0+1"}}},
+		"q 的 % 按字面": {values: url.Values{"q": {"%"}}, want: [][]string{{}}, total: 0},
+	}, list, id)
+
+	first, err := list(firstPage(t, ports.OperatingParcelPages))
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int64{}
+	for dimension, each := range first.Facets {
+		for _, count := range each {
+			if count.Count != 0 {
+				counts[dimension+"="+count.Value] = count.Count
+			}
 		}
 	}
-	id := func(row ports.OperatingResultCatalogueRow) string {
-		return row.Scope + "/" + row.Period + "/" + row.Basis
+	// 一件包裹两口缺同一样只数一次。
+	if want := map[string]int64{
+		"progress=TO_FIX": 3, "progress=WAITING": 3, "progress=NOT_ALLOCATED": 1, "progress=ANSWERED": 1,
+		"loss=true": 1, "loss=false": 7,
+		"reason=NOT_FINAL": 1, "reason=SUPPLIER_COST_UNAUDITED": 1, "reason=SEGMENT_COST_PENDING": 1, "reason=SEGMENT_UNCOMMISSIONED": 1,
+		"reason=CUSTOMER_SIDE_MISSING": 2, "reason=SHARED_COST_NOT_ALLOCATED": 1,
+	}; !reflect.DeepEqual(counts, want) {
+		t.Fatalf("各维件数 = %v，要 %v", counts, want)
+	}
+	if row := first.Rows[1]; len(row.Results) != 1 || row.Results[0].MarginMinor != -20 || len(row.Results[0].Components) != 1 ||
+		row.Dispositions[0].Reason != "SUPPLIER_COST_UNAUDITED" || !row.RecordedAt.Equal(catalogueBaseAt.Add(7*time.Hour)) {
+		t.Fatalf("一行上的两样走样：%+v", row)
 	}
 
-	list := listBy(2)
-	first, err := list(firstPage(t, ports.OperatingResultPages))
-	if got := catalogueIDs(first.Rows, id); err != nil ||
-		!reflect.DeepEqual(got, []string{"SYN-SCOPE-1/SYN-PER-1/CONFIRMED", "SYN-SCOPE-1/SYN-PER-1/ESTIMATED"}) || first.Total != 4 {
-		t.Fatalf("第一页：得 %v / total %d（%v）", got, first.Total, err)
-	}
-	result("SYN-SCOPE-0", "SYN-PER-1", "CONFIRMED", 4*time.Hour)
-	result("SYN-SCOPE-3", "SYN-PER-1", "ESTIMATED", -time.Hour)
-	second, err := list(nextPage(t, ports.OperatingResultPages, url.Values{}, first.Next))
-	if got := catalogueIDs(second.Rows, id); err != nil ||
-		!reflect.DeepEqual(got, []string{"SYN-SCOPE-1/SYN-PER-2/CONFIRMED", "SYN-SCOPE-2/SYN-PER-1/SETTLED"}) || second.Total != 6 {
+	result("SYN-P-9", "ESTIMATED", 1, 9*time.Hour)
+	stuck("SYN-P-0", "ESTIMATED", "NOT_FINAL", none, 0)
+	second, err := list(nextPage(t, ports.OperatingParcelPages, url.Values{}, first.Next))
+	if got := catalogueIDs(second.Rows, id); err != nil || second.Total != 10 ||
+		!reflect.DeepEqual(got, []string{"SYN-P-4/TO_FIX/0+2", "SYN-P-5/WAITING/1+1", "SYN-P-6/TO_FIX/0+1"}) {
 		t.Fatalf("第二页：得 %v / total %d（%v）", got, second.Total, err)
 	}
-	last, err := list(nextPage(t, ports.OperatingResultPages, url.Values{}, second.Next))
-	if got := catalogueIDs(last.Rows, id); err != nil || !reflect.DeepEqual(got, []string{"SYN-SCOPE-3/SYN-PER-1/ESTIMATED"}) || last.Next != "" {
-		t.Fatalf("末页：得 %v / next %q（%v）", got, last.Next, err)
-	}
 
-	catalogueWalkCases(t, ports.OperatingResultPages, map[string]catalogueWalkCase{
-		"缺省序": {
-			values: url.Values{},
-			want: [][]string{
-				{"SYN-SCOPE-0/SYN-PER-1/CONFIRMED"}, {"SYN-SCOPE-1/SYN-PER-1/CONFIRMED"}, {"SYN-SCOPE-1/SYN-PER-1/ESTIMATED"},
-				{"SYN-SCOPE-1/SYN-PER-2/CONFIRMED"}, {"SYN-SCOPE-2/SYN-PER-1/SETTLED"}, {"SYN-SCOPE-3/SYN-PER-1/ESTIMATED"},
-			},
-			total: 6,
-		},
-		"落库时刻倒序": {
-			values: url.Values{"sort": {"-recordedAt"}},
-			want: [][]string{
-				{"SYN-SCOPE-0/SYN-PER-1/CONFIRMED"}, {"SYN-SCOPE-1/SYN-PER-1/CONFIRMED"}, {"SYN-SCOPE-2/SYN-PER-1/SETTLED"},
-				{"SYN-SCOPE-1/SYN-PER-1/ESTIMATED"}, {"SYN-SCOPE-1/SYN-PER-2/CONFIRMED"}, {"SYN-SCOPE-3/SYN-PER-1/ESTIMATED"},
-			},
-			total: 6,
-		},
-		"一个基准": {
-			values: url.Values{"basis": {"CONFIRMED"}},
-			want: [][]string{
-				{"SYN-SCOPE-0/SYN-PER-1/CONFIRMED"}, {"SYN-SCOPE-1/SYN-PER-1/CONFIRMED"}, {"SYN-SCOPE-1/SYN-PER-2/CONFIRMED"},
-			},
-			total: 3,
-		},
-		"维内为或": {
-			values: url.Values{"basis": {"ESTIMATED", "SETTLED"}},
-			want: [][]string{
-				{"SYN-SCOPE-1/SYN-PER-1/ESTIMATED"}, {"SYN-SCOPE-2/SYN-PER-1/SETTLED"}, {"SYN-SCOPE-3/SYN-PER-1/ESTIMATED"},
-			},
-			total: 3,
-		},
-		"q 命中账期":    {values: url.Values{"q": {"syn-per-2"}}, want: [][]string{{"SYN-SCOPE-1/SYN-PER-2/CONFIRMED"}}, total: 1},
-		"q 的 % 按字面": {values: url.Values{"q": {"%"}}, want: [][]string{{}}, total: 0},
-	}, listBy(1), id)
+	// 采用了却一行都没有的那一口算等着，不说成都出了；只采用已确认的，没有哪一口替它说客户费用没算出来，算要人补；终局了还没登离段的
+	// 也要人补。
+	stuck("SYN-Q-1", "CONFIRMED", "CUSTOMER_SIDE_MISSING", none, 0)
+	stuck("SYN-Q-2", "ESTIMATED", "SEGMENT_NOT_LEFT", `[{"segment":"SYN-S-1","reason":"SEGMENT_NOT_LEFT"}]`, 0)
+	stuck("SYN-Q-2", "CONFIRMED", "SEGMENT_NOT_LEFT", `[{"segment":"SYN-S-1","reason":"SEGMENT_NOT_LEFT"}]`, 0)
+	at := func(scopes ...string) string {
+		t.Helper()
+		found, err := list(pageQuery(t, ports.OperatingParcelPages, url.Values{"scope": scopes, "sort": {"scope"}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(catalogueIDs(found.Rows, id), " ")
+	}
+	if got := at("SYN-P-9", "SYN-Q-1", "SYN-Q-2"); got != "SYN-P-9/WAITING/1+0 SYN-Q-1/WAITING/0+1 SYN-Q-2/TO_FIX/0+2" {
+		t.Fatalf("两种口径都采用：%s", got)
+	}
+	adopt(false, true)
+	if got := at("SYN-P-1", "SYN-Q-1"); got != "SYN-P-1/ANSWERED/2+0 SYN-Q-1/TO_FIX/0+1" {
+		t.Fatalf("只采用已确认：%s", got)
+	}
+	adopt(true, false)
+	if got := at("SYN-P-9"); got != "SYN-P-9/ANSWERED/1+0" {
+		t.Fatalf("只采用预估：%s", got)
+	}
 }
 
 // Covers: ADR-0144 决定一——成本分摊册按分摊标识正序翻页，翻页期间新登的分摊不让后面的页重出或漏行；recordedAt 落在落库时刻列上；
-// q 命中来源，% 按字面。
+// q 命中来源，% 按字面；点名份额给到的对象与检索词取并；还有余额没分出去的另计件数。
 func TestCostAllocationsPageWhileAllocationsArrive(t *testing.T) {
 	fixture := newCatalogueFixture(t)
 	tenant := catalogueTenantID(t, catalogueTenant)

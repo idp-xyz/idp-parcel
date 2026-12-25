@@ -112,7 +112,7 @@ func TestEmptySettlementRegistersAnswerEmptyLists(t *testing.T) {
 		"审核应付": emptyPageOf(fixture.statement.ListAuditedPayables(ctx, tenant, ports.AuditedPayableFilter{}, 10,
 			firstPage(t, ports.AuditedPayablePages))),
 		"资金事实": emptyPageOf(fixture.funds.ListExternalFundsFacts(ctx, tenant, everyCustomer, 10, firstPage(t, ports.ExternalFundsFactPages))),
-		"经营结果": emptyPageOf(fixture.operating.ListOperatingResults(ctx, tenant, everyCustomer, 10, firstPage(t, ports.OperatingResultPages))),
+		"经营结果": emptyPageOf(fixture.operating.ListOperatingParcels(ctx, tenant, everyCustomer, 10, firstPage(t, ports.OperatingParcelPages))),
 		"成本分摊": emptyPageOf(fixture.operating.ListCostAllocations(ctx, tenant, everyCustomer, 10, firstPage(t, ports.CostAllocationPages))),
 	}
 	for name, page := range pages {
@@ -153,7 +153,7 @@ func TestSettlementCataloguesGuardTheirLimit(t *testing.T) {
 			return err
 		},
 		"经营结果": func(limit int) error {
-			_, err := fixture.operating.ListOperatingResults(ctx, tenant, everyCustomer, limit, firstPage(t, ports.OperatingResultPages))
+			_, err := fixture.operating.ListOperatingParcels(ctx, tenant, everyCustomer, limit, firstPage(t, ports.OperatingParcelPages))
 			return err
 		},
 		"成本分摊": func(limit int) error {
@@ -850,12 +850,12 @@ func TestOperatingResultCatalogueTranscribesComponentsWithoutNetting(t *testing.
 		         65000, 'SYN-RESV-01', $2, 'SYN-DIGEST-O1', $2)`,
 		catalogueTenant, catalogueBaseAt)
 
-	rows, err := rowsOf(fixture.operating.ListOperatingResults(
-		t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, 10, firstPage(t, ports.OperatingResultPages)))
-	if err != nil || len(rows) != 1 {
+	rows, err := rowsOf(fixture.operating.ListOperatingParcels(
+		t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, 10, firstPage(t, ports.OperatingParcelPages)))
+	if err != nil || len(rows) != 1 || len(rows[0].Results) != 1 {
 		t.Fatalf("上列经营结果走样：err=%v rows=%+v", err, rows)
 	}
-	row := rows[0]
+	row := rows[0].Results[0]
 	if row.Scope != "SYN-SCOPE-01" || row.Period != "SYN-PER-01" ||
 		row.Basis != "CONFIRMED" || row.Currency != "SYN-CUR-01" ||
 		row.MarginMinor != 65000 || row.Version != "SYN-RESV-01" ||

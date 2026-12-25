@@ -31,6 +31,7 @@ const loadNetwork = domain(() => import('./pages/network'));
 const loadOperations = domain(() => import('./pages/operations'));
 const loadSettlement = domain(() => import('./pages/settlement'));
 const loadCharges = domain(() => import('./pages/charges'));
+const loadOperating = domain(() => import('./pages/operating'));
 const loadStatements = domain(() => import('./pages/statements'));
 const loadSupplierBills = domain(() => import('./pages/supplier-bills'));
 const loadCollection = domain(() => import('./pages/collection'));
@@ -58,6 +59,7 @@ const domainLoaders = [
   loadOperations,
   loadSettlement,
   loadCharges,
+  loadOperating,
   loadStatements,
   loadCollection,
   loadTracking,
@@ -129,7 +131,7 @@ export const pageById: Record<string, ComponentType> = {
   'node-operations-review': page(loadOperations, (m) => m.NodeOpsPage),
   'transport-fulfillment-review': page(loadOperations, (m) => m.TransportPage),
   'charges-billing': page(loadCharges, (m) => m.ChargesPage),
-  'operating-metrics': page(loadSettlement, (m) => m.OperatingMetricsPage),
+  'operating-metrics': page(loadOperating, (m) => m.OperatingPage),
   'cod-ledger': page(loadCollection, (m) => m.CodLedgerPage),
   'tracking-projection': page(loadTracking, (m) => m.TrackingPage),
   'exception-cases': page(loadExceptions, (m) => m.ExceptionsPage),
