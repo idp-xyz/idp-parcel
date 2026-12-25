@@ -50,6 +50,8 @@ export interface Reading {
   stop?: boolean;
   /** 没成，但已经有了定论：再按一次也不会变，不再送。 */
   over?: boolean;
+  /** 停下来了，但答复是有的：这一件没收，后面几件都靠它。 */
+  refused?: boolean;
   /** 逐条列出来的缘故。 */
   lines?: readonly string[];
   /** 记在哪一笔面单交易上：点开它看现在怎样。 */

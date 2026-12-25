@@ -78,7 +78,7 @@ func (repository *LedgerAccounts) LedgerAccountChildren(ctx context.Context, ten
 }
 
 // SaveLedgerAccount 登一版：与最新一版名称、停用都相同是重放，否则追加一版。两拍并发追加同一版次，后到者撞主键，回滚到保存点后
-// 按提交后的册再判一次。
+// 按提交后的册再判一次。照着的已不是最新一版的答冲突，不追加。
 func (repository *LedgerAccounts) SaveLedgerAccount(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -112,6 +112,9 @@ func (repository *LedgerAccounts) SaveLedgerAccount(
 		if latestRevision > 0 && latestName == registration.Name() && latestActive == registration.Active() {
 			return ports.CatalogueReplay, nil
 		}
+		if !registration.Seen().Allows(latestRevision) {
+			return ports.CatalogueConflict, nil
+		}
 		if _, err := executor.Exec(ctx, "SAVEPOINT ledger_account"); err != nil {
 			return 0, fmt.Errorf("save ledger account: %w", err)
 		}
@@ -134,7 +137,7 @@ func (repository *LedgerAccounts) SaveLedgerAccount(
 	return 0, fmt.Errorf("save ledger account: concurrent revisions of %s kept colliding", registration.Code())
 }
 
-// SaveChargeCodeLedgerAccount 给一个代码的一头登一版：与最新一版同科目是重放，否则追加一版。并发同上。
+// SaveChargeCodeLedgerAccount 给一个代码的一头登一版：与最新一版同科目是重放，否则追加一版。并发与照着的版次同上。
 func (repository *LedgerAccounts) SaveChargeCodeLedgerAccount(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -161,6 +164,9 @@ func (repository *LedgerAccounts) SaveChargeCodeLedgerAccount(
 		}
 		if latestRevision > 0 && latestAccount == mapping.Account().String() {
 			return ports.CatalogueReplay, nil
+		}
+		if !mapping.Seen().Allows(latestRevision) {
+			return ports.CatalogueConflict, nil
 		}
 		if _, err := executor.Exec(ctx, "SAVEPOINT charge_code_ledger_account"); err != nil {
 			return 0, fmt.Errorf("save charge code ledger account: %w", err)

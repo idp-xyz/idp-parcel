@@ -350,6 +350,7 @@ func (registrar *settlementParameterRegistrar) RegisterParameter(ctx context.Con
 	var accountMissing *application.LedgerAccountNotRegisteredError
 	var accountRefused *application.LedgerAccountNotAcceptedError
 	var accountConflict *application.LedgerAccountConflictError
+	var stale *application.StaleRegistrationError
 	switch {
 	case errors.As(err, &accountMissing):
 		return settlementhttp.ParameterAnswer{Outcome: settlementhttp.ParameterTargetMissing, Detail: accountMissing.Error()}, nil
@@ -357,6 +358,8 @@ func (registrar *settlementParameterRegistrar) RegisterParameter(ctx context.Con
 		return settlementhttp.ParameterAnswer{
 			Outcome: settlementhttp.ParameterInputNotAccepted, Detail: accountRefused.Error(), Field: accountRefused.Field(),
 		}, nil
+	case errors.As(err, &stale):
+		return settlementhttp.ParameterAnswer{Outcome: settlementhttp.ParameterConflict, Detail: stale.Error()}, nil
 	case errors.As(err, &accountConflict):
 		return settlementhttp.ParameterAnswer{Outcome: settlementhttp.ParameterConflict, Detail: accountConflict.Error()}, nil
 	case errors.As(err, &uncatalogued):

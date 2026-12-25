@@ -5,6 +5,7 @@ import type { CatalogueFacets } from '../catalogue-query';
 import { useWho } from '../operations/TransportSheets';
 import { bookOf, Only, tickColumn, type BookProps } from '../operations/book';
 import { Act, Moment, Quiet, Standing, TwoLines } from '../operations/node-ops-parts';
+import { usePaged } from '../operations/use-paged';
 import { voucherKindLabel } from '../settlement/ledger-books';
 import { ledgerBooksHash } from '../settlement/ledger-books-address';
 import { formatMoney } from '../settlement/money';
@@ -22,17 +23,6 @@ const go = (href: string) => () => {
   window.location.hash = href;
 };
 
-/** 整册一次读回的，在屏上一页一页翻。 */
-const pageSize = 100;
-function usePaged<Row>(rows: readonly Row[]) {
-  const [asked, setAsked] = useState(1);
-  const last = Math.max(1, Math.ceil(rows.length / pageSize));
-  const page = Math.min(asked, last);
-  return {
-    rows: rows.slice((page - 1) * pageSize, page * pageSize),
-    pagination: last > 1 ? { mode: 'cursor' as const, page, size: pageSize, total: rows.length, next: page < last ? String(page + 1) : null, onPrevious: () => setAsked(page - 1), onNext: () => setAsked(page + 1) } : undefined,
-  };
-}
 interface Read {
   answer: ApiResult<unknown> | null;
   retry: () => void;

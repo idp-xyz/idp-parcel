@@ -86,6 +86,7 @@ type LedgerAccountRegistration struct {
 	direction BalanceDirection
 	parent    LedgerAccountCode
 	active    bool
+	seen      SeenRevision
 }
 
 // NewLedgerAccountRegistration 只核这一行自身成不成形：一级科目 4 位数字；明细科目以上级编码开头、后接 1 到 4 位数字。上级在不在、
@@ -138,6 +139,13 @@ func (registration LedgerAccountRegistration) Parent() (LedgerAccountCode, bool)
 }
 func (registration LedgerAccountRegistration) Active() bool { return registration.active }
 
+// Seeing 带上登记的人照着哪一版。
+func (registration LedgerAccountRegistration) Seeing(seen SeenRevision) LedgerAccountRegistration {
+	registration.seen = seen
+	return registration
+}
+func (registration LedgerAccountRegistration) Seen() SeenRevision { return registration.seen }
+
 // LedgerSide 是费用代码对科目的哪一头：收客户的钱记收入科目，付供应商的钱记成本科目。同一个代码在销售价卡与采购价卡上都会出现，
 // 两头各选各的科目。
 type LedgerSide string
@@ -180,6 +188,7 @@ type ChargeCodeLedgerAccount struct {
 	code    PricingChargeCode
 	side    LedgerSide
 	account LedgerAccountCode
+	seen    SeenRevision
 }
 
 func NewChargeCodeLedgerAccount(code PricingChargeCode, side LedgerSide, account LedgerAccountCode) (ChargeCodeLedgerAccount, error) {
@@ -195,3 +204,10 @@ func NewChargeCodeLedgerAccount(code PricingChargeCode, side LedgerSide, account
 func (mapping ChargeCodeLedgerAccount) ChargeCode() PricingChargeCode { return mapping.code }
 func (mapping ChargeCodeLedgerAccount) Side() LedgerSide              { return mapping.side }
 func (mapping ChargeCodeLedgerAccount) Account() LedgerAccountCode    { return mapping.account }
+
+// Seeing 带上登记的人照着哪一版。
+func (mapping ChargeCodeLedgerAccount) Seeing(seen SeenRevision) ChargeCodeLedgerAccount {
+	mapping.seen = seen
+	return mapping
+}
+func (mapping ChargeCodeLedgerAccount) Seen() SeenRevision { return mapping.seen }

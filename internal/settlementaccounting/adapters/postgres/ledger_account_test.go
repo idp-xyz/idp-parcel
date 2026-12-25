@@ -71,6 +71,31 @@ func TestLedgerAccountsAppendRevisionsAndCountWhatHangsOnThem(t *testing.T) {
 	account("6001.02", "附加费收入", income, domain.LedgerAccountProfitLoss, domain.BalanceCredit, true, ports.CatalogueRegistered)
 	account("6001.02", "附加费收入", income, domain.LedgerAccountProfitLoss, domain.BalanceCredit, false, ports.CatalogueRegistered)
 
+	// 照着的已不是最新一版的不追加；内容正好一样的照样是重放。
+	seeing := func(name string, revision int, want ports.CatalogueRegistrationEffect) {
+		t.Helper()
+		seen, err := domain.NewSeenRevision(revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		registration, err := domain.NewLedgerAccountRegistration(catalogueRef(t, domain.NewLedgerAccountCode, "600101"), name, domain.LedgerAccountProfitLoss, domain.BalanceCredit, income, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Transactor().WithinTransaction(t.Context(), func(ctx context.Context) error {
+			effect, err := books.SaveLedgerAccount(ctx, tenant, registration.Seeing(seen), at)
+			if err != nil || effect != want {
+				return errOrEffect(err, effect, want)
+			}
+			return nil
+		}); err != nil {
+			t.Fatalf("照着第 %d 版登：%v", revision, err)
+		}
+	}
+	seeing("别的名称", 0, ports.CatalogueConflict)
+	seeing("别的名称", 1, ports.CatalogueConflict)
+	seeing("国际运费收入", 1, ports.CatalogueReplay)
+
 	entry, found, err := books.LedgerAccount(t.Context(), tenant, catalogueRef(t, domain.NewLedgerAccountCode, "600101"))
 	if err != nil || !found || entry.Name != "国际运费收入" || entry.Revision != 2 || entry.Parent != "6001" ||
 		entry.Category != domain.LedgerAccountProfitLoss || entry.Direction != domain.BalanceCredit || !entry.Active {
@@ -117,6 +142,24 @@ func TestLedgerAccountsAppendRevisionsAndCountWhatHangsOnThem(t *testing.T) {
 	mapping("6001.02", ports.CatalogueRegistered)
 	if onAccount("600101") != 0 || onAccount("6001.02") != 1 {
 		t.Fatal("改选之后按最新一版数")
+	}
+
+	stale, err := domain.NewSeenRevision(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	late, err := domain.NewChargeCodeLedgerAccount(catalogueRef(t, domain.NewPricingChargeCode, "BASE_FREIGHT"), domain.LedgerSideIncome, catalogueRef(t, domain.NewLedgerAccountCode, "600101"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Transactor().WithinTransaction(t.Context(), func(ctx context.Context) error {
+		effect, err := books.SaveChargeCodeLedgerAccount(ctx, tenant, late.Seeing(stale), at)
+		if err != nil || effect != ports.CatalogueConflict {
+			return errOrEffect(err, effect, ports.CatalogueConflict)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("照着旧一版改选：%v", err)
 	}
 
 	parameters, err := adapter.NewSettlementParameters(db)

@@ -4,7 +4,6 @@ import { ledgerAccountTemplates } from '../../vocabulary/ledger-account-template
 import {
   chargeCodeLedgerAccounts,
   ledgerAccountChoices,
-  ledgerAccountDraftProblems,
   ledgerAccountRows,
   ledgerBatchSummary,
   ledgerSideRefusal,
@@ -13,8 +12,8 @@ import {
 } from './ledger-accounts';
 import type { SettlementParameterRow } from './parameters';
 
-// 本文件钉「账务 → 会计科目」与费用代码选科目：科目按树排、带上级名称，选科目只给在用的末级、合这一头的；表单与服务端同一套编码
-// 规则；模板对着册看哪些可采用，勾选连带上下级。合成数据，证据记 `S`。
+// 本文件钉「账务 → 会计科目」与费用代码选科目：科目按树排、带上级名称，选科目只给在用的末级、合这一头的；模板对着册看哪些可采用，
+// 勾选连带上下级。合成数据，证据记 `S`。
 
 const account = (code: string, name: string, category: string, direction: string, parent = '', active = 'true'): SettlementParameterRow => ({
   register: 'ledger-account',
@@ -66,18 +65,6 @@ test('一头可选的科目：在用、末级、合类别与方向；损益科�
   equal(ledgerSideRefusal('INCOME', 'PROFIT_LOSS', 'DEBIT') !== '', true);
   equal(ledgerSideRefusal('COST', 'COST', 'DEBIT'), '');
   equal(ledgerSideRefusal('COST', 'EQUITY', 'CREDIT') !== '', true);
-});
-
-test('登记表单与服务端同一套编码规则：一级 4 位，明细是上级编码接 1 到 4 位数字，点可有可无', () => {
-  const rows = ledgerAccountRows(parameterRows);
-  const draft = { code: '600103', name: '报关清关收入', category: 'PROFIT_LOSS' as const, direction: 'CREDIT' as const, parent: '6001' };
-  deepEqual(ledgerAccountDraftProblems(draft, rows), []);
-  deepEqual(ledgerAccountDraftProblems({ ...draft, code: '6001.03' }, rows), []);
-  equal(ledgerAccountDraftProblems({ ...draft, code: '640103' }, rows).length, 1);
-  deepEqual(ledgerAccountDraftProblems({ ...draft, code: '600101' }, rows), ['科目 600101 已经登记过了']);
-  deepEqual(ledgerAccountDraftProblems({ ...draft, code: '600', parent: '' }, rows), ['一级科目的编码是 4 位数字，照准则附录，如 6001']);
-  deepEqual(ledgerAccountDraftProblems({ ...draft, code: '60010201', parent: '600102' }, rows), ['上级科目 600102 已停用']);
-  deepEqual(ledgerAccountDraftProblems({ ...draft, code: '600101', name: '' }, rows, true), ['请填写科目名称']);
 });
 
 test('模板对着册看：没登的可采用，已登一致的不用再登，已登而不同的不动；勾明细带上级，取消上级带走明细', () => {

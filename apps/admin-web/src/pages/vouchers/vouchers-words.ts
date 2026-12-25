@@ -3,6 +3,7 @@
 
 import { chargeCodeWithCode, type StatusTone } from '../../vocabulary/status';
 import { currentDisplayTimeZone, wallTimeOf } from '../moment';
+import { accountHash } from '../ledger-accounts/accounts-address';
 import { refHash } from '../party/ref-links';
 import { feeItemWithCode } from '../settlement/fee-item-names';
 import { ledgerBooksHash } from '../settlement/ledger-books-address';
@@ -159,7 +160,7 @@ export function gapAdvice({ cause, subject = '', subjectName }: Pick<VoucherGapR
     case 'POSTING_WITHOUT_ACCOUNT':
       return { title: `账套没选「${postingRoleLabel(subject)}」的科目`, how: '在账套设置里选上', fix: books };
     case 'ACCOUNT_NOT_USABLE':
-      return { title: `科目 ${subject} 停用了，或下面有了明细`, how: '凭证只能记在用的末级科目：启用它，或改选别的科目', fix: { label: '去会计科目', href: '#/ledger-accounts' } };
+      return { title: `科目 ${subject} 停用了，或下面有了明细`, how: '凭证只能记在用的末级科目：启用它，或改选别的科目', fix: { label: '去会计科目', href: accountHash(subject) } };
     case 'COMPOSITION_UNAVAILABLE':
       return { title: '算费时没留下各费用代码的金额，拆不到科目上', how: '早先算的费用才会这样，这几条在财务系统里手工记' };
     case 'NO_ATTRIBUTION_DATE':

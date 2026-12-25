@@ -21,12 +21,21 @@ export interface LedgerAccountRow {
   parent?: string;
   active: boolean;
   registeredAt?: string;
+  /** 最新是第几版：改它的时候一并报上去，别人在这以后又改过的不盖掉。 */
+  revision?: number;
   level: number;
   childCount: number;
   activeChildCount: number;
   /** 此刻记在这个科目上的费用代码与哪一头。 */
-  chargeCodes: { chargeCode: string; side: LedgerSide }[];
+  chargeCodes: MappedChargeCode[];
 }
+/** 记在科目上的一个费用代码的一头，和这一头最新是第几版。 */
+export interface MappedChargeCode {
+  chargeCode: string;
+  side: LedgerSide;
+  revision?: number;
+}
+const revisionOf = ({ revision }: Record<string, string | undefined>) => (Number(revision) ? { revision: Number(revision) } : {});
 
 /** 每个费用代码两头的科目。 */
 export function chargeCodeLedgerAccounts(parameterRows: readonly SettlementParameterRow[]): Map<string, Partial<Record<LedgerSide, string>>> {
@@ -48,12 +57,10 @@ export function ledgerAccountRows(parameterRows: readonly SettlementParameterRow
     const parent = fields.parent_code && byCode.has(fields.parent_code) ? fields.parent_code : '';
     children.set(parent, [...(children.get(parent) ?? []), code]);
   }
-  const onAccount = new Map<string, { chargeCode: string; side: LedgerSide }[]>();
-  for (const [chargeCode, sides] of chargeCodeLedgerAccounts(parameterRows)) {
-    for (const side of ['INCOME', 'COST'] as const) {
-      const account = sides[side];
-      if (account) onAccount.set(account, [...(onAccount.get(account) ?? []), { chargeCode, side }]);
-    }
+  const onAccount = new Map<string, MappedChargeCode[]>();
+  for (const { fields } of rowsOfRegister([...parameterRows], 'charge-code-ledger-account')) {
+    const account = fields.ledger_account;
+    if (account) onAccount.set(account, [...(onAccount.get(account) ?? []), { chargeCode: fields.pricing_charge_code ?? '', side: fields.side as LedgerSide, ...revisionOf(fields) }]);
   }
   const ordered: LedgerAccountRow[] = [];
   const visit = (parent: string, level: number, path: string) => {
@@ -71,10 +78,11 @@ export function ledgerAccountRows(parameterRows: readonly SettlementParameterRow
         parent: fields.parent_code || undefined,
         active: fields.active !== 'false',
         registeredAt: fields.registered_at,
+        ...revisionOf(fields),
         level,
         childCount: kids.length,
         activeChildCount: kids.filter((kid) => byCode.get(kid)?.active !== 'false').length,
-        chargeCodes: (onAccount.get(code) ?? []).sort((left, right) => left.chargeCode.localeCompare(right.chargeCode)),
+        chargeCodes: (onAccount.get(code) ?? []).sort((left, right) => left.chargeCode.localeCompare(right.chargeCode) || right.side.localeCompare(left.side)),
       });
       visit(code, level + 1, fullName);
     }
@@ -115,30 +123,8 @@ export interface LedgerAccountDraft {
   parent: string;
 }
 
-const topCode = /^[0-9]{4}$/;
-const detailSuffix = /^\.?[0-9]{1,4}$/;
-
-/** 登记表单的问题；renaming 为真时编码与上级不动，只核名称。 */
-export function ledgerAccountDraftProblems(draft: LedgerAccountDraft, rows: readonly LedgerAccountRow[], renaming = false): string[] {
-  const problems: string[] = [];
-  const code = draft.code.trim();
-  const name = draft.name.trim();
-  if (!renaming) {
-    const parent = draft.parent ? rows.find((row) => row.code === draft.parent) : undefined;
-    if (draft.parent && !parent) problems.push(`上级科目 ${draft.parent} 还没登记`);
-    if (parent && !parent.active) problems.push(`上级科目 ${draft.parent} 已停用`);
-    if (!draft.parent && !topCode.test(code)) problems.push('一级科目的编码是 4 位数字，照准则附录，如 6001');
-    if (draft.parent && !(code.startsWith(draft.parent) && detailSuffix.test(code.slice(draft.parent.length)))) {
-      problems.push(`明细科目的编码是上级编码 ${draft.parent} 后接 1 到 4 位数字，如 ${draft.parent}01 或 ${draft.parent}.01，要和财务系统里的一致`);
-    }
-    if (code !== '' && rows.some((row) => row.code === code)) problems.push(`科目 ${code} 已经登记过了`);
-  }
-  if (name === '') problems.push('请填写科目名称');
-  else if ([...name].length > 40) problems.push('科目名称最多 40 个字');
-  return problems;
-}
-
-export function registerLedgerAccount(draft: LedgerAccountDraft, inactive = false): Promise<ApiResult<RegistrationResponseBody>> {
+/** `seen` 是照着哪一版登的，零版即看到册上还没有：别人在这以后又登过的，服务端不收。 */
+export function registerLedgerAccount(draft: LedgerAccountDraft, { inactive = false, seen }: { inactive?: boolean; seen?: number } = {}): Promise<ApiResult<RegistrationResponseBody>> {
   return registerSettlementParameter('ledger-account', {
     accountCode: draft.code.trim(),
     name: draft.name.trim(),
@@ -146,6 +132,7 @@ export function registerLedgerAccount(draft: LedgerAccountDraft, inactive = fals
     balanceDirection: draft.direction,
     ...(draft.parent ? { parentCode: draft.parent } : {}),
     ...(inactive ? { inactive: true } : {}),
+    ...(seen === undefined ? {} : { seenRevision: seen }),
   });
 }
 
@@ -153,7 +140,7 @@ export function registerLedgerAccount(draft: LedgerAccountDraft, inactive = fals
 export function reviseLedgerAccount(row: LedgerAccountRow, change: { name?: string; active?: boolean }): Promise<ApiResult<RegistrationResponseBody>> {
   return registerLedgerAccount(
     { code: row.code, name: change.name ?? row.name, category: row.category, direction: row.direction, parent: row.parent ?? '' },
-    !(change.active ?? row.active),
+    { inactive: !(change.active ?? row.active), seen: row.revision },
   );
 }
 
@@ -244,26 +231,6 @@ export function ledgerBatchSummary(results: readonly LedgerBatchResult[]): { don
       .filter((result) => !['REGISTERED', 'ALREADY_REGISTERED'].includes(outcomeOf(result)))
       .map((result) => ({ subject: result.subject, reason: ledgerAnswerText(result.answer) })),
   };
-}
-
-/** 按模板的顺序一个个登（上级在前），逐笔等答复：上级没登上的，下级照样交、由服务端答缺上级，结果逐个列出。 */
-export async function adoptTemplateEntries(
-  entries: readonly LedgerAccountTemplateEntry[],
-  onProgress?: (done: number) => void,
-): Promise<LedgerBatchResult[]> {
-  const results: LedgerBatchResult[] = [];
-  for (const entry of entries) {
-    const answer = await registerLedgerAccount({
-      code: entry.code,
-      name: entry.name,
-      category: entry.category,
-      direction: entry.direction,
-      parent: entry.parent ?? '',
-    });
-    results.push({ subject: entry.code, answer });
-    onProgress?.(results.length);
-  }
-  return results;
 }
 
 /** 给几个费用代码的同一头选同一个科目：一个码一笔，逐笔等答复。 */

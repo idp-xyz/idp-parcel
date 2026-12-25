@@ -40,6 +40,25 @@ func (err *LedgerAccountConflictError) Error() string {
 	return fmt.Sprintf("科目 %s 已登记，类别、余额方向和上级科目登了不改；要换就另设一个科目，把费用代码改选过去后停用它", err.code)
 }
 
+// StaleRegistrationError 是登记的人照着的那一版已经不是最新：他看过以后别人登过。照登就会盖掉别人刚登的，所以不收。Error() 就是
+// 给登记方看的那一句。
+type StaleRegistrationError struct {
+	cause string
+}
+
+func (err *StaleRegistrationError) Error() string { return err.cause }
+
+func staleLedgerAccount(seen domain.SeenRevision, latest ports.LedgerAccountEntry) *StaleRegistrationError {
+	now := "「" + latest.Name + "」"
+	if !latest.Active {
+		now += "，停用着"
+	}
+	if seen.Unregistered() {
+		return &StaleRegistrationError{cause: fmt.Sprintf("%s 刚有人登了，是%s；没有动它", latest.Code, now)}
+	}
+	return &StaleRegistrationError{cause: fmt.Sprintf("%s 刚有人改过，现在是%s；没有动它，关上再打开，照现在的改", latest.Code, now)}
+}
+
 var categoryWords = map[domain.LedgerAccountCategory]string{
 	domain.LedgerAccountAsset:      "资产类",
 	domain.LedgerAccountLiability:  "负债类",
@@ -69,7 +88,7 @@ func NewRegisterLedgerAccountHandler(
 	return &RegisterLedgerAccountHandler{accounts: accounts, mappings: mappings, books: books, clock: clock}, nil
 }
 
-// RegisterLedgerAccount 判这几条再存：上级要已登记、没停用，下级的类别随上级；已登的编码类别、余额方向与上级不变；停用前下级都已
+// RegisterLedgerAccount 判这几条再存：登记的人照着的还是最新一版；上级要已登记、没停用，下级的类别随上级；已登的编码类别、余额方向与上级不变；停用前下级都已
 // 停用、也没有费用代码或账套还记在它上面——不然凭证会记到一个财务系统里已不用的科目上。
 func (handler *RegisterLedgerAccountHandler) RegisterLedgerAccount(
 	ctx context.Context,
@@ -104,6 +123,9 @@ func (handler *RegisterLedgerAccountHandler) RegisterLedgerAccount(
 	}
 	if registered {
 		parent, _ := registration.Parent()
+		if !registration.Seen().Allows(existing.Revision) && (existing.Name != registration.Name() || existing.Active != registration.Active()) {
+			return 0, staleLedgerAccount(registration.Seen(), existing)
+		}
 		if existing.Category != registration.Category() || existing.Direction != registration.Direction() || existing.Parent != parent.String() {
 			return 0, &LedgerAccountConflictError{code: code.String()}
 		}
@@ -136,13 +158,21 @@ func (handler *RegisterLedgerAccountHandler) RegisterLedgerAccount(
 		for _, book := range books {
 			if slices.Contains(book.Book.Accounts(), code.String()) {
 				return 0, &LedgerAccountNotAcceptedError{
-					cause: fmt.Sprintf("%s 的账套还选着 %s，先到「记账凭证」页的账套设置改选别的科目再停用", book.Book.LegalEntity(), code),
+					cause: fmt.Sprintf("%s 的账套还选着 %s，先到「账套设置」页改选别的科目再停用", book.Book.LegalEntity(), code),
 					field: "inactive",
 				}
 			}
 		}
 	}
-	return handler.accounts.SaveLedgerAccount(ctx, tenant, registration, handler.clock.Now())
+	effect, err := handler.accounts.SaveLedgerAccount(ctx, tenant, registration, handler.clock.Now())
+	if err != nil || effect != ports.CatalogueConflict {
+		return effect, err
+	}
+	latest, _, err := handler.accounts.LedgerAccount(ctx, tenant, code)
+	if err != nil {
+		return 0, fmt.Errorf("look up ledger account registered meanwhile: %w", err)
+	}
+	return 0, staleLedgerAccount(registration.Seen(), latest)
 }
 
 // RegisterChargeCodeLedgerAccountHandler 给费用代码的一头选科目。
@@ -166,7 +196,7 @@ func NewRegisterChargeCodeLedgerAccountHandler(
 }
 
 // RegisterChargeCodeLedgerAccount 判这几条再存：代码在计价费用代码目录里；科目已登记、没停用、是末级（凭证只记末级科目）；
-// 科目的类别与余额方向合这一头（见 LedgerSide.AcceptsLedgerAccount）。
+// 科目的类别与余额方向合这一头（见 LedgerSide.AcceptsLedgerAccount）；登记的人照着的还是最新一版。
 func (handler *RegisterChargeCodeLedgerAccountHandler) RegisterChargeCodeLedgerAccount(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -203,5 +233,9 @@ func (handler *RegisterChargeCodeLedgerAccountHandler) RegisterChargeCodeLedgerA
 	if accepted, cause := mapping.Side().AcceptsLedgerAccount(entry.Category, entry.Direction); !accepted {
 		return 0, &LedgerAccountNotAcceptedError{cause: cause, field: "ledgerAccount"}
 	}
-	return handler.mappings.SaveChargeCodeLedgerAccount(ctx, tenant, mapping, handler.clock.Now())
+	effect, err := handler.mappings.SaveChargeCodeLedgerAccount(ctx, tenant, mapping, handler.clock.Now())
+	if err == nil && effect == ports.CatalogueConflict {
+		return 0, &StaleRegistrationError{cause: "它的科目刚有人改选过，没有动它；关上再打开，看看现在记在哪"}
+	}
+	return effect, err
 }

@@ -17,6 +17,8 @@ type ledgerBooksDouble struct {
 	onAccount    map[string]int
 	savedAccount []domain.LedgerAccountRegistration
 	savedMapping []domain.ChargeCodeLedgerAccount
+	// meanwhile 是判过之后、存之前别人登的那一版。
+	meanwhile *ports.LedgerAccountEntry
 }
 
 func (books *ledgerBooksDouble) LedgerAccount(_ context.Context, _ domain.TenantID, code domain.LedgerAccountCode) (ports.LedgerAccountEntry, bool, error) {
@@ -38,11 +40,24 @@ func (books *ledgerBooksDouble) LedgerAccountChildren(_ context.Context, _ domai
 }
 
 func (books *ledgerBooksDouble) SaveLedgerAccount(_ context.Context, _ domain.TenantID, registration domain.LedgerAccountRegistration, _ time.Time) (ports.CatalogueRegistrationEffect, error) {
+	if books.meanwhile != nil {
+		books.accounts[registration.Code().String()] = *books.meanwhile
+	}
+	latest := books.accounts[registration.Code().String()]
+	if latest.Revision > 0 && latest.Name == registration.Name() && latest.Active == registration.Active() {
+		return ports.CatalogueReplay, nil
+	}
+	if !registration.Seen().Allows(latest.Revision) {
+		return ports.CatalogueConflict, nil
+	}
 	books.savedAccount = append(books.savedAccount, registration)
 	return ports.CatalogueRegistered, nil
 }
 
 func (books *ledgerBooksDouble) SaveChargeCodeLedgerAccount(_ context.Context, _ domain.TenantID, mapping domain.ChargeCodeLedgerAccount, _ time.Time) (ports.CatalogueRegistrationEffect, error) {
+	if !mapping.Seen().Allows(1) {
+		return ports.CatalogueConflict, nil
+	}
 	books.savedMapping = append(books.savedMapping, mapping)
 	return ports.CatalogueRegistered, nil
 }
@@ -168,4 +183,87 @@ func TestAChargeCodeTakesOnlyACataloguedLeafAccountOfItsSide(t *testing.T) {
 			t.Fatalf("%s 记 %s 该拒，err = %v", c.side, c.account, err)
 		}
 	}
+}
+
+// Covers: 两个人同时改同一行——照着的不是最新一版就不收，说清现在是什么，不改名也不停用；内容正好一样的照重放走；判过之后才被
+// 别人抢先的，存的时候照样拦下。没说照着哪一版的（批量导入）不核。
+func TestALateRegistrationDoesNotOverwriteWhatSomeoneJustRegistered(t *testing.T) {
+	tenant := mustAccountValue(t, domain.NewTenantID, "SYN-T1")
+	theirs := ports.LedgerAccountEntry{Code: "640102", Name: "别人的科目", Parent: "6401", Category: domain.LedgerAccountProfitLoss, Direction: domain.BalanceDebit, Active: true, Revision: 2}
+	seeing := func(revision int) domain.SeenRevision {
+		seen, err := domain.NewSeenRevision(revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return seen
+	}
+	mine := ledgerRegistration(t, "640102", "6401", domain.LedgerAccountProfitLoss, domain.BalanceDebit, true)
+	for _, c := range []struct {
+		name      string
+		seen      domain.SeenRevision
+		meanwhile bool
+		want      string
+	}{
+		{name: "以为册上还没有", seen: seeing(0), want: "640102 刚有人登了，是「别人的科目」；没有动它"},
+		{name: "照着旧一版改", seen: seeing(1), want: "640102 刚有人改过，现在是「别人的科目」；没有动它，关上再打开，照现在的改"},
+		{name: "判过之后被抢先", seen: seeing(0), meanwhile: true, want: "640102 刚有人登了，是「别人的科目」；没有动它"},
+		{name: "照着最新一版", seen: seeing(2)},
+		{name: "没说照着哪一版"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			books := syntheticLedgerBooks()
+			entry := theirs
+			if c.meanwhile {
+				books.meanwhile = &entry
+			} else {
+				books.accounts["640102"] = entry
+			}
+			handler, err := application.NewRegisterLedgerAccountHandler(books, books, &ledgerBookDouble{}, fixedClock{at: ledgerAt})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = handler.RegisterLedgerAccount(t.Context(), tenant, mine.Seeing(c.seen))
+			var stale *application.StaleRegistrationError
+			if c.want == "" {
+				if err != nil || len(books.savedAccount) != 1 {
+					t.Fatalf("该登上，err = %v", err)
+				}
+				return
+			}
+			if !errors.As(err, &stale) || stale.Error() != c.want || len(books.savedAccount) != 0 {
+				t.Fatalf("该拦下，err = %v", err)
+			}
+		})
+	}
+	t.Run("内容一样的不算抢", func(t *testing.T) {
+		books := syntheticLedgerBooks()
+		same := theirs
+		same.Name = mine.Name()
+		books.accounts["640102"] = same
+		handler, err := application.NewRegisterLedgerAccountHandler(books, books, &ledgerBookDouble{}, fixedClock{at: ledgerAt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if effect, err := handler.RegisterLedgerAccount(t.Context(), tenant, mine.Seeing(seeing(1))); err != nil || effect != ports.CatalogueReplay {
+			t.Fatalf("该是重放，effect = %v err = %v", effect, err)
+		}
+	})
+	t.Run("费用代码的科目刚被改选走", func(t *testing.T) {
+		books := syntheticLedgerBooks()
+		handler, err := application.NewRegisterChargeCodeLedgerAccountHandler(books, books, cataloguedPricingCodes{"BASE_FREIGHT"}, fixedClock{at: ledgerAt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mapping, err := domain.NewChargeCodeLedgerAccount(mustAccountValue(t, domain.NewPricingChargeCode, "BASE_FREIGHT"), domain.LedgerSideIncome, mustAccountValue(t, domain.NewLedgerAccountCode, "600101"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stale *application.StaleRegistrationError
+		if _, err := handler.RegisterChargeCodeLedgerAccount(t.Context(), tenant, mapping.Seeing(seeing(0))); !errors.As(err, &stale) || len(books.savedMapping) != 0 {
+			t.Fatalf("该拦下，err = %v", err)
+		}
+		if _, err := handler.RegisterChargeCodeLedgerAccount(t.Context(), tenant, mapping.Seeing(seeing(1))); err != nil || len(books.savedMapping) != 1 {
+			t.Fatalf("照着最新一版的该登上，err = %v", err)
+		}
+	})
 }
