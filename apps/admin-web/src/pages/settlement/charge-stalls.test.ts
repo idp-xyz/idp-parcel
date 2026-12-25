@@ -1,7 +1,6 @@
-import { equal, match } from 'node:assert/strict';
+import { equal } from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  customerChargeEmptyDescription,
   customerChargeStallNote,
   customerChargeStallsOf,
   settlementParametersTabOf,
@@ -24,11 +23,6 @@ test('客户费用页只数客户费用那一侧停着的计费，按停因合�
   equal(stalls.length, 3);
   equal(customerChargeStallNote(stalls), '有 3 笔客户费用停着没算出来：这一户还没登计费时点（2 笔）；计价要用的重量或地址还没有（1 笔）。补登对应的参数之后会自己续办，不用逐件重推。');
   equal(customerChargeStallNote([]), undefined);
-});
-
-test('客户费用册为空时：有停着的说停着并指去待处理，没有才说会自动算出来', () => {
-  match(customerChargeEmptyDescription(customerChargeStallsOf(rows)), /^有 3 笔客户费用停着没算出来.*去「结算参数」的「待处理」看停在哪一格。$/);
-  match(customerChargeEmptyDescription([]), /^运单收寄、签收之后系统会按价格表自动算出费用/);
 });
 
 test('结算参数页的签放在地址上：待处理签的地址读回仍是待处理，认不得的签不算', () => {

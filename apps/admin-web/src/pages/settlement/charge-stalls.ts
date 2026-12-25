@@ -31,11 +31,3 @@ export function customerChargeStallNote(stalls: readonly SettlementParameterRow[
     .join('；');
   return `有 ${stalls.length} 笔客户费用停着没算出来：${causes}。补登对应的参数之后会自己续办，不用逐件重推。`;
 }
-
-/** 客户费用册为空时的那一句：有停着的就说停着，不说「收寄、签收之后会自动算出来」。 */
-export function customerChargeEmptyDescription(stalls: readonly SettlementParameterRow[]): string {
-  const note = customerChargeStallNote(stalls);
-  return note
-    ? `${note}去「结算参数」的「待处理」看停在哪一格。`
-    : '运单收寄、签收之后系统会按价格表自动算出费用，这里会随之出现；页面不会预置任何费用。';
-}

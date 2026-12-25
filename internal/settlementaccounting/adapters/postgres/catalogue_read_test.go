@@ -401,6 +401,18 @@ func TestCustomerChargeCatalogueTranscribesAdjustmentsAndTheEvaluationThatCaused
 		concession.Direction != "CREDIT" || concession.SettlementMinor != 400 || concession.Evaluation != "" {
 		t.Fatalf("商业让利 = %+v", concession)
 	}
+	if correction.Authorization != "" || concession.Authorization != "SYN-AUTH-01" ||
+		!correction.FormedAt.Equal(catalogueBaseAt) || correction.FinalOutcomeRateBps != nil || correction.BilledOn != "" {
+		t.Fatalf("凭据、登记时刻与出没出账：%+v / %+v", correction, concession)
+	}
+	fixture.seedStatement(t, catalogueTenant, "SYN-STMT-1", false)
+	fixture.seed(t, `UPDATE settlement_accounting.customer_statement SET adjustment_lines = '[{"adjustment":"SYN-ADJ-CORR","amount_minor":1500}]'::jsonb
+		WHERE tenant_id = $1 AND statement_number = 'SYN-STMT-1'`, catalogueTenant)
+	rows, err = rowsOf(fixture.charges.ListCustomerCharges(
+		t.Context(), catalogueTenantID(t, catalogueTenant), everyCustomer, 10, firstPage(t, ports.CustomerChargePages)))
+	if err != nil || rows[0].Adjustments[0].BilledOn != "SYN-STMT-1" || rows[0].Adjustments[1].BilledOn != "" {
+		t.Fatalf("调整进了哪张单：err=%v %+v", err, rows)
+	}
 	if rows[1].Charge != "SYN-CHG-02" || rows[1].Adjustments == nil || len(rows[1].Adjustments) != 0 {
 		t.Fatalf("没有调整应是空列表：%+v", rows[1].Adjustments)
 	}
@@ -448,6 +460,9 @@ func TestSupplierExpectedCostCatalogueKeepsTheVersionChain(t *testing.T) {
 		first.Evaluation != "SYN-BUY-01" || first.ConversionStep != "" ||
 		first.SettlementMinor != 40000 || !first.OccurredAt.Equal(catalogueBaseAt) {
 		t.Fatalf("首版逐格转写走样：%+v", first)
+	}
+	if first.ReplacedBy != correction.Version || correction.ReplacedBy != "" {
+		t.Fatalf("接替它的那一版 = %q / %q", first.ReplacedBy, correction.ReplacedBy)
 	}
 	if correction.PriorVersion != "SYN-COST-V1" ||
 		correction.CorrectionReason != "PRICING_CORRECTION" ||

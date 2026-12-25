@@ -20,6 +20,13 @@ export function parcelIdsOfDisplay(display: string): string[] {
   return display.startsWith(parcelPrefix) ? [display] : [display, parcelPrefix + display];
 }
 
+/** 检索词就是屏上的一整个包裹号时，它指的那件包裹；别的词答空，不替它猜。 */
+export function parcelOfTyped(term: string): string | undefined {
+  const typed = term.trim().toUpperCase();
+  if (!/^(DPCL-)?[A-Z2-7]{26}$/.test(typed)) return undefined;
+  return typed.startsWith(parcelPrefix) ? typed : parcelPrefix + typed;
+}
+
 /** 委托标识去掉 `SHR-` 前缀后的屏上写法;只给没有单据号的委托顶「运单号」那一格用,有号的走 shipmentDisplayNoOf。 */
 export function shipmentNoOf(shipmentRequestId: string): string {
   return shipmentRequestId.startsWith(shipmentPrefix) ? shipmentRequestId.slice(shipmentPrefix.length) : shipmentRequestId;

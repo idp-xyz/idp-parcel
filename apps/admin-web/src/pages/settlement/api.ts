@@ -13,7 +13,7 @@
 // catalogue_pages.go 一处。账单册的精确检索只带选择器，请求一字不变；对账单行与账单行两个取行端点不是目录读，也不变。
 
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
-import { catalogueRequestPath, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
+import { catalogueRequestPath, type CatalogueConditions, type CatalogueFacets, type CataloguePage } from '../catalogue-query';
 import type { RegistrationResponseBody } from '../../components/registration';
 import type { RangedAuditAnswer, RangedAuditPayload } from './supplier-bill-audit';
 import type { SettlementParameterRow } from './parameters';
@@ -69,6 +69,8 @@ export interface CustomerChargeRecord {
   evaluation: string;
   /** 封闭三格 ESTIMATED / PROVISIONAL / CONFIRMED；词表在 presentation.ts。 */
   stage: string;
+  /** 走到哪、差什么，读面现算的封闭词（ports.CustomerChargeProgress）；老的读口不给时缺席。 */
+  progress?: string;
   originalCurrency: string;
   originalAmount: string;
   settlementCurrency: string;
@@ -121,6 +123,13 @@ export interface CustomerChargeAdjustment {
   settlementAmount: string;
   /** 造成这笔调整的销售评价。商业让利没有。 */
   evaluation?: string;
+  /** 商业让利凭的那份授权；别的种类没有。 */
+  authorization?: string;
+  /** 按包裹结局计收的那一种才有：按原费用的万分之几收。 */
+  finalOutcomeRateBps?: number;
+  formedAt?: string;
+  /** 带走它的那张未作废对账单；缺席即还没出账。 */
+  billedOn?: string;
   /** 与费用行同一组计价重量与来源；评价读不出时整组缺席。 */
   pricedWeight?: string;
   pricedWeightUnit?: string;
@@ -158,6 +167,8 @@ export interface SupplierExpectedCostRecord {
   correctionReason?: string;
   /** 只随失效纠错版本出现：它依的发生项已失效，这一版说的是那份成本不再成立，不能拿来对账（ADR-0232 决定七）。 */
   withdrawn?: boolean;
+  /** 接着纠正这一版的那一版；链头上缺席。 */
+  replacedBy?: string;
   recordedAt: string;
   /** 所依那一版发生项的范围、事实依据与成员（包裹或集装单元），只供人认出是哪一票、哪一段；发生项读不到时缺席。 */
   occurrenceScope?: string;
@@ -169,6 +180,8 @@ export interface CustomerChargeListResponseBody {
   outcome: 'CUSTOMER_CHARGES_LISTED';
   charges: CustomerChargeRecord[];
   page: CataloguePage;
+  /** 走到每一步的各有几笔（progress）。 */
+  facets?: CatalogueFacets;
 }
 
 export interface SupplierExpectedCostListResponseBody {

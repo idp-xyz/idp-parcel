@@ -364,7 +364,7 @@ export const checkGuidance: Readonly<Record<string, CheckGuidance>> = {
   // —— 费用与结算
   '至少一笔客户费用已确认': {
     why: '从计费到费用确认是否走通，尚未经过验证。',
-    how: '客户费用 › 运营决定',
+    how: '客户费用 › 要人确认',
   },
   '至少一张对账单已发布给客户': {
     why: '对账安排与出账是否走通，尚未经过验证。',

@@ -26,30 +26,5 @@ export function TwoLine({ primary, secondary, mono }: { primary: ReactNode; seco
   );
 }
 
-/** 金额与币种同格两行：上行原币，下行结算币；两者同币同额时只显一行，免得读者以为有换算。 */
-export function AmountCell({
-  originalAmount,
-  originalCurrency,
-  settlementAmount,
-  settlementCurrency,
-}: {
-  originalAmount: string;
-  originalCurrency: string;
-  settlementAmount?: string;
-  settlementCurrency?: string;
-}) {
-  const same =
-    settlementAmount === undefined ||
-    (settlementAmount === originalAmount && settlementCurrency === originalCurrency);
-  return (
-    <div className="text-right font-mono type-body leading-4 tabular-nums">
-      <div className="text-idpxyz-textBright">{formatMoney(originalAmount, originalCurrency)}</div>
-      {same ? null : (
-        <div className="text-idpxyz-textMuted">结算 {formatMoney(settlementAmount, settlementCurrency ?? '')}</div>
-      )}
-    </div>
-  );
-}
-
 // 写法在 money.ts（纯 .ts，单测直接钉）。
 export { formatMoney };

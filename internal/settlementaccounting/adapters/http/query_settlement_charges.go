@@ -184,7 +184,8 @@ func serveCustomerCharges(
 			body := chargeAdjustmentBody{
 				Adjustment: adjustment.Adjustment, Kind: adjustment.Kind, Direction: adjustment.Direction,
 				SettlementAmount: minorAmount(adjustment.SettlementMinor),
-				Evaluation:       adjustment.Evaluation,
+				Evaluation:       adjustment.Evaluation, Authorization: adjustment.Authorization,
+				FinalOutcomeRateBps: adjustment.FinalOutcomeRateBps, FormedAt: rfc3339(adjustment.FormedAt), BilledOn: adjustment.BilledOn,
 			}
 			// 调整的重量取它自己的评价，不取费用行那一份：两代评价的计价重量可以不同，借项正是这个差。
 			if adjustment.Evaluation != "" {
@@ -211,6 +212,7 @@ func serveCustomerCharges(
 			PrimaryChargingScope: row.PrimaryChargingScope,
 			Parcels:              row.Parcels,
 			PendingCounterparty:  row.PendingCounterparty,
+			Progress:             string(row.Progress),
 			SourceFact:           row.SourceFact,
 			FormedAt:             rfc3339(row.FormedAt),
 			ConfirmedAt:          optionalInstant(row.ConfirmedAt),
@@ -228,6 +230,7 @@ func serveCustomerCharges(
 		Outcome: outcomeCustomerChargesListed,
 		Charges: bodies,
 		Page:    page.Page(limit),
+		Facets:  page.Facets,
 	})
 }
 
@@ -273,6 +276,7 @@ func serveSupplierExpectedCosts(
 			PriorVersion:        row.PriorVersion,
 			CorrectionReason:    row.CorrectionReason,
 			Withdrawn:           row.Withdrawn,
+			ReplacedBy:          row.ReplacedBy,
 			RecordedAt:          rfc3339(row.RecordedAt),
 			OccurrenceScope:     row.OccurrenceScope,
 			OccurrenceBasis:     row.OccurrenceBasis,
@@ -290,6 +294,8 @@ type customerChargeListResponse struct {
 	Outcome string               `json:"outcome"`
 	Charges []customerChargeBody `json:"charges"`
 	Page    cataloguepage.Page   `json:"page"`
+	// Facets 给出走到每一步的各有几笔（progress）。
+	Facets cataloguepage.Facets `json:"facets,omitempty"`
 }
 
 // customerChargeBody 逐字段透出一条客户费用。
@@ -337,6 +343,8 @@ type customerChargeBody struct {
 	// parcels 是形成这笔费用的计价请求指名的包裹；pendingCounterparty 是确认时才固定的相对方，确认后整键不出现。
 	Parcels             []string `json:"parcels"`
 	PendingCounterparty string   `json:"pendingCounterparty,omitempty"`
+	// Progress 是走到哪、差什么（ports.CustomerChargeProgress）。
+	Progress string `json:"progress"`
 	// 计价重量与它的来源。读口没答的评价这几键整个不出现。键名写在 pricedWeightBody 一处，调整行嵌同一份。
 	pricedWeightBody
 }
@@ -374,6 +382,11 @@ type chargeAdjustmentBody struct {
 	SettlementAmount string `json:"settlementAmount"`
 	// 造成这笔调整的销售评价。商业让利没有评价，整键不出现；重量与来源读不出时也不出现。
 	Evaluation string `json:"evaluation,omitempty"`
+	// Authorization 只在商业让利上有，FinalOutcomeRateBps 只在按终局计收的那一种上有；BilledOn 缺席即还没出账。
+	Authorization       string `json:"authorization,omitempty"`
+	FinalOutcomeRateBps *int32 `json:"finalOutcomeRateBps,omitempty"`
+	FormedAt            string `json:"formedAt"`
+	BilledOn            string `json:"billedOn,omitempty"`
 	pricedWeightBody
 }
 
@@ -422,7 +435,9 @@ type supplierExpectedCostBody struct {
 	PriorVersion       string `json:"priorVersion,omitempty"`
 	CorrectionReason   string `json:"correctionReason,omitempty"`
 	// withdrawn 只随失效纠错版本出现：它依的发生项已失效，这一版说的是那份成本不再成立，金额是被撤下那一笔的原样。
-	Withdrawn  bool   `json:"withdrawn,omitempty"`
+	Withdrawn bool `json:"withdrawn,omitempty"`
+	// replacedBy 是接着纠正这一版的那一版，链头上缺席：旧版连同它说清已经不作数。
+	ReplacedBy string `json:"replacedBy,omitempty"`
 	RecordedAt string `json:"recordedAt"`
 	// 所依发生项的范围、事实依据与成员，给选预期成本的人认出是哪一票、哪一段；发生项那一版读不到时整键不出现。
 	OccurrenceScope   string   `json:"occurrenceScope,omitempty"`

@@ -681,7 +681,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   // —— 账务（settlement-accounting）——
   'charges-billing': {
     title: '客户费用',
-    summary: '每张运单的费用明细、计费重量与调整。',
+    summary: '每一票该向客户收多少，确认了没有、出账了没有；估着要付给供应商多少也在这里。',
     owner: '结算与经营核算（settlement-accounting）',
     source: 'docs/domain/settlement-accounting/CONTEXT.md 费用项目、计费重量采用、费用明细与费用调整的版本与依据',
   },

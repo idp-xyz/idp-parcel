@@ -4,7 +4,7 @@ import type { SheetAction } from '../customs/CustomsSheets';
 import type { NumberOf } from '../operations/node-ops-parts';
 import { linkClass } from '../party/party-workspace-parts';
 import { ReadAgain, useOnce } from '../shipment-request/label-fields';
-import { parcelNoOf } from '../shipment-request/ref-no';
+import { parcelNoOf, parcelOfTyped } from '../shipment-request/ref-no';
 import { Reading } from '../shipment-request/sheet-parts';
 import { useParcelSearch } from '../shipment-request/use-parcel-search';
 import { useSettledKeyword } from '../use-catalogue-cursor';
@@ -29,7 +29,12 @@ export const Waits = ({ turn }: { turn: Turn<string> }) => (turn && 'waits' in t
 export const useFound = ({ search, round }: { search: string; /** 按过几次刷新：运单号没认成的，刷新时再认一次。 */ round: number }) => useParcelSearch(useSettledKeyword(search), round);
 type Found = ReturnType<typeof useFound>;
 export const unfound = (found: Found, text: string) => (found.unread ? '运单号这次没有认成，刷新再搜' : text);
-export const searched = ({ term, parcels }: Found): { q: { q?: string }; parcel: Readonly<Record<string, readonly string[]>> } => ({ q: term ? { q: term } : {}, parcel: parcels?.length ? { parcel: parcels } : {} });
+/** 照号认到的几件，和照词搜的取或。屏上的包裹号不是整串标识：打的是一整个包裹号时，那一件也算上。 */
+export function searched({ term, parcels }: Found): { q: { q?: string }; parcel: Readonly<Record<string, readonly string[]>> } {
+  const typed = parcelOfTyped(term);
+  const parcel = [...new Set([...(parcels ?? []), ...(typed ? [typed] : [])])];
+  return { q: term ? { q: term } : {}, parcel: parcel.length ? { parcel } : {} };
+}
 export const goodsMenu = (parcel: string, numberOf: NumberOf) => {
   const { documentNumber, shipmentRequestId } = numberOf(parcel);
   return { shipment: shipmentRequestId, copies: [...(documentNumber ? [{ label: '运单号', value: documentNumber }] : []), { label: '包裹号', value: parcelNoOf(parcel) }] };

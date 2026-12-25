@@ -357,26 +357,8 @@ func (repository *ClaimCompensations) ListClaimCompensations(
 	if err != nil {
 		return fail(err)
 	}
-	facets, err := claimCompensationPages.FacetPlans(query, base, args)
-	if err != nil {
+	if page.Facets, err = countFacets(ctx, querier, claimCompensationPages, query, base, args, claimCompensationSource); err != nil {
 		return fail(err)
-	}
-	page.Facets = make(cataloguepage.Facets, len(facets))
-	for _, facet := range facets {
-		rows, err := querier.Query(ctx, facet.SQL(claimCompensationSource), facet.Args...)
-		if err != nil {
-			return fail(fmt.Errorf("count %s: %w", facet.Dimension, err))
-		}
-		found := make(map[string]int64)
-		var value string
-		var count int64
-		if _, err := pgx.ForEachRow(rows, []any{&value, &count}, func() error {
-			found[value] = count
-			return nil
-		}); err != nil {
-			return fail(fmt.Errorf("count %s: %w", facet.Dimension, err))
-		}
-		page.Facets[facet.Dimension] = facet.Counts(found)
 	}
 	return page, nil
 }

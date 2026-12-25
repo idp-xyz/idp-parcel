@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Textarea } from '@idpxyz/ui-primitives';
 import type { GuidedFormValues } from '../../components/guided-form/guided-forms';
+import { parcelsOf } from '../charges/charges-words';
 import { listSettlementCharges, registryConditions, type ApiResult, type CustomerChargeListResponseBody, type CustomerChargeRecord } from './api';
-import { chargeParcelText } from './charge-confirmation-picker';
 import { formatMoney } from './money';
 import { feeItemLabel } from './ops-refs';
 import { UnbilledCompensations } from './UnbilledCompensations';
@@ -119,7 +119,7 @@ export function StatementPublicationCompanion({
               <li key={row.charge}>
                 <label className="flex items-center gap-2 type-body">
                   <input type="checkbox" checked={picked.has(row.charge)} onChange={() => toggle(row.charge)} />
-                  <span className="font-mono">{chargeParcelText(row) || row.charge}</span>
+                  <span className="font-mono">{parcelsOf(row).join('、') || row.charge}</span>
                   <span className="text-idpxyz-textMuted">
                     {feeItemLabel(row.feeItem)} · 归属 {row.attributionDate}
                   </span>

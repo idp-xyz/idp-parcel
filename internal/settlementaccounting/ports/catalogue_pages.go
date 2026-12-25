@@ -21,7 +21,10 @@ import (
 //
 // parcel 是按包裹逐字收窄的筛选维：这笔费用是哪一件（或哪几件）的销售评价请求形成的。预估费用在确认之前没有来源事实与确认
 // 依据，q 找不到它是哪一件的；要看一张运单收了什么费用，按这一维问。逐包裹计费的费用属一件，逐委托计费的费用属那一票当时
-// 的各件，所以一笔费用可以同时属于几件。
+// 的各件，所以一笔费用可以同时属于几件。parcel 与 q 取或：运单号由另一个上下文认成包裹，收费的人搜的常是运单号。
+//
+// progress 是这笔费用走到哪、差什么（CustomerChargeProgress），由读面从确认条件、已到的依据与对账单现算，不是本行存着的。
+// customer 是结算相对方：确认前读确认事实册上已登好的那一家。charge 指名几笔。
 var CustomerChargePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "customer-charges",
 	Sorts: []cataloguepage.SortDimension{
@@ -33,6 +36,10 @@ var CustomerChargePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Filters: []cataloguepage.FilterDimension{
 		{Name: "parcel"},
 		{Name: "stage", Vocabulary: cataloguepage.Words[domain.ChargeStage]()},
+		{Name: "progress", Vocabulary: CustomerChargeProgressWords(), Facet: true},
+		{Name: "customer"},
+		{Name: "feeItem"},
+		{Name: "charge"},
 	},
 	Selectors: []string{"registry"},
 })
@@ -41,7 +48,8 @@ var CustomerChargePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 //
 // 缺省序是发生项正序，与迁移前同一口径：同一（发生项＋费用项目）的版本链排在一起、链内按版本。行标识因此是（费用项目、版本）
 // 两段而不只是主键里的版本——版本本身唯一，多一段不改唯一性，只为同一发生项下的各条链不交错。另放登记时刻 recordedAt。
-// 版本册没有状态维。q 覆盖版本、发生项、费用项目、协议、供应商与评价。
+// 版本册没有状态维。q 覆盖版本、发生项、费用项目、协议、供应商与评价。parcel 是所依发生项的成员（包裹或集装单元），与 q 取或；
+// supplier 是协议的供应商；reason 是发生原因；current 为真只列还作数的那一版：没有被后一版纠正、也不是失效纠错的那一版。
 var SupplierExpectedCostPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "supplier-expected-costs",
 	Sorts: []cataloguepage.SortDimension{
@@ -50,7 +58,15 @@ var SupplierExpectedCostPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	},
 	DefaultSort: cataloguepage.Sort{Field: "occurrence"},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text, cataloguepage.Text},
-	Selectors:   []string{"registry"},
+	Filters: []cataloguepage.FilterDimension{
+		{Name: "supplier"},
+		{Name: "reason"},
+		{Name: "feeItem"},
+		{Name: "parcel"},
+		{Name: "version"},
+		{Name: "current", Vocabulary: cataloguepage.BooleanVocabulary()},
+	},
+	Selectors: []string{"registry"},
 })
 
 // CustomerStatementPages 是已发布客户对账单册（GET /settlement-statements?registry=customer-statement）的声明。

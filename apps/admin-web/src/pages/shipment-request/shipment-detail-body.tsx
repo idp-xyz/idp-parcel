@@ -5,6 +5,7 @@ import { ADDRESS_KEYWORD_PARAM, hashWithQueryValue } from '../../templates/addre
 import { documentTypeWords } from '../../vocabulary/document-numbering';
 import { objectNouns } from '../../vocabulary/objects';
 import { labelFor } from '../../vocabulary/status';
+import { chargesHash } from '../charges/charges-address';
 import { formatInstant } from '../moment';
 import { placeLabel } from '../network/place-names';
 import { versionedCodeText } from '../network/route-selection';
@@ -512,7 +513,7 @@ function CustomerCharges({
             {charge.billedOn ? ` · 已出账 ${charge.billedOn}` : ''}
           </span>
           <a
-            href={hashWithQueryValue('#/charges-billing', ADDRESS_KEYWORD_PARAM, charge.charge)}
+            href={chargesHash({ open: charge.charge })}
             className="type-caption text-idpxyz-accent hover:underline focus-visible:underline"
           >
             看这一笔

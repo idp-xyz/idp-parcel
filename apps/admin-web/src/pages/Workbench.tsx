@@ -317,7 +317,7 @@ const entryCandidates: readonly { page: string; hint: string; decision?: string;
   { page: 'claims-recovery', hint: '替客户登记索赔', decision: 'CLAIM_RECORD_ON_BEHALF' },
   { page: 'node-operations-review', hint: '收货、认货、称重', decision: 'MANUAL_RECEPTION_ENTRY' },
   { page: 'customs-cases', hint: '建清关单、申报、录回执', decision: 'CUSTOMS_CASE_ESTABLISHMENT' },
-  { page: 'charges-billing', hint: '确认费用、出账', decision: 'CHARGE_CONFIRMATION' },
+  { page: 'charges-billing', hint: '看每一票收多少、确认费用', decision: 'CHARGE_CONFIRMATION' },
   { page: 'supplier-bills', hint: '收供应商账单、核对', decision: 'SUPPLIER_BILL_RECEPTION' },
   { page: 'operator-access', hint: '加人、调授予', administer: true },
   { page: 'tracking-projection', hint: '按单号看走到哪了，多久没动静' },

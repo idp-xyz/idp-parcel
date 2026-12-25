@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import { buildGuidedPayload, carriedGuidedValues, initialGuidedValues } from '../../components/guided-form/guided-forms';
-import { chargeDecisionPrefill, settlementDecisionForm, statementDecisionPrefill } from './decision-forms';
+import { settlementDecisionForm, statementDecisionPrefill } from './decision-forms';
 import { emptyRefdataNames, setCurrentRefdataNames, type RefdataNames } from '../refdata-names';
 
 const scales = { countries: new Map(), currencies: new Map(), currencyScales: new Map([['CNY', 2]]) } as RefdataNames;
@@ -16,11 +16,10 @@ function withScales(run: () => void): void {
   }
 }
 
-test('点中的费用带进确认与调整，点中的对账单不带进发布', () => {
-  deepEqual(Object.keys(chargeDecisionPrefill('CHG')), ['charge-confirmation', 'charge-adjustment']);
+test('点中的对账单带进作废与纳入，不带进发布', () => {
   equal(statementDecisionPrefill('ST-1')['statement-publication'], undefined);
   deepEqual(statementDecisionPrefill('ST-1')['statement-void'], { statement: 'ST-1' });
-  deepEqual(chargeDecisionPrefill(null), {});
+  deepEqual(statementDecisionPrefill(null), {});
 });
 
 test('带出的标识只写进表单认得的格', () => {
@@ -46,29 +45,6 @@ test('发布不列费用也不勾带走调整时交不出去，勾了可以不�
   equal(carried.ok, true);
   if (carried.ok) equal(carried.payload.carryUnbilledAdjustments, true);
 }));
-
-test('费用调整的金额按整数串发出，计价纠错缺评价交不出去', () => {
-  const definition = settlementDecisionForm('charge-adjustment');
-  const values = {
-    ...initialGuidedValues(definition.fields),
-    adjustment: 'ADJ',
-    charge: 'CHG',
-    kind: 'PRICING_CORRECTION',
-    direction: 'DEBIT',
-    originalCurrency: 'CNY',
-    originalMinor: '9600',
-    settlementCurrency: 'CNY',
-    settlementMinor: '9600',
-  };
-  equal(buildGuidedPayload(definition, values).ok, false);
-  const built = buildGuidedPayload(definition, { ...values, evaluation: 'EV' });
-  equal(built.ok, true);
-  if (built.ok) equal(built.payload.originalMinor, '9600');
-  // 两种依据有此无彼：换过种类、上一种的引用还留着时不交。
-  equal(buildGuidedPayload(definition, { ...values, evaluation: 'EV', authorization: 'AUTH' }).ok, false);
-  equal(buildGuidedPayload(definition, { ...values, kind: 'COMMERCIAL_CONCESSION', evaluation: 'EV', authorization: 'AUTH' }).ok, false);
-  equal(buildGuidedPayload(definition, { ...values, kind: 'COMMERCIAL_CONCESSION', authorization: 'AUTH' }).ok, true);
-});
 
 test('对账单发布不勾带走调整时不带这一格；申明总额照元写，小数位多了交不出去', () => withScales(() => {
   const definition = settlementDecisionForm('statement-publication');

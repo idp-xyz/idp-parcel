@@ -6,6 +6,7 @@ import {
   billingStallTally,
   byUrgency,
   cancellationConflictTally,
+  chargeTally,
   claimItemTally,
   compensationToPayTally,
   countText,
@@ -342,4 +343,11 @@ test('汇率与费率的两支队列', () => {
   deepEqual(seriesReviewTally({ series, page: { next: null } }), { total: 1, since: [ago(5)], oldestInHand: true });
   deepEqual(seriesRegistrationTally({ series, page: { next: null } }), { total: 1, since: [ago(48)], oldestInHand: true });
   deepEqual(seriesRegistrationTally({ series, page: { next: 'cursor' } }), { total: 1, since: [ago(48)], atLeast: true });
+});
+
+test('客户费用停着的几笔：等的事到了的从到的那一刻算，没到的从算出来那一刻算', () => {
+  const tally = chargeTally({ charges: [{ formedAt: '2026-12-01T00:00:00Z', confirmationBases: [{ recordedAt: '2026-12-05T00:00:00Z' }, { recordedAt: '2026-12-03T00:00:00Z' }] }, { formedAt: '2026-12-02T00:00:00Z', confirmationBases: [] }], page: { total: 7 } });
+  equal(tally.total, 7);
+  deepEqual(tally.since, ['2026-12-03T00:00:00Z', '2026-12-02T00:00:00Z']);
+  equal(tally.oldestInHand, undefined);
 });

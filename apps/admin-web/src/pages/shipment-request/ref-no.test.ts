@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { equal } from 'node:assert/strict';
-import { documentNumberAbsenceNoteOf, parcelNoOf, shipmentDisplayNoOf, shipmentNoOf } from './ref-no';
+import { documentNumberAbsenceNoteOf, parcelNoOf, parcelOfTyped, shipmentDisplayNoOf, shipmentNoOf } from './ref-no';
 import { documentNumberAbsenceNote } from '../../vocabulary/document-numbering';
 
 // 本文件钉运单号的屏上写法(ADR-0355 决定十一):有单据号显单据号、原样不裁;没有单据号的委托照旧显去前缀的委托标识,
@@ -29,4 +29,12 @@ test('技术详情的无号说明按记下的情形取词典的说法,有号或�
     documentNumberAbsenceNote('NUMBERING_TIME_ZONE_NOT_CONFIGURED'),
   );
   equal(documentNumberAbsenceNoteOf({}), undefined);
+});
+
+test('照屏上的包裹号去搜，认得出是哪一件；半截的、别的号不猜', () => {
+  const whole = 'BLRFLHRBTUDXMYG6KRF3RFHDDY';
+  equal(parcelOfTyped(whole), `DPCL-${whole}`);
+  equal(parcelOfTyped(` ${whole.toLowerCase()} `), `DPCL-${whole}`);
+  equal(parcelOfTyped(`DPCL-${whole}`), `DPCL-${whole}`);
+  for (const other of ['', 'BLRFLHRB', 'IDP20260101000001', '某客户', `SELLCC-${whole}`]) equal(parcelOfTyped(other), undefined, other);
 });

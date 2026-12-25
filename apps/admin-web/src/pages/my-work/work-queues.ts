@@ -320,6 +320,11 @@ export function overdueClaimTally(body: PageOf & { items: { supplementDeadline?:
   return { total: totalOf(body, body.items), since: body.items.map((row) => row.supplementDeadline) };
 }
 
+/** 停在同一步的客户费用：要等的事到了的那一刻起才轮到人，还没等到什么的从算出来那一刻算。读口照算出来的时刻排，最久的一笔不敢说。 */
+export function chargeTally(body: PageOf & { charges: { formedAt: string; confirmationBases?: { recordedAt: string }[] }[] }): QueueTally {
+  return { total: totalOf(body, body.charges), since: body.charges.map((row) => row.confirmationBases?.map((basis) => basis.recordedAt).sort()[0] ?? row.formedAt) };
+}
+
 /** 核定为另行付款、还没付清的赔付：从核定那一刻起在等付款。调用方按核定时刻正序取。 */
 export function compensationToPayTally(body: PageOf & { compensations: { decidedAt?: string }[] }): QueueTally {
   return { total: totalOf(body, body.compensations), since: body.compensations.map((row) => row.decidedAt), oldestInHand: true };

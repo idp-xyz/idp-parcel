@@ -61,22 +61,6 @@ export function pricedWeightText(row: PricedWeightFields): string | undefined {
   return [row.pricedWeight, row.pricedWeightUnit].filter(Boolean).join(' ');
 }
 
-/** 一笔费用上「被替代」的两格。读口照册转写，没被替代时两格都缺席。 */
-export type SupersessionFields = {
-  superseded?: boolean;
-  supersededBy?: string;
-};
-
-/**
- * 「被替代为」：有后继显示后继费用号；已被替代而没有后继，是新评价合计为零、没有新预估可接，写明不再确认——留空的话
- * 运营会以为这笔预估还能确认。没被替代答 undefined。
- */
-export function supersededByText(row: SupersessionFields): string | undefined {
-  if (row.supersededBy) return row.supersededBy;
-  if (row.superseded) return '重估为零额，不再确认';
-  return undefined;
-}
-
 /**
  * 计价重量从哪来：评价用的实重与尺寸，以及这两样出自实测还是申报。sourceLabel 把来源码翻成中文。尺寸三边由长到短。
  * 申报没报尺寸时写「未报尺寸」而不是留空——留空分不清是没报还是读口没给。评价没有测量事实（没有来源码）答 undefined。
@@ -98,28 +82,6 @@ export function weightBasisText(
     parts.push(`${sourceLabel('MEASUREMENT_SOURCE')} ${row.measurementSource}`);
   }
   return `${sourceLabel(row.weightSource)}：${parts.join('，')}`;
-}
-
-/** 一笔调整上用来拼技术详情的几格：既有「种类 方向 金额」，再加上与费用行同一组的计价重量与来源。 */
-export type AdjustmentFields = PricedWeightFields & {
-  kind: string;
-  direction: string;
-  settlementAmount: string;
-};
-
-/**
- * 技术详情里的一笔调整。计价重量与来源放进括号并点名，金额后面才不会紧跟一个没有名字的数。两格用分号隔开，来源内部仍用逗号。
- * 两格都读不出时只留「种类 方向 金额」——补空括号或 undefined 会让手工计价纠错看起来像坏数据。商业让利没有评价，同样只留这三格。
- */
-export function adjustmentText(adjustment: AdjustmentFields, label: (code: string) => string): string {
-  const head = `${label(adjustment.kind)} ${label(adjustment.direction)} ${adjustment.settlementAmount}`;
-  const parts: string[] = [];
-  const priced = pricedWeightText(adjustment);
-  if (priced) parts.push(`${pricedWeightLabel} ${priced}`);
-  const basis = weightBasisText(adjustment, label);
-  if (basis) parts.push(basis);
-  if (parts.length === 0) return head;
-  return `${head}（${parts.join('；')}）`;
 }
 
 /**

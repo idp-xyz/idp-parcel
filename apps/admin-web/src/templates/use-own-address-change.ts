@@ -29,20 +29,44 @@ export function useOwnAddressChange(onOwnAddressChange: () => void): void {
 }
 
 /**
+ * 这一次本页地址变化是不是切走标签又回来：落回的还是走时那一个。走时那一个从浏览器报的旧地址里取，走之前检索词、筛选改写过几回都算在内，
+ * 不靠各处改写时记一笔。交回的函数在地址变化时问一次，问过即清。
+ */
+export function useBackAsLeft(): () => boolean {
+  const tabId = useWorkspaceTabPanel()?.tabId;
+  const left = useRef('');
+  useEffect(() => {
+    const listener = ({ oldURL }: HashChangeEvent) => {
+      const from = oldURL.includes('#') ? oldURL.slice(oldURL.indexOf('#')) : '';
+      if (tabId !== undefined && hashBelongsToTab(from, tabId) && !hashBelongsToTab(window.location.hash, tabId)) left.current = from;
+    };
+    window.addEventListener('hashchange', listener);
+    return () => window.removeEventListener('hashchange', listener);
+  }, [tabId]);
+  return () => {
+    const back = left.current !== '' && left.current === window.location.hash;
+    left.current = '';
+    return back;
+  };
+}
+
+/**
  * 只在带来了新地址时才调：切走标签再回来也算一次地址变化，落回的却还是走时那一个，照它重摆一遍会把人正填着的收起来。
  * 页面自己改写了地址，要调交回的函数记一下。
  */
 export function useAddressArrival(onArrival: () => void): () => void {
   const ownHash = useOwnHash();
+  const backAsLeft = useBackAsLeft();
   const seen = useRef<string | null>(null);
   if (seen.current === null) seen.current = ownHash();
   const note = () => {
     seen.current = ownHash() || seen.current;
   };
   useOwnAddressChange(() => {
+    const back = backAsLeft();
     if (window.location.hash === seen.current) return;
     note();
-    onArrival();
+    if (!back) onArrival();
   });
   return note;
 }

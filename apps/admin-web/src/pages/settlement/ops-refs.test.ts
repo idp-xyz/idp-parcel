@@ -3,11 +3,9 @@ import { deepEqual, equal } from 'node:assert/strict';
 import { labelFor } from '../../vocabulary/status';
 import {
   accountCounterparties,
-  adjustmentText,
   parcelFromRef,
   pricedWeightText,
   sourceFactLabel,
-  supersededByText,
   weightBasisText,
 } from './ops-refs';
 
@@ -50,14 +48,6 @@ test('计价重量只认读口给的那一格，不拿实重顶上', () => {
     undefined,
   );
   equal(pricedWeightText({}), undefined);
-});
-
-// Covers: 被替代的预估有两种：后一代预估接替它（有后继费用号），或新评价合计为零（没有后继）。后者必须看得见——不显示的话
-// 运营会以为这笔预估还能确认。
-test('被替代为：有后继显示后继费用号；已被替代而没有后继写明重估为零额；没被替代不显示', () => {
-  equal(supersededByText({ superseded: true, supersededBy: 'SELLCC-SELLREQ-SYN-2' }), 'SELLCC-SELLREQ-SYN-2');
-  equal(supersededByText({ superseded: true }), '重估为零额，不再确认');
-  equal(supersededByText({}), undefined);
 });
 
 test('来源一格写明出自实测还是申报、实重与尺寸；申报没报尺寸写「未报尺寸」', () => {
@@ -113,86 +103,5 @@ test('出自实测时来源文字带上称重量方的来源身份', () => {
       labelFor,
     ),
     '申报：实重 1.5 KG，尺寸 20×15×10 CM',
-  );
-});
-
-// Covers: 调整在「种类 方向 金额」之后用括号带上计价重量与来源，计价重量点名，与费用行技术详情同一词。
-// 只有计价重量、或只有来源时括号里只留有的那一格。出自实测时点出称重量方的来源身份；出自申报时没有这一格。
-// 评价读不出、以及商业让利，文字与原来逐字相同，不出现空括号或 undefined。
-test('调整文字在种类方向金额之后带上计价重量与来源', () => {
-  equal(
-    adjustmentText(
-      {
-        kind: 'PRICING_CORRECTION',
-        direction: 'DEBIT',
-        settlementAmount: '1500',
-        pricedWeight: '3',
-        pricedWeightUnit: 'KG',
-        weightSource: 'actual-measurement',
-        actualWeight: '2.1',
-        actualWeightUnit: 'KG',
-        dimensionSides: ['30', '25', '20'],
-        dimensionUnit: 'CM',
-        measurementSource: 'SYN-WEIGH-M2',
-      },
-      labelFor,
-    ),
-    '计价纠错 借项 1500（计价重量 3 KG；实测：实重 2.1 KG，尺寸 30×25×20 CM，称重量方 SYN-WEIGH-M2）',
-  );
-  equal(
-    adjustmentText(
-      {
-        kind: 'PRICING_CORRECTION',
-        direction: 'CREDIT',
-        settlementAmount: '800',
-        pricedWeight: '1.5',
-        pricedWeightUnit: 'KG',
-        weightSource: 'declared-measurement',
-        actualWeight: '1.5',
-        actualWeightUnit: 'KG',
-        dimensionSides: ['20', '15', '10'],
-        dimensionUnit: 'CM',
-      },
-      labelFor,
-    ),
-    '计价纠错 贷项 800（计价重量 1.5 KG；申报：实重 1.5 KG，尺寸 20×15×10 CM）',
-  );
-  equal(
-    adjustmentText(
-      {
-        kind: 'PRICING_CORRECTION',
-        direction: 'DEBIT',
-        settlementAmount: '1500',
-        pricedWeight: '3',
-        pricedWeightUnit: 'KG',
-      },
-      labelFor,
-    ),
-    '计价纠错 借项 1500（计价重量 3 KG）',
-  );
-  equal(
-    adjustmentText(
-      {
-        kind: 'PRICING_CORRECTION',
-        direction: 'DEBIT',
-        settlementAmount: '1500',
-        weightSource: 'actual-measurement',
-        actualWeight: '2.1',
-        actualWeightUnit: 'KG',
-        dimensionSides: ['30', '25', '20'],
-        dimensionUnit: 'CM',
-        measurementSource: 'SYN-WEIGH-M2',
-      },
-      labelFor,
-    ),
-    '计价纠错 借项 1500（实测：实重 2.1 KG，尺寸 30×25×20 CM，称重量方 SYN-WEIGH-M2）',
-  );
-  equal(
-    adjustmentText({ kind: 'PRICING_CORRECTION', direction: 'DEBIT', settlementAmount: '1500' }, labelFor),
-    '计价纠错 借项 1500',
-  );
-  equal(
-    adjustmentText({ kind: 'COMMERCIAL_CONCESSION', direction: 'CREDIT', settlementAmount: '400' }, labelFor),
-    '商业让利 贷项 400',
   );
 });

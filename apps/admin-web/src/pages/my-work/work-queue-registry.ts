@@ -1,5 +1,6 @@
 import { queryClient } from '../../query/client';
 import { currentTenantKey } from '../../query/session';
+import { chargesHash, progressOfTask, type ChargeTask } from '../charges/charges-address';
 import { claimsAtHash, claimsHash, stagesOfTask } from '../claims/claims-address';
 import { casesHash, unadmittedObjectsHash } from '../customs/cases-address';
 import { exceptionsHash } from '../exceptions/exceptions-address';
@@ -16,6 +17,7 @@ import type { RecoveryStageCode } from '../visibility/recovery-stages';
 import {
   abandonedDeliveryTally,
   billingStallTally,
+  chargeTally,
   claimItemTally,
   compensationToPayTally,
   customsHeldTally,
@@ -123,6 +125,10 @@ const recoveriesAt = async (stage: RecoveryStageCode) => {
   return readingOf(answer, recoveryTally);
 };
 
+const chargesIn = async (task: ChargeTask) => {
+  const api = await import('../settlement/api');
+  return readingOf(await api.listSettlementCharges(api.registryConditions('customer-charge', { sort: 'formedAt', filters: { progress: [progressOfTask[task]] } })), chargeTally);
+};
 const pendingBy = (sort: string) => ({ sort, filters: { state: ['PENDING'] } }) as const;
 
 /** 运单页「要办的事」里的一队：点进去就是筛好的那一队，件数与那一页的胶囊读的是同一份。 */
@@ -447,6 +453,33 @@ export const workQueues: readonly WorkQueueSpec[] = [
     registryWrite: true,
     configuration: true,
     load: async () => readingOf(await unadmittedObjects(), customsNotConfiguredTally),
+  },
+  {
+    key: 'charges-to-confirm',
+    page: 'charges-billing',
+    part: '要人确认',
+    hash: chargesHash({ task: 'confirm' }),
+    waiting: '要等的事已经到了，系统没有自己确认上，等人补一下',
+    decisions: ['CHARGE_CONFIRMATION'],
+    load: () => chargesIn('confirm'),
+  },
+  {
+    key: 'charges-rate-missing',
+    page: 'charges-billing',
+    part: '没登收费比例',
+    hash: chargesHash({ task: 'rate' }),
+    waiting: '货没签收就结束了，按原费用收几成还没登',
+    registryWrite: true,
+    load: () => chargesIn('rate'),
+  },
+  {
+    key: 'charges-condition-missing',
+    page: 'charges-billing',
+    part: '没登确认条件',
+    hash: chargesHash({ task: 'condition' }),
+    waiting: '费用项目要等到什么事才算数还没登，费用停在预估',
+    registryWrite: true,
+    load: () => chargesIn('condition'),
   },
   {
     key: 'billing-stalls',

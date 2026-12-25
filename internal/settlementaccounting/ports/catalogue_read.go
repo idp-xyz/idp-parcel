@@ -92,6 +92,7 @@ type CustomerChargeCatalogueRow struct {
 	// PendingCounterparty 是费用形成时已登好、确认时才固定到这一行的结算相对方（确认事实册）。确认后为空串，以 Counterparty
 	// 为准：两格不同时出现，页面不必判哪一格作数。
 	PendingCounterparty string
+	Progress            CustomerChargeProgress
 }
 
 // CustomerChargeAdjustmentEntry 是客户费用册上的一笔调整，照调整册转写。
@@ -103,6 +104,13 @@ type CustomerChargeAdjustmentEntry struct {
 	Direction       string `json:"direction"`
 	SettlementMinor int64  `json:"settlementMinor"`
 	Evaluation      string `json:"evaluation"`
+	// Authorization 是商业让利凭的那份授权；别的种类为空。
+	Authorization string `json:"authorization"`
+	// FinalOutcomeRateBps 只在按终局计收的那一种上有：按原费用的万分之几收。
+	FinalOutcomeRateBps *int32    `json:"finalOutcomeRateBps"`
+	FormedAt            time.Time `json:"formedAt"`
+	// BilledOn 是带走它的那张未作废对账单；为空即还没出账。
+	BilledOn string `json:"billedOn"`
 }
 
 // SupplierExpectedCostCatalogueRow 是供应商预期成本版本册上列的一行。
@@ -138,7 +146,9 @@ type SupplierExpectedCostCatalogueRow struct {
 	PriorVersion       string
 	CorrectionReason   string
 	// Withdrawn 为真：这一版是失效纠错版本，它依的发生项已失效、这份成本不再成立；金额是被撤下那一笔的原样（ADR-0232 决定七）。
-	Withdrawn  bool
+	Withdrawn bool
+	// ReplacedBy 是接着纠正这一版的那一版；空着是链头。
+	ReplacedBy string
 	RecordedAt time.Time
 	// 这一版所依发生项在运输履约那边的范围、事实依据与成员（包裹或集装单元），给人认出是哪一票、哪一段用；发生项那一版
 	// 读不到时三格都空。只供呈现，不参与任何判断。

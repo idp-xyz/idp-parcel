@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
@@ -60,18 +61,66 @@ const customerChargeParcels = `ARRAY(
 		  JOIN settlement_accounting.shipment_sell_evaluation_request AS s USING (tenant_id, request_id)
 		 WHERE formed.tenant_id = c.tenant_id AND formed.charge_id = c.charge_id)`
 
-// customerChargePages 把客户费用册的声明落到列上。筛选与 q 只碰费用行自己的列（parcel 是引费用行的相关子查询），总数因此
+// customerChargeProgress 判一笔费用走到哪。确认那一侧照确认编排的判法：没登条件、等依据、没签收就结束的看登没登过计收比例
+// （LoadConfirmationCondition、finalOutcomeStandingSQL）；出账那一侧的判据与截单的出账锁同一条。已出账的费用一次收成一个集合
+// 再逐行比，不逐行去对账单里找：数各步各有几笔要过整册。DISTINCT 不为去重：单上的行是从 JSON 里摊开的，规划器会把行数高估
+// 到放不进哈希表，退成逐笔从头比；去了它，几万笔的册要数好几秒。
+var customerChargeProgress = `(CASE
+	WHEN c.stage = 'CONFIRMED' THEN
+	    CASE WHEN c.charge_id IN (
+	            SELECT DISTINCT line->>'charge'
+	              FROM settlement_accounting.customer_statement AS billed
+	             CROSS JOIN LATERAL jsonb_array_elements(billed.lines) AS line
+	             WHERE billed.tenant_id = $1 AND billed.voided_at IS NULL)
+	         THEN 'BILLED' ELSE 'UNBILLED' END
+	WHEN EXISTS (
+	        SELECT 1 FROM settlement_accounting.customer_charge_supersession AS replaced
+	         WHERE replaced.tenant_id = c.tenant_id AND replaced.charge_id = c.charge_id) THEN 'SUPERSEDED'
+	ELSE COALESCE((
+	    SELECT CASE
+	        WHEN EXISTS (
+	            SELECT 1 FROM settlement_accounting.charge_confirmation_basis AS arrived
+	             WHERE arrived.tenant_id = c.tenant_id AND arrived.charge_id = c.charge_id AND arrived.fee_item = c.fee_item
+	               AND arrived.basis_kind = required.required_basis_kind AND arrived.withdrawn_at IS NULL) THEN 'READY'
+	        WHEN required.required_basis_kind <> 'EFFECTIVE_DELIVERY_FINALIZED' THEN 'AWAITING_BASIS'
+	        ELSE COALESCE((
+	            SELECT CASE WHEN EXISTS (
+	                       SELECT 1 FROM settlement_accounting.final_outcome_charge_rate AS known
+	                        WHERE known.tenant_id = ended.tenant_id AND known.fee_item = ended.fee_item
+	                          AND known.outcome_kind = ended.basis_kind) THEN 'READY' ELSE 'RATE_MISSING' END
+	              FROM settlement_accounting.charge_confirmation_basis AS ended
+	             WHERE ended.tenant_id = c.tenant_id AND ended.charge_id = c.charge_id AND ended.fee_item = c.fee_item
+	               AND ended.basis_kind IN ('` + strings.Join(domain.FinalBasisKinds(), `', '`) + `') AND ended.withdrawn_at IS NULL
+	             LIMIT 1), 'AWAITING_BASIS')
+	        END
+	      FROM settlement_accounting.charge_confirmation_condition AS required
+	     WHERE required.tenant_id = c.tenant_id AND required.fee_item = c.fee_item), 'CONDITION_MISSING')
+	END)`
+
+// customerChargeParty 是这笔费用向谁收：确认前读确认事实册上已登好的那一家。
+const customerChargeParty = `COALESCE(c.counterparty_ref, (
+	SELECT known.counterparty_ref
+	  FROM settlement_accounting.charge_confirmation_fact AS known
+	 WHERE known.tenant_id = c.tenant_id AND known.charge_id = c.charge_id))`
+
+// customerChargePages 把客户费用册的声明落到列上。筛选与 q 只碰费用行自己的列（别处来的都是引费用行的子查询），总数因此
 // 只数费用表，不带确认条件目录的连接。
 var customerChargePages = ports.CustomerChargePages.MustBind(cataloguepage.Columns{
-	Sorts:       map[string]string{"charge": "c.charge_id", "formedAt": "c.formed_at"},
-	Identity:    []string{"c.charge_id"},
-	Filters:     map[string]string{"stage": "c.stage", "parcel": customerChargeParcels},
+	Sorts:    map[string]string{"charge": "c.charge_id", "formedAt": "c.formed_at"},
+	Identity: []string{"c.charge_id"},
+	Filters: map[string]string{
+		"stage": "c.stage", "parcel": customerChargeParcels, "progress": customerChargeProgress,
+		"customer": customerChargeParty, "feeItem": "c.fee_item", "charge": "c.charge_id",
+	},
 	MultiValued: []string{"parcel"},
 	Keyword: []string{
 		"c.charge_id", "c.fee_item", "c.evaluation_ref", "c.counterparty_ref",
 		"c.source_fact_ref", "c.confirmation_basis",
 	},
+	KeywordOr: "parcel",
 })
+
+var customerChargeColumns = customerChargeStoredColumns + `, ` + customerChargeProgress
 
 const (
 	customerChargeTable  = `settlement_accounting.customer_charge AS c`
@@ -81,7 +130,7 @@ const (
 		         AND req.fee_item = c.fee_item`
 	// 调整子查询里，商业让利的 evaluation_ref 在库上是 NULL。读口对「这一格没有登记」的词是空串
 	// （CustomerChargeAdjustmentEntry.Evaluation），语句里用 COALESCE 折成空串写明，不靠解码器遇到 json null 时不动字符串。
-	customerChargeColumns = `c.charge_id, c.fee_item, c.evaluation_ref, c.stage,
+	customerChargeStoredColumns = `c.charge_id, c.fee_item, c.evaluation_ref, c.stage,
 		        c.original_currency, c.original_minor,
 		        c.settlement_currency, c.settlement_minor,
 		        c.conversion_ref, c.confirmation_basis, c.formed_at, c.confirmed_at,
@@ -124,9 +173,19 @@ const (
 		                    'kind', kind,
 		                    'direction', direction,
 		                    'settlementMinor', settlement_minor,
-		                    'evaluation', COALESCE(evaluation_ref, '')
+		                    'evaluation', COALESCE(evaluation_ref, ''),
+		                    'authorization', COALESCE(authorization_ref, ''),
+		                    'finalOutcomeRateBps', final_outcome_rate_bps,
+		                    'formedAt', formed_at,
+		                    'billedOn', COALESCE((
+		                        SELECT carried.statement_number
+		                          FROM settlement_accounting.customer_statement AS carried
+		                         WHERE carried.tenant_id = adjusted.tenant_id AND carried.voided_at IS NULL
+		                           AND carried.adjustment_lines @> jsonb_build_array(jsonb_build_object('adjustment', adjusted.adjustment_id))
+		                         ORDER BY carried.published_at, carried.statement_number
+		                         LIMIT 1), '')
 		                ) ORDER BY formed_at, adjustment_id), '[]'::json)
-		           FROM settlement_accounting.charge_adjustment
+		           FROM settlement_accounting.charge_adjustment AS adjusted
 		          WHERE tenant_id = c.tenant_id AND charge_id = c.charge_id),
 		        ARRAY(SELECT parcel FROM unnest(` + customerChargeParcels + `) AS parcel ORDER BY parcel),
 		        (SELECT f.counterparty_ref
@@ -200,6 +259,7 @@ func (catalogue *ChargeCatalogue) ListCustomerCharges(
 			&adjustmentsJSON,
 			&parcels,
 			&pending,
+			&row.Progress,
 		); err != nil {
 			return fail(err)
 		}
@@ -265,6 +325,9 @@ func (catalogue *ChargeCatalogue) ListCustomerCharges(
 	if err != nil {
 		return fail(err)
 	}
+	if page.Facets, err = countFacets(ctx, querier, customerChargePages, query, base, args, customerChargeTable); err != nil {
+		return fail(err)
+	}
 	return page, nil
 }
 
@@ -274,7 +337,18 @@ func (catalogue *ChargeCatalogue) ListCustomerCharges(
 var supplierExpectedCostPages = ports.SupplierExpectedCostPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"occurrence": "occurrence_id", "recordedAt": "recorded_at"},
 	Identity: []string{"fee_item", "version"},
-	Keyword:  []string{"version", "occurrence_id", "fee_item", "agreement_ref", "supplier_party_ref", "evaluation_ref"},
+	Filters: map[string]string{
+		"supplier": "supplier_party_ref", "reason": "occurrence_reason", "feeItem": "fee_item", "version": "version",
+		"parcel": `ARRAY(SELECT m.object_ref FROM ` + chargeOccurrenceMemberSource + ` AS m
+			WHERE m.tenant_id = supplier_expected_cost.tenant_id AND m.occurrence_ref = supplier_expected_cost.occurrence_id
+			  AND m.validity_version = supplier_expected_cost.occurrence_version)`,
+		"current": `(NOT withdrawn AND NOT EXISTS (
+			SELECT 1 FROM settlement_accounting.supplier_expected_cost AS later
+			 WHERE later.tenant_id = supplier_expected_cost.tenant_id AND later.prior_version = supplier_expected_cost.version))::text`,
+	},
+	MultiValued: []string{"parcel"},
+	KeywordOr:   "parcel",
+	Keyword:     []string{"version", "occurrence_id", "fee_item", "agreement_ref", "supplier_party_ref", "evaluation_ref"},
 })
 
 func (catalogue *ChargeCatalogue) ListSupplierExpectedCosts(
@@ -309,7 +383,9 @@ func (catalogue *ChargeCatalogue) ListSupplierExpectedCosts(
 		    AND o.validity_version = supplier_expected_cost.occurrence_version),
 		COALESCE((SELECT array_agg(m.object_ref ORDER BY m.object_ref) FROM ` + chargeOccurrenceMemberSource + ` AS m
 		  WHERE m.tenant_id = supplier_expected_cost.tenant_id AND m.occurrence_ref = supplier_expected_cost.occurrence_id
-		    AND m.validity_version = supplier_expected_cost.occurrence_version), '{}')`
+		    AND m.validity_version = supplier_expected_cost.occurrence_version), '{}'),
+		COALESCE((SELECT later.version FROM settlement_accounting.supplier_expected_cost AS later
+		  WHERE later.tenant_id = supplier_expected_cost.tenant_id AND later.prior_version = supplier_expected_cost.version), '')`
 	var total int64
 	if err := querier.QueryRow(ctx, plan.CountSQL(source), plan.Args...).Scan(&total); err != nil {
 		return fail(fmt.Errorf("count: %w", err))
@@ -344,7 +420,7 @@ func (catalogue *ChargeCatalogue) ListSupplierExpectedCosts(
 			&row.OriginalCurrency, &row.OriginalMinor,
 			&row.SettlementCurrency, &row.SettlementMinor,
 			&conversionStep, &priorVersion, &correctionReason, &row.Withdrawn, &recordedAt,
-			&occurrenceScope, &occurrenceBasis, &row.OccurrenceMembers,
+			&occurrenceScope, &occurrenceBasis, &row.OccurrenceMembers, &row.ReplacedBy,
 		); err != nil {
 			return fail(err)
 		}

@@ -4,9 +4,8 @@ import { settlementDecisionForm } from './decision-forms';
 import { statementPublicationSnapshot } from './statement-publication';
 
 /**
- * 账务的运营决定口：费用确认与调整登记（费用页），对账单发布、作废与后续账期纳入（对账页）。
- *
- * 这些口逐格填写。点中的费用或对账单把标识带进同名格。所属公司由系统按登录身份记下；金额填最小货币单位的整数串（例如 96.00 元填 9600）。
+ * 账务的运营决定口：费用确认与调整登记的表单在客户费用页自己那里，这里只管送出去；对账单发布、作废与后续账期纳入在对账页上逐格填写，点中的
+ * 对账单把标识带进同名格。所属公司由系统按登录身份记下。
  */
 
 export type SettlementDecisionKind =
@@ -16,6 +15,7 @@ export type SettlementDecisionKind =
   | 'statement-void'
   | 'late-charge-inclusion'
   | 'adjustment-inclusion';
+export type StatementDecisionKind = Exclude<SettlementDecisionKind, 'charge-confirmation' | 'charge-adjustment'>;
 
 export const settlementDecisionEndpoints: Record<SettlementDecisionKind, string> = {
   'charge-confirmation': '/settlement-charge-confirmations',
@@ -26,9 +26,7 @@ export const settlementDecisionEndpoints: Record<SettlementDecisionKind, string>
   'adjustment-inclusion': '/settlement-adjustment-inclusions',
 };
 
-export const settlementDecisionTitles: Record<SettlementDecisionKind, string> = {
-  'charge-confirmation': '确认费用',
-  'charge-adjustment': '登记费用调整',
+export const settlementDecisionTitles: Record<StatementDecisionKind, string> = {
   'statement-publication': '发布对账单',
   'statement-void': '作废对账单',
   'late-charge-inclusion': '后到费用纳入后续账期',
@@ -37,13 +35,7 @@ export const settlementDecisionTitles: Record<SettlementDecisionKind, string> = 
 
 const identityNote = ' 所属公司由系统按登录身份记下，不用填；需要持有这一种运营决定的授予。';
 
-export const settlementDecisionHints: Record<SettlementDecisionKind, string> = {
-  'charge-confirmation': '请填 charge（费用标识）。确认条件与确认事实齐了才确认得了；没齐会说明还差什么。' + identityNote,
-  'charge-adjustment':
-    '请填 adjustment（给这笔调整起的标识）、charge（已确认的费用）、kind（PRICING_CORRECTION 计价纠错，必带 evaluation 新评价引用 / ' +
-    'COMMERCIAL_CONCESSION 商业让利，必带 authorization 授权引用）、direction（DEBIT 加收 / CREDIT 减收）、originalCurrency、originalMinor、' +
-    'settlementCurrency、settlementMinor。结算币种要与费用相同，减收不能把费用减成负数。金额填最小货币单位的整数串。' +
-    identityNote,
+export const settlementDecisionHints: Record<StatementDecisionKind, string> = {
   'statement-publication':
     '请填结算账户、账期、版本与本期最后归属日：下面列出这个账户已确认、还没出过账、归属日不晚于那一天的费用，默认都勾上；申明总额按勾上的合计照元填好，' +
     '可以改，提交时按币种换成最小单位。币种随账户，截单时间默认此刻。单号由系统取。' +
@@ -61,14 +53,6 @@ export const settlementDecisionHints: Record<SettlementDecisionKind, string> = {
 
 /** 各口答复的中文。没收录的原样示出英文原名。 */
 export const settlementDecisionOutcomeLabels: Record<string, string> = {
-  CHARGE_CONFIRMED: '已确认',
-  ALREADY_CONFIRMED: '此前已经确认',
-  CONDITION_NOT_MET: '确认条件还没满足',
-  CONFIRM_UNDECIDED: '暂时确认不了，原因见下',
-  ADJUSTMENT_RECORDED: '已登记调整',
-  ALREADY_RECORDED: '这笔调整已经登记过',
-  ADJUSTMENT_CONFLICT: '同一个标识下登的是另一笔内容',
-  ADJUSTMENT_EXCEEDS_CHARGE: '减收超过了费用连同已有调整的金额',
   CHARGE_NOT_CONFIRMED: '这笔费用还没有确认',
   STATEMENT_PUBLISHED: '已发布',
   EXISTING_STATEMENT: '这一期已经发布过',
@@ -96,7 +80,7 @@ export function submitSettlementDecision(kind: SettlementDecisionKind, snapshot:
   return postMasterData<RegistrationResponseBody>(settlementDecisionEndpoints[kind], snapshot);
 }
 
-function target(kind: SettlementDecisionKind): RegistrationTarget {
+function target(kind: StatementDecisionKind): RegistrationTarget {
   return {
     id: kind,
     label: settlementDecisionTitles[kind],
@@ -110,9 +94,6 @@ function target(kind: SettlementDecisionKind): RegistrationTarget {
     outcomeLabels: settlementDecisionOutcomeLabels,
   };
 }
-
-/** 费用页「运营决定」签上的两个口。 */
-export const chargeDecisionTargets: RegistrationTarget[] = (['charge-confirmation', 'charge-adjustment'] as const).map(target);
 
 /** 对账页「运营决定」签上的四个口。 */
 export const statementDecisionTargets: RegistrationTarget[] = (

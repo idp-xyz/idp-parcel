@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { ADDRESS_KEYWORD_PARAM, hashQueryValue, hashWithQueryValue } from './address-query';
 import { useTabViewState } from './workspace-view-state';
 import { safeViewText } from './view-memory';
-import { useOwnAddressChange, useOwnHash } from './use-own-address-change';
+import { useBackAsLeft, useOwnAddressChange, useOwnHash } from './use-own-address-change';
 
 /**
  * 列表页的检索词放在地址里（`?q=`，票 admin-web-workspace-form/06）：读自 hash、写回 hash。写用 history.replaceState——每敲一个字
@@ -11,6 +11,7 @@ import { useOwnAddressChange, useOwnHash } from './use-own-address-change';
  */
 export function useAddressKeyword(mode: 'address' | 'private' = 'address'): [string, (keyword: string) => void] {
   const ownHash = useOwnHash();
+  const backAsLeft = useBackAsLeft();
   const readAddress = () => hashQueryValue(ownHash(), ADDRESS_KEYWORD_PARAM);
   const [keyword, setKeywordState] = useTabViewState(mode === 'private' ? 'private-keyword' : null, readAddress, false);
 
@@ -23,7 +24,9 @@ export function useAddressKeyword(mode: 'address' | 'private' = 'address'): [str
     if (fromAddress) setKeywordState(fromAddress);
   }
 
+  // 带长号的词不进地址：切走再回来时地址里没有它，不能据此把框清空。
   useOwnAddressChange(() => {
+    if (backAsLeft()) return;
     const fromAddress = readAddress();
     if (mode === 'address' || fromAddress) setKeywordState(fromAddress);
   });
