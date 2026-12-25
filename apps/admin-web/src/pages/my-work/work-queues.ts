@@ -326,19 +326,12 @@ export function recoveryTally(body: PageOf & { matters: { stageSince?: string }[
 }
 
 /**
- * 待关运输段：从段内最晚一次离场起在等人关。货全部被改判失效的段没有一次离场，那一件答不出起点。
- *
- * 租户开了自动关段时，有离场的段到时由系统关，不是在等人；还在等人的只剩说不出起点的那些，从手里这一页数——清单按成立先后排，
- * 系统关不了的段会沉在最前面。
+ * 待关运输段：从段内最晚一次离场起在等人关。货全部被改判失效的段没有一次离场，那一件答不出起点。租户开了自动关段时，有离场的段到时
+ * 由系统关，不是在等人，调用方不取它们。
  */
 export function segmentAwaitingClosureTally(
   body: PageOf & { segments: { awaitingClosureSince?: string }[] },
-  closesByItself = false,
 ): QueueTally {
-  if (closesByItself) {
-    const stuck = body.segments.filter((row) => row.awaitingClosureSince === undefined);
-    return { total: stuck.length, since: stuck.map(() => undefined) };
-  }
   return { total: totalOf(body, body.segments), since: body.segments.map((row) => row.awaitingClosureSince) };
 }
 

@@ -6,6 +6,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	adapter "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
+	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
 
 // Covers: 运输委托签的读面——段在采用之前答没采用，采用之后带当前那一代，解除之后又答没采用；委托连同成员与服务方列出。
@@ -17,7 +18,7 @@ func TestTheCommissionWorkbenchShowsWhichSegmentsStillNeedACommission(t *testing
 	}
 	current := func() (string, int) {
 		t.Helper()
-		read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant, customerscope.All())
+		read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant, customerscope.All(), ports.CommissionWorkbenchLook{})
 		if err != nil {
 			t.Fatalf("读工作清单：%v", err)
 		}
@@ -49,7 +50,7 @@ func TestTheCommissionWorkbenchShowsWhichSegmentsStillNeedACommission(t *testing
 		t.Fatalf("解除之后仍答委托 %s", commission)
 	}
 
-	read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant, customerscope.All())
+	read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant, customerscope.All(), ports.CommissionWorkbenchLook{})
 	commissions := read.Commissions
 	if err != nil || len(commissions) != 1 || read.CommissionTotal != 1 {
 		t.Fatalf("委托 %d 份（册上 %d 份），err = %v", len(commissions), read.CommissionTotal, err)
@@ -107,7 +108,7 @@ VALUES ('tenant-1', 'commission-1', 2, 'SYN-AGREEMENT-1', 'v2', 'SYN-AGREEMENT-1
 		t.Fatalf("插入换版：%v", err)
 	}
 
-	read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant, customerscope.All())
+	read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant, customerscope.All(), ports.CommissionWorkbenchLook{})
 	if err != nil {
 		t.Fatalf("读工作清单：%v", err)
 	}
@@ -152,15 +153,74 @@ VALUES ('tenant-1', 'SYN-SEG-OLD-UNASSIGNED', false, '2020-01-01T00:00:00Z')`); 
 		t.Fatalf("插入更早的段：%v", err)
 	}
 	workbench := adapter.NewCommissionWorkbenchListing(t, rig.stores.db, 1)
-	read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant, customerscope.All())
+	read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant, customerscope.All(), ports.CommissionWorkbenchLook{})
 	if err != nil {
 		t.Fatalf("读工作清单：%v", err)
 	}
-	if len(read.Segments) != 1 || read.Segments[0].Segment != "SYN-SEG-OLD-UNASSIGNED" {
-		t.Fatalf("只列一段时该列还没指定委托的那段：%+v", read.Segments)
+	if len(read.Segments) != 2 || read.Segments[0].Segment != "SYN-SEG-OLD-UNASSIGNED" || read.Segments[1].Segment != "SEG-ADOPT" {
+		t.Fatalf("只列一段时该先列还没指定委托的那段，列出的委托名下的段也不能落下：%+v", read.Segments)
 	}
 	if read.SegmentTotal < 2 || read.AwaitingTotal != read.SegmentTotal-1 || read.CommissionTotal != 1 {
 		t.Fatalf("总数 = 段 %d、没指定 %d、委托 %d", read.SegmentTotal, read.AwaitingTotal, read.CommissionTotal)
+	}
+}
+
+// Covers: 点名一段、一份委托与检索——点名的段不列委托，点名的委托带着采用它的段；检索词与点名的货合上任一样就算，总数数的是合上的。
+// 段上还有没有货照此刻的参与答。
+func TestTheCommissionWorkbenchNarrowsToWhatIsAskedFor(t *testing.T) {
+	rig := newWithdrawalRig(t)
+	if rig.adopt(t, "SEG-ADOPT", 0) != application.CommissionAdopted {
+		t.Fatal("采用不成")
+	}
+	if _, err := rig.stores.pool.Exec(t.Context(), `
+INSERT INTO transport_fulfillment.actual_fulfillment_segment (tenant_id, segment_ref, closed, recorded_at)
+VALUES ('tenant-1', 'SYN-SEG-OTHER', false, '2020-01-01T00:00:00Z')`); err != nil {
+		t.Fatalf("插入另一段：%v", err)
+	}
+	workbench, err := adapter.NewCommissionWorkbench(rig.stores.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(look ports.CommissionWorkbenchLook) (segments, commissions string, total int) {
+		t.Helper()
+		answer, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant, customerscope.All(), look)
+		if err != nil {
+			t.Fatalf("读 %+v：%v", look, err)
+		}
+		for _, segment := range answer.Segments {
+			segments += segment.Segment + " "
+			if segment.Segment == "SEG-ADOPT" && !segment.InControl {
+				t.Errorf("SEG-ADOPT 上还有货，答成了没有")
+			}
+		}
+		for _, commission := range answer.Commissions {
+			commissions += commission.Commission + " "
+		}
+		return segments, commissions, answer.CommissionTotal
+	}
+	all, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant, customerscope.All(), ports.CommissionWorkbenchLook{})
+	if err != nil || len(all.Commissions) != 1 {
+		t.Fatalf("委托 %+v，err = %v", all.Commissions, err)
+	}
+	member := all.Commissions[0].Members[0]
+	for name, test := range map[string]struct {
+		look                  ports.CommissionWorkbenchLook
+		segments, commissions string
+		total                 int
+	}{
+		"点名一段":   {ports.CommissionWorkbenchLook{Segment: "SYN-SEG-OTHER"}, "SYN-SEG-OTHER ", "", 1},
+		"点名一份":   {ports.CommissionWorkbenchLook{Commission: "commission-1"}, "SEG-ADOPT ", "commission-1 ", 1},
+		"没有这一份":  {ports.CommissionWorkbenchLook{Commission: "commission-9"}, "", "", 0},
+		"按段号搜":   {ports.CommissionWorkbenchLook{Keyword: "seg-adopt"}, "SEG-ADOPT ", "commission-1 ", 1},
+		"按货搜":    {ports.CommissionWorkbenchLook{Keyword: member}, "SEG-ADOPT ", "commission-1 ", 1},
+		"搜不到":    {ports.CommissionWorkbenchLook{Keyword: "SYN-NOTHING"}, "", "", 0},
+		"百分号照字面": {ports.CommissionWorkbenchLook{Keyword: "%"}, "", "", 0},
+		"点名货":    {ports.CommissionWorkbenchLook{Objects: []string{member}}, "SEG-ADOPT ", "commission-1 ", 1},
+		"两样取并":   {ports.CommissionWorkbenchLook{Keyword: "SYN-NOTHING", Objects: []string{member}}, "SEG-ADOPT ", "commission-1 ", 1},
+	} {
+		if segments, commissions, total := read(test.look); segments != test.segments || commissions != test.commissions || total != test.total {
+			t.Errorf("%s = 段 %q、委托 %q、共 %d，want %q、%q、%d", name, segments, commissions, total, test.segments, test.commissions, test.total)
+		}
 	}
 }
 
@@ -173,7 +233,7 @@ func TestTheCommissionWorkbenchLeavesOutSelfPerformedSegments(t *testing.T) {
 	}
 	read := func() (listed bool, segments, awaiting int) {
 		t.Helper()
-		answer, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant, customerscope.All())
+		answer, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant, customerscope.All(), ports.CommissionWorkbenchLook{})
 		if err != nil {
 			t.Fatalf("读工作清单：%v", err)
 		}

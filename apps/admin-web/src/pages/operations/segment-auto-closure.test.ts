@@ -3,12 +3,10 @@ import * as assert from 'node:assert/strict';
 import type { ApiResult } from '../catalogue-api';
 import {
   autoClosureDueAt,
-  autoClosureNote,
   dueSegmentCount,
   quietHoursProblem,
   quietHoursText,
   segmentAutoClosureAnswerOf,
-  segmentAutoClosureLabel,
   segmentAutoClosureStateOf,
   type SegmentAutoClosureRegistrationBody,
 } from './segment-auto-closure';
@@ -31,17 +29,14 @@ const listed = (rules: SegmentAutoClosureRuleRecord[]) =>
 test('此刻的规则取最近一版，读不到另说', () => {
   const on = segmentAutoClosureStateOf(listed([rule(2, 72), rule(1, 24)]));
   assert.deepEqual([on.known, on.version, on.quietHours], [true, 2, 72]);
-  assert.equal(segmentAutoClosureLabel(on), '自动关段：离段满 72 小时');
 
   const stopped = segmentAutoClosureStateOf(listed([rule(3), rule(2, 72)]));
   assert.deepEqual([stopped.version, stopped.quietHours], [3, undefined]);
-  assert.equal(segmentAutoClosureLabel(stopped), '自动关段：没开');
 
   assert.equal(segmentAutoClosureStateOf(listed([])).version, 0);
   for (const unread of [null, { kind: 'transport', message: '' } as ApiResult<never>]) {
     const state = segmentAutoClosureStateOf(unread);
     assert.equal(state.known, false);
-    assert.equal(segmentAutoClosureLabel(state), '自动关段');
   }
 });
 
@@ -52,7 +47,7 @@ test('时长只收一年以内的整小时', () => {
   assert.equal(quietHoursText(36), '36 小时');
 });
 
-// Covers: 说不出从哪一刻起等的段（货全部改判失效）系统不关，数「会关几段」时不算，单据页上也不说几时自动关。
+// Covers: 说不出从哪一刻起等的段（货全部改判失效）系统不关，数「会关几段」时不算。
 test('会关几段与几时关，按离段时刻算', () => {
   const now = Date.parse('2026-12-10T00:00:00Z');
   const rows = [{ awaitingClosureSince: '2026-12-07T00:00:00Z' }, { awaitingClosureSince: '2026-12-07T00:00:01Z' }, {}];
@@ -60,10 +55,6 @@ test('会关几段与几时关，按离段时刻算', () => {
   assert.equal(autoClosureDueAt('2026-12-07T00:00:00Z', 72), '2026-12-10T00:00:00.000Z');
   assert.equal(autoClosureDueAt('2026-12-07T00:00:00Z', undefined), undefined);
   assert.equal(autoClosureDueAt(undefined, 72), undefined);
-  const note = (dueAt: string | undefined) => autoClosureNote(dueAt, now, (instant) => instant);
-  assert.equal(note('2026-12-10T00:00:01Z'), '；最早 2026-12-10T00:00:01Z 自动关');
-  assert.equal(note('2026-12-09T00:00:00Z'), '；已满自动关段的时长，稍后自动关');
-  assert.equal(note(undefined), '');
 });
 
 const answered = (body: SegmentAutoClosureRegistrationBody) => segmentAutoClosureAnswerOf({ kind: 'outcome', body } as ApiResult<SegmentAutoClosureRegistrationBody>);

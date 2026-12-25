@@ -4,7 +4,6 @@ import { StatusPill } from '../../components/StatusPill';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { moduleInfoById } from '../../navigation';
 import { useAnswer } from '../../query/answers';
-import { ADDRESS_KEYWORD_PARAM, hashWithQueryValue } from '../../templates/address-query';
 import { StateSlot } from '../../templates/state-slot';
 import { labelFor } from '../../vocabulary/status';
 import type { ApiResult } from '../catalogue-api';
@@ -14,6 +13,7 @@ import { Frame, Part, type SheetAction } from '../customs/CustomsSheets';
 import { formatInstant } from '../moment';
 import { operatorLabel, operatorOfEvidence } from '../operator-access/operator-names';
 import { useOperatorNames } from '../operator-access/use-operator-names';
+import { transportHash } from '../operations/transport-address';
 import { DetailRow } from '../party/detail-primitives';
 import { linkClass } from '../party/party-workspace-parts';
 import { useServiceProductName } from '../shipment-request/use-service-product-name';
@@ -209,7 +209,7 @@ function Body({ row, record, names, may, onAct, onClose }: RouteSheetProps & { r
         <a className={linkClass} href={shipmentDetailHash(row.shipmentRequestId)}>
           看运单{documentNumber ? ` ${documentNumber}` : ''}
         </a>
-        <a className={linkClass} href={hashWithQueryValue('#/transport-segments', ADDRESS_KEYWORD_PARAM, parcel)}>
+        <a className={linkClass} href={transportHash({ keyword: parcel })}>
           看这件货的运输段
         </a>
       </p>

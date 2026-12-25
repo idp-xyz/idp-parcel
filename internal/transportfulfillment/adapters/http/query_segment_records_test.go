@@ -60,6 +60,7 @@ func TestActualFulfillmentSegmentRegistryTranscribesDerivedStandings(t *testing.
 			ServiceAction:    "LINEHAUL",
 			Standing:         "CLOSED",
 			CarrierStanding:  "PENDING",
+			HandedTo:         "SYN-PARTY-CARRIER-1",
 			AdoptionStanding: "NOT_ADOPTED",
 			EstablishedAt:    catalogueBaseAt,
 			ObjectCount:      3,
@@ -96,7 +97,7 @@ func TestActualFulfillmentSegmentRegistryTranscribesDerivedStandings(t *testing.
 		segment["objectCount"] != float64(3) || segment["inControl"] != float64(0) ||
 		segment["closedBy"] != "SYN-OPERATOR-1" || segment["closedAt"] != "2026-08-28T18:00:00Z" ||
 		segment["establishedAt"] != "2026-08-28T09:00:00Z" ||
-		segment["carrierStanding"] != "PENDING" || segment["adoptionStanding"] != "NOT_ADOPTED" {
+		segment["carrierStanding"] != "PENDING" || segment["handedTo"] != "SYN-PARTY-CARRIER-1" || segment["adoptionStanding"] != "NOT_ADOPTED" {
 		t.Fatalf("段头转写 = %v", segment)
 	}
 	carrier := segment["carrier"].(map[string]any)
@@ -127,7 +128,7 @@ func TestActualFulfillmentSegmentRegistryLeavesAbsentHeadsOut(t *testing.T) {
 	body := decodeObject(t, response.Body.Bytes())
 	wantKeys(t, onlyItem(t, body, "segments"),
 		[]string{"segment", "serviceAction", "standing", "establishedAt", "objectCount", "inControl", "recordedAt"},
-		[]string{"closedAt", "closedBy", "carrier", "adoption"})
+		[]string{"closedAt", "closedBy", "carrier", "adoption", "handedTo"})
 	if _, present := body["facets"]; present {
 		t.Fatalf("读口没给分面时答复不该带 facets：%v", body["facets"])
 	}
@@ -248,7 +249,7 @@ func TestSegmentCommissionAdoptionRegistryTranscribesGenerationsAndWithdrawals(t
 func TestSegmentRegistriesRefuseUndeclaredFilters(t *testing.T) {
 	for _, target := range []string{
 		"/transport-fulfillment-records?registry=actual-fulfillment-segment&standing=OPEN",
-		"/transport-fulfillment-records?registry=actual-fulfillment-segment&object=SYN-PARCEL-1",
+		"/transport-fulfillment-records?registry=actual-fulfillment-segment&departure=LEFT",
 		"/transport-fulfillment-records?registry=fulfillment-participation&state=ACTIVE",
 		"/transport-fulfillment-records?registry=actual-carrier-judgment&object=SYN-PARCEL-1",
 		"/transport-fulfillment-records?registry=segment-commission-adoption&standing=CLOSED",

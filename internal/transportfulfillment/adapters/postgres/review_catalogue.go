@@ -291,7 +291,7 @@ func capacityPoolPosition(row ports.CapacityPoolCatalogueRow, _ string) catalogu
 var transportHandoverPages = ports.TransportHandoverPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"judgedAt": "judged_at", "object": "object_ref"},
 	Identity: []string{"object_ref", "scope_ref", "handover_version"},
-	Filters:  map[string]string{"verdict": "verdict"},
+	Filters:  map[string]string{"verdict": "verdict", ports.HandoverSheetFilter: "scope_ref"},
 	Keyword:  []string{"object_ref", "scope_ref", "released_by", "received_by"},
 })
 
@@ -481,12 +481,21 @@ var carrierMasterDocumentPages = ports.CarrierMasterDocumentPages.MustBind(catal
 		"document":   "master_document.master_document_ref",
 	},
 	Identity: []string{"master_document.master_document_ref", "master_document.version"},
-	Filters:  map[string]string{"standing": "master_document.standing"},
+	Filters: map[string]string{
+		"standing": "master_document.standing",
+		"revision": `CASE WHEN ` + masterDocumentRevised + ` THEN '` + ports.MasterDocumentRevised + `' ELSE '` + ports.MasterDocumentLatest + `' END`,
+	},
 	Keyword: []string{
 		"master_document.master_document_ref", "master_document.issuer_ref", "master_document.scope_ref",
 		"master_document.commission_ref", "master_document.booking_ref",
 	},
 })
+
+// masterDocumentRevised 是「册上另有一版接在这一版后面」。
+const masterDocumentRevised = `EXISTS (SELECT 1 FROM transport_fulfillment.carrier_master_document AS successor
+		      WHERE successor.tenant_id = master_document.tenant_id
+		        AND successor.master_document_ref = master_document.master_document_ref
+		        AND successor.supersedes_version = master_document.version)`
 
 // ListCarrierMasterDocuments 上列总单登记册（ADR-0113 决定六）：一行一版本、版本链完整可见；缺省新近登记在前，同刻按
 // （总单，版本）倒序。关联数按关联子表逐版计数——计数是派生不是判断，与容量四量的求和同一条纪律；关联本体不在列面展开。
@@ -518,7 +527,7 @@ func (catalogue *ReviewCatalogue) ListCarrierMasterDocuments(
 		 master_document.standing,
 		 COALESCE(master_document.supersedes_version, ''), COALESCE(master_document.replaced_by_document, ''),
 		 associations.counted,
-		 master_document.changed_at, master_document.recorded_at`,
+		 master_document.changed_at, master_document.recorded_at, `+masterDocumentRevised,
 		documents+`
 		 CROSS JOIN LATERAL (
 		      SELECT count(*)::bigint AS counted
@@ -563,7 +572,7 @@ func scanCarrierMasterDocumentRow(scanned pgx.Row) (ports.CarrierMasterDocumentC
 		&row.Standing,
 		&row.Supersedes, &row.ReplacedBy,
 		&row.AssociationCount,
-		&changedAt, &row.RecordedAt,
+		&changedAt, &row.RecordedAt, &row.Revised,
 	); err != nil {
 		return ports.CarrierMasterDocumentCatalogueRow{}, err
 	}
@@ -717,12 +726,12 @@ func deliveryDispatchPendingPosition(record ports.DeliveryDispatchPendingRecord,
 	}
 }
 
-// bookingRequestPages 把 ports.BookingRequestPages 落到列上。q 在订舱、所属委托、班次与订舱的单据号上做字面包含。列都带
+// bookingRequestPages 把 ports.BookingRequestPages 落到列上。q 在订舱、所属委托、班次与订舱、委托各自的单据号上做字面包含。列都带
 // 别名 booking：取页先在订舱表上截出一页，外层再按同一个 ORDER BY 排一次，两层的 booking 是同一组列。
 var bookingRequestPages = ports.BookingRequestPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"requestedAt": "booking.requested_at", "booking": "booking.booking_id"},
 	Identity: []string{"booking.booking_id"},
-	Keyword:  []string{"booking.booking_id", "booking.commission_id", "booking.schedule_id", "booking.document_number"},
+	Keyword:  []string{"booking.booking_id", "booking.commission_id", commissionNumberOf("booking.commission_id"), "booking.schedule_id", "booking.document_number"},
 })
 
 // ListBookingRequests 上列订舱册（票 demo-chain-gaps/48）：缺省新申请的在前，同刻按订舱标识倒序。先按页截出订舱，再把每一次

@@ -21,15 +21,35 @@ import (
 // currentParticipationPredicate，各句的定义只有一处。四册都写成一段 WITH listed 再在 listed 上套筛选与键集——派生出来的列（段状况、服务动作的词、
 // 承运商与采用的状况）才落得到筛选维上；listed 只被引用一次，PostgreSQL 会把它内联，按段号或对象点名的条件仍推得下去。
 
+// receiverIntoSegment 是「交接单上写的、把货接进这一段的那一家」：声明进这一段的交接里最近一次成立的，取接收方；接收方是网点的不算。
+// 货先从参与取，交接再按货找，走的都是主键前缀。写成子查询，只有列出的行与检索才算它，计数与分面不付这一笔。
+const receiverIntoSegment = `(SELECT handover.received_by
+	  FROM ` + handoversIntoSegments + ` AND joined.segment_ref = %s
+	 ORDER BY handover.judged_at DESC, handover.handover_version DESC
+	 LIMIT 1)`
+
+// handoversIntoSegments 是「声明进各段的交接里此刻成立的」。一件货一行的派送清单检索时每行都要问一次接收方，拿它按段一次算齐，
+// 不逐件重扫整段。
+const handoversIntoSegments = `transport_fulfillment.fulfillment_participation AS joined
+	  JOIN transport_fulfillment.transport_handover AS handover
+	    ON handover.tenant_id = joined.tenant_id AND handover.object_ref = joined.object_ref
+	   AND handover.declared_segment = joined.segment_ref AND handover.verdict = 'HANDED_OVER'
+	   AND handover.received_by IS DISTINCT FROM COALESCE(handover.receiving_node, '')
+	 WHERE joined.tenant_id = $1
+	   AND NOT EXISTS (SELECT 1 FROM transport_fulfillment.transport_handover AS corrected
+	                    WHERE corrected.tenant_id = handover.tenant_id AND corrected.object_ref = handover.object_ref
+	                      AND corrected.scope_ref = handover.scope_ref AND corrected.corrects_version = handover.handover_version)`
+
 // actualFulfillmentSegmentListed 是段册的取数来源：一段一行，带段内参与的汇总、当前一版承运商判断、最新一代采用与最新一代自营声明。
 //
 // 参与先在子查询里逐行算出有没有效、在不在场，外层再按它计数：两个谓词里都带一个 NOT EXISTS 子查询，放进聚合的 FILTER 里写法上不稳。
-// objects 是段内出现过的对象标识拼成的一串，只给 q 查「哪一段载过这件包裹」用，不出现在答复里。
+// objects 是段内出现过的对象标识拼成的一串，object_refs 是同一批的数组：前者给 q 查「哪一段载过这件包裹」，后者给按货点名，都不出现
+// 在答复里。
 //
 // awaiting_closure_since 是待关段从何时起在等人关：有效参与里最晚的一次离场。被替代的旧版与改判失效的版本上也带着离场
 // 时刻（失效版本承袭前一版的），不算——那件货的离场以更正后的为准，失效的货没走过这一段。只在待关段时给；段上没有一次
 // 有效的离场（货全部被改判失效）时是空——那一段同样待关，只是说不出从哪一刻起。它不作可排维：可排维的列必须非空。
-const actualFulfillmentSegmentListed = `WITH listed AS (
+var actualFulfillmentSegmentListed = `WITH listed AS (
     SELECT segment.segment_ref,
            COALESCE(segment.service_action, '` + ports.SegmentServiceActionUndeclared + `') AS service_action,
            CASE WHEN segment.closed THEN '` + ports.SegmentStandingClosed + `'
@@ -37,13 +57,17 @@ const actualFulfillmentSegmentListed = `WITH listed AS (
                 ELSE '` + ports.SegmentStandingAwaitingClosure + `' END AS standing,
            COALESCE(members.established_at, segment.recorded_at) AS established_at,
            CASE WHEN NOT segment.closed AND members.in_control = 0 THEN members.last_left_at END AS awaiting_closure_since,
+           CASE WHEN members.last_left_at IS NULL THEN '` + ports.SegmentDepartureNone + `' ELSE '` + ports.SegmentDepartureRecorded + `' END AS departure,
+           CASE WHEN members.object_count > 0 THEN '` + ports.SegmentGoodsPresent + `' ELSE '` + ports.SegmentGoodsNone + `' END AS goods,
            members.object_count,
            members.in_control,
            members.objects,
+           members.object_refs,
            segment.closed_at,
            COALESCE(segment.closed_by, '') AS closed_by,
            COALESCE(segment.closed_by_rule, 0) AS closed_by_rule,
            segment.recorded_at,
+           COALESCE(` + fmt.Sprintf(receiverIntoSegment, "segment.segment_ref") + `, '') AS handed_to,
            judgment.sequence_no AS carrier_version,
            COALESCE(judgment.subject_kind, '') AS carrier_subject_kind,
            COALESCE(judgment.subject_ref, '') AS carrier_subject,
@@ -54,6 +78,7 @@ const actualFulfillmentSegmentListed = `WITH listed AS (
                 ELSE '` + ports.CarrierStandingPending + `' END AS carrier_standing,
            adoption.generation AS adoption_generation,
            COALESCE(adoption.commission_id, '') AS adoption_commission,
+           ` + commissionNumberOf("adoption.commission_id") + ` AS adoption_number,
            COALESCE(adoption.provider_ref, '') AS adoption_provider,
            adoption.started_at AS adoption_started_at,
            withdrawal.generation IS NOT NULL AS adoption_withdrawn,
@@ -71,7 +96,8 @@ const actualFulfillmentSegmentListed = `WITH listed AS (
                  count(DISTINCT member.object_ref) FILTER (WHERE member.effective)::bigint AS object_count,
                  count(*) FILTER (WHERE member.active)::bigint AS in_control,
                  max(member.ended_at) FILTER (WHERE member.effective) AS last_left_at,
-                 COALESCE(string_agg(DISTINCT member.object_ref, ' '), '') AS objects
+                 COALESCE(string_agg(DISTINCT member.object_ref, ' '), '') AS objects,
+                 COALESCE(array_agg(DISTINCT member.object_ref), '{}') AS object_refs
             FROM (
                 SELECT participation.object_ref, participation.entered_at, participation.ended_at,
                        (` + effectiveParticipationPredicate + `) AS effective,
@@ -107,8 +133,8 @@ const actualFulfillmentSegmentListed = `WITH listed AS (
            LIMIT 1) AS self_run ON TRUE
      WHERE segment.tenant_id = $1)`
 
-// actualFulfillmentSegmentPages 把 ports.ActualFulfillmentSegmentPages 落到 listed 的列上。q 在段号、段内各对象、承运主体与
-// 最新一代采用的委托上做字面包含。
+// actualFulfillmentSegmentPages 把 ports.ActualFulfillmentSegmentPages 落到 listed 的列上。q 在段号、段内各对象、认出来的承运主体、
+// 交接单上的接收方与最新一代采用的委托（标识与单据号）及其承运商上做字面包含。
 var actualFulfillmentSegmentPages = ports.ActualFulfillmentSegmentPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"establishedAt": "established_at", "segment": "segment_ref"},
 	Identity: []string{"segment_ref"},
@@ -117,9 +143,13 @@ var actualFulfillmentSegmentPages = ports.ActualFulfillmentSegmentPages.MustBind
 		"serviceAction":     "service_action",
 		"carrierStanding":   "carrier_standing",
 		"adoptionStanding":  "adoption_standing",
+		"departure":         "departure",
+		"goods":             "goods",
 		ports.SegmentFilter: "segment_ref",
+		ports.ObjectFilter:  "object_refs",
 	},
-	Keyword: []string{"segment_ref", "objects", "carrier_subject", "adoption_commission"},
+	MultiValued: []string{ports.ObjectFilter},
+	Keyword:     []string{"segment_ref", "objects", "carrier_subject", "adoption_provider", "handed_to", "adoption_commission", "adoption_number"},
 })
 
 // ListActualFulfillmentSegments 上列实际履约段：缺省新成立的在前，同刻按段号倒序；分面数各段状况的段数。最新一代采用所引
@@ -150,7 +180,7 @@ func (catalogue *ReviewCatalogue) ListActualFulfillmentSegments(
 		actualFulfillmentSegmentListed+" "+plan.CountSQL("listed"),
 		actualFulfillmentSegmentListed+" "+plan.PageSQL(
 			`segment_ref, service_action, standing, carrier_standing, adoption_standing, established_at, object_count, in_control,
-			 awaiting_closure_since, closed_at, closed_by, closed_by_rule, recorded_at,
+			 awaiting_closure_since, closed_at, closed_by, closed_by_rule, recorded_at, handed_to,
 			 carrier_version, carrier_subject_kind, carrier_subject, carrier_pending_reason, carrier_business_time,
 			 adoption_generation, adoption_commission, adoption_provider, adoption_started_at, adoption_withdrawn,
 			 self_generation, self_basis, self_declared_by, self_recorded_at, self_withdrawn`, "listed"),
@@ -203,7 +233,7 @@ func scanActualFulfillmentSegmentRow(scanned pgx.Row) (ports.ActualFulfillmentSe
 	if err := scanned.Scan(
 		&row.Segment, &row.ServiceAction, &row.Standing, &row.CarrierStanding, &row.AdoptionStanding,
 		&row.EstablishedAt, &row.ObjectCount, &row.InControl,
-		&awaitingSince, &closedAt, &row.ClosedBy, &row.ClosedByRule, &row.RecordedAt,
+		&awaitingSince, &closedAt, &row.ClosedBy, &row.ClosedByRule, &row.RecordedAt, &row.HandedTo,
 		&carrierVersion, &carrierKind, &carrierSubject, &carrierPending, &carrierBusinessTime,
 		&adoptionGeneration, &adoptionCommission, &adoptionProvider, &adoptionStartedAt, &adoptionWithdrawn,
 		&selfGeneration, &selfBasis, &selfDeclaredBy, &selfRecordedAt, &selfWithdrawn,

@@ -40,7 +40,7 @@ test('去办的那一页：表单带着这件货已知的几格，派送任务�
   const arrived = entryLinkOf(stalledObjectTurn(goods({ carrier: 'C1', onwardNode: 'N1' })).hash);
   deepEqual(arrived, { targetId: 'handover', values: { objects: ['DPCL-SYN1'], releasedBy: 'C1', receivedBy: 'N1', receivingNode: 'N1' } });
   const late = entryLinkOf(stalledObjectTurn(goods({ kind: 'DELIVERY_WINDOW_PASSED', task: 'T1', place: 'P1' })).hash);
-  deepEqual(late, { targetId: 'delivery-attempt', values: { task: 'T1', place: 'P1' } });
+  deepEqual(late, { targetId: 'delivery-attempt', values: { object: 'DPCL-SYN1' } });
   const unformed = goods({ kind: 'DELIVERY_TASK_NOT_FORMED', missing: ['DELIVERY_WINDOW'] });
   equal(stalledObjectTurn(unformed, 'SHR-SYN-1').hash, '#/shipment-request-inquiry/SHR-SYN-1');
   equal(entryLinkOf(stalledObjectTurn(unformed).hash)?.targetId, 'dispatch-task');

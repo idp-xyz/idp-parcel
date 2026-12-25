@@ -1,0 +1,156 @@
+{
+  "outcome": "DELIVERY_STANDINGS_LISTED",
+  "goods": [
+    {
+      "object": "SYN-PARCEL-1",
+      "nextStep": "OPEN_TASK",
+      "waitingSince": "2026-08-20T02:00:00Z",
+      "updatedAt": "2026-08-20T04:00:00Z",
+      "segment": "SYN-SEG-1",
+      "carrier": "SYN-CARRIER-1",
+      "handedTo": "SYN-CARRIER-1",
+      "pending": {
+        "segment": "SYN-SEG-1",
+        "missing": [
+          "DELIVERY_WINDOW"
+        ],
+        "firstAnsweredAt": "2026-08-20T02:00:00Z",
+        "lastAskedAt": "2026-08-20T04:00:00Z"
+      },
+      "attempts": 0
+    },
+    {
+      "object": "SYN-PARCEL-2",
+      "nextStep": "RECORD_RESULT",
+      "waitingSince": "2026-08-20T02:00:00Z",
+      "updatedAt": "2026-08-20T02:00:00Z",
+      "task": {
+        "task": "SYN-TASK-1",
+        "state": "OPEN",
+        "place": "SYN-PLACE-1",
+        "windowFrom": "2026-08-20T02:00:00Z",
+        "windowTo": "2026-08-20T06:00:00Z",
+        "conditions": "SYN-COND-1",
+        "openedAt": "2026-08-20T02:00:00Z",
+        "openedBy": "OPERATOR/https://id.syn.example#SYN-OPERATOR-1"
+      },
+      "attempts": 0
+    },
+    {
+      "object": "SYN-PARCEL-3",
+      "nextStep": "CONFIRM_RESULT",
+      "waitingSince": "2026-08-20T02:00:00Z",
+      "updatedAt": "2026-08-20T04:00:00Z",
+      "task": {
+        "task": "SYN-TASK-1",
+        "state": "OPEN",
+        "place": "SYN-PLACE-1",
+        "windowFrom": "2026-08-20T02:00:00Z",
+        "windowTo": "2026-08-20T06:00:00Z",
+        "conditions": "SYN-COND-1",
+        "openedAt": "2026-08-20T02:00:00Z",
+        "openedBy": "OPERATOR/https://id.syn.example#SYN-OPERATOR-1"
+      },
+      "attempts": 1,
+      "attempt": {
+        "attempt": "SYN-ATT-1",
+        "task": "SYN-TASK-1",
+        "executedBy": "SYN-COURIER-1",
+        "place": "SYN-PLACE-1",
+        "plannedFrom": "2026-08-20T02:00:00Z",
+        "plannedTo": "2026-08-20T06:00:00Z",
+        "arrivedAt": "2026-08-20T03:00:00Z",
+        "evidence": "SYN-EVIDENCE-1",
+        "outcome": "PENDING_CONFIRMATION",
+        "basis": "SYN-CONFLICT-1",
+        "source": "SYN-SOURCE-1",
+        "occurredAt": "2026-08-20T03:00:00Z",
+        "manualEntry": {
+          "enteredBy": "SYN-OPERATOR-1",
+          "original": "SYN-SHEET-1",
+          "enteredAt": "2026-08-20T04:00:00Z"
+        }
+      }
+    },
+    {
+      "object": "SYN-PARCEL-4",
+      "nextStep": "REDELIVER",
+      "waitingSince": "2026-08-20T04:00:00Z",
+      "updatedAt": "2026-08-20T04:00:00Z",
+      "task": {
+        "task": "SYN-TASK-1",
+        "state": "OPEN",
+        "place": "SYN-PLACE-1",
+        "windowFrom": "2026-08-20T02:00:00Z",
+        "windowTo": "2026-08-20T06:00:00Z",
+        "conditions": "SYN-COND-1",
+        "openedAt": "2026-08-20T02:00:00Z",
+        "openedBy": "OPERATOR/https://id.syn.example#SYN-OPERATOR-1"
+      },
+      "attempts": 2,
+      "attempt": {
+        "attempt": "SYN-ATT-1",
+        "task": "SYN-TASK-1",
+        "executedBy": "SYN-COURIER-1",
+        "place": "SYN-PLACE-1",
+        "plannedFrom": "2026-08-20T02:00:00Z",
+        "plannedTo": "2026-08-20T06:00:00Z",
+        "arrivedAt": "2026-08-20T03:00:00Z",
+        "evidence": "SYN-EVIDENCE-1",
+        "outcome": "DELIVERED",
+        "source": "SYN-SOURCE-2",
+        "occurredAt": "2026-08-20T03:00:00Z",
+        "confirmedAt": "2026-08-20T04:00:00Z",
+        "confirmedBy": "SYN-OPERATOR-1"
+      },
+      "delivery": {
+        "object": "SYN-PARCEL-4",
+        "attempt": "SYN-ATT-1",
+        "version": "SYN-DRV-1",
+        "place": "SYN-PLACE-1",
+        "method": "SYN-METHOD-1",
+        "recipient": "SYN-RECIPIENT-1",
+        "proof": "SYN-POD-1",
+        "occurredAt": "2026-08-20T03:00:00Z",
+        "recordedAt": "2026-08-20T04:00:00Z",
+        "gateReading": "NOT_GUARDED",
+        "revocation": {
+          "revokedAt": "2026-08-20T04:00:00Z",
+          "reason": "SYN-WRONG-DOOR",
+          "originalDocument": "SYN-LETTER-1",
+          "revokedBy": "SYN-OPERATOR-1",
+          "recordedAt": "2026-08-20T04:00:00Z"
+        }
+      }
+    },
+    {
+      "object": "SYN-PARCEL-5",
+      "nextStep": "NONE",
+      "waitingSince": "2026-08-20T04:00:00Z",
+      "updatedAt": "2026-08-20T04:00:00Z",
+      "segment": "SYN-SEG-1",
+      "left": {
+        "kind": "VOIDED",
+        "at": "2026-08-20T04:00:00Z"
+      },
+      "attempts": 0
+    }
+  ],
+  "page": {
+    "size": 25,
+    "next": null,
+    "total": 5
+  },
+  "facets": {
+    "nextStep": [
+      {
+        "value": "OPEN_TASK",
+        "count": 1
+      },
+      {
+        "value": "RECORD_RESULT",
+        "count": 1
+      }
+    ]
+  }
+}

@@ -2,13 +2,17 @@ package tfhttp
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
 
 // NewQueryCommissionWorkbenchEndpoint 交回运输委托签的读口（GET /transport-fulfillment-commission-workbench）：最近的实际履约段
 // 各自采用了哪份委托、形成了几项发生项，以及最近提交的委托。门次序照本包查阅面通例：方法 → 准入；租户只来自准入结果。
+//
+// segment 与 commission 点名看一段、一份；q 与 object（可以给几个）收窄委托。都不给就是最近的一批。
 func NewQueryCommissionWorkbenchEndpoint(intake CatalogueQueryIntake, reader ports.CommissionWorkbenchRead) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if !guardGet(response, request) {
@@ -18,7 +22,15 @@ func NewQueryCommissionWorkbenchEndpoint(intake CatalogueQueryIntake, reader por
 		if !ok {
 			return
 		}
-		read, err := reader.ReadCommissionWorkbench(request.Context(), query.Scope.Tenant(), query.Scope.Customers())
+		values, err := cataloguepage.ParseQuery(request.URL.RawQuery)
+		if err != nil {
+			writePageQueryProblem(response, err)
+			return
+		}
+		read, err := reader.ReadCommissionWorkbench(request.Context(), query.Scope.Tenant(), query.Scope.Customers(), ports.CommissionWorkbenchLook{
+			Segment: strings.TrimSpace(values.Get("segment")), Commission: strings.TrimSpace(values.Get("commission")),
+			Keyword: strings.TrimSpace(values.Get("q")), Objects: values["object"],
+		})
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
@@ -35,7 +47,7 @@ func NewQueryCommissionWorkbenchEndpoint(intake CatalogueQueryIntake, reader por
 			body.Segments = append(body.Segments, workbenchSegmentBody{
 				Segment: segment.Segment, ServiceAction: segment.ServiceAction, Carrier: segment.Carrier,
 				Objects: nonNil(segment.Objects), StartedAt: startedText(segment.StartedAt, segment.HasStarted),
-				Closed: segment.Closed, Commission: segment.Commission, Generation: segment.Generation,
+				Closed: segment.Closed, InControl: segment.InControl, Commission: segment.Commission, Generation: segment.Generation,
 				Occurrences: segment.Occurrences, Heads: workbenchHeadBodies(segment.Heads), Unformed: segment.Unformed,
 			})
 		}
@@ -70,6 +82,7 @@ type workbenchSegmentBody struct {
 	Objects       []string                  `json:"objects"`
 	StartedAt     string                    `json:"startedAt,omitempty"`
 	Closed        bool                      `json:"closed"`
+	InControl     bool                      `json:"inControl"`
 	Commission    string                    `json:"commission,omitempty"`
 	Generation    int                       `json:"generation,omitempty"`
 	Occurrences   int                       `json:"occurrences"`

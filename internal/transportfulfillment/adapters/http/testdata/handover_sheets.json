@@ -1,0 +1,79 @@
+{
+  "outcome": "HANDOVER_SHEETS_LISTED",
+  "sheets": [
+    {
+      "scope": "SYN-SHEET-1",
+      "standing": "HANDED_OVER",
+      "judgedAt": "2026-08-20T02:00:00Z",
+      "objects": 2,
+      "handedOver": 2,
+      "refused": 0,
+      "pending": 0,
+      "releasedBy": [
+        "SYN-NODE-1"
+      ],
+      "receivedBy": [
+        "SYN-CARRIER-1"
+      ],
+      "releasingNodes": [
+        "SYN-NODE-1"
+      ],
+      "receivingNodes": [],
+      "onwardNodes": [
+        "SYN-NODE-2"
+      ],
+      "serviceActions": [
+        "LINEHAUL"
+      ],
+      "segments": [
+        "SYN-SEG-1"
+      ],
+      "enteredBy": [
+        "SYN-OPERATOR-1"
+      ],
+      "originals": [
+        "SYN-PAPER-1"
+      ]
+    },
+    {
+      "scope": "SYN-SHEET-2",
+      "standing": "PENDING_CONFIRMATION",
+      "judgedAt": "2026-08-20T02:00:00Z",
+      "objects": 3,
+      "handedOver": 1,
+      "refused": 1,
+      "pending": 1,
+      "releasedBy": [
+        "SYN-CARRIER-1"
+      ],
+      "receivedBy": [
+        "SYN-CARRIER-2",
+        "SYN-NODE-2"
+      ],
+      "releasingNodes": [],
+      "receivingNodes": [],
+      "onwardNodes": [],
+      "serviceActions": [],
+      "segments": [],
+      "enteredBy": [],
+      "originals": []
+    }
+  ],
+  "page": {
+    "size": 25,
+    "next": null,
+    "total": 2
+  },
+  "facets": {
+    "standing": [
+      {
+        "value": "PENDING_CONFIRMATION",
+        "count": 1
+      },
+      {
+        "value": "HANDED_OVER",
+        "count": 1
+      }
+    ]
+  }
+}

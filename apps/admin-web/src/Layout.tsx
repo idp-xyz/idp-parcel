@@ -43,6 +43,7 @@ import { migrateChannelHash } from './pages/party/channel-workspace-address';
 import { migratePortsPathsHash } from './pages/customs/customs-setup-address';
 import { migrateServiceAreasHash } from './pages/network/network-address';
 import { migrateSupplierAgreementsHash } from './pages/party/supplier-agreements-address';
+import { migrateTransportHash } from './pages/operations/transport-address';
 import { migrateLabelHash } from './pages/shipment-request/label-address';
 import { migrateShipmentHash } from './pages/shipment-request/shipment-address';
 import { useNavigationStanding } from './pages/use-navigation-standing';
@@ -148,9 +149,9 @@ function applyHash(state: WorkspaceState, hash: string): WorkspaceState {
   return tab ? openTab(state, tab) : activateTab(state, null);
 }
 
-// 恢复收藏或在已打开的工作区跟随旧链接，都在分配标签之前迁移，避免多出「操作者与授予」「供应商协议」「渠道产品」「服务区域」「口岸与申报路径」「渠道择优」标签和历史记录。
+// 恢复收藏或在已打开的工作区跟随旧链接，都在分配标签之前迁移，避免多出「操作者与授予」「供应商协议」「渠道产品」「服务区域」「口岸与申报路径」「渠道择优」「运输段」标签和历史记录。
 const migrateHash = (hash: string) =>
-  migrateLabelHash(migrateShipmentHash(migratePortsPathsHash(migrateServiceAreasHash(migrateChannelHash(migrateSupplierAgreementsHash(migrateApprovalHash(hash)))))));
+  migrateTransportHash(migrateLabelHash(migrateShipmentHash(migratePortsPathsHash(migrateServiceAreasHash(migrateChannelHash(migrateSupplierAgreementsHash(migrateApprovalHash(hash))))))));
 const hashMoves = (hash: string) => migrateHash(hash) !== hash;
 function currentWorkspaceHash(): string {
   const hash = migrateHash(window.location.hash);

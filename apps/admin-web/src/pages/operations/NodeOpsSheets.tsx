@@ -2,11 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { CalendarClock, PackageOpen, Scale, Truck } from 'lucide-react';
 import { StatusPill } from '../../components/StatusPill';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
-import { moduleInfoById } from '../../navigation';
 import { useAnswer } from '../../query/answers';
-import { StateSlot } from '../../templates/state-slot';
 import type { ApiResult } from '../catalogue-api';
-import { catalogueViewState } from '../catalogue-view';
 import { Frame, Part, type SheetAction } from '../customs/CustomsSheets';
 import { everyPage } from '../customs/every-page';
 import { formatInstant } from '../moment';
@@ -25,28 +22,17 @@ import { nodeOpsHash, nodeOpsPage } from './node-ops-address';
 import { unitName } from './node-ops-parts';
 import { advicePill, bagPill, claimPill, insideOf, namesOfAccounts, notePill, openClaims } from './node-ops-queues';
 import { listNodeOperationsRecords, nodeOperationsConditions, type ActualMeasurementRecord, type ConsolidationMemberRecord, type ConsolidationUnitRecord } from './records-api';
+import { SheetWaiting } from './SheetWaiting';
 import { usePartyNames, useUnitsByTag, type NodeOpsNames } from './use-node-ops-names';
 
 // 送货单、预报、袋子与一次称重的右栏。
 
-const module = moduleInfoById[nodeOpsPage];
 interface SheetProps {
   id: string;
   names: NodeOpsNames;
   may: (decision: string) => boolean;
   onClose: () => void;
 }
-/** 还没读到、读不到、找不到的那一屏。 */
-function Waiting({ icon, id, answer, retry, gone, onClose }: { icon: typeof Truck; id: string; answer: ApiResult<unknown> | null; retry: () => void; gone: string; onClose: () => void }) {
-  const state = catalogueViewState(answer, 0, retry, { module, endpoint: 'GET /node-operations-records', emptyTitle: '', emptyDescription: '' });
-  const missing = answer?.kind === 'outcome' || (answer?.kind === 'callerProblem' && answer.status === 404);
-  return (
-    <Frame icon={icon} title={id} intro="" actions={[]} onClose={onClose}>
-      {missing ? <p>{gone}</p> : state.kind === 'ready' ? null : <StateSlot state={state} />}
-    </Frame>
-  );
-}
-
 /** 一串货：叫得出的叫名字，点开是它自己的右栏。多的先摆头一批。 */
 const shownAtFirst = 20;
 function UnitList({ tags, units, label, empty }: { tags: readonly string[]; units: ReadonlyMap<string, HandlingUnit>; label: string; empty: string }) {
@@ -95,7 +81,7 @@ export function NoteSheet({ onConfirm, ...props }: SheetProps & { onConfirm: (no
   const units = useUnitsByTag(body?.members.map((member) => member.unit) ?? []);
   const parties = usePartyNames();
   const operators = useOperatorNames();
-  if (!body) return <Waiting icon={Truck} id={id} answer={answer} retry={retry} gone="没有这张送货单。" onClose={onClose} />;
+  if (!body) return <SheetWaiting page={nodeOpsPage} endpoint="GET /node-operations-records" icon={Truck} id={id} answer={answer} retry={retry} gone="没有这张送货单。" onClose={onClose} />;
   const note = body.handoverNote;
   const pill = notePill(note);
   const open = openClaims(note);
@@ -189,7 +175,7 @@ async function arrivedOf({ customerAccount, customerParcelNumbers }: DeliveryPre
 export function AdviceSheet({ id, names, onClose }: SheetProps) {
   const { answer, retry } = useAnswer(['operations', 'advice', id], () => readDeliveryPreAdvice(id));
   const advice = answer?.kind === 'outcome' ? answer.body.preAdvice : null;
-  if (!advice) return <Waiting icon={CalendarClock} id={id} answer={answer} retry={retry} gone="没有这份预报。" onClose={onClose} />;
+  if (!advice) return <SheetWaiting page={nodeOpsPage} endpoint="GET /node-operations-records" icon={CalendarClock} id={id} answer={answer} retry={retry} gone="没有这份预报。" onClose={onClose} />;
   return <AdviceBody advice={advice} names={names} onClose={onClose} />;
 }
 function AdviceBody({ advice, names, onClose }: { advice: DeliveryPreAdviceRecord; names: NodeOpsNames; onClose: () => void }) {
@@ -284,7 +270,7 @@ export function BagSheet({ id, may, onWeigh, onClose }: SheetProps & { onWeigh: 
   const inside = body ? insideOf(id, body.moves) : [];
   const units = useUnitsByTag(inside.map((move) => move.member));
   const bag = body?.bag;
-  if (!body || !bag) return <Waiting icon={PackageOpen} id={id} answer={answer} retry={retry} gone="没有这个袋子。" onClose={onClose} />;
+  if (!body || !bag) return <SheetWaiting page={nodeOpsPage} endpoint="GET /node-operations-records" icon={PackageOpen} id={id} answer={answer} retry={retry} gone="没有这个袋子。" onClose={onClose} />;
   const pill = bagPill(bag);
   const mayWeigh = may(manualMeasurementDecision);
   const late = bag.phase === 'CLOSED';
@@ -342,7 +328,7 @@ export function WeightSheet({ id, names, may, onVoid, onClose }: SheetProps & { 
   const unit = row && units.get(row.objectId);
   const numberOf = useParcelNumbers(unit?.parcel ? [unit.parcel] : []);
   const operators = useOperatorNames();
-  if (!row) return <Waiting icon={Scale} id={id} answer={answer} retry={retry} gone="没有这一次称重。" onClose={onClose} />;
+  if (!row) return <SheetWaiting page={nodeOpsPage} endpoint="GET /node-operations-records" icon={Scale} id={id} answer={answer} retry={retry} gone="没有这一次称重。" onClose={onClose} />;
   const pill = weightPill(row);
   const actions: SheetAction[] = !row.voided && may(manualMeasurementDecision) ? [{ label: '作废这一次', title: '称错了、量错了的作废掉，再称一次', run: () => onVoid(row) }] : [];
   const enteredBy = (evidence: string | undefined): ReactNode => (evidence ? operatorLabel(operatorOfEvidence(evidence), operators) : null);

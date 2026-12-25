@@ -22,6 +22,7 @@ import { ListBar, TaskBar, useLeaveGuard, useSidePane, WorkspaceBody, WorkspaceH
 import { parcelNoOf } from '../shipment-request/ref-no';
 import { useSheetKeys } from '../shipment-request/use-sheet-keys';
 import { useHeldGrants } from '../use-operator-grants';
+import type { BookMenuRow } from './book';
 import { listDeliveryHandoverNotes, type DeliveryHandoverNoteRecord } from './delivery-scope-api';
 import { headOf, listHandlingUnits, markOf, taskStep, taskText, type AskedNow, type HandlingUnit, type UnitAct } from './handling-units';
 import { advicesShow, nodeOpsPage, nodeOpsShows, nodeOpsTasks, showOfTask, type NodeOpsShow, type NodeOpsTask, type UnitTask } from './node-ops-address';
@@ -30,7 +31,7 @@ import { ConfirmNoteForm, DesignateForm, noLastWeighed, SupplementForm, VoidForm
 import { NodePick } from './node-ops-parts';
 import { confirmText } from './node-ops-queues';
 import { AdviceSheet, BagSheet, NoteSheet, WeightSheet } from './NodeOpsSheets';
-import { AdvicesTable, BagsTable, NotesTable, searchHints, UnitsTable, WeightsTable, type NodeOpsMenuRow } from './NodeOpsTables';
+import { AdvicesTable, BagsTable, NotesTable, searchHints, UnitsTable, WeightsTable } from './NodeOpsTables';
 import { listPreAdviceWindows, windowAt, windowText } from './pre-advice-window';
 import { PreAdviceWindowForm } from './PreAdviceWindowForm';
 import { ReceiveForm, type LastReceived } from './ReceiveForm';
@@ -261,7 +262,7 @@ export function NodeOpsPage() {
   const receive = () => openForm({ kind: 'receive' });
   useSheetKeys({ sheet: !!side, blocked: !!menu || helping || guard.asking, onClose: () => (form ? leave(() => undefined) : setPicked(null)), onHelp: () => setHelping(true) });
 
-  const onMenu = (event: Pick<MouseEvent, 'clientX' | 'clientY' | 'preventDefault'>, { id, shipment, copies, steps }: NodeOpsMenuRow) => {
+  const onMenu = (event: Pick<MouseEvent, 'clientX' | 'clientY' | 'preventDefault'>, { id, shipment, copies, steps }: BookMenuRow) => {
     event.preventDefault();
     const entries: SupplyMenuEntry[] = [
       ...steps.map((step) => ({ icon: Pencil, label: step.label, run: step.run })),

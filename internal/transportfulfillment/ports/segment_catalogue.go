@@ -51,6 +51,18 @@ const (
 	AdoptionStandingNotAdopted    = "NOT_ADOPTED"
 )
 
+// 段上有没有记着一次有效的离场。自动关段从最晚那次离场起算满时长，NONE 的待关段（货全部被改判失效）系统算不出几时关，只能由人关。
+const (
+	SegmentDepartureRecorded = "RECORDED"
+	SegmentDepartureNone     = "NONE"
+)
+
+// 段上还有没有算数的货。货全部被改判失效的段没有承运过谁，不等人定是谁来运的。
+const (
+	SegmentGoodsPresent = "PRESENT"
+	SegmentGoodsNone    = "NONE"
+)
+
 // 参与的状况词。IN_CONTROL 与段状况里的在场同一个谓词；SUPERSEDED 是被来源更正替代的旧版（ADR-0112，原行一字不动、按回指
 // 派生）；VOIDED 是失效版本；ENDED 是以有效交付、下一次交接或明确终止离场。
 const (
@@ -63,7 +75,8 @@ const (
 // ActualFulfillmentSegmentPages 是实际履约段册（registry=actual-fulfillment-segment）的声明。
 //
 // 一段一行，行标识是段号。缺省序是成立时刻倒序：成立时刻取段内最早的入场时刻，段行上的登记时刻是提交簿记。段状况放出作分面，
-// 页面标题上的各状况件数就是它；服务动作、承运商判断与采用三维各有封闭词表。segment 维按段号点名，单据页拿它读一段的头。
+// 页面标题上的各状况件数就是它；服务动作、承运商判断、采用与离场四维各有封闭词表。segment 维按段号点名，单据页拿它读一段的头；object 维
+// 按货点名，一段载过所给的任一件就算。
 var ActualFulfillmentSegmentPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "transport-fulfillment-records/actual-fulfillment-segment",
 	Sorts: []cataloguepage.SortDimension{
@@ -81,7 +94,10 @@ var ActualFulfillmentSegmentPages = cataloguepage.MustCatalogue(cataloguepage.Sp
 		{Name: "serviceAction", Vocabulary: append(cataloguepage.Words[domain.SegmentServiceAction](), SegmentServiceActionUndeclared)},
 		{Name: "carrierStanding", Vocabulary: []string{CarrierStandingIdentified, CarrierStandingPending, CarrierStandingNotFormed}},
 		{Name: "adoptionStanding", Vocabulary: []string{AdoptionStandingAdopted, AdoptionStandingSelfPerformed, AdoptionStandingNotAdopted}},
+		{Name: "departure", Vocabulary: []string{SegmentDepartureRecorded, SegmentDepartureNone}},
+		{Name: "goods", Vocabulary: []string{SegmentGoodsPresent, SegmentGoodsNone}},
 		{Name: SegmentFilter},
+		{Name: ObjectFilter},
 	},
 	Selectors: []string{RecordsRegistrySelector},
 })
@@ -172,6 +188,9 @@ type ActualFulfillmentSegmentCatalogueRow struct {
 	ClosedBy     string
 	ClosedByRule int
 	RecordedAt   time.Time
+	// HandedTo 是把货交进这一段的最近一次交接的接收方，照交接单原样；没有交接单声明进这一段的为空。它是单子上写的，不是实际
+	// 承运商判断。
+	HandedTo string
 	// Carrier 是当前一版承运商判断；nil 即还没有判断。
 	Carrier *SegmentCarrierHead
 	// Adoption 是最新一代采用（解除了的也在，Withdrawn 为真）；nil 即从没采用过。

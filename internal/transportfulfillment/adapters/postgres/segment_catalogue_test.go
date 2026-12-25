@@ -161,6 +161,7 @@ func TestSegmentCataloguesPageWithoutRepeatsOrGapsAndCountUnderTheirConditions(t
 				"服务动作是干线":       {url.Values{"serviceAction": {"LINEHAUL"}}, 6},
 				"未声明服务动作的一段也没有": {url.Values{"serviceAction": {"UNDECLARED"}}, 0},
 				"按段号点名两段":       {url.Values{"segment": {"SYN-SEG-2", "SYN-SEG-5"}}, 2},
+				"按货点名，载过一件就算":   {url.Values{"object": {"SYN-PARCEL-1", "SYN-PARCEL-4", "SYN-PARCEL-9"}}, 2},
 				"q 命中段内的对象":     {url.Values{"q": {"syn-parcel-3"}}, 1},
 				"都还没有承运商判断":     {url.Values{"carrierStanding": {"NOT_FORMED"}}, 6},
 				"都还没采用":         {url.Values{"adoptionStanding": {"NOT_ADOPTED"}}, 6},
@@ -279,6 +280,29 @@ func TestSegmentStandingsAreDerivedFromTheWriteSidePredicates(t *testing.T) {
 	for _, row := range listed.Rows {
 		bySegment[row.Segment] = row
 	}
+	// 离场时刻算得出的待关段系统到时自己关；货全部改判失效的那一段算不出，点名 NONE 只列它。
+	stuck, err := stores.catalogue.ListActualFulfillmentSegments(t.Context(), tenantID, customerscope.All(), 10,
+		segmentQuery(t, ports.ActualFulfillmentSegmentPages, url.Values{"standing": {"AWAITING_CLOSURE"}, "departure": {"NONE"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stuck.Total != 1 || stuck.Rows[0].Segment != "SYN-SEG-VOID" {
+		t.Fatalf("系统关不了的待关段 = %+v", stuck.Rows)
+	}
+	// 货全部改判失效的段没有承运过谁，不等人定是谁来运的。
+	awaiting, err := stores.catalogue.ListActualFulfillmentSegments(t.Context(), tenantID, customerscope.All(), 10,
+		segmentQuery(t, ports.ActualFulfillmentSegmentPages, url.Values{"adoptionStanding": {"NOT_ADOPTED"}, "goods": {"PRESENT"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range awaiting.Rows {
+		if row.Segment == "SYN-SEG-VOID" {
+			t.Fatal("上面没有货的段还列在等人定的那一队里")
+		}
+	}
+	if awaiting.Total == 0 {
+		t.Fatal("有货的段一段都没列出来")
+	}
 	open, done, shut, chain := bySegment["SYN-SEG-OPEN"], bySegment["SYN-SEG-DONE"], bySegment["SYN-SEG-SHUT"], bySegment["SYN-SEG-CHAIN"]
 	if open.Standing != ports.SegmentStandingInControl || open.InControl != 1 || open.ObjectCount != 2 || open.ServiceAction != "LINEHAUL" {
 		t.Fatalf("有件在场的段 = %+v", open)
@@ -394,6 +418,14 @@ func TestAdoptionGenerationsAndWithdrawalsAreListedPerSegment(t *testing.T) {
 	if head := segmentHead(); head.Adoption == nil || head.Adoption.Generation != 1 || head.Adoption.Withdrawn ||
 		head.Adoption.Commission != "commission-1" || head.Adoption.Provider != "partner-1" {
 		t.Fatalf("采用之后的段头 = %+v", head.Adoption)
+	}
+	if _, err := rig.stores.pool.Exec(t.Context(),
+		`UPDATE transport_fulfillment.transport_commission SET document_number = 'TC-202611-00009' WHERE commission_id = 'commission-1'`); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := rowsOf(catalogue.ListActualFulfillmentSegments(t.Context(), rig.tenant, customerscope.All(), 10,
+		segmentQuery(t, ports.ActualFulfillmentSegmentPages, url.Values{"q": {"tc-202611-00009"}}))); err != nil || len(found) != 1 {
+		t.Fatalf("照委托号搜段：%v %d", err, len(found))
 	}
 	if result := rig.withdraw(t, "SEG-ADOPT", 1); result.Outcome() != application.AdoptionWithdrawn {
 		t.Fatalf("解除 = %q", result.Outcome())

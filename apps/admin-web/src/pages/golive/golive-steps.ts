@@ -866,7 +866,7 @@ const supplierCostTriggerCheck: GoLiveCheck = {
 const segmentBatch = 50;
 
 const deliveredSegmentAdoptionCheck: GoLiveCheck = {
-  label: '已签收包裹经过的运输段都已采用运输委托或声明本公司自营',
+  label: '已签收包裹走过的运输段都定了是谁运的（委托或本公司自己运）',
   page: 'transport-fulfillment-review',
   judge: async () => {
     const segmentsApi = await import('../operations/segment-records');

@@ -6,8 +6,6 @@ import {
   pushedStatusChips,
   pushedStatusFilters,
   reviewListConditions,
-  rowsOnPage,
-  transportPushedStatus,
   type PushedStatus,
 } from './list-conditions';
 
@@ -22,16 +20,6 @@ test('检索词、下推的胶囊与别的筛选维拼成一问的条件', () =>
     q: '',
     filters: { booking: ['SYN-BK-1'], verdict: ['REFUSED'] },
   });
-});
-
-// Covers: 交接结果与总单两册的胶囊只出读口词表里的词——集外的词整问答 400。
-test('下推的胶囊词取自读口词表', () => {
-  deepEqual(Object.keys(transportPushedStatus['transport-handover']?.labels ?? {}).sort(), [
-    'HANDED_OVER',
-    'PENDING_CONFIRMATION',
-    'REFUSED',
-  ]);
-  deepEqual(Object.keys(transportPushedStatus['carrier-master-document']?.labels ?? {}).sort(), ['IN_FORCE', 'REVOKED', 'SUPERSEDED']);
 });
 
 // Covers: 下推的胶囊是「全部」加词表各词、不带计数；点选中的那格回到「全部」。
@@ -68,18 +56,4 @@ test('只筛本页的胶囊取页上的词，选中的词不在页上也留着',
       ['已撤回', true],
     ],
   );
-});
-
-// Covers: 页内再筛——状态只在给了 statusOf 时才筛；筛选框搜行上转写好的全部格（名称、中文词都在里面）。
-test('到手的这一页上按状态与筛选框再筛', () => {
-  const rows = [
-    { key: 'a', values: { node: '合成一号站', state: '开放' } },
-    { key: 'b', values: { node: '合成二号站', state: '已关闭' } },
-  ];
-  const stateOf = (row: (typeof rows)[number]) => row.values.state;
-  deepEqual(rowsOnPage(rows, '').map((row) => row.key), ['a', 'b']);
-  deepEqual(rowsOnPage(rows, '二号').map((row) => row.key), ['b']);
-  deepEqual(rowsOnPage(rows, '', '开放', stateOf).map((row) => row.key), ['a']);
-  deepEqual(rowsOnPage(rows, '', '开放').map((row) => row.key), ['a', 'b']);
-  deepEqual(rowsOnPage(rows, '一号', '已关闭', stateOf), []);
 });

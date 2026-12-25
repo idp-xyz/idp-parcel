@@ -69,7 +69,8 @@ var CapacityPoolPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 // TransportHandoverPages 是权威交接判断册（registry=transport-handover）的声明。
 //
 // 一行一版本，行标识是（对象，范围，版本）。缺省序是裁决时刻倒序，与迁移前同一口径。交接判断按载运对象逐个成立，是按包裹
-// 计量的大册，total 照给精确值（该票 spec「total 一律给精确值」）。verdict 放出作筛选维，词表取自领域 HandoverVerdict。
+// 计量的大册，total 照给精确值（该票 spec「total 一律给精确值」）。verdict 放出作筛选维，词表取自领域 HandoverVerdict。scope 点名一张
+// 交接单。
 var TransportHandoverPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "transport-fulfillment-records/transport-handover",
 	Sorts: []cataloguepage.SortDimension{
@@ -80,6 +81,7 @@ var TransportHandoverPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text, cataloguepage.Text, cataloguepage.Text},
 	Filters: []cataloguepage.FilterDimension{
 		{Name: "verdict", Vocabulary: cataloguepage.Words[domain.HandoverVerdict]()},
+		{Name: HandoverSheetFilter},
 	},
 	Selectors: []string{RecordsRegistrySelector},
 })
@@ -105,7 +107,7 @@ var EffectiveDeliveryPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 // CarrierMasterDocumentPages 是总单册（registry=carrier-master-document）的声明。
 //
 // 一行一版本，行标识是（总单，版本）。缺省序是登记时刻倒序，与迁移前同一口径。standing 放出作筛选维，词表取自领域
-// MasterDocumentStanding。
+// MasterDocumentStanding；revision 分「后面还有一版接着它」与没有，改过的那一版不再说明这张总单现在怎样。
 var CarrierMasterDocumentPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "transport-fulfillment-records/carrier-master-document",
 	Sorts: []cataloguepage.SortDimension{
@@ -116,6 +118,7 @@ var CarrierMasterDocumentPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text, cataloguepage.Text},
 	Filters: []cataloguepage.FilterDimension{
 		{Name: "standing", Vocabulary: cataloguepage.Words[domain.MasterDocumentStanding]()},
+		{Name: "revision", Vocabulary: []string{MasterDocumentLatest, MasterDocumentRevised}},
 	},
 	Selectors: []string{RecordsRegistrySelector},
 })

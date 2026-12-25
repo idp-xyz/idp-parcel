@@ -58,6 +58,16 @@ func TestTransportRegistersShowOnlyVisibleCustomersAgainstARealDatabase(t *testi
 			SELECT 'SYN-T1', object, 'SCOPE-' || $1::text, 'SYN-V-' || $1::text, 'SYN-A', 'SYN-B', 'PENDING_CONFIRMATION', 'SYN-BASIS', now(), 'SYN-D', now()
 			  FROM unnest($2::text[]) AS object`, segment, objects)
 	}
+	for _, parcel := range []string{"SYN-P1", "SYN-P2"} {
+		exec(`INSERT INTO transport_fulfillment.delivery_dispatch_pending
+			(tenant_id, segment_ref, object_ref, entry_basis, missing, first_answered_at, last_answered_at, last_asked_at, state)
+			VALUES ('SYN-T1', 'SYN-SEG-LM', $1, 'SYN-BASIS', '{DELIVERY_WINDOW}', now(), now(), now(), 'PENDING')`, parcel)
+		exec(`INSERT INTO transport_fulfillment.dispatch_task
+			(tenant_id, task_ref, kind, place_ref, window_from, window_to, conditions_ref, opened_at, reschedules, state, recorded_at)
+			VALUES ('SYN-T1', 'SYN-TASK-' || $1::text, 'DELIVERY', 'SYN-PLACE', now(), now() + interval '1 hour', 'SYN-COND', now(), 0, 'OPEN', now())`, parcel)
+		exec(`INSERT INTO transport_fulfillment.dispatch_task_object (tenant_id, task_ref, object_ref, recorded_at)
+			VALUES ('SYN-T1', 'SYN-TASK-' || $1::text, $1, now())`, parcel)
+	}
 	tenant := deliveryValue(t, domain.NewTenantID, "SYN-T1")
 	reviews, err := adapter.NewReviewCatalogue(db)
 	if err != nil {
@@ -83,12 +93,13 @@ func TestTransportRegistersShowOnlyVisibleCustomersAgainstARealDatabase(t *testi
 		customers customerscope.Visibility
 		segments  []string
 		scopes    map[string]int
+		parcels   int
 	}{
 		"只看得见头一家的": {customerscope.New(false, []string{"SYN-ACC-1"}), []string{"SYN-SEG-1"},
-			map[string]int{"SCOPE-SYN-SEG-1": 1, "SCOPE-SYN-SEG-2": 0, "SCOPE-SYN-SEG-MIXED": 0}},
+			map[string]int{"SCOPE-SYN-SEG-1": 1, "SCOPE-SYN-SEG-2": 0, "SCOPE-SYN-SEG-MIXED": 0}, 1},
 		"两家都看得见的": {customerscope.New(false, []string{"SYN-ACC-1", "SYN-ACC-2"}), []string{"SYN-SEG-1", "SYN-SEG-2", "SYN-SEG-MIXED"},
-			map[string]int{"SCOPE-SYN-SEG-MIXED": 2}},
-		"什么都没授的": {customerscope.Visibility{}, []string{}, map[string]int{"SCOPE-SYN-SEG-1": 0}},
+			map[string]int{"SCOPE-SYN-SEG-MIXED": 2}, 2},
+		"什么都没授的": {customerscope.Visibility{}, []string{}, map[string]int{"SCOPE-SYN-SEG-1": 0}, 0},
 	} {
 		t.Run(who, func(t *testing.T) {
 			page, err := reviews.ListActualFulfillmentSegments(t.Context(), tenant, test.customers, 50, firstPage(t, ports.ActualFulfillmentSegmentPages))
@@ -118,7 +129,7 @@ func TestTransportRegistersShowOnlyVisibleCustomersAgainstARealDatabase(t *testi
 			if err != nil || int(judgments.Total) != len(test.segments) {
 				t.Errorf("实际承运判断总数 %d（%v），应为 %d", judgments.Total, err, len(test.segments))
 			}
-			read, err := workbench.ReadCommissionWorkbench(t.Context(), tenant, test.customers)
+			read, err := workbench.ReadCommissionWorkbench(t.Context(), tenant, test.customers, ports.CommissionWorkbenchLook{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -126,6 +137,14 @@ func TestTransportRegistersShowOnlyVisibleCustomersAgainstARealDatabase(t *testi
 			if len(read.Segments) != want || read.SegmentTotal != want || len(read.Commissions) != want || read.CommissionTotal != want {
 				t.Fatalf("委托签：%d 段（总 %d）、%d 委托（总 %d），应都是 %d", len(read.Segments), read.SegmentTotal,
 					len(read.Commissions), read.CommissionTotal, want)
+			}
+			standings, err := reviews.ListDeliveryStandings(t.Context(), tenant, test.customers, 50, firstPage(t, ports.DeliveryStandingPages))
+			if err != nil || len(standings.Rows) != test.parcels || int(standings.Total) != test.parcels {
+				t.Errorf("派送状况 %d 件（总 %d，%v），应为 %d", len(standings.Rows), standings.Total, err, test.parcels)
+			}
+			sheets, err := reviews.ListHandoverSheets(t.Context(), tenant, test.customers, 50, firstPage(t, ports.HandoverSheetPages))
+			if err != nil || len(sheets.Rows) != len(test.segments) {
+				t.Errorf("交接单 %d 张（%v），应为 %d：单上有一件看不见就整张不列", len(sheets.Rows), err, len(test.segments))
 			}
 			for scope, count := range test.scopes {
 				records, err := handovers.ListByScope(t.Context(), tenant, test.customers, deliveryValue(t, domain.NewHandoverScopeReference, scope))

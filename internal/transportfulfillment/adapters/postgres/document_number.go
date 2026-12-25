@@ -111,3 +111,11 @@ func referencedNumbering(numberings map[string]domain.DocumentNumbering, id stri
 	}
 	return &numbering
 }
+
+// commissionNumberOf 是照委托标识现读它的单据号那一格，给各册的检索用：屏上委托写的是单据号，照它搜得到引着这份委托的行。$1 是租户；
+// 传进来的列要带表名或别名，不然会认成子查询里那一列。
+func commissionNumberOf(commissionColumn string) string {
+	return `COALESCE((SELECT named.document_number
+	            FROM transport_fulfillment.transport_commission AS named
+	           WHERE named.tenant_id = $1 AND named.commission_id = ` + commissionColumn + `), '')`
+}

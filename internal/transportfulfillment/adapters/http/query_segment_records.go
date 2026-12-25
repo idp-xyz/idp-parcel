@@ -40,6 +40,7 @@ func serveActualFulfillmentSegments(
 			ServiceAction:    row.ServiceAction,
 			Standing:         row.Standing,
 			CarrierStanding:  row.CarrierStanding,
+			HandedTo:         row.HandedTo,
 			AdoptionStanding: row.AdoptionStanding,
 			EstablishedAt:    rfc3339(row.EstablishedAt),
 			ObjectCount:      row.ObjectCount,
@@ -96,7 +97,8 @@ type actualFulfillmentSegmentListResponse struct {
 }
 
 // actualFulfillmentSegmentBody 是段册上的一段。awaitingClosureSince 只随待关段出现，是有效参与里最晚的一次离场（一次都没有时
-// 缺席）；closedAt、closedBy 与 closedByRule 只随已关段出现：人关的带操作者（可缺），系统按规则关的带规则版次；carrier 缺席即这一段
+// 缺席）；closedAt、closedBy 与 closedByRule 只随已关段出现：人关的带操作者（可缺），系统按规则关的带规则版次；handedTo 是交接单上写的接收方，
+// 没有交接单声明进这一段的缺席；carrier 缺席即这一段
 // 还没有承运商判断，adoption 缺席即从没采用过——解除了的最新一代仍在，withdrawn 为真；selfPerformance 同此，是最新一代自营声明，
 // 页面据它的代次解除或接着再声明。
 type actualFulfillmentSegmentBody struct {
@@ -104,6 +106,7 @@ type actualFulfillmentSegmentBody struct {
 	ServiceAction    string                          `json:"serviceAction"`
 	Standing         string                          `json:"standing"`
 	CarrierStanding  string                          `json:"carrierStanding"`
+	HandedTo         string                          `json:"handedTo,omitempty"`
 	AdoptionStanding string                          `json:"adoptionStanding"`
 	EstablishedAt    string                          `json:"establishedAt"`
 	ObjectCount      int64                           `json:"objectCount"`

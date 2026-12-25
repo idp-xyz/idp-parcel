@@ -201,12 +201,12 @@ func (register *ActualFulfillmentUnformeds) FindByKey(
 	return record, true, nil
 }
 
-// actualFulfillmentUnformedPages 把 ports.ActualFulfillmentUnformedPages 落到列上。q 在段、对象、委托与协议对象上做字面包含。
+// actualFulfillmentUnformedPages 把 ports.ActualFulfillmentUnformedPages 落到列上。q 在段、对象、委托（标识与单据号）与协议对象上做字面包含。
 var actualFulfillmentUnformedPages = ports.ActualFulfillmentUnformedPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"endedAt": "ended_at", "commission": "commission_id"},
 	Identity: []string{"segment_ref", "object_ref"},
 	Filters:  map[string]string{"reason": "reason"},
-	Keyword:  []string{"segment_ref", "object_ref", "commission_id", "agreement_object"},
+	Keyword:  []string{"segment_ref", "object_ref", "commission_id", commissionNumberOf("actual_fulfillment_unformed.commission_id"), "agreement_object"},
 })
 
 // ListActualFulfillmentUnformed 列一个租户未形成的那几件，按查询的筛选、q 与排序取游标之后的一页：缺省参与终点最早的在前，同刻按

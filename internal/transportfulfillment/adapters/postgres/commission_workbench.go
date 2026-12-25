@@ -9,6 +9,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 	"go.idp.xyz/idp-parcel/internal/platform/customerscope"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
@@ -30,7 +31,7 @@ func NewCommissionWorkbench(db *bentopg.DB) (*CommissionWorkbench, error) {
 var _ ports.CommissionWorkbenchRead = (*CommissionWorkbench)(nil)
 
 // workbenchListLimit 是一次列出的段与委托各几条。这一签是工作清单不是档案：还没指定委托的段排在最前，余下的按新近列，
-// 更早的去各登记册查。列不全时读口同时交出总数，页面照实说还有多少没列出，不让截掉的那批悄悄消失。
+// 更早的点名或检索着看。列不全时读口同时交出总数，页面照实说还有多少没列出，不让截掉的那批悄悄消失。
 const workbenchListLimit = 500
 
 // workbenchAdoptionSQL 是「这一段此刻采用的那一代」：取最新一代、且这一代没被解除；解除之后还没再采用的段答没采用。
@@ -57,9 +58,23 @@ func workbenchVisible(statement string, customers customerscope.Visibility, args
 	return strings.NewReplacer("{segment}", segment, "{commission}", commission).Replace(statement), bound
 }
 
+// workbenchCommissionScopeSQL 是这一次看哪些委托，列委托与数委托共用：$2 点名一份，$3 是检索词，$4 是点名的货。
+const workbenchCommissionScopeSQL = `commission.tenant_id = $1 AND ($2 = '' OR commission.commission_id = $2)
+   AND (($3 = '' AND cardinality($4::text[]) = 0)
+        OR commission.members ?| $4::text[]
+        OR ($3 <> '' AND concat_ws(' ', commission.commission_id, commission.document_number, commission.provider_ref,
+                                   commission.agreement_object, commission.agreement_version, commission.members::text,
+                                   (SELECT string_agg(revised.successor_version, ' ')
+                                      FROM transport_fulfillment.transport_commission_agreement_revision AS revised
+                                     WHERE revised.tenant_id = commission.tenant_id AND revised.commission_id = commission.commission_id),
+                                   (SELECT string_agg(used.segment_ref, ' ')
+                                      FROM transport_fulfillment.segment_commission_adoption AS used
+                                     WHERE used.tenant_id = commission.tenant_id AND used.commission_id = commission.commission_id))
+                         ILIKE '%' || $3 || '%'))`
+
 const workbenchTotalsSQL = `
 SELECT count(*), count(*) FILTER (WHERE current.commission_id IS NULL),
-       (SELECT count(*) FROM transport_fulfillment.transport_commission AS commission WHERE commission.tenant_id = $1 AND {commission})
+       (SELECT count(*) FROM transport_fulfillment.transport_commission AS commission WHERE ` + workbenchCommissionScopeSQL + ` AND {commission})
   FROM transport_fulfillment.actual_fulfillment_segment AS segment
   LEFT JOIN LATERAL (` + workbenchAdoptionSQL + `
        ) AS current ON true
@@ -68,7 +83,16 @@ SELECT count(*), count(*) FILTER (WHERE current.commission_id IS NULL),
 // 当前采用见 workbenchAdoptionSQL。承运方取把货送进段的那次交接的接收方——
 // 段由交接形成时，接收方就是在这一段上承担控制的一方。实际履约发生项的范围就是段（ADR-0209 决定二），按范围数。
 // 链头是没有哪一版接在它后面的那一版：版本号是文本，按字面排到 V10 就错了，所以不取最大值。
+//
+// 列哪些段：$2 是没有点名时列几段（点名了的不另列），$3 是列出的那几份委托——采用它们的段一段不落，$4 是点名的那一段。
 const workbenchSegmentsSQL = `
+WITH placed AS (
+     SELECT segment.segment_ref, current.commission_id, current.generation,
+            row_number() OVER (ORDER BY current.commission_id IS NULL DESC, segment.recorded_at DESC, segment.segment_ref) AS place
+       FROM transport_fulfillment.actual_fulfillment_segment AS segment
+       LEFT JOIN LATERAL (` + workbenchAdoptionSQL + `
+            ) AS current ON true
+      WHERE ` + workbenchSegmentScopeSQL + ` AND {segment})
 SELECT segment.segment_ref, COALESCE(segment.service_action, ''), segment.closed,
        (SELECT handover.received_by FROM transport_fulfillment.transport_handover AS handover
          WHERE handover.tenant_id = segment.tenant_id AND handover.declared_segment = segment.segment_ref
@@ -81,6 +105,9 @@ SELECT segment.segment_ref, COALESCE(segment.service_action, ''), segment.closed
        (SELECT min(participation.entered_at) FROM transport_fulfillment.fulfillment_participation AS participation
          WHERE participation.tenant_id = segment.tenant_id AND participation.segment_ref = segment.segment_ref
            AND NOT participation.voided),
+       EXISTS (SELECT 1 FROM transport_fulfillment.fulfillment_participation AS participation
+                WHERE participation.tenant_id = segment.tenant_id AND participation.segment_ref = segment.segment_ref
+                  AND ` + activeParticipationPredicate + `),
        current.commission_id, COALESCE(current.generation, 0),
        (SELECT count(DISTINCT occurrence.occurrence_ref) FROM transport_fulfillment.transport_charge_occurrence AS occurrence
          WHERE occurrence.tenant_id = segment.tenant_id AND occurrence.scope_ref = segment.segment_ref
@@ -103,12 +130,11 @@ SELECT segment.segment_ref, COALESCE(segment.service_action, ''), segment.closed
          WHERE unformed.tenant_id = segment.tenant_id AND unformed.segment_ref = segment.segment_ref
            AND unformed.state = 'UNFORMED'
          ORDER BY unformed.last_answered_at DESC LIMIT 1)
-  FROM transport_fulfillment.actual_fulfillment_segment AS segment
-  LEFT JOIN LATERAL (` + workbenchAdoptionSQL + `
-       ) AS current ON true
- WHERE ` + workbenchSegmentScopeSQL + ` AND {segment}
- ORDER BY current.commission_id IS NULL DESC, segment.recorded_at DESC, segment.segment_ref
- LIMIT $2`
+  FROM placed AS current
+  JOIN transport_fulfillment.actual_fulfillment_segment AS segment
+    ON segment.tenant_id = $1 AND segment.segment_ref = current.segment_ref
+ WHERE current.place <= $2 OR current.commission_id = ANY($3::text[]) OR current.segment_ref = $4
+ ORDER BY current.place`
 
 const workbenchCommissionsSQL = `
 SELECT commission.commission_id, COALESCE(commission.document_number, ''), commission.provider_ref,
@@ -122,42 +148,54 @@ SELECT commission.commission_id, COALESCE(commission.document_number, ''), commi
          WHERE latest.tenant_id = commission.tenant_id AND latest.commission_id = commission.commission_id
          ORDER BY latest.revision DESC LIMIT 1
        ) AS revision ON true
- WHERE commission.tenant_id = $1 AND {commission}
+ WHERE ` + workbenchCommissionScopeSQL + ` AND {commission}
  ORDER BY commission.submitted_at DESC, commission.commission_id
- LIMIT $2`
+ LIMIT $5`
 
 func (workbench *CommissionWorkbench) ReadCommissionWorkbench(
 	ctx context.Context,
 	tenant domain.TenantID, customers customerscope.Visibility,
+	look ports.CommissionWorkbenchLook,
 ) (ports.CommissionWorkbench, error) {
 	querier, err := workbench.db.ReadExecutor(ctx)
 	if err != nil {
 		return ports.CommissionWorkbench{}, err
 	}
 	var read ports.CommissionWorkbench
-	statement, args := workbenchVisible(workbenchTotalsSQL, customers, tenant.String())
+	narrowed := []any{tenant.String(), look.Commission, cataloguepage.LikeLiteral(look.Keyword), append([]string{}, look.Objects...)}
+	statement, args := workbenchVisible(workbenchTotalsSQL, customers, narrowed...)
 	if err := querier.QueryRow(ctx, statement, args...).
 		Scan(&read.SegmentTotal, &read.AwaitingTotal, &read.CommissionTotal); err != nil {
 		return ports.CommissionWorkbench{}, fmt.Errorf("数实际履约段与委托：%w", err)
 	}
-	read.Segments, read.Commissions, err = workbench.lists(ctx, querier, tenant, customers)
-	if err != nil {
+	read.Commissions = []ports.CommissionWorkbenchCommission{}
+	if look.Segment == "" {
+		statement, args = workbenchVisible(workbenchCommissionsSQL, customers, append(narrowed, workbench.limit)...)
+		if read.Commissions, err = workbenchCommissions(ctx, querier, statement, args); err != nil {
+			return ports.CommissionWorkbench{}, err
+		}
+	}
+	listed := make([]string, 0, len(read.Commissions))
+	for _, commission := range read.Commissions {
+		listed = append(listed, commission.Commission)
+	}
+	recent := workbench.limit
+	if look.Segment != "" || look.Commission != "" || look.Keyword != "" || len(look.Objects) > 0 {
+		recent = 0
+	}
+	statement, args = workbenchVisible(workbenchSegmentsSQL, customers, tenant.String(), recent, listed, look.Segment)
+	if read.Segments, err = workbenchSegments(ctx, querier, statement, args); err != nil {
 		return ports.CommissionWorkbench{}, err
 	}
 	return read, nil
 }
 
-func (workbench *CommissionWorkbench) lists(
-	ctx context.Context,
-	querier bentopg.Querier,
-	tenant domain.TenantID,
-	customers customerscope.Visibility,
-) ([]ports.CommissionWorkbenchSegment, []ports.CommissionWorkbenchCommission, error) {
-	statement, args := workbenchVisible(workbenchSegmentsSQL, customers, tenant.String(), workbench.limit)
+func workbenchSegments(ctx context.Context, querier bentopg.Querier, statement string, args []any) ([]ports.CommissionWorkbenchSegment, error) {
 	rows, err := querier.Query(ctx, statement, args...)
 	if err != nil {
-		return nil, nil, fmt.Errorf("读实际履约段：%w", err)
+		return nil, fmt.Errorf("读实际履约段：%w", err)
 	}
+	defer rows.Close()
 	segments := []ports.CommissionWorkbenchSegment{}
 	for rows.Next() {
 		var row ports.CommissionWorkbenchSegment
@@ -165,17 +203,14 @@ func (workbench *CommissionWorkbench) lists(
 		var objects, heads []byte
 		var startedAt *time.Time
 		if err := rows.Scan(&row.Segment, &row.ServiceAction, &row.Closed, &carrier, &objects, &startedAt,
-			&commission, &row.Generation, &row.Occurrences, &heads, &unformed); err != nil {
-			rows.Close()
-			return nil, nil, fmt.Errorf("读实际履约段：%w", err)
+			&row.InControl, &commission, &row.Generation, &row.Occurrences, &heads, &unformed); err != nil {
+			return nil, fmt.Errorf("读实际履约段：%w", err)
 		}
 		if err := json.Unmarshal(objects, &row.Objects); err != nil {
-			rows.Close()
-			return nil, nil, fmt.Errorf("段 %s 的对象不成形：%w", row.Segment, err)
+			return nil, fmt.Errorf("段 %s 的对象不成形：%w", row.Segment, err)
 		}
 		if row.Heads, err = workbenchHeads(heads); err != nil {
-			rows.Close()
-			return nil, nil, fmt.Errorf("段 %s 的发生项链头不成形：%w", row.Segment, err)
+			return nil, fmt.Errorf("段 %s 的发生项链头不成形：%w", row.Segment, err)
 		}
 		row.Carrier, row.Commission, row.Unformed = deref(carrier), deref(commission), deref(unformed)
 		if startedAt != nil {
@@ -183,15 +218,16 @@ func (workbench *CommissionWorkbench) lists(
 		}
 		segments = append(segments, row)
 	}
-	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, nil, fmt.Errorf("读实际履约段：%w", err)
+		return nil, fmt.Errorf("读实际履约段：%w", err)
 	}
+	return segments, nil
+}
 
-	statement, args = workbenchVisible(workbenchCommissionsSQL, customers, tenant.String(), workbench.limit)
-	rows, err = querier.Query(ctx, statement, args...)
+func workbenchCommissions(ctx context.Context, querier bentopg.Querier, statement string, args []any) ([]ports.CommissionWorkbenchCommission, error) {
+	rows, err := querier.Query(ctx, statement, args...)
 	if err != nil {
-		return nil, nil, fmt.Errorf("读运输委托：%w", err)
+		return nil, fmt.Errorf("读运输委托：%w", err)
 	}
 	defer rows.Close()
 	commissions := []ports.CommissionWorkbenchCommission{}
@@ -201,10 +237,10 @@ func (workbench *CommissionWorkbench) lists(
 		var startedAt, revisedFrom *time.Time
 		if err := rows.Scan(&row.Commission, &row.DocumentNumber, &row.Provider, &row.AgreementObject, &row.AgreementVersion,
 			&members, &row.SubmittedAt, &startedAt, &row.Cancelled, &row.Revision, &row.RevisedVersion, &revisedFrom); err != nil {
-			return nil, nil, fmt.Errorf("读运输委托：%w", err)
+			return nil, fmt.Errorf("读运输委托：%w", err)
 		}
 		if err := json.Unmarshal(members, &row.Members); err != nil {
-			return nil, nil, fmt.Errorf("委托 %s 的成员不成形：%w", row.Commission, err)
+			return nil, fmt.Errorf("委托 %s 的成员不成形：%w", row.Commission, err)
 		}
 		if startedAt != nil {
 			row.StartedAt, row.HasStarted = *startedAt, true
@@ -214,7 +250,7 @@ func (workbench *CommissionWorkbench) lists(
 		}
 		commissions = append(commissions, row)
 	}
-	return segments, commissions, rows.Err()
+	return commissions, rows.Err()
 }
 
 func workbenchHeads(document []byte) ([]ports.CommissionWorkbenchOccurrence, error) {

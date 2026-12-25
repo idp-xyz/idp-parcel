@@ -5,14 +5,13 @@ import { primaryActionClass } from '../../components/primary-action';
 import { statusToneBanner, statusToneText } from '../../components/status-tone';
 import { labelFor } from '../../vocabulary/status';
 import { formatInstant } from '../moment';
-import { hiddenDecisionHint } from '../operator-grants';
+import { hiddenDecisionHint, segmentClosureDecision } from '../operator-grants';
 import {
   dueSegmentCount,
   quietHoursProblem,
   quietHoursText,
   registerSegmentAutoClosureRule,
   segmentAutoClosureAnswerOf,
-  segmentClosureDecision,
   type SegmentAutoClosureAnswerView,
   type SegmentAutoClosureState,
 } from './segment-auto-closure';

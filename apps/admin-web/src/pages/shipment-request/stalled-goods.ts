@@ -3,7 +3,7 @@
 // 「该谁处理」说的是哪一类岗位，不是哪个人：谁持哪种授予由租户自己排。规则在 dox/contexts/transport-fulfillment.md「停滞的货」。
 
 import { entryLinkHash } from '../../templates/entry-link';
-import { MANUAL_TRANSPORT_FACTS_MODULE_ID } from './manual-dispatch-link';
+import { transportHash, transportPage } from '../operations/transport-address';
 import type { StalledObjectKind, StalledObjectRecord } from './stalled-goods-api';
 
 /** 该谁、做什么、去哪一页。 */
@@ -53,10 +53,10 @@ export function stalledObjectText(row: StalledObjectRecord, names: { party: (cod
   }
 }
 
-/** 手工登记签上那一口的地址，把这件货已知的几格带过去；没带的由人照单据填。 */
+/** 运输页上那张表单的地址，把这件货已知的几格带过去；没带的由人照单据填。 */
 function manualFact(targetId: string, values: Record<string, string | string[] | undefined>): Pick<StalledTurn, 'hash'> {
   const known = Object.fromEntries(Object.entries(values).filter((pair): pair is [string, string | string[]] => pair[1] !== undefined));
-  return { hash: entryLinkHash(MANUAL_TRANSPORT_FACTS_MODULE_ID, { targetId, values: known }) };
+  return { hash: entryLinkHash(transportPage, { targetId, values: known }) };
 }
 
 /**
@@ -64,7 +64,7 @@ function manualFact(targetId: string, values: Record<string, string | string[] |
  * 「手工建派送任务」会把地点、时间与交付条件一起带过去；认不到运单（集运单元、作用域外的包裹）才直接开表单。
  */
 export function stalledObjectTurn(row: StalledObjectRecord, shipmentRequestId?: string): StalledTurn {
-  const delivery = () => manualFact('delivery-attempt', { task: row.task, place: row.place, executedBy: row.carrier });
+  const delivery = () => manualFact('delivery-attempt', { object: row.object });
   switch (row.kind) {
     case 'NO_NEWS_FROM_CARRIER':
       return row.onwardNode
@@ -78,7 +78,7 @@ export function stalledObjectTurn(row: StalledObjectRecord, shipmentRequestId?: 
     case 'DELIVERY_WINDOW_PASSED':
       if (row.lastOutcome === 'DELIVERED') return { who: '调度', todo: '照签收单登签收', label: '登签收', ...manualFact('delivery', { object: row.object }) };
       if (row.lastOutcome === 'PENDING_CONFIRMATION') {
-        return { who: '调度', todo: '核对承运商的反馈，确认派送结果', label: '去确认', hash: `#/${MANUAL_TRANSPORT_FACTS_MODULE_ID}` };
+        return { who: '调度', todo: '核对承运商的反馈，确认派送结果', label: '去确认', hash: transportHash({ show: 'deliveries', open: row.object }) };
       }
       if (row.lastOutcome) {
         return {
@@ -98,6 +98,6 @@ export function stalledObjectTurn(row: StalledObjectRecord, shipmentRequestId?: 
         : { who: '调度', todo: '和承运商约好派送时间，点「手工建派送任务」', label: '建派送任务', ...where };
     }
     default:
-      return { who: '调度', todo: '查这件货停在哪一步', label: '去查', hash: `#/${MANUAL_TRANSPORT_FACTS_MODULE_ID}` };
+      return { who: '调度', todo: '查这件货停在哪一步', label: '去查', hash: transportHash({ keyword: row.object }) };
   }
 }

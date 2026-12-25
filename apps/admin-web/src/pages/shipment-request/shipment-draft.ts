@@ -279,7 +279,7 @@ export const completeJob = (parcelId: string, chain: readonly PostIntakeDisposit
         DISPOSITION_MOVED: '你打开以后去向又改过，这次没有记。关掉重新打开再登。',
         OUTCOME_DOES_NOT_FIT_DISPOSITION: '这个结果和现在的去向对不上，这次没有记。比如退运路上丢了：先把去向改成终止服务，再登丢失。',
         OCCURRENCE_TIME_NOT_ACCEPTED: '办完的时间不对：不能晚于现在，退到的时间也不能早于定退运那一刻。',
-        FINAL_OUTCOME_STANDS: (body) => `这件货已经有结果了${body.final ? `（${labelFor(body.final.outcome)}）` : ''}，这次没有记。签收是登错的，先到「运输班次」撤销那次签收。`,
+        FINAL_OUTCOME_STANDS: (body) => `这件货已经有结果了${body.final ? `（${labelFor(body.final.outcome)}）` : ''}，这次没有记。签收是登错的，先到「运输」的派送里撤销那次签收。`,
         FINAL_RULE_UNCONFIGURED: '这一票用的接单规则包没登终局规则，这件货收不了尾，这次没有记。请配置员在规则包里登上。',
         FINAL_RULE_NOT_DECLARED: '这一票用的接单规则包没写这种结果算不算终局，这次没有记。请配置员在规则包里补上。',
       }),

@@ -3,19 +3,12 @@ import * as assert from 'node:assert/strict';
 import { catalogueRequestPath } from '../catalogue-query';
 import type { PlannedLegRecord } from '../network/api';
 import {
-  adoptionLine,
-  carrierLine,
   participationCounts,
   participationLine,
-  participationTerminationForm,
   planActualRowsOf,
   segmentConditions,
   segmentHash,
   segmentRecordsEndpoint,
-  segmentStandingLabels,
-  segmentStandingTone,
-  selfPerformanceActions,
-  wordOf,
   type FulfillmentParticipationRecord,
 } from './segment-records';
 
@@ -95,49 +88,6 @@ test('一条参与写成一句：在段上的不说离段', () => {
   );
 });
 
-test('承运商与委托两格照读口交回的状况说：没形成、待确认、已确认；没采用、已解除、当前一代', () => {
-  assert.equal(carrierLine({ carrierStanding: 'NOT_FORMED' }), '还没有承运商判断');
-  assert.equal(
-    carrierLine({ carrierStanding: 'PENDING', carrier: { version: 1, pendingReason: 'SOURCE_CONFLICT', businessTime: '' } }),
-    '待确认：几份证据说的不是同一家',
-  );
-  assert.equal(
-    carrierLine(
-      { carrierStanding: 'IDENTIFIED', carrier: { version: 2, subject: 'SYN-CARRIER-01', subjectKind: 'EXTERNAL_PARTY', businessTime: '' } },
-      (id) => `名·${id}`,
-    ),
-    '名·SYN-CARRIER-01',
-  );
-  assert.equal(adoptionLine({ adoptionStanding: 'NOT_ADOPTED' }), '没指定委托');
-  const head = { generation: 2, commission: 'SYN-TC-01', provider: 'SYN-CARRIER-01', startedAt: '', withdrawn: false };
-  assert.equal(adoptionLine({ adoptionStanding: 'ADOPTED', adoption: head }), 'SYN-TC-01（第 2 代）');
-  assert.equal(
-    adoptionLine({ adoptionStanding: 'NOT_ADOPTED', adoption: { ...head, commissionDocumentNumber: 'WT-0001', withdrawn: true } }),
-    '没指定（第 2 代 WT-0001 已解除）',
-  );
-  const declared = { generation: 1, basis: '本公司车队上门揽收', declaredBy: 'SYN-OPERATOR', recordedAt: '', withdrawn: false };
-  assert.equal(adoptionLine({ adoptionStanding: 'SELF_PERFORMED', selfPerformance: declared }), '本公司自营（第 1 代）');
-  assert.equal(adoptionLine({ adoptionStanding: 'SELF_PERFORMED' }), '本公司自营');
-  assert.equal(
-    adoptionLine({ adoptionStanding: 'NOT_ADOPTED', selfPerformance: { ...declared, withdrawn: true } }),
-    '没指定（第 1 代自营声明已解除）',
-  );
-});
-
-// Covers: 自营两张表按段此刻的状况二选一；授予答出之前照摆，明确没有那一种才收起并说一句。
-test('正自营的段只摆解除，其余摆声明；缺授予的那一张收起', () => {
-  const held = { declare: true, withdraw: true };
-  assert.deepEqual(selfPerformanceActions({ adoptionStanding: 'NOT_ADOPTED' }, held), { declare: true, withdraw: false, hiddenForGrant: [] });
-  assert.deepEqual(selfPerformanceActions({ adoptionStanding: 'ADOPTED' }, held), { declare: true, withdraw: false, hiddenForGrant: [] });
-  assert.deepEqual(selfPerformanceActions({ adoptionStanding: 'SELF_PERFORMED' }, held), { declare: false, withdraw: true, hiddenForGrant: [] });
-  assert.deepEqual(selfPerformanceActions({ adoptionStanding: 'SELF_PERFORMED' }, { declare: true, withdraw: false }), {
-    declare: false,
-    withdraw: false,
-    hiddenForGrant: ['withdraw'],
-  });
-  assert.deepEqual(selfPerformanceActions(undefined, { declare: false, withdraw: true }), { declare: false, withdraw: false, hiddenForGrant: ['declare'] });
-});
-
 test('同一秒里的两次进段按时刻排，不按串排', () => {
   const rows = planActualRowsOf(undefined, [
     participation({ segment: 'SYN-SEG-LATE', entryBasis: 'SYN-HANDOVER/late', enteredAt: '2026-09-11T02:00:00.5Z' }),
@@ -147,12 +97,6 @@ test('同一秒里的两次进段按时刻排，不按串排', () => {
     rows.map((row) => row.participations[0].segment),
     ['SYN-SEG-EARLY', 'SYN-SEG-LATE'],
   );
-});
-
-test('段状况三词都有说法与色调，读口多出的词原样显示', () => {
-  for (const code of Object.keys(segmentStandingLabels)) assert.notEqual(segmentStandingTone(code), 'muted');
-  assert.equal(wordOf(segmentStandingLabels, 'SOMETHING_NEW'), 'SOMETHING_NEW');
-  assert.equal(wordOf(segmentStandingLabels, undefined), '—');
 });
 
 test('按对象读参与：registry 是选择器，对象是多值筛选维', () => {
@@ -166,14 +110,7 @@ test('按对象读参与：registry 是选择器，对象是多值筛选维', ()
   );
 });
 
-test('单据页地址：段号里的斜杠转义后整段编码，一段一张标签', () => {
-  assert.equal(segmentHash('SYN-SEG-01'), '#/transport-segments/SYN-SEG-01');
-  assert.equal(segmentHash('SYN/SEG'), '#/transport-segments/SYN%252FSEG');
-});
-
-test('终止参与：段上还在的货成选单，一件都没读到时让人手填', () => {
-  const picked = participationTerminationForm(['SYN-PARCEL-01']).fields.find((field) => field.path === 'object');
-  assert.equal(picked?.kind, 'select');
-  assert.deepEqual(picked?.options?.map((option) => option.value), ['SYN-PARCEL-01']);
-  assert.equal(participationTerminationForm([]).fields.find((field) => field.path === 'object')?.kind, 'text');
+test('一段的地址是运输页上打开它的右栏，段号里的斜杠转义', () => {
+  assert.equal(segmentHash('SYN-SEG-01'), '#/transport-fulfillment-review?open=SYN-SEG-01');
+  assert.equal(segmentHash('SYN/SEG'), '#/transport-fulfillment-review?open=SYN%2FSEG');
 });

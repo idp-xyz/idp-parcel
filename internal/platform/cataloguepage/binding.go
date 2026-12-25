@@ -287,7 +287,7 @@ func (binding *Binding) conditions(query Query, base string, args []any, except 
 		conditions = append(conditions, fmt.Sprintf("%s = ANY(%s)", column, placeholder(codes)))
 	}
 	if query.Keyword != "" {
-		keyword := placeholder("%" + likeLiteral.Replace(query.Keyword) + "%")
+		keyword := placeholder("%" + LikeLiteral(query.Keyword) + "%")
 		matches := make([]string, len(binding.columns.Keyword))
 		for index, column := range binding.columns.Keyword {
 			matches[index] = column + " ILIKE " + keyword
@@ -371,7 +371,9 @@ func (binding *Binding) FacetPlans(query Query, base string, args []any) ([]Face
 	return plans, nil
 }
 
-// likeLiteral 让 q 在 ILIKE 里只做字面包含：% 与 _ 是通配符，反斜杠是 LIKE 的缺省转义符。
+// LikeLiteral 让 q 在 ILIKE 里只做字面包含：% 与 _ 是通配符，反斜杠是 LIKE 的缺省转义符。
+func LikeLiteral(text string) string { return likeLiteral.Replace(text) }
+
 var likeLiteral = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 // typedValue 把游标里规整过的一格串换回列的 Go 值，参数才按列的类型比较，而不是拿文本去比时刻或整数。

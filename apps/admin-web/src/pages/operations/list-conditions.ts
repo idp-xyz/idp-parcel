@@ -1,16 +1,10 @@
-// 运输班次与外部轨迹时间确认两页的列表条件（票 catalogue-read-pagination-rollout/14）：检索框下推成 `q`，状态胶囊能下推的
+// 外部轨迹时间确认页的列表条件（票 catalogue-read-pagination-rollout/14）：检索框下推成 `q`，状态胶囊能下推的
 // 下推成读口点名的筛选维；下推不了的——读口派生、不是筛选维的状态词——留成只筛本页的胶囊，页面在胶囊旁字面写明。
-// 单独成模块、不依赖 React：条件拼没拼对、页内筛没筛对，拿 node:test 就能钉住。
+// 单独成模块、不依赖 React：条件拼没拼对，拿 node:test 就能钉住。
 
 import type { WorkbenchChip } from '../../templates';
 import type { CatalogueConditions } from '../catalogue-query';
-import { matchesSearch } from '../party/list-order';
 import { effectiveBasisLabels } from './effective-time-judgment';
-import {
-  handoverVerdictLabels,
-  masterDocumentStandingLabels,
-} from './presentation';
-import type { TransportFulfillmentRegistry } from './records-api';
 
 export const allStatuses = 'ALL';
 
@@ -19,12 +13,6 @@ export interface PushedStatus {
   dimension: string;
   labels: Readonly<Record<string, string>>;
 }
-
-/** 运输履约各册里状态胶囊下推得了的两册：交接结果按 verdict、总单按 standing（ports.TransportHandoverPages、CarrierMasterDocumentPages）。 */
-export const transportPushedStatus: Partial<Record<TransportFulfillmentRegistry, PushedStatus>> = {
-  'transport-handover': { dimension: 'verdict', labels: handoverVerdictLabels },
-  'carrier-master-document': { dimension: 'standing', labels: masterDocumentStandingLabels },
-};
 
 /** 外部轨迹的确认方式按 effectiveBasis（ports.ExternalTrackingFactPages）。 */
 export const effectiveBasisStatus: PushedStatus = { dimension: 'effectiveBasis', labels: effectiveBasisLabels };
@@ -73,21 +61,4 @@ export function pageStatusChips(labelsOnPage: readonly string[], status: string,
       onClick: () => onPick(status === label ? allStatuses : label),
     })),
   ];
-}
-
-/**
- * 到手的这一页上再筛：页内状态胶囊（statusOf 不给即这一册没有）与页内筛选框。筛选框搜行上已转写好的全部格——名称、中文词、时刻都在
- * 里面，正是读口检索不覆盖的那些。
- */
-export function rowsOnPage<Row extends { values: Readonly<Record<string, string>> }>(
-  rows: readonly Row[],
-  refine: string,
-  status: string = allStatuses,
-  statusOf?: (row: Row) => string | undefined,
-): Row[] {
-  return rows.filter(
-    (row) =>
-      (status === allStatuses || statusOf === undefined || statusOf(row) === status) &&
-      matchesSearch(refine, Object.values(row.values)),
-  );
 }

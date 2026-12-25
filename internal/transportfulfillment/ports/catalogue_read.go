@@ -155,6 +155,12 @@ type EffectiveDeliveryCatalogueRow struct {
 	Revocation *DeliveryRevocation
 }
 
+// 总单册 revision 筛选维的两个取值。
+const (
+	MasterDocumentLatest  = "LATEST"
+	MasterDocumentRevised = "REVISED"
+)
+
 // CarrierMasterDocumentCatalogueRow 是总单登记册上列的一行：一行一版本——撤销、替代、
 // 关联重述都是新版本新行，原行不删，版本链因此在册面上完整可见；Supersedes 与
 // ChangedAt 成对缺席表示首版。
@@ -163,9 +169,12 @@ type EffectiveDeliveryCatalogueRow struct {
 // ReplacedBy 只在已替代上在场，缺席即空串。Commission 与 Booking 是可缺引用，缺席即
 // 空串。AssociationCount 是这一版关联子表的行数——计数是派生不是判断，关联本体（哪些
 // 集运单元、包裹、段）按键与版本走登记册的读口，不在列面展开。
+//
+// Revised 是册上另有一版接在它后面：Standing 是各版自己当时的状态，不随后来的修订改写，看这张总单现在怎样要看没有被接着的那一版。
 type CarrierMasterDocumentCatalogueRow struct {
 	Document         string
 	Version          string
+	Revised          bool
 	Issuer           string
 	Scope            string
 	Commission       string
@@ -356,6 +365,20 @@ type ReviewCatalogueRead interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[DeliveredAttemptRow], error)
+	// ListDeliveryStandings 上列要派送的每件货此刻轮到哪一步（DeliveryStandingPages），ListHandoverSheets 把同一交接范围的各件收成
+	// 一张单（HandoverSheetPages）。
+	ListDeliveryStandings(
+		ctx context.Context,
+		tenant domain.TenantID, customers customerscope.Visibility,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[DeliveryStandingRow], error)
+	ListHandoverSheets(
+		ctx context.Context,
+		tenant domain.TenantID, customers customerscope.Visibility,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[HandoverSheetRow], error)
 	// ListDeliveryDispatchPendings 上列派送待形成册里待形成的那几件（ADR-0230 决定三）。缺省序与按册重问读的是同一个次序：
 	// 运营人员看到的清单头上就是重问会先去问的那几件。
 	ListDeliveryDispatchPendings(

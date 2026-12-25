@@ -119,7 +119,7 @@ C 字典序逐个 `source`。步骤文件里直接写 `"$BIN/<CLI>" … "$SEEDS/
 也只会答已存在。
 
 配置员另持运营决定「运段自营声明」与「运段自营声明解除」两种：授予、对照与权威区间另起 `steps/515-segment-self-performance.sh` 一节，数据是
-`data/access/60`、`61` 与 `data/governance/85`、`86`。种子不声明任何一段自营。本公司自己跑的段在运输段页声明
+`data/access/60`、`61` 与 `data/governance/85`、`86`。种子不声明任何一段自营。本公司自己跑的段在运输页定
 （`POST /transport-fulfillment-segment-self-performance-declarations`，`segment`、`basis`，上一代解除过再填 `afterGeneration`），
 与采用委托二选一；解除走 `POST /transport-fulfillment-segment-self-performance-withdrawals`（`segment`、`generation`）。
 

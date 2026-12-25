@@ -2,13 +2,10 @@ import { useState, type ReactNode } from 'react';
 import { Package } from 'lucide-react';
 import { StatusPill } from '../../components/StatusPill';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
-import { moduleInfoById } from '../../navigation';
 import { useAnswer } from '../../query/answers';
-import { ADDRESS_KEYWORD_PARAM, hashWithQueryValue } from '../../templates/address-query';
-import { StateSlot } from '../../templates/state-slot';
+import { hashWithQueryValue } from '../../templates/address-query';
 import { labelFor } from '../../vocabulary/status';
 import type { ApiResult } from '../catalogue-api';
-import { catalogueViewState } from '../catalogue-view';
 import { shipmentDetailHash } from '../channel-selection/channel-selection-decisions';
 import { Frame, Part, type SheetAction } from '../customs/CustomsSheets';
 import { formatInstant } from '../moment';
@@ -24,12 +21,13 @@ import { asAsked, candidatesOf, headOf, listHandlingUnits, markOf, serviceNote, 
 import { nodeOpsHash, nodeOpsPage } from './node-ops-address';
 import { unitName, type NumberOf } from './node-ops-parts';
 import { listNodeOperationsRecords, nodeOperationsConditions } from './records-api';
+import { SheetWaiting } from './SheetWaiting';
+import { transportHash } from './transport-address';
 import { unitHistoryOf, type UnitRecords } from './unit-history';
 import type { NodeOpsNames } from './use-node-ops-names';
 
 // 收到的一件货的右栏：是谁的、怎么认不出来、该做什么、称过没有、在哪、从收货到现在的经过。
 
-const module = moduleInfoById[nodeOpsPage];
 
 /** 这一件在四册里的记录。哪一册没读到就整份当没读到：少一册的经过会把发生过的事说成没有。 */
 async function recordsOf(unit: string): Promise<ApiResult<UnitRecords>> {
@@ -70,12 +68,7 @@ export function UnitSheet(props: UnitSheetProps) {
   const { answer, retry } = useAnswer(['operations', 'unit', tag], () => listHandlingUnits({ filters: { unit: [tag] } }));
   const unit = answer?.kind === 'outcome' ? answer.body.units[0] : undefined;
   if (unit) return <Body key={tag} unit={unit} {...props} />;
-  const state = catalogueViewState(answer, 0, retry, { module, endpoint: 'GET /node-handling-units', emptyTitle: '', emptyDescription: '' });
-  return (
-    <Frame icon={Package} title={tag} intro="" actions={[]} onClose={onClose}>
-      {answer?.kind === 'outcome' ? <p>网点没有收过这件货，或者它的客户不在你能看到的范围里。</p> : state.kind === 'ready' ? null : <StateSlot state={state} />}
-    </Frame>
-  );
+  return <SheetWaiting page={nodeOpsPage} endpoint="GET /node-handling-units" icon={Package} id={tag} answer={answer} retry={retry} gone="网点没有收过这件货，或者它的客户不在你能看到的范围里。" onClose={onClose} />;
 }
 
 function Body({ unit, names, may, asked, onAct, onClose }: UnitSheetProps & { unit: HandlingUnit }) {
@@ -189,7 +182,7 @@ function Body({ unit, names, may, asked, onAct, onClose }: UnitSheetProps & { un
           <a className={linkClass} href={hashWithQueryValue('#/route-plans', 'parcel', unit.parcel)}>
             看走哪条路
           </a>
-          <a className={linkClass} href={hashWithQueryValue('#/transport-segments', ADDRESS_KEYWORD_PARAM, unit.parcel)}>
+          <a className={linkClass} href={transportHash({ keyword: unit.parcel })}>
             看这件货的运输段
           </a>
         </p>

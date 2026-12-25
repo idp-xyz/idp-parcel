@@ -164,6 +164,20 @@ func (stub unreachableReviewCatalogue) ListDeliveredAttempts(
 	return cataloguepage.Result[ports.DeliveredAttemptRow]{}, nil
 }
 
+func (stub unreachableReviewCatalogue) ListDeliveryStandings(
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
+) (cataloguepage.Result[ports.DeliveryStandingRow], error) {
+	stub.refuse("delivery standing")
+	return cataloguepage.Result[ports.DeliveryStandingRow]{}, nil
+}
+
+func (stub unreachableReviewCatalogue) ListHandoverSheets(
+	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
+) (cataloguepage.Result[ports.HandoverSheetRow], error) {
+	stub.refuse("handover sheet")
+	return cataloguepage.Result[ports.HandoverSheetRow]{}, nil
+}
+
 func (stub unreachableReviewCatalogue) ListPendingAttemptResults(
 	context.Context, domain.TenantID, customerscope.Visibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.PendingAttemptResultRow], error) {
@@ -223,6 +237,8 @@ type stubReviewCatalogue struct {
 	pendingResults   []ports.PendingAttemptResultRow
 	openTasks        []ports.OpenDeliveryTaskRow
 	delivered        []ports.DeliveredAttemptRow
+	standings        []ports.DeliveryStandingRow
+	sheets           []ports.HandoverSheetRow
 	segments         []ports.ActualFulfillmentSegmentCatalogueRow
 	participations   []ports.FulfillmentParticipationCatalogueRow
 	judgments        []ports.ActualCarrierJudgmentVersionRow
@@ -330,6 +346,18 @@ func (stub *stubReviewCatalogue) ListDeliveredAttempts(
 	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.DeliveredAttemptRow], error) {
 	return stubPage(stub, tenant, limit, query, stub.delivered)
+}
+
+func (stub *stubReviewCatalogue) ListDeliveryStandings(
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.DeliveryStandingRow], error) {
+	return stubPage(stub, tenant, limit, query, stub.standings)
+}
+
+func (stub *stubReviewCatalogue) ListHandoverSheets(
+	_ context.Context, tenant domain.TenantID, _ customerscope.Visibility, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.HandoverSheetRow], error) {
+	return stubPage(stub, tenant, limit, query, stub.sheets)
 }
 
 func (stub *stubReviewCatalogue) ListPendingAttemptResults(

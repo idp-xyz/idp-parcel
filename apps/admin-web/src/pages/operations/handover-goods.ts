@@ -16,6 +16,8 @@ export interface GoodsNumberReaders {
 export interface ResolvedGoods {
   /** 认出来的货：包裹标识或集运单元标识，照写的先后，同一件只留一次。 */
   objects: string[];
+  /** 每件货是照哪个号认出来的：办完说到它时照人写的号叫，不换成人没见过的包裹号。 */
+  written: ReadonlyMap<string, string>;
   parcels: number;
   units: number;
   /** 整票货按运单号写的，逐张说换成了几件。 */
@@ -86,7 +88,7 @@ function unitAnswerOf(number: string, units: readonly ConsolidationUnitRecord[])
   const live = carried.filter((unit) => unit.phase !== 'CLOSED');
   const candidates = live.length > 0 ? live : carried;
   if (candidates.length === 0) return { kind: 'missing' };
-  if (candidates.length > 1) return { kind: 'ambiguous', words: `这个箱袋用在 ${candidates.length} 个集运单元上，改填集运单元号` };
+  if (candidates.length > 1) return { kind: 'ambiguous', words: `有 ${candidates.length} 个袋子用着这个袋号，改填袋子在系统里的编号` };
   return { kind: 'units', unit: candidates[0].unitId };
 }
 
@@ -114,6 +116,11 @@ export async function resolveGoods(written: readonly string[], readers: GoodsNum
   const parcels: string[] = [];
   const units: string[] = [];
   const objects: string[] = [];
+  const called = new Map<string, string>();
+  const took = (number: string, taken: readonly string[]) => {
+    objects.push(...taken);
+    for (const object of taken) if (!called.has(object)) called.set(object, number);
+  };
   const notes: string[] = [];
   const cancelled: string[] = [];
   const missing: string[] = [];
@@ -122,12 +129,12 @@ export async function resolveGoods(written: readonly string[], readers: GoodsNum
     const answer = found.get(number) ?? { kind: 'missing' };
     if (answer.kind === 'parcels') {
       parcels.push(...answer.parcels);
-      objects.push(...answer.parcels);
+      took(number, answer.parcels);
       cancelled.push(...answer.cancelled);
       if (answer.order && answer.parcels.length > 1) notes.push(`运单 ${number} 整票 ${answer.parcels.length} 件`);
     } else if (answer.kind === 'units') {
       units.push(answer.unit);
-      objects.push(answer.unit);
+      took(number, [answer.unit]);
     } else if (answer.kind === 'ambiguous') {
       problems.push(`${number}：${answer.words}`);
     } else {
@@ -139,6 +146,7 @@ export async function resolveGoods(written: readonly string[], readers: GoodsNum
     kind: 'resolved',
     goods: {
       objects: distinct(objects),
+      written: called,
       parcels: distinct(parcels).length,
       units: distinct(units).length,
       notes,
@@ -150,8 +158,8 @@ export async function resolveGoods(written: readonly string[], readers: GoodsNum
 
 /** 认出来多少货，一句话。 */
 export function goodsCountWords(goods: Pick<ResolvedGoods, 'parcels' | 'units'>): string {
-  const parts = [goods.parcels > 0 ? `包裹 ${goods.parcels} 件` : '', goods.units > 0 ? `集运单元 ${goods.units} 个` : ''].filter((part) => part !== '');
-  return parts.length === 0 ? '一件都没认出来' : `认出${parts.join('、')}`;
+  const parts = [goods.parcels > 0 ? `${goods.parcels} 件货` : '', goods.units > 0 ? `${goods.units} 个袋子` : ''].filter((part) => part !== '');
+  return parts.length === 0 ? '一件都没认出来' : `认出 ${parts.join('、')}`;
 }
 
 const bodyOf = <Body>(answer: ApiResult<Body>): Body | null => (answer.kind === 'outcome' ? answer.body : null);

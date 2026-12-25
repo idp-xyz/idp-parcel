@@ -62,24 +62,3 @@ export function hashWithoutEntryLink(hash: string): string {
   const rest = params.toString();
   return rest === '' ? hash.slice(0, at) : `${hash.slice(0, at)}?${rest}`;
 }
-
-/**
- * 链接上的值落成某一口表单的预填：只收那一口有的格（别的页多带的键不写进去）；一行一项的格把数组摆成一行一个，
- * 其余格只收标量。字段只看路径与种类，不引表单件，节点测试照样加载。
- */
-export function entryLinkPrefill(
-  fields: readonly { path: string; kind: string }[],
-  values: Record<string, string | string[]>,
-): Record<string, string> {
-  const prefill: Record<string, string> = {};
-  for (const field of fields) {
-    const value = values[field.path];
-    if (value === undefined) continue;
-    if (Array.isArray(value)) {
-      if (field.kind === 'string-list') prefill[field.path] = value.join('\n');
-    } else {
-      prefill[field.path] = value;
-    }
-  }
-  return prefill;
-}

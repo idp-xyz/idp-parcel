@@ -224,7 +224,7 @@ test('第 11 步从运单走到签收：出面单、收寄排在签收之前，�
     ['至少一张面单已成功出单', 'label-transactions', false],
     ['至少一件包裹已收寄', 'node-operations-review', false],
     ['至少一件包裹已签收', 'transport-fulfillment-review', false],
-    ['已签收包裹经过的运输段都已采用运输委托或声明本公司自营', 'transport-fulfillment-review', false],
+    ['已签收包裹走过的运输段都定了是谁运的（委托或本公司自己运）', 'transport-fulfillment-review', false],
   ]);
 });
 

@@ -124,7 +124,7 @@ function PasteNumbers({ options, chosen, onChange }: { options: readonly PickOpt
 }
 
 /** 每条两行字的几选一；`many` 时可以勾几条。 */
-export function Pick({ label, options, chosen, many, issue, onChange }: { label: string; options: readonly PickOption[]; chosen: readonly string[]; many?: boolean; issue?: string; onChange: (chosen: string[]) => void }) {
+export function Pick({ label, options, chosen, many, unit = '件', issue, onChange }: { label: string; options: readonly PickOption[]; chosen: readonly string[]; many?: boolean; unit?: string; issue?: string; onChange: (chosen: string[]) => void }) {
   const group = useId();
   const open = options.filter((option) => !option.disabled).map((option) => option.value);
   const all = open.every((value) => chosen.includes(value));
@@ -135,7 +135,7 @@ export function Pick({ label, options, chosen, many, issue, onChange }: { label:
         <span className="mb-1.5 block space-y-1.5">
           {options.some((option) => option.numbers?.length) ? <PasteNumbers options={options} chosen={chosen} onChange={onChange} /> : null}
           <span className="flex items-center justify-between gap-2 type-body text-idpxyz-text">
-            勾了 {chosen.length} 件，共 {options.length} 件
+            勾了 {chosen.length} {unit}，共 {options.length} {unit}
             <Button type="button" size="sm" variant="outline" className="text-idpxyz-text" onClick={() => onChange(all ? [] : open)}>
               {all ? '全不勾' : '全勾上'}
             </Button>

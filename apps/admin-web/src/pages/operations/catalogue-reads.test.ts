@@ -1,13 +1,8 @@
 import { afterEach, test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
-import { bounceFilterDimensions } from './booking-registers';
 import { listDeliveryHandoverNotes, listDeliveryPreAdvices } from './delivery-scope-api';
 import { externalTrackingFactConditions, listExternalTrackingFacts } from './effective-time-judgment-api';
-import {
-  effectiveBasisStatus,
-  reviewListConditions,
-  transportPushedStatus,
-} from './list-conditions';
+import { effectiveBasisStatus, reviewListConditions } from './list-conditions';
 import {
   listNodeOperationsRecords,
   listTransportFulfillmentRecords,
@@ -15,9 +10,9 @@ import {
   transportFulfillmentConditions,
 } from './records-api';
 
-// 本文件钉运输班次与外部轨迹几条列表读口在 api 层带上的查询参数与答复的 page（契约 ADR-0144 决定一、四、五）：registry、
+// 本文件钉运输履约与外部轨迹几条列表读口在 api 层带上的查询参数与答复的 page（契约 ADR-0144 决定一、四、五）：registry、
 // source / view 是选择器，按参数名排在最前；排序、筛选维、检索词、游标经 catalogueRequestPath 拼成同一个查询串。条件经页面用的
-// 那几个拼法（reviewListConditions、bounceFilterDimensions）组出来，钉的是页面真会发出去的那一串。
+// 那几个拼法（reviewListConditions）组出来，钉的是页面真会发出去的那一串。
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -38,39 +33,16 @@ function captureRequests(): string[] {
   return urls;
 }
 
-// Covers: 运输履约各册——registry 选册；交接结果 verdict、总单 standing 由状态胶囊下推，挡回册的两个筛选框是 booking、source 两维。
-test('运输履约各册以 registry 选册，下推的胶囊、筛选框、检索词与游标跟在后面', async () => {
+// Covers: 运输履约各册——registry 选册；筛选维、检索词与游标跟在后面，按参数名排定。
+test('运输履约各册以 registry 选册，筛选维、检索词与游标跟在后面', async () => {
   const urls = captureRequests();
   await listTransportFulfillmentRecords(transportFulfillmentConditions('transport-schedule'));
-  await listTransportFulfillmentRecords(
-    transportFulfillmentConditions(
-      'transport-handover',
-      reviewListConditions(' SYN-DPCL ', transportPushedStatus['transport-handover'], 'REFUSED'),
-    ),
-    'c1',
-  );
-  await listTransportFulfillmentRecords(
-    transportFulfillmentConditions(
-      'carrier-master-document',
-      reviewListConditions('', transportPushedStatus['carrier-master-document'], 'IN_FORCE'),
-    ),
-  );
-  await listTransportFulfillmentRecords(
-    transportFulfillmentConditions(
-      'booking-answer-bounce',
-      reviewListConditions('', undefined, 'ALL', bounceFilterDimensions({ booking: ' SYN-BK-1 ', source: 'OPERATOR/SYN-x#1' })),
-    ),
-  );
-  // 订舱册的状态由读口派生、不是筛选维：页上选了也不进查询串。
-  await listTransportFulfillmentRecords(
-    transportFulfillmentConditions('booking-request', reviewListConditions('SYN-BK', transportPushedStatus['booking-request'], '已撤销')),
-  );
+  await listTransportFulfillmentRecords(transportFulfillmentConditions('transport-handover', { filters: { scope: ['SYN-HOS-1'] }, pageSize: 200 }), 'c1');
+  await listTransportFulfillmentRecords(transportFulfillmentConditions('carrier-master-document', { q: ' SYN-DOC ', filters: { standing: ['IN_FORCE'] } }));
   deepEqual(urls, [
     '/transport-fulfillment-records?registry=transport-schedule',
-    '/transport-fulfillment-records?registry=transport-handover&verdict=REFUSED&q=SYN-DPCL&after=c1',
-    '/transport-fulfillment-records?registry=carrier-master-document&standing=IN_FORCE',
-    '/transport-fulfillment-records?registry=booking-answer-bounce&booking=SYN-BK-1&source=OPERATOR%2FSYN-x%231',
-    '/transport-fulfillment-records?registry=booking-request&q=SYN-BK',
+    '/transport-fulfillment-records?registry=transport-handover&scope=SYN-HOS-1&pageSize=200&after=c1',
+    '/transport-fulfillment-records?registry=carrier-master-document&standing=IN_FORCE&q=SYN-DOC',
   ]);
 });
 

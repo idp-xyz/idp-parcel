@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"net/url"
 	"testing"
 	"time"
 
@@ -266,6 +267,10 @@ func TestCommissionAndBookingNumbersAreIssuedInTheIssuingTransaction(t *testing.
 	if number, _ := rows[0].DocumentNumber.Number(); number.String() != "BK-202611-00001" || commissionNumber.String() != "TC-202611-00001" {
 		t.Fatalf("订舱册那一行：%s / %s", number, commissionNumber)
 	}
+	if found, err := rowsOf(chain.catalogue.ListBookingRequests(t.Context(), deliveryValue(t, domain.NewTenantID, "tenant-a"), 10,
+		pageQuery(t, ports.BookingRequestPages, url.Values{"q": {"tc-202611-00001"}}))); err != nil || len(found) != 1 {
+		t.Fatalf("照委托号搜订舱：%v %d", err, len(found))
+	}
 }
 
 // Covers: AT-TF-371（真库面：开始不换号）；ADR-0355 决定八的最后一道保险与迁移 0057 的形状——同一租户同一个号第二次记即撞
@@ -452,5 +457,11 @@ func TestRegistersThatReferToACommissionOrBookingReadItsNumber(t *testing.T) {
 	}
 	if number, _ := listed[0].CommissionDocumentNumber.Number(); number.String() != "TC-202611-00004" {
 		t.Fatalf("未形成册的委托号 = %s", number)
+	}
+	for q, want := range map[string]int{"tc-202611-00004": 1, "tc-202611-00005": 0} {
+		if found, err := rowsOf(catalogue.ListActualFulfillmentUnformed(ctx, key.TenantID, customerscope.All(), 10,
+			pageQuery(t, ports.ActualFulfillmentUnformedPages, url.Values{"q": {q}}))); err != nil || len(found) != want {
+			t.Fatalf("照委托号 %s 搜未形成的件：%v %d", q, err, len(found))
+		}
 	}
 }

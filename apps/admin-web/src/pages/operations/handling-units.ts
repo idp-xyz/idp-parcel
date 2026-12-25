@@ -60,13 +60,16 @@ const parcelNumber = /^[A-Z2-7]{26}$/;
  * 和已经认成其中一件的，用的是同一个号，都要出来。
  */
 export function unitConditions({ term, parcels }: ParcelSearch, { task, node, here, sort }: UnitLook): CatalogueConditions {
-  const known = parcels ?? (parcelNumber.test(term) ? parcelIdsOfDisplay(term) : null);
-  const named = known !== null && known.length <= parcelSearchLimit;
   return {
     ...(term ? { q: term } : {}),
     ...(sort ? { sort } : {}),
-    filters: { nextStep: task ? [taskStep[task]] : [], node: node ? [node] : [], inHand: here ? ['true'] : [], parcel: named ? known : [] },
+    filters: { nextStep: task ? [taskStep[task]] : [], node: node ? [node] : [], inHand: here ? ['true'] : [], parcel: parcelsNamed({ term, parcels }) },
   };
+}
+/** 检索词认成的那几件包裹；还没认回来的先照包裹号的样子猜，对上太多件的不点名，照字面搜。 */
+export function parcelsNamed({ term, parcels }: Pick<ParcelSearch, 'term' | 'parcels'>): readonly string[] {
+  const known = parcels ?? (parcelNumber.test(term) ? parcelIdsOfDisplay(term) : []);
+  return known.length <= parcelSearchLimit ? known : [];
 }
 
 // ── 认没认出来 ──

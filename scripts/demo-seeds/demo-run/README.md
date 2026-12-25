@@ -58,7 +58,7 @@ scripts/demo-seeds/demo-run/down.sh [--drop-db]
 | `10` 提交、受理 | `shipment-request-inquiry` | 委托状态 `ACCEPTED`，声明包裹，接受判断 |
 | `10` 初始路由 | `route-plans` | 初始路由册（计划版本；各履约段页面不显示，口头讲或看 API） |
 | `10` 预报、收寄 | `node-operations-review` | 送站预报区、收寄区 |
-| `10` 班次、预占、交接、订舱 | `transport-fulfillment-review` | 班次、运力池（已预占）、权威交接结果、订舱区、交付证明 |
+| `10` 班次、预占、交接、订舱 | `transport-fulfillment-review` | 「班次与订舱」的班次、舱位与订舱，「交接单」「运输段」，「派送」里签收了的那件 |
 | `10` BUY 成本、SELL 费用 | `charges-billing` | 客户费用 `CONFIRMED`、供应商预期成本 CNY 8500 |
 | `10` 终局 | `tracking-projection` | 最新里程碑 `EFFECTIVE_DELIVERY`、投影版本 |
 | `10` 客户视图 | 无页面 | 终端那行输出（首方客户令牌读 `/v1/customer-tracking-view`）；`disclosure-policies` 页可当旁证 |

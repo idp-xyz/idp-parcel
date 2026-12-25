@@ -1,18 +1,13 @@
-import { type MouseEvent, type ReactNode } from 'react';
-import { moduleInfoById } from '../../navigation';
-import { toggleWorkbenchSort, WorkbenchPageTemplate, type WorkbenchColumn, type WorkbenchHeadParts, type WorkbenchSort } from '../../templates';
+import type { WorkbenchColumn, WorkbenchSort } from '../../templates';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { objectNouns } from '../../vocabulary/objects';
-import type { ApiResult } from '../catalogue-api';
-import { catalogueConditionsNarrow, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
-import { catalogueViewState } from '../catalogue-view';
+import type { CatalogueConditions } from '../catalogue-query';
 import { deliveryHandoverConfirmationDecision, manualMeasurementDecision } from '../operator-grants';
-import { filterSelectClass } from '../party/detail-primitives';
-import { pastFirstPage } from '../shipment-request/cursor-pager';
-import { blindNote, Numbered, RowMenu, useBackWhenEmptied } from '../shipment-request/ShipmentTables';
+import { Numbered } from '../shipment-request/ShipmentTables';
 import { useParcelNumbers } from '../shipment-request/use-parcel-numbers';
 import { useParcelSearch } from '../shipment-request/use-parcel-search';
-import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
+import { useSettledKeyword } from '../use-catalogue-cursor';
+import { bookOf, Only, type BookProps } from './book';
 import { listDeliveryHandoverNotes, listDeliveryPreAdvices, type DeliveryHandoverNoteRecord, type DeliveryPreAdviceRecord } from './delivery-scope-api';
 import { headOf, lateWeighing, listHandlingUnits, markOf, serviceNote, sizeText, unitConditions, unitPill, unitStep, weightPill, weightText, whereText, whyUnknown, type HandlingUnit, type UnitAct } from './handling-units';
 import { nodeOpsPage, type UnitTask } from './node-ops-address';
@@ -23,27 +18,12 @@ import { usePartyNames, useUnitsByTag, type NodeOpsNames } from './use-node-ops-
 
 // 网点作业页的几张表：收到的货、送货单与预报、集包、称重记录。都由服务端翻页，点一行开右栏。
 
-export interface NodeOpsTableProps {
-  search: string;
-  onSearch: (search: string) => void;
-  picked: string | null;
-  onPick: (picked: string | null) => void;
-  aside: boolean;
-  /** 一个客户都没授给这个人：空着是看不见，不是没有。 */
-  blind: boolean;
+export interface NodeOpsTableProps extends BookProps {
   names: NodeOpsNames;
   may: (decision: string) => boolean;
-  head: (parts: WorkbenchHeadParts, extra: ReactNode) => ReactNode;
-  onMenu: (event: MouseEvent, row: NodeOpsMenuRow) => void;
 }
-export interface NodeOpsMenuRow {
-  id: string;
-  shipment?: string;
-  copies: { label: string; value: string }[];
-  steps: { label: string; run: () => void }[];
-}
+const { usePage, Book } = bookOf({ page: nodeOpsPage, prefix: 'node-ops', endpoint: 'GET /node-operations-records' });
 
-const module = moduleInfoById[nodeOpsPage];
 export const searchHints = {
   units: '搜运单号、货上的号、内部标签…',
   notes: '搜送货单号、送货的单位…',
@@ -51,97 +31,6 @@ export const searchHints = {
   bags: '搜袋子编号、封条号…',
   weights: '搜内部标签、袋子编号、谁称的…',
 } as const;
-
-/** 一张表翻到的这一页。 */
-function usePage<Body extends { page: CataloguePage }, Row>(name: string, conditions: CatalogueConditions, load: (conditions: CatalogueConditions, after: string | null) => Promise<ApiResult<Body>>, rowsOf: (body: Body) => readonly Row[]) {
-  const { answer, pagination, retry } = useCatalogueCursor('operations', conditions, load, `node-ops.${name}`);
-  const rows = answer?.kind === 'outcome' ? [...rowsOf(answer.body)] : [];
-  useBackWhenEmptied(rows.length, pagination);
-  return { name, conditions, answer, pagination, retry, rows };
-}
-/** 几张表一样的那些：翻页、排序、右键、空着时说什么。 */
-function Book<Body extends { page: CataloguePage }, Row>({
-  page: { name, conditions, answer, pagination, retry, rows },
-  hint,
-  keyOf,
-  columns,
-  menuOf,
-  empty,
-  extra,
-  noMatch,
-  sort,
-  onSort,
-  onClear,
-  narrowed,
-  queue,
-  search,
-  onSearch,
-  picked,
-  onPick,
-  aside,
-  blind,
-  head,
-  onMenu,
-}: Omit<NodeOpsTableProps, 'names' | 'may'> & {
-  page: Pick<ReturnType<typeof usePage<Body, Row>>, 'name' | 'conditions' | 'answer' | 'pagination' | 'retry' | 'rows'>;
-  hint: string;
-  keyOf: (row: Row) => string;
-  columns: WorkbenchColumn<Row>[];
-  menuOf: (row: Row) => Omit<NodeOpsMenuRow, 'id'>;
-  empty: { title: string; text: string; action?: { label: string; onClick: () => void } };
-  extra?: ReactNode;
-  noMatch: string;
-  sort?: WorkbenchSort;
-  onSort?: (sort: WorkbenchSort) => void;
-  onClear?: () => void;
-  /** 除了条件本身，还有别的把这张表圈小了（顶上选了网点）。 */
-  narrowed?: boolean;
-  /** 看的是等人办的一队：队本身不算筛选，空了就是办完了。 */
-  queue?: boolean;
-}) {
-  return (
-    <RowMenu
-      onRow={(event, key) => {
-        const row = rows.find((each) => keyOf(each) === key);
-        if (row) onMenu(event, { id: key, ...menuOf(row) });
-      }}
-    >
-      <WorkbenchPageTemplate<Row>
-        title={module.title}
-        viewStateKey={`node-ops.${name}`}
-        savedModuleId={nodeOpsPage}
-        head={(parts) => head(parts, extra)}
-        onRefresh={retry}
-        refreshing={answer === null}
-        search={{ value: search, onChange: onSearch, placeholder: hint }}
-        pagination={pagination}
-        columns={columns}
-        rows={rows}
-        rowKey={keyOf}
-        aside={aside}
-        selectedKey={rows.some((row) => keyOf(row) === picked) ? picked : null}
-        onSelect={onPick}
-        sort={sort}
-        onSort={sort && onSort ? (key) => onSort(toggleWorkbenchSort(sort, key)) : undefined}
-        renderDetail={() => null}
-        noMatchText={noMatch}
-        onClearFilters={() => {
-          onSearch('');
-          onClear?.();
-        }}
-        viewState={catalogueViewState(answer, rows.length, retry, {
-          module,
-          endpoint: 'GET /node-operations-records',
-          emptyTitle: empty.title,
-          emptyDescription: empty.text,
-          emptyAction: empty.action,
-          ...(blind ? blindNote : {}),
-          narrowed: narrowed || (queue ? !!search : catalogueConditionsNarrow(conditions)) || pastFirstPage(pagination),
-        })}
-      />
-    </RowMenu>
-  );
-}
 
 // ── 收到的货 ──
 
@@ -413,13 +302,3 @@ const shipmentOf = (unit: HandlingUnit | undefined, numberOf: NumberOf) => (unit
 
 const Weighed = ({ row, unit, numberOf }: { row: ActualMeasurementRecord; unit?: HandlingUnit; numberOf: NumberOf }) =>
   unit ? <UnitNumbered unit={unit} numberOf={numberOf} /> : <Numbered first={row.objectId} second={row.objectKind === 'HANDLING_UNIT' ? '内部标签' : '袋子'} />;
-const Only = ({ label, all, options, value, onChange }: { label: string; all: string; options: readonly { value: string; label: string }[]; value: string; onChange: (value: string) => void }) => (
-  <select aria-label={label} className={filterSelectClass} value={value} onChange={(event) => onChange(event.target.value)}>
-    <option value="">{all}</option>
-    {options.map((option) => (
-      <option key={option.value} value={option.value}>
-        {option.label}
-      </option>
-    ))}
-  </select>
-);

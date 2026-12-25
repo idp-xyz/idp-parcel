@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"net/url"
 	"testing"
 	"time"
 
@@ -444,6 +445,17 @@ func TestReviewCatalogueListsEveryCarrierMasterDocumentVersionWithItsAssociation
 	}
 	if head := rows[1]; head.Supersedes != "" || head.ChangedAt != nil || head.AssociationCount != 1 || head.Standing != "IN_FORCE" {
 		t.Errorf("首版转写变形：%+v", head)
+	}
+	// 首版自己仍写着有效，后面却接着另一版：看「有效的」时不该再列它，也不靠翻到同一页的另一版才说得出它改过。
+	if !rows[1].Revised || second.Revised {
+		t.Errorf("改过没有答反了：首版 %v、重述版 %v", rows[1].Revised, second.Revised)
+	}
+	for revision, want := range map[string]string{ports.MasterDocumentLatest: "MDV-2", ports.MasterDocumentRevised: "MDV-1"} {
+		narrowed, err := rowsOf(stores.catalogue.ListCarrierMasterDocuments(ctx, tenant, 10,
+			pageQuery(t, ports.CarrierMasterDocumentPages, url.Values{"standing": {"IN_FORCE"}, "revision": {revision}})))
+		if err != nil || len(narrowed) != 1 || narrowed[0].Version != want {
+			t.Errorf("revision=%s 列出 %+v（err %v），want %s", revision, narrowed, err, want)
+		}
 	}
 }
 

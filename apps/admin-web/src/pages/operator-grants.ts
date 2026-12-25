@@ -258,6 +258,25 @@ export const manualReceptionDecision = 'MANUAL_RECEPTION_ENTRY';
 /** 录入称重量方，原词取自 accessidentity.DecisionManualMeasurementEntry。 */
 export const manualMeasurementDecision = 'MANUAL_MEASUREMENT_ENTRY';
 
+/** 运输页各写口：照单据登交接、派送结果与签收，建派送任务、定对不上的结果、叫系统再建一次。 */
+export const manualTransportFactDecision = 'MANUAL_TRANSPORT_FACT_ENTRY';
+export const dispatchTaskDecision = 'DISPATCH_TASK_REGISTRATION';
+export const attemptResultDecision = 'DELIVERY_ATTEMPT_RESULT_CONFIRMATION';
+export const dispatchReaskDecision = 'DELIVERY_DISPATCH_REASK';
+/** 运输段：谁来运的（委托或自营）与解除、关段、哪件不往下走了。 */
+export const segmentAdoptionDecision = 'FULFILLMENT_SEGMENT_COMMISSION_ADOPTION';
+export const segmentAdoptionWithdrawalDecision = 'FULFILLMENT_SEGMENT_COMMISSION_ADOPTION_WITHDRAWAL';
+export const selfPerformanceDeclarationDecision = 'FULFILLMENT_SEGMENT_SELF_PERFORMANCE_DECLARATION';
+export const selfPerformanceWithdrawalDecision = 'FULFILLMENT_SEGMENT_SELF_PERFORMANCE_WITHDRAWAL';
+export const segmentClosureDecision = 'SEGMENT_CLOSURE';
+export const participationTerminationDecision = 'PARTICIPATION_TERMINATION';
+/** 运输委托：提交、换协议版本、把算错的成本作废与重算；承运商对订舱的答复。 */
+export const commissionSubmissionDecision = 'TRANSPORT_COMMISSION_SUBMISSION';
+export const commissionRevisionDecision = 'TRANSPORT_COMMISSION_AGREEMENT_REVISION';
+export const occurrenceInvalidationDecision = 'TRANSPORT_CHARGE_OCCURRENCE_INVALIDATION';
+export const occurrenceRegistrationDecision = 'TRANSPORT_CHARGE_OCCURRENCE_REGISTRATION';
+export const bookingAnswerDecision = 'BOOKING_ANSWER_ENTRY';
+
 /** 代客户登记对账单争议，原词取自 accessidentity.DecisionStatementDisputeRegistration（ADR-0354 决定一）。 */
 export const statementDisputeRegistrationDecision = 'STATEMENT_DISPUTE_REGISTRATION';
 /** 核实后处理对账单争议，与登记分开授予，原词取自 accessidentity.DecisionStatementDisputeResolution（ADR-0354 决定二）。 */

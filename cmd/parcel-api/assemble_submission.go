@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
@@ -57,7 +58,16 @@ func openDatabase(ctx context.Context, getenv func(string) string) (*bentopg.DB,
 	if dsn == "" {
 		return nil, nil, fmt.Errorf("parcel-api: %s is required", envDatabaseDSN)
 	}
-	pool, err := pgxpool.New(ctx, dsn)
+	config, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, nil, fmt.Errorf("parcel-api: connect: %w", err)
+	}
+	// 登记册的查询要连好几张表、取回的却只有一页：数据库照估出来的代价去做即时编译，编译本身就要一两秒，比查询还久。
+	config.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, "SET jit = off")
+		return err
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		return nil, nil, fmt.Errorf("parcel-api: connect: %w", err)
 	}

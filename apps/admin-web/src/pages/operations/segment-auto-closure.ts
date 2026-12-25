@@ -20,7 +20,6 @@ import {
  */
 
 export const segmentAutoClosureEndpoint = '/transport-fulfillment-segment-auto-closure-rule-registrations';
-export const segmentClosureDecision = 'SEGMENT_CLOSURE';
 
 /** 时长收到一年为止，与后端 SegmentAutoClosureQuietHoursMax 同一个数。 */
 export const quietHoursMax = 8760;
@@ -43,6 +42,8 @@ export function listSegmentAutoClosureRules(): Promise<ApiResult<SegmentBodyByRe
 export interface SegmentAutoClosureState {
   /** 为假是还没读到或读不到：页面如实说，不当成没开。 */
   known: boolean;
+  /** 读过了、没读成；没有授予看的不算。 */
+  failed?: boolean;
   /** 在册最近一版的版次，没登记过是 0；改规则时带着它交，别人先改了服务端认得出来。 */
   version: number;
   /** 开着时的时长；没登记过与停用了都缺席。 */
@@ -53,7 +54,7 @@ export interface SegmentAutoClosureState {
 export function segmentAutoClosureStateOf(
   answer: ApiResult<SegmentBodyByRegistry['segment-auto-closure-rule']> | null,
 ): SegmentAutoClosureState {
-  if (answer?.kind !== 'outcome') return { known: false, version: 0, history: [] };
+  if (answer?.kind !== 'outcome') return { known: false, ...(answer && answer.kind !== 'notGranted' ? { failed: true } : {}), version: 0, history: [] };
   const history = answer.body.rules;
   const current = history[0];
   return {
@@ -67,12 +68,6 @@ export function segmentAutoClosureStateOf(
 /** 时长的说法：满整天的补上折成几天。 */
 export function quietHoursText(hours: number): string {
   return hours >= 24 && hours % 24 === 0 ? `${hours} 小时（${hours / 24} 天）` : `${hours} 小时`;
-}
-
-/** 页头按钮上的一句：此刻开没开、多久。 */
-export function segmentAutoClosureLabel(state: SegmentAutoClosureState): string {
-  if (!state.known) return '自动关段';
-  return state.quietHours ? `自动关段：离段满 ${state.quietHours} 小时` : '自动关段：没开';
 }
 
 /** 填的时长成不成立；成立答 null。 */
@@ -95,12 +90,6 @@ export function dueSegmentCount(rows: readonly Pick<ActualFulfillmentSegmentReco
 export function autoClosureDueAt(awaitingClosureSince: string | undefined, quietHours: number | undefined): string | undefined {
   if (!awaitingClosureSince || !quietHours) return undefined;
   return new Date(Date.parse(awaitingClosureSince) + quietHours * 3_600_000).toISOString();
-}
-
-/** 待关段上接着说的那一句：几时自动关；时长已满的说稍后就关，不报一个过去的时刻。系统不关的段没有这一句。 */
-export function autoClosureNote(dueAt: string | undefined, now: number, at: (instant: string) => string): string {
-  if (!dueAt) return '';
-  return Date.parse(dueAt) <= now ? '；已满自动关段的时长，稍后自动关' : `；最早 ${at(dueAt)} 自动关`;
 }
 
 export function registerSegmentAutoClosureRule(

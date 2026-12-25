@@ -47,6 +47,12 @@ type ReviewCatalogueReader interface {
 	ListDeliveredAttempts(
 		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.DeliveredAttemptRow], error)
+	ListDeliveryStandings(
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
+	) (cataloguepage.Result[ports.DeliveryStandingRow], error)
+	ListHandoverSheets(
+		ctx context.Context, tenant domain.TenantID, customers customerscope.Visibility, limit int, query cataloguepage.Query,
+	) (cataloguepage.Result[ports.HandoverSheetRow], error)
 	ListDeliveryDispatchReaskCadences(
 		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.DeliveryDispatchReaskCadenceRecord], error)
@@ -111,6 +117,8 @@ const (
 	registryDeliveryDispatchPending   = "delivery-dispatch-pending"
 	registryOpenDeliveryTask          = "open-delivery-task"
 	registryDeliveredAttempt          = "delivered-attempt"
+	registryDeliveryStanding          = "delivery-standing"
+	registryHandoverSheet             = "handover-sheet"
 	registryReaskCadence              = "delivery-dispatch-reask-cadence"
 	registryActualFulfillmentUnformed = "actual-fulfillment-unformed"
 	registryBookingRequest            = "booking-request"
@@ -204,6 +212,10 @@ func NewQueryTransportFulfillmentRecordsEndpoint(
 			serveOpenDeliveryTasks(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryDeliveredAttempt:
 			serveDeliveredAttempts(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
+		case registryDeliveryStanding:
+			serveDeliveryStandings(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
+		case registryHandoverSheet:
+			serveHandoverSheets(response, request, reader, tenant, query.Scope.Customers(), query.Limit, pageQuery)
 		case registryReaskCadence:
 			serveReaskCadences(response, request, reader, tenant, query.Limit, pageQuery)
 		case registryActualFulfillmentUnformed:
@@ -241,6 +253,8 @@ var recordsCatalogues = map[string]*cataloguepage.Catalogue{
 	registryDeliveryDispatchPending:   ports.DeliveryDispatchPendingPages,
 	registryOpenDeliveryTask:          ports.OpenDeliveryTaskPages,
 	registryDeliveredAttempt:          ports.DeliveredAttemptPages,
+	registryDeliveryStanding:          ports.DeliveryStandingPages,
+	registryHandoverSheet:             ports.HandoverSheetPages,
 	registryReaskCadence:              ports.DeliveryDispatchReaskCadencePages,
 	registryActualFulfillmentUnformed: ports.ActualFulfillmentUnformedPages,
 	registryBookingRequest:            ports.BookingRequestPages,
@@ -432,22 +446,7 @@ func serveEffectiveDeliveries(
 	}
 	bodies := make([]effectiveDeliveryBody, 0, len(page.Rows))
 	for _, row := range page.Rows {
-		bodies = append(bodies, effectiveDeliveryBody{
-			Object:          row.Object,
-			Attempt:         row.Attempt,
-			Version:         row.Version,
-			Place:           row.Place,
-			Method:          row.Method,
-			Recipient:       row.Recipient,
-			Proof:           row.Proof,
-			CorrectsVersion: row.CorrectsVersion,
-			CorrectedAt:     optionalInstant(row.CorrectedAt),
-			OccurredAt:      rfc3339(row.OccurredAt),
-			RecordedAt:      rfc3339(row.RecordedAt),
-			GateReading:     row.GateReading,
-			ManualEntry:     manualEntryBodyOf(row.ManualEntry),
-			Revocation:      deliveryRevocationBodyOf(row.Revocation),
-		})
+		bodies = append(bodies, effectiveDeliveryBodyOf(row))
 	}
 	writeJSON(response, http.StatusOK, effectiveDeliveryListResponse{
 		Outcome:    outcomeEffectiveDeliveriesListed,
@@ -474,6 +473,7 @@ func serveCarrierMasterDocuments(
 		bodies = append(bodies, carrierMasterDocumentBody{
 			Document:             row.Document,
 			Version:              row.Version,
+			Revised:              row.Revised,
 			Issuer:               row.Issuer,
 			Scope:                row.Scope,
 			Commission:           row.Commission,
@@ -880,6 +880,25 @@ type effectiveDeliveryBody struct {
 	Revocation *deliveryRevocationBody `json:"revocation,omitempty"`
 }
 
+func effectiveDeliveryBodyOf(row ports.EffectiveDeliveryCatalogueRow) effectiveDeliveryBody {
+	return effectiveDeliveryBody{
+		Object:          row.Object,
+		Attempt:         row.Attempt,
+		Version:         row.Version,
+		Place:           row.Place,
+		Method:          row.Method,
+		Recipient:       row.Recipient,
+		Proof:           row.Proof,
+		CorrectsVersion: row.CorrectsVersion,
+		CorrectedAt:     optionalInstant(row.CorrectedAt),
+		OccurredAt:      rfc3339(row.OccurredAt),
+		RecordedAt:      rfc3339(row.RecordedAt),
+		GateReading:     row.GateReading,
+		ManualEntry:     manualEntryBodyOf(row.ManualEntry),
+		Revocation:      deliveryRevocationBodyOf(row.Revocation),
+	}
+}
+
 type carrierMasterDocumentListResponse struct {
 	Outcome         string                      `json:"outcome"`
 	MasterDocuments []carrierMasterDocumentBody `json:"masterDocuments"`
@@ -894,9 +913,12 @@ type carrierMasterDocumentListResponse struct {
 // 缺席即不带键；所引的委托、订舱在册时各带单据号或无号原因（ADR-0355 决定十一），不在册时那两键也不带。
 // associationCount 是关联子表的行数（十进制计数串，理由同容量四量）——
 // 关联本体不在列面展开，哪些集运单元、包裹、段列入了这一版按键与版本走登记册读口。
+//
+// revised 为真是册上另有一版接在它后面，standing 只说它自己当时。
 type carrierMasterDocumentBody struct {
 	Document         string `json:"document"`
 	Version          string `json:"version"`
+	Revised          bool   `json:"revised,omitempty"`
 	Issuer           string `json:"issuer"`
 	Scope            string `json:"scope"`
 	Commission       string `json:"commission,omitempty"`

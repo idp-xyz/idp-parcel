@@ -658,6 +658,24 @@ func (unwiredTransportFulfillmentRecords) ListDeliveredAttempts(
 	return cataloguepage.Result[tfports.DeliveredAttemptRow]{}, errOrchestrationNotWired
 }
 
+func (unwiredTransportFulfillmentRecords) ListDeliveryStandings(
+	context.Context,
+	tfdomain.TenantID, customerscope.Visibility,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[tfports.DeliveryStandingRow], error) {
+	return cataloguepage.Result[tfports.DeliveryStandingRow]{}, errOrchestrationNotWired
+}
+
+func (unwiredTransportFulfillmentRecords) ListHandoverSheets(
+	context.Context,
+	tfdomain.TenantID, customerscope.Visibility,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[tfports.HandoverSheetRow], error) {
+	return cataloguepage.Result[tfports.HandoverSheetRow]{}, errOrchestrationNotWired
+}
+
 func (unwiredTransportFulfillmentRecords) ListPendingAttemptResults(
 	context.Context,
 	tfdomain.TenantID, customerscope.Visibility,
@@ -3084,7 +3102,7 @@ type unwiredCommissionWorkbench struct{}
 
 func (unwiredCommissionWorkbench) ReadCommissionWorkbench(
 	context.Context,
-	tfdomain.TenantID, customerscope.Visibility,
+	tfdomain.TenantID, customerscope.Visibility, tfports.CommissionWorkbenchLook,
 ) (tfports.CommissionWorkbench, error) {
 	return tfports.CommissionWorkbench{}, errOrchestrationNotWired
 }

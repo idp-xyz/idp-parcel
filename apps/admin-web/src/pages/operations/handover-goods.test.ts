@@ -63,7 +63,7 @@ test('各种号都认成系统里的货，同一件只留一次', async () => {
   deepEqual(goods.objects, ['DPCL-A1', 'DPCL-B1', 'DPCL-B2', 'DPCL-C1', 'CU-1', 'CU-2']);
   deepEqual(goods.problems, []);
   deepEqual(goods.notes, ['运单 P-ORDER 整票 2 件']);
-  equal(goodsCountWords(goods), '认出包裹 4 件、集运单元 2 个');
+  equal(goodsCountWords(goods), '认出 4 件货、2 个袋子');
   deepEqual(unitsAsked, ['CU-1', 'BAG-2']);
 });
 
@@ -84,7 +84,7 @@ test('认不出与说不准的号逐个说，不替人挑', async () => {
   deepEqual(goods.problems.slice(1), [
     'SAME：对上 2 件不同的包裹，改填包裹号',
     'GONE：这张运单的货都已经取消了',
-    'BAG：这个箱袋用在 2 个集运单元上，改填集运单元号',
+    'BAG：有 2 个袋子用着这个袋号，改填袋子在系统里的编号',
   ]);
 });
 

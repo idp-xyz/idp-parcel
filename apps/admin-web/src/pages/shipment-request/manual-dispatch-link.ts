@@ -1,15 +1,14 @@
 import { entryLinkHash } from '../../templates/entry-link';
 import type { InitialRouteRecord } from '../network/api';
+import { transportPage } from '../operations/transport-address';
 import { currentRouteOf } from './parcel-journey';
 import { parcelNoOf } from './ref-no';
 
-// 运单详情「派送还没形成」那一块上的「手工建派送任务」：把这一票已经定下的东西带到运输班次页手工登记签的派送任务那一口——
+// 运单详情「派送还没形成」那一块上的「手工建派送任务」：把这一票已经定下的东西带到运输页「建派送任务」那张表单——
 // 货是还在走的各件，收件地点是接受时固定的那份引用（`DPR-1:…`），窗口取各件现行成计划路线最后一段的窗口，交付条件取受理时
-// 固定的商业解析回指（`CLO-…`）。任务标识不带，由那一口按自己的前缀起；建任务时间不带，人照派送单填或点「填此刻」。
+// 固定的商业解析回指（`CLO-…`）。任务标识与建任务时间不带，由那张表单自己起。
 // 带不上的格如实留空并说一句为什么，不拿别的值顶上。
 
-/** 手工登记所在的那一页与那一口。 */
-export const MANUAL_TRANSPORT_FACTS_MODULE_ID = 'transport-fulfillment-review';
 export const DISPATCH_TASK_TARGET_ID = 'dispatch-task';
 
 export interface ManualDispatchSource {
@@ -72,9 +71,9 @@ export function manualDispatchTaskPrefillOf(source: ManualDispatchSource): Manua
   };
 }
 
-/** 去手工登记签派送任务那一口、各格预填好的地址。 */
+/** 到运输页开「建派送任务」那张表单、各格预填好的地址。 */
 export function manualDispatchTaskHash(prefill: ManualDispatchPrefill): string {
-  return entryLinkHash(MANUAL_TRANSPORT_FACTS_MODULE_ID, { targetId: DISPATCH_TASK_TARGET_ID, values: prefill.values });
+  return entryLinkHash(transportPage, { targetId: DISPATCH_TASK_TARGET_ID, values: prefill.values });
 }
 
 const deliveryPlacePrefix = 'DPR-1:';

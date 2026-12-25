@@ -7,12 +7,11 @@ import { listShipmentRequestViews } from '../shipment-request/api';
 import { parcelNoOf, shipmentDisplayNoOf } from '../shipment-request/ref-no';
 import { useCustomerNames } from '../shipment-request/use-customer-names';
 import { goodsCountWords, goodsLinesOf, goodsNumberReaders, goodsWith, resolveGoods, type GoodsResolution } from './handover-goods';
-import { consolidationPhaseLabels } from './presentation';
 import { listNodeOperationsRecords, nodeOperationsConditions } from './records-api';
 import { listSegmentRecords, segmentConditions, segmentServiceActionLabels, wordOf } from './segment-records';
 import { usePickerRows } from './use-picker-rows';
 
-/** 挑选窗口里的一行。goods 交回这一行代表的号：运单与集运单元就是它自己，运输段要再读段上的货。 */
+/** 挑选窗口里的一行。goods 交回这一行代表的号：运单与袋子就是它自己，运输段要再读段上的货。 */
 interface PickRow {
   key: string;
   title: string;
@@ -49,11 +48,11 @@ async function goodsOnSegment(segment: string, after: string | null = null): Pro
 const sources: readonly GoodsSource[] = [
   {
     id: 'orders',
-    button: '从客户订单挑',
-    title: '从客户订单挑',
-    description: '已受理的运单，新提交的在前。勾上的整票货都进这张交接单。',
+    button: '挑运单',
+    title: '挑运单',
+    description: '受理了的运单，新下的在前。勾上的整票货都进这张单。',
     search: '按运单号或客户单号找',
-    empty: '没有对得上的已受理运单',
+    empty: '没有对得上的运单',
     read: async (q) => {
       const answer = await listShipmentRequestViews({ q, filters: { state: ['ACCEPTED'] }, pageSize: rowsPerRead });
       if (answer.kind !== 'outcome') return null;
@@ -71,11 +70,11 @@ const sources: readonly GoodsSource[] = [
   },
   {
     id: 'units',
-    button: '挑集运单元',
-    title: '挑集运单元',
-    description: '还没关闭的袋、箱与笼车。写了集运单元，装在里面的货就不用再逐件写。',
-    search: '按集运单元号或箱袋号找',
-    empty: '没有对得上的集运单元',
+    button: '挑袋子',
+    title: '挑袋子',
+    description: '还在用的袋、箱和笼车。写了袋子，里面的货就不用再一件件写。',
+    search: '按袋号找',
+    empty: '没有对得上的袋子',
     read: async (q) => {
       const answer = await listNodeOperationsRecords(
         nodeOperationsConditions('consolidation-unit', { q, filters: { phase: ['OPEN', 'SEALED'] }, pageSize: rowsPerRead }),
@@ -84,18 +83,18 @@ const sources: readonly GoodsSource[] = [
       return answer.body.units.map((unit) => ({
         key: unit.unitId,
         title: unit.unitId,
-        detail: () => `箱袋 ${unit.asset} · ${wordOf(consolidationPhaseLabels, unit.phase)} · 装着 ${unit.memberCount} 件`,
+        detail: () => `${unit.asset} · ${unit.phase === 'SEALED' ? '封了' : '还在装'} · 装着 ${unit.memberCount} 件`,
         goods: () => Promise.resolve([unit.unitId]),
       }));
     },
   },
   {
     id: 'segments',
-    button: '从运输段带过来',
-    title: '从运输段带过来',
-    description: '上一段交给下一段时用：勾上的段上此刻还在的货都进这张交接单。',
-    search: '按运输段找',
-    empty: '没有还载着货的运输段',
+    button: '从运输段带',
+    title: '从运输段带',
+    description: '上一段交给下一段时用：勾上的段上，现在还在的货都进这张单。',
+    search: '按段号找',
+    empty: '没有还载着货的段',
     read: async (q) => {
       const answer = await listSegmentRecords(
         segmentConditions('actual-fulfillment-segment', { q, filters: { standing: ['IN_CONTROL'] }, pageSize: rowsPerRead }),
@@ -213,7 +212,7 @@ function GoodsCheckNote({ resolution }: { resolution: GoodsResolution }) {
   );
 }
 
-/** 交接表单「货物」格下面的一排：核对写着的号，与从订单、集运单元、运输段里挑货。挑中的加到格子后面，不动已经写着的。 */
+/** 交接表单「货物」格下面的一排：核对写着的号，与从运单、袋子、运输段里挑货。挑中的加到格子后面，不动已经写着的。 */
 export function HandoverGoodsTools({ value, onChange }: { value: unknown; onChange: (next: string) => void }) {
   const [openSource, setOpenSource] = useState<GoodsSource | null>(null);
   const [checking, setChecking] = useState(false);

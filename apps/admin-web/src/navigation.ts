@@ -29,7 +29,6 @@ import {
   Megaphone,
   Milestone,
   Network,
-  Waypoints,
   PackageOpen,
   PackagePlus,
   PackageSearch,
@@ -54,6 +53,7 @@ import {
   Truck,
   UsersRound,
   Warehouse,
+  Waypoints,
   ClipboardList,
   ListChecks,
 } from 'lucide-react';
@@ -89,9 +89,7 @@ export const parcelNavigationSections: NavigationSection[] = [
       { id: 'label-transactions', label: '面单', icon: 'label-transactions' },
       { id: 'route-plans', label: '路线规划', icon: 'route-plans' },
       { id: 'node-operations-review', label: '网点作业', icon: 'node-operations-review' },
-      { id: 'transport-fulfillment-review', label: '运输班次', icon: 'transport-fulfillment-review' },
-      // 运输段是货真的交到谁手里才成立的那一段（实际履约段），与路线规划里按计划排的计划段分开叫，两者不一一对应。
-      { id: 'transport-segments', label: '运输段', icon: 'transport-segments' },
+      { id: 'transport-fulfillment-review', label: '运输', icon: 'transport-fulfillment-review' },
       // 唯一一个带写面的作业条目：不是现场作业（ADR-0021），是所有者对外部承运轨迹事实的显式判断（ADR-0102 决定三）。
       { id: 'effective-time-judgment', label: '外部轨迹时间确认', icon: 'effective-time-judgment' },
     ],
@@ -295,7 +293,6 @@ export const sidebarIconMap: Record<string, ElementType> = {
   'route-plans': Route,
   'node-operations-review': Warehouse,
   'transport-fulfillment-review': Truck,
-  'transport-segments': Waypoints,
   'effective-time-judgment': CalendarClock,
   'customs-cases': Stamp,
   'compliance-rules': Library,
@@ -618,17 +615,10 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
     source: 'dox/contexts/node-operations.md 收寄、认货、称重量方、送货预报与交接单、集运单元',
   },
   'transport-fulfillment-review': {
-    title: '运输班次',
-    summary: '班次、舱位与承运商交接的实际情况。',
+    title: '运输',
+    summary: '货交出去以后：谁在运、送到没有、谁签收的，照哪份委托算供应商成本；班次与订舱也在这里。',
     owner: '运输履约（transport-fulfillment）',
-    source: 'docs/domain/transport-fulfillment/CONTEXT.md 班次、容量池、权威运输交接结果与交付证明',
-  },
-  'transport-segments': {
-    title: '运输段',
-    summary: '货真的交到谁手里才成立的那一段：谁在运、运了哪几件、指没指定委托、能不能关段。',
-    owner: '运输履约（transport-fulfillment）',
-    source:
-      'dox/contexts/transport-fulfillment.md 实际履约段、履约参与、实际承运商判断与段采用委托；段状况由读口按写侧同一谓词派生，本页只译词',
+    source: 'dox/contexts/transport-fulfillment.md 权威交接、实际履约段、派送与有效交付、委托与订舱',
   },
   'effective-time-judgment': {
     title: '外部轨迹时间确认',

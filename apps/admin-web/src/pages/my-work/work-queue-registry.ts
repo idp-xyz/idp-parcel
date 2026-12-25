@@ -5,6 +5,7 @@ import { disputedStatementsHash } from '../settlement/reconciliation-address';
 import { settlementStallsHash } from '../settlement/parameters-address';
 import { routeHash, routePage, type RouteTask } from '../network/route-address';
 import { nodeOpsHash, nodeOpsPage, type NodeOpsTask } from '../operations/node-ops-address';
+import { transportHash, transportPage, type TransportTask } from '../operations/transport-address';
 import { labelHash, labelPage, type LabelTask } from '../shipment-request/label-address';
 import { shipmentPage, shipmentTaskHash, type ShipmentTask } from '../shipment-request/shipment-address';
 import type { ClaimStageCode } from '../visibility/claim-stages';
@@ -31,7 +32,6 @@ import {
   proposalToConfirmTally,
   readingOf,
   recoveryTally,
-  segmentAwaitingClosureTally,
   seriesRegistrationTally,
   seriesReviewTally,
   type QueueDuty,
@@ -150,6 +150,14 @@ const nodeOpsQueue = (task: NodeOpsTask, duty: Pick<WorkQueueSpec, 'part' | 'wai
   ...duty,
 });
 
+const transportQueue = (task: TransportTask, duty: Pick<WorkQueueSpec, 'part' | 'waiting' | 'decisions'>): WorkQueueSpec => ({
+  key: `transport-${task}`,
+  page: transportPage,
+  hash: transportHash({ task }),
+  load: async () => (await import('../operations/transport-tally')).readTransportQueue(task),
+  ...duty,
+});
+
 export const workQueues: readonly WorkQueueSpec[] = [
   shipmentQueue('review', { part: '等人复核', waiting: '规则要求人看过才能受理', decisions: ['MANUAL_REVIEW_COMPLETION', 'ACTIVE_REJECTION'] }),
   shipmentQueue('restricted', { part: '付款检查没过', waiting: '预付的钱不够、信用超了额度这一类，等有权的人定', decisions: ['AUTHORIZED_DISPOSITION'] }),
@@ -172,22 +180,14 @@ export const workQueues: readonly WorkQueueSpec[] = [
   nodeOpsQueue('designate', { part: '等人指定是哪件', waiting: '货上的号对上好几件包裹，要看过货才说得准', decisions: ['IDENTITY_CONFLICT_DISPOSITION'] }),
   nodeOpsQueue('identify', { part: '认不出是谁的', waiting: '货收进来了，号码没对上，或者还没有单据说明是替谁送的', decisions: ['MANUAL_RECEPTION_ENTRY', 'PENDING_IDENTITY_RECHECK'] }),
   nodeOpsQueue('confirm', { part: '送货单等确认', waiting: '确认了是替谁送的，单上还没认出来的货系统会自己再认', decisions: ['DELIVERY_HANDOVER_CONFIRMATION'] }),
-  {
-    key: 'transport-segments',
-    page: 'transport-segments',
-    part: '待关段',
-    waiting: '货都已离段，运输段还没关',
-    decisions: ['SEGMENT_CLOSURE'],
-    load: async () => {
-      const api = await import('../operations/segment-records');
-      // 段册没有「待关起点」这一可排维（没有离场的段那一格是空的），按成立时刻正序是最接近的：先成立的段大体也先走完。
-      const conditions = api.segmentConditions('actual-fulfillment-segment', { sort: 'establishedAt', filters: { standing: ['AWAITING_CLOSURE'] } });
-      const { listSegmentAutoClosureRules, segmentAutoClosureStateOf } = await import('../operations/segment-auto-closure');
-      const [rows, rules] = await Promise.all([api.listSegmentRecords(conditions), listSegmentAutoClosureRules()]);
-      const closesByItself = segmentAutoClosureStateOf(rules).quietHours !== undefined;
-      return readingOf(rows, (body) => segmentAwaitingClosureTally(body, closesByItself));
-    },
-  },
+  transportQueue('dispatch', { part: '没派送任务', waiting: '货给了派送的承运商，系统建任务时缺了东西', decisions: ['DISPATCH_TASK_REGISTRATION'] }),
+  transportQueue('result', { part: '等派送结果', waiting: '派出去了，等照签收单登送到没有', decisions: ['MANUAL_TRANSPORT_FACT_ENTRY'] }),
+  transportQueue('confirm', { part: '派送结果说不准', waiting: '承运商报来的和单据对不上，问清楚以后定', decisions: ['DELIVERY_ATTEMPT_RESULT_CONFIRMATION'] }),
+  transportQueue('sign', { part: '没登签收', waiting: '登了妥投，谁签收的还没登', decisions: ['MANUAL_TRANSPORT_FACT_ENTRY'] }),
+  transportQueue('again', { part: '要再派', waiting: '没送到，或者签收撤销了，要另约时间', decisions: ['DISPATCH_TASK_REGISTRATION'] }),
+  transportQueue('adopt', { part: '没定谁来运', waiting: '没定是委托承运商还是本公司自己运，供应商成本算不出来', decisions: ['FULFILLMENT_SEGMENT_COMMISSION_ADOPTION', 'FULFILLMENT_SEGMENT_SELF_PERFORMANCE_DECLARATION'] }),
+  transportQueue('uncosted', { part: '没算出成本', waiting: '货运完了，照委托上的协议算不出供应商成本', decisions: ['TRANSPORT_COMMISSION_AGREEMENT_REVISION'] }),
+  transportQueue('close', { part: '等关段', waiting: '货都离开了，运输段还没关', decisions: ['SEGMENT_CLOSURE'] }),
   {
     key: 'effective-time-judgment',
     page: 'effective-time-judgment',
