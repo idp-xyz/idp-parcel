@@ -83,8 +83,8 @@ export function noticeNote(notice: SignalNoticeRecord | undefined, now: number):
   return Date.parse(deadline) < now ? `已经过了 ${due} 的期限` : `要在 ${due} 前告诉到`;
 }
 
-/** 写的是客户名的，认成那几个客户账户：一家公司可以有几个。 */
-export const customersNamed = (term: string, customers: ReadonlyMap<string, string>): string[] => (term ? [...customers].filter(([, name]) => name.includes(term)).map(([account]) => account) : []);
+/** 写的是客户名的，认成那几个客户账户：一家公司可以有几个。外文名称不分大小写。 */
+export const customersNamed = (term: string, customers: ReadonlyMap<string, string>): string[] => (term ? [...customers].filter(([, name]) => name.toLowerCase().includes(term.toLowerCase())).map(([account]) => account) : []);
 
 // ── 案件 ──
 

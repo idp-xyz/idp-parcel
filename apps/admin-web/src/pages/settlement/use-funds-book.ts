@@ -5,7 +5,7 @@ import type { ApiResult } from '../catalogue-api';
 import { listDutyVerifications } from '../customs/api';
 import { everyPage } from '../customs/every-page';
 import { customsAnswersDomain } from '../customs/use-customs-book';
-import { listBusinessParties } from '../party/api';
+import { everyParty } from '../party/every-party';
 import { everyLegalEntity } from '../party/use-agreement-data';
 import { useKept } from '../party/use-party-network';
 import { useRefdataNames } from '../use-refdata-names';
@@ -24,7 +24,6 @@ const readStatements = () => everyPage((after) => listSettlementStatements(regis
 const readPayables = () => everyPage((after) => listAuditedPayables({ filters: open, pageSize: 200 }, after), (body) => body.payables);
 const readCompensations = () => everyPage((after) => listClaimCompensations({ filters: { progress: stagesOfTask('pay') }, pageSize: 200 }, after), (body) => body.compensations);
 const readRecoveries = () => everyPage((after) => listClaimsRecoveryRecords(claimsRecoveryConditions('recovery-matter', { filters: { stage: stagesOfTask('collect') }, pageSize: 200 }), after), (body) => body.matters);
-const readParties = () => everyPage((after) => listBusinessParties({ pageSize: 200 }, after), (body) => body.parties);
 const readDuties = () => everyPage((after) => listDutyVerifications({ pageSize: 200 }, after), (body) => body.verifications);
 /** 核完的只读最近的一页，更早的到「列表」找。 */
 export const recentCount = 200;
@@ -40,7 +39,7 @@ export function useFundsBook(need: string | null) {
   const compensations = useKept(readCompensations, settlement(readCompensations));
   const recoveries = useKept(readRecoveries, { key: loaderKey(visibilityAnswersDomain, readRecoveries) });
   const parameters = useKept(listSettlementParameters, settlement(listSettlementParameters));
-  const parties = useKept(readParties);
+  const parties = useKept(everyParty);
   const entities = useKept(everyLegalEntity);
   const duties = useKept(readDuties, { key: loaderKey(customsAnswersDomain, readDuties) });
   useRefdataNames();

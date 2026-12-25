@@ -57,6 +57,12 @@ type remittanceBatchDocument struct {
 var codSubledgerPages = ports.CodSubledgerPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"customer": "s.customer_ref"},
 	Identity: []string{"s.customer_ref", "s.legal_entity_ref", "s.currency", "s.channel_ref"},
+	Filters: map[string]string{
+		"customer": "s.customer_ref", "channel": "s.channel_ref",
+		"named": "ARRAY[s.customer_ref, s.legal_entity_ref, s.channel_ref]",
+	},
+	MultiValued: []string{"named"},
+	KeywordOr:   "named",
 	Keyword: []string{
 		"s.customer_ref", "s.legal_entity_ref", "s.currency", "s.channel_ref", "s.custody_basis_ref",
 	},

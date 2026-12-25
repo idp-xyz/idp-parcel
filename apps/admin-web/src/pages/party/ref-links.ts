@@ -8,7 +8,7 @@
 
 import { ADDRESS_KEYWORD_PARAM, hashWithQueryValue } from '../../templates/address-query';
 import type {
-  BusinessPartyListResponseBody,
+  BusinessPartyRecord,
   CommercialPolicyKind,
   GroupLegalEntityListResponseBody,
   ReferenceConfigurationListResponseBody,
@@ -100,7 +100,7 @@ export interface CommercialNameSources {
  * 那一格照样只显标识。哪一本没取到就当它是空的。
  */
 export function nameDirectoryOf(
-  parties: BusinessPartyListResponseBody | null,
+  parties: readonly Pick<BusinessPartyRecord, 'partyId' | 'partyName'>[] | null,
   entities: GroupLegalEntityListResponseBody | null,
   commercial: CommercialNameSources = {},
 ): NameDirectory {
@@ -111,7 +111,7 @@ export function nameDirectoryOf(
     serviceProducts: new Map(oldestFirst.map((product) => [product.objectId, product.displayName ?? ''])),
     scopes: new Map((commercial.scopes ?? []).map((scope) => [scope.scope, scope.name])),
     references: titlesWithClaimTerms(commercial.references ? referenceTitlesOf(commercial.references) : noReferenceTitles, commercial.claimTerms ?? []),
-    parties: new Map((parties?.parties ?? []).map((party) => [party.partyId, party.partyName])),
+    parties: new Map((parties ?? []).map((party) => [party.partyId, party.partyName])),
     legalEntities: new Map(
       (entities?.entities ?? []).flatMap((entity) =>
         entity.partyNameKnown && entity.partyName ? [[entity.legalEntityId, entity.partyName] as const] : [],

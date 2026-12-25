@@ -188,6 +188,7 @@ test('合成一件：头一条先被别人归走了，由下一条来立；没�
 test('写客户名认成账户，一家几个账户的都算；没写的不认', () => {
   const customers = new Map([['SYN-A', '合成贸易（上海）'], ['SYN-B', '合成贸易（深圳）'], ['SYN-C', '另一家']]);
   deepEqual(customersNamed('合成贸易', customers), ['SYN-A', 'SYN-B']);
+  deepEqual(customersNamed('syn t', new Map([['SYN-T', 'SYN Trading'], ['SYN-U', '合成贸易']])), ['SYN-T']);
   deepEqual(customersNamed('', customers), []);
 });
 test('各立一件：一条一件，留给组里接的说等谁', async () => {

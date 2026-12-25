@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -27,7 +28,7 @@ func TestCodSubledgersCarryThePageAndPassTheDecodedQuery(t *testing.T) {
 		grantedCatalogueIntake{tenant: "SYN-TENANT-01", limit: 50}, register,
 	)
 	response := httptest.NewRecorder()
-	endpoint.ServeHTTP(response, subledgerRequest(t, "?q=%20SYN-CHAN%20&sort=-customer"))
+	endpoint.ServeHTTP(response, subledgerRequest(t, "?q=%20SYN-CHAN%20&sort=-customer&customer=SYN-CUST-01&customer=SYN-CUST-02&channel=SYN-CHAN-01"))
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d；body = %s", response.Code, response.Body)
 	}
@@ -36,7 +37,9 @@ func TestCodSubledgersCarryThePageAndPassTheDecodedQuery(t *testing.T) {
 		t.Fatalf("page 不对：%s", response.Body.Bytes())
 	}
 	if register.gotQuery.Sort != (cataloguepage.Sort{Field: "customer", Descending: true}) ||
-		register.gotQuery.Keyword != "SYN-CHAN" || register.gotQuery.After != nil {
+		register.gotQuery.Keyword != "SYN-CHAN" || register.gotQuery.After != nil ||
+		!reflect.DeepEqual(register.gotQuery.Filters["customer"], []string{"SYN-CUST-01", "SYN-CUST-02"}) ||
+		!reflect.DeepEqual(register.gotQuery.Filters["channel"], []string{"SYN-CHAN-01"}) {
 		t.Fatalf("读口收到的查询不对：%+v", register.gotQuery)
 	}
 
@@ -53,7 +56,7 @@ func TestCodSubledgersCarryThePageAndPassTheDecodedQuery(t *testing.T) {
 }
 
 // Covers: ADR-0144 决定一、三、四——集外的键、排序维，解不开的游标与换了条件还拿来的旧游标，都答 400 带理由散文，读口不被
-// 调用。本册不放筛选维，拿答复上的字段当筛选维问就是集外键。解码在 Intake 之后：渠道未配置时参数写对写错都答 403，答复不随
+// 调用。筛选维只有客户、渠道与按名称认出的那几个编号，拿答复上别的字段当筛选维问就是集外键。解码在 Intake 之后：渠道未配置时参数写对写错都答 403，答复不随
 // 请求内容变（ADR-0055 决定三）。
 func TestCodSubledgersRefuseQueriesOutsideTheDeclaration(t *testing.T) {
 	keyed, err := ports.CodSubledgerPages.Decode(url.Values{"q": {"SYN-A"}})

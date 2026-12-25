@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useLookup } from '../../query/answers';
 import { placeLabel } from '../network/place-names';
 import { usePlaceNames } from '../network/use-place-names';
-import { listBusinessParties } from '../party/api';
+import { everyParty } from '../party/every-party';
 import { useCustomerNames } from '../shipment-request/use-customer-names';
 import { listHandlingUnits, type HandlingUnit } from './handling-units';
 
@@ -17,8 +17,8 @@ export function useNodeOpsNames(): NodeOpsNames {
 }
 
 async function loadPartyNames(): Promise<ReadonlyMap<string, string> | null> {
-  const answer = await listBusinessParties();
-  return answer.kind === 'outcome' ? new Map(answer.body.parties.map((party) => [party.partyId, party.partyName])) : null;
+  const answer = await everyParty();
+  return answer.kind === 'outcome' ? new Map(answer.body.map((party) => [party.partyId, party.partyName])) : null;
 }
 const noNames: ReadonlyMap<string, string> = new Map();
 /** 往来单位的名称；读不回显编码。 */

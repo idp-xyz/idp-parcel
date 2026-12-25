@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { equal } from 'node:assert/strict';
-import type { BusinessPartyListResponseBody, GroupLegalEntityListResponseBody } from './api';
+import type { GroupLegalEntityListResponseBody } from './api';
 import { emptyNameDirectory, nameDirectoryOf, nameWithId, partyNameOf, refHash, refName } from './ref-links';
 
 test('引用的去处是对象所在的页，标识作检索词', () => {
@@ -26,7 +26,7 @@ test('标识里的特殊字符经地址编码，不被当成别的键', () => {
 
 test('名称目录：参与方按标识取名，法人取它所钉参与方的名称，悬空的不进目录', () => {
   const directory = nameDirectoryOf(
-    { parties: [{ partyId: 'P1', partyName: '货主甲' }] } as unknown as BusinessPartyListResponseBody,
+    [{ partyId: 'P1', partyName: '货主甲' }],
     {
       entities: [
         { legalEntityId: 'LE1', partyName: '运营方乙', partyNameKnown: true },

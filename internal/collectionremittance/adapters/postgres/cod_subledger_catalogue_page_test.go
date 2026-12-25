@@ -110,6 +110,71 @@ func TestCodSubledgersPageByCursorWithoutRepeatsOrGapsWhileLedgersOpen(t *testin
 	}
 }
 
+// Covers: 点名几个客户、几个渠道只列点到的账，总数同裁，两维之间、与 q 之间都取与；看得见的范围在点名之外照样裁，点名看不见的客户读到空册。
+func TestCodSubledgersNarrowToTheNamedCustomersAndChannels(t *testing.T) {
+	catalogue, fixture := newCodSubledgerCatalogue(t)
+	tenant := catalogueValue(t, domain.NewTenantID, "SYN-TENANT-01")
+	for _, customer := range []string{"SYN-CUST-01", "SYN-CUST-02", "SYN-CUST-03"} {
+		for _, currency := range []string{"SYN-CUR-01", "SYN-CUR-02"} {
+			fixture.seedSubledger(t, "SYN-TENANT-01", customer, "SYN-LE-01", currency, "SYN-CHAN-01")
+		}
+	}
+	fixture.seedSubledger(t, "SYN-TENANT-02", "SYN-CUST-01", "SYN-LE-01", "SYN-CUR-01", "SYN-CHAN-01")
+
+	named := url.Values{"customer": {"SYN-CUST-01", "SYN-CUST-03"}}
+	if got := codSubledgerKeys(walkCodSubledgers(t, catalogue, tenant, 3, named, 4)); !reflect.DeepEqual(got, []string{
+		"SYN-CUST-01/SYN-LE-01/SYN-CUR-01/SYN-CHAN-01", "SYN-CUST-01/SYN-LE-01/SYN-CUR-02/SYN-CHAN-01",
+		"SYN-CUST-03/SYN-LE-01/SYN-CUR-01/SYN-CHAN-01", "SYN-CUST-03/SYN-LE-01/SYN-CUR-02/SYN-CHAN-01",
+	}) {
+		t.Fatalf("点名两个客户：得 %v", got)
+	}
+	both := url.Values{"customer": {"SYN-CUST-01", "SYN-CUST-03"}, "q": {"SYN-CUR-02"}}
+	if got := codSubledgerKeys(walkCodSubledgers(t, catalogue, tenant, 3, both, 2)); !reflect.DeepEqual(got, []string{
+		"SYN-CUST-01/SYN-LE-01/SYN-CUR-02/SYN-CHAN-01", "SYN-CUST-03/SYN-LE-01/SYN-CUR-02/SYN-CHAN-01",
+	}) {
+		t.Fatalf("点名两个客户再搜币种：得 %v", got)
+	}
+
+	fixture.seedSubledger(t, "SYN-TENANT-01", "SYN-CUST-01", "SYN-LE-01", "SYN-CUR-01", "SYN-CHAN-02")
+	channel := url.Values{"customer": {"SYN-CUST-01", "SYN-CUST-03"}, "channel": {"SYN-CHAN-02"}}
+	if got := codSubledgerKeys(walkCodSubledgers(t, catalogue, tenant, 3, channel, 1)); !reflect.DeepEqual(got, []string{
+		"SYN-CUST-01/SYN-LE-01/SYN-CUR-01/SYN-CHAN-02",
+	}) {
+		t.Fatalf("点名两个客户与一个渠道：得 %v", got)
+	}
+
+	// 按名称认出来的编号：哪一边是其中之一都算，连同检索词命中的，不要求都命中。
+	fixture.seedSubledger(t, "SYN-TENANT-01", "SYN-CUST-02", "SYN-LE-09", "SYN-CUR-01", "SYN-CHAN-01")
+	recognised := url.Values{"named": {"SYN-CHAN-02", "SYN-LE-09"}, "q": {"SYN-CUST-03"}}
+	if got := codSubledgerKeys(walkCodSubledgers(t, catalogue, tenant, 3, recognised, 4)); !reflect.DeepEqual(got, []string{
+		"SYN-CUST-01/SYN-LE-01/SYN-CUR-01/SYN-CHAN-02", "SYN-CUST-02/SYN-LE-09/SYN-CUR-01/SYN-CHAN-01",
+		"SYN-CUST-03/SYN-LE-01/SYN-CUR-01/SYN-CHAN-01", "SYN-CUST-03/SYN-LE-01/SYN-CUR-02/SYN-CHAN-01",
+	}) {
+		t.Fatalf("认出渠道与责任法人、再连同检索词：得 %v", got)
+	}
+	if got := codSubledgerKeys(walkCodSubledgers(t, catalogue, tenant, 3, url.Values{"named": {"SYN-CUST-01"}, "channel": {"SYN-CHAN-02"}}, 1)); !reflect.DeepEqual(got, []string{
+		"SYN-CUST-01/SYN-LE-01/SYN-CUR-01/SYN-CHAN-02",
+	}) {
+		t.Fatalf("没有检索词时与别的维取与：得 %v", got)
+	}
+
+	only := domain.NewCustomerVisibility(false, []string{"SYN-CUST-02", "SYN-CUST-03"})
+	page, err := catalogue.ListCodSubledgers(t.Context(), tenant, only, 10, pageQuery(t, ports.CodSubledgerPages, named))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := codSubledgerKeys(page.Rows); len(got) != 2 || page.Total != 2 || page.Rows[0].Customer != "SYN-CUST-03" {
+		t.Fatalf("看得见两家、点名两家：只该有交集那一家，得 %v / total %d", got, page.Total)
+	}
+	page, err = catalogue.ListCodSubledgers(t.Context(), tenant, only, 10, pageQuery(t, ports.CodSubledgerPages, url.Values{"customer": {"SYN-CUST-01"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Rows) != 0 || page.Total != 0 {
+		t.Fatalf("点名看不见的客户应是空册，得 %v / total %d", codSubledgerKeys(page.Rows), page.Total)
+	}
+}
+
 // Covers: ADR-0144 决定三——行标识是四维键、与排序同向作决胜键：同一客户名下几本账跨页时按（责任法人、币种、渠道）续上，
 // 正序与倒序各走一遍都恰是全集、次序即四维同向。
 func TestCodSubledgersBreakTiesOnTheFourDimensionKey(t *testing.T) {

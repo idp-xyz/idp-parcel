@@ -1,19 +1,19 @@
 import { useMemo, type ReactNode } from 'react';
 import { useRegisterList } from './register-list';
 import type { ListColumn } from '../../templates';
-import { listBusinessParties, listGroupLegalEntities, listReferenceConfigurations, listScopeNames, listServiceProducts } from './api';
+import { listGroupLegalEntities, listReferenceConfigurations, listScopeNames, listServiceProducts } from './api';
+import { everyParty } from './every-party';
 import { useClaimTerms } from '../visibility/use-claim-terms';
 import { emptyNameDirectory, nameDirectoryOf, refHash, refName, type NameDirectory, type RefKind, type RowRefs } from './ref-links';
 
 // 引用画成链接（票 party-commercial-uiux/07）。去处与名称的规则在 ref-links.ts，这里只摆。
 
 /**
- * 页面里各引用格共用的名称目录：业务参与方册与责任法人册各读一次，不逐行请求。读不到（未配置、无权、出错）就是空目录，
+ * 页面里各引用格共用的名称目录：业务参与方册读到末页、责任法人册读一次，不逐行请求。读不到（未配置、无权、出错）就是空目录，
  * 引用格照样只显标识——名称是帮人认的，读不到不该让表格报错。
  */
 export function useNameDirectory(): NameDirectory {
-  // 两册经取数层读，与往来单位页、公司主体页的列表同一份缓存。
-  const parties = useRegisterList(listBusinessParties).answer;
+  const parties = useRegisterList(everyParty).answer;
   const entities = useRegisterList(listGroupLegalEntities).answer;
   return useMemo(
     () =>
@@ -32,7 +32,7 @@ export function useNameDirectory(): NameDirectory {
  * 单位名称的页不必多读三本册。
  */
 export function useCommercialNameDirectory(): NameDirectory {
-  const parties = useRegisterList(listBusinessParties).answer;
+  const parties = useRegisterList(everyParty).answer;
   const entities = useRegisterList(listGroupLegalEntities).answer;
   const products = useRegisterList(listServiceProducts).answer;
   const scopes = useRegisterList(listScopeNames).answer;

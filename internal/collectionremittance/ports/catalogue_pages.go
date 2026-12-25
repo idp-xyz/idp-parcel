@@ -13,9 +13,10 @@ import "go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 // 去掉租户；按客户排时第一段与排序维重合，次序仍是迁移前的四维升序。
 //
 // 可排维只放缺省序这一维（该票 spec「可排维、筛选维从小放」）：开立时刻只是答复里的一格，操作者没有按它换序的需要；放出去的
-// 维再收回，已在用它的调用方就开始吃 400，等确有需要时再开。分户账没有状态，四维又都是租户实例值、没有封闭词表，不放筛选维；
-// 按客户、渠道、币种找账走 q，q 在四维键与保管依据上做字面包含。各位置余额是按记账现算的派生值，不作可排维也不作筛选维：拿它
-// 排序或筛选，就得为翻不到的行也扫一遍记账。
+// 维再收回，已在用它的调用方就开始吃 400，等确有需要时再开。筛选维 customer（客户账户）与 channel（代收渠道）
+// 点名账的两边。named 是按名称找账用的：客户、责任法人、代收渠道叫什么都不在本册的列上，人搜的那个词先认成编号，哪一边是其中之一
+// 都算，与 q 一起给时取并。q 在四维键与保管依据上做字面包含。各位置余额是按记账现算的派生值，不作可排维也不作筛选维：拿它排序或
+// 筛选，就得为翻不到的行也扫一遍记账。
 var CodSubledgerPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name:        "collection-subledgers",
 	Sorts:       []cataloguepage.SortDimension{{Name: "customer", Kind: cataloguepage.Text}},
@@ -23,4 +24,5 @@ var CodSubledgerPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Identity: []cataloguepage.ValueKind{
 		cataloguepage.Text, cataloguepage.Text, cataloguepage.Text, cataloguepage.Text,
 	},
+	Filters: []cataloguepage.FilterDimension{{Name: "customer"}, {Name: "channel"}, {Name: "named"}},
 })

@@ -72,7 +72,7 @@ const outcomeCodSubledgersListed = "COD_SUBLEDGERS_LISTED"
 // 已开立分户账连同派生余额按页原样上列,**不下推清分或汇付的判断参数**:哪笔该清分、
 // 哪批该汇付是记账写入方伺候的判断输入,查阅面收下判断参数就等于让目录读口长出第二
 // 种「处置」语义(裁决同 /customs-ports-paths 不收评估时点那条)。查询参数(after、
-// sort 与 q)按 ports.CodSubledgerPages 解码(ADR-0144 决定六),在 Intake 之后
+// sort、q、customer、channel 与 named)按 ports.CodSubledgerPages 解码(ADR-0144 决定六),在 Intake 之后
 // (writePageQueryProblem 头注)。
 func NewQueryCodSubledgersEndpoint(
 	intake CatalogueQueryIntake,
