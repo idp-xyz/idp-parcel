@@ -5,7 +5,7 @@ import { useKept } from '../party/use-party-network';
 import { loaderKey } from '../../query/answers';
 import { claimsRecoveryConditions, listClaimsRecoveryRecords } from '../visibility/case-api';
 import { visibilityAnswersDomain } from '../visibility/claim-api';
-import { progressAwaitingPayment } from '../visibility/claims-address';
+import { stagesOfTask } from '../claims/claims-address';
 import { listAuditedPayables, listSettlementFundsApplications, listSettlementStatements, registryConditions, type ExternalFundsFactRecord } from './api';
 import { listClaimCompensations } from './claim-compensation-api';
 import { fundsDecisionPrefill, fundsDecisionProblemNote, fundsDecisionTargets, recoveryOptions } from './funds-decisions';
@@ -15,9 +15,9 @@ import { problemNote } from './presentation';
 
 const readFacts = () => listSettlementFundsApplications({ sort: '-occurredAt' });
 const readStatements = () => listSettlementStatements(registryConditions('customer-statement'));
-const readCompensations = () => listClaimCompensations({ sort: 'decidedAt', filters: { progress: progressAwaitingPayment } });
+const readCompensations = () => listClaimCompensations({ sort: 'decidedAt', filters: { progress: stagesOfTask('pay') } });
 const readPayables = () => listAuditedPayables();
-const readRecoveries = () => listClaimsRecoveryRecords(claimsRecoveryConditions('recovery-matter', { sort: 'stageSince', filters: { stage: ['AWAITING_PAYMENT'] } }));
+const readRecoveries = () => listClaimsRecoveryRecords(claimsRecoveryConditions('recovery-matter', { sort: 'stageSince', filters: { stage: stagesOfTask('collect') } }));
 
 export function FundsJsonPanel({ held, picked, may, onDirty, onClose }: { /** 树上已经读到的那些。 */ held: readonly ExternalFundsFactRecord[]; picked?: ExternalFundsFactRecord; may: { register: boolean; mapping: boolean; application: boolean; reversal: boolean }; onDirty: (dirty: boolean) => void; onClose: () => void }) {
   const facts = useKept(readFacts, { key: loaderKey('settlement', readFacts) }).body?.facts;

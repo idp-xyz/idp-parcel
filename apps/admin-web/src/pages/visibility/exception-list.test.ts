@@ -15,8 +15,7 @@ import {
 } from './case-presentation';
 import { recoveryAnswerCodes, recoveryAnswerScope, recoveryMilestoneScope } from './recovery-handling';
 import { recoveryStageCodes, recoveryStageScope } from './recovery-stages';
-import { claimStatus, dispositionStatus } from './exception-list';
-import type { ClaimItemRecord } from './case-api';
+import { dispositionStatus } from './exception-list';
 
 // 本文件钉异常与索赔区的两件事：各封闭集的码在词典里全部有中文（含分册），以及行状态取哪一步——还没答的格给派生词，
 // 不演成任何一个已答的值。
@@ -65,27 +64,4 @@ test('处置请求状态', () => {
   equal(dispositionStatus({}).label, '等对方答复');
   equal(dispositionStatus({ judgment: 'ACCEPTED' }).label, '已接受');
   equal(dispositionStatus({ judgment: 'ACCEPTED', supersededBy: 'REQ-2' }).label, '已替代');
-});
-
-const claim = (overrides: Partial<ClaimItemRecord> = {}): ClaimItemRecord => ({
-  batch: 'B',
-  itemId: 'I',
-  customer: 'SYN-ACCOUNT-01',
-  contract: 'SYN-CONTRACT-01',
-  target: 'DPCL-1',
-  kind: 'LOSS',
-  submittedAt: '2026-10-28T12:00:11Z',
-  revision: 1,
-  stage: 'AWAITING_SCREEN',
-  deadlineVersions: 0,
-  withdrawn: false,
-  ...overrides,
-});
-
-// Covers: 索赔状态取读口答的那一步；已有结论的显结论本身，撤回的不显先前的结论。
-test('索赔状态取走到的那一步', () => {
-  equal(claimStatus(claim()).label, '待核资格');
-  equal(claimStatus(claim({ stage: 'AWAITING_CONCLUSION', screen: 'ELIGIBLE' })).label, '待认定责任');
-  equal(claimStatus(claim({ stage: 'CONCLUDED', conclusion: 'FULLY_ESTABLISHED' })).code, 'FULLY_ESTABLISHED');
-  equal(claimStatus(claim({ stage: 'WITHDRAWN', withdrawn: true })).label, '已撤回');
 });

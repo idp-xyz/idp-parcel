@@ -408,13 +408,18 @@ func TestTheCompensationCatalogueFiltersByWhereEachOneStands(t *testing.T) {
 		return ids
 	}
 	for raw, want := range map[string][]string{
-		"":                            {"COMP-C", "COMP-B", "COMP-A"},
-		"progress=AWAITING_PAYMENT":   {"COMP-B"},
-		"progress=AWAITING_STATEMENT": {"COMP-A"},
-		"progress=NOTHING_TO_GIVE":    {"COMP-C"},
-		"method=OFFSET":               {"COMP-C", "COMP-A"},
-		"q=item-2":                    {"COMP-B"},
-		"sort=decidedAt":              {"COMP-A", "COMP-B", "COMP-C"},
+		"":                                        {"COMP-C", "COMP-B", "COMP-A"},
+		"progress=AWAITING_PAYMENT":               {"COMP-B"},
+		"progress=AWAITING_STATEMENT":             {"COMP-A"},
+		"progress=NOTHING_TO_GIVE":                {"COMP-C"},
+		"method=OFFSET":                           {"COMP-C", "COMP-A"},
+		"q=item-2":                                {"COMP-B"},
+		"parcel=parcel-item-1":                    {"COMP-A"},
+		"q=item-2&parcel=parcel-item-1":           {"COMP-B", "COMP-A"},
+		"customer=customer-1&method=PAYOUT":       {"COMP-B"},
+		"customer=customer-2":                     {},
+		"compensation=COMP-A&compensation=COMP-C": {"COMP-C", "COMP-A"},
+		"sort=decidedAt":                          {"COMP-A", "COMP-B", "COMP-C"},
 	} {
 		if got := list(raw); !slices.Equal(got, want) {
 			t.Errorf("%q = %v，want %v", raw, got, want)

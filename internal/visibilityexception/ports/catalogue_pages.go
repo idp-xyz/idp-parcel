@@ -130,7 +130,8 @@ var CustomerNotificationPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 // 缺省序是提交时刻倒序，与迁移前同一口径；标识是批次与索赔项两段。stage 是走到哪一步（词表取自领域 ClaimStage），办理的人按它找自己
 // 该办的，所以给分面计数。索赔项的状态分在两判上：资格审核 screen（词表取自领域
 // EligibilityScreen）与责任结论 conclusion（词表取自领域 LiabilityConclusion），各放出一维，两维之间为与；尚未审核或尚无结论的
-// 项不落在那一维的任何词上。q 覆盖批次、索赔项、单据号、客户、目标与索赔类型。
+// 项不落在那一维的任何词上。q 覆盖批次、索赔项、单据号、客户、目标与索赔类型；parcel 是索赔的那件包裹，与 q 取或：人搜的运单号先认成
+// 包裹，两样命中哪样都算。customer 是客户账户，kind 是索赔类型。
 var ClaimItemPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "claims-recovery-records/claim-item",
 	Sorts: []cataloguepage.SortDimension{
@@ -142,24 +143,32 @@ var ClaimItemPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 		{Name: "stage", Vocabulary: cataloguepage.Words[domain.ClaimStage](), Facet: true},
 		{Name: "screen", Vocabulary: cataloguepage.Words[domain.EligibilityScreen]()},
 		{Name: "conclusion", Vocabulary: cataloguepage.Words[domain.LiabilityConclusion]()},
+		{Name: "parcel"},
+		{Name: "customer"},
+		{Name: "kind"},
 	},
 	Selectors: []string{"registry"},
 })
 
 // RecoveryMatterPages 是理赔追偿查阅追偿事项一册（GET /claims-recovery-records?registry=recovery-matter）的声明。
 //
-// 缺省序是立项时刻倒序；stageSince 是停在这一步的起点，待办按它取等得最久的。stage 是走到哪一步（词表取自领域 RecoveryStage），写侧随
-// 每次保存落下。q 覆盖事项标识、包裹、相对方、案件单据号与索赔单据号。
+// 缺省序是立项时刻倒序；stageSince 是停在这一步的起点，待办按它取等得最久的；dueAt 是还没赶上的期限里最早的那一刻，没有期限的排在最后。
+// stage 是走到哪一步（词表取自领域 RecoveryStage），写侧随每次保存落下。q 覆盖事项标识、包裹、相对方、案件单据号与索赔单据号；parcel 与
+// q 取或，counterparty 是相对方，kind 是损失类型。
 var RecoveryMatterPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "claims-recovery-records/recovery-matter",
 	Sorts: []cataloguepage.SortDimension{
 		{Name: "openedAt", Kind: cataloguepage.Instant},
 		{Name: "stageSince", Kind: cataloguepage.Instant},
+		{Name: "dueAt", Kind: cataloguepage.Instant},
 	},
 	DefaultSort: cataloguepage.Sort{Field: "openedAt", Descending: true},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
 	Filters: []cataloguepage.FilterDimension{
 		{Name: "stage", Vocabulary: cataloguepage.Words[domain.RecoveryStage](), Facet: true},
+		{Name: "parcel"},
+		{Name: "counterparty"},
+		{Name: "kind"},
 	},
 	Selectors: []string{"registry"},
 })

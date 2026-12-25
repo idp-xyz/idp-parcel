@@ -12,7 +12,18 @@ import {
   payableListConditions,
   statementListConditions,
   statementSummary,
+  workbenchSortParam,
 } from './list-conditions';
+
+test('表头排序态换成读口的 sort：缺省序不写，正序写维名，倒序加 -，没对应维的列当缺省', () => {
+  const fields = { parcel: 'parcel', 'derived-at': 'derivedAt' };
+  const newest = { key: 'derived-at', dir: -1 } as const;
+  equal(workbenchSortParam(newest, fields, newest), undefined);
+  equal(workbenchSortParam({ key: 'derived-at', dir: 1 }, fields, newest), 'derivedAt');
+  equal(workbenchSortParam({ key: 'parcel', dir: -1 }, fields, newest), '-parcel');
+  equal(workbenchSortParam({ key: 'parcel', dir: 1 }, fields, newest), 'parcel');
+  equal(workbenchSortParam({ key: 'number', dir: 1 }, fields, newest), undefined);
+});
 
 // Covers: 「只看待对账」切到争议队列那一问：不带选择器；对账单册那一问带 registry——两问签名不同，勾选一变就回第一页。
 test('对账单签：勾不勾「只看待对账」是两个读口两种条件', () => {

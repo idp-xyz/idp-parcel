@@ -3,18 +3,16 @@ import type { WorkbenchColumn, WorkbenchSort } from '../../templates';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import type { CatalogueConditions } from '../catalogue-query';
 import { bookOf, Only, tickColumn, Turning, type BookProps, type Ticks } from '../operations/book';
-import { Moment, Quiet, Since, Standing, TwoLines, type NumberOf } from '../operations/node-ops-parts';
+import { Moment, Quiet, Since, Standing, TwoLines } from '../operations/node-ops-parts';
 import { Goods } from '../operations/TransportTables';
 import type { TransportNames } from '../operations/use-transport-names';
-import { parcelNoOf } from '../shipment-request/ref-no';
 import { useCustomerNames } from '../shipment-request/use-customer-names';
 import { useParcelNumbers } from '../shipment-request/use-parcel-numbers';
-import { useParcelSearch } from '../shipment-request/use-parcel-search';
-import { useSettledKeyword } from '../use-catalogue-cursor';
 import { exceptionTriageConditions, listExceptionCaseRecords, listExceptionTriageRecords, type ExceptionCaseRecord, type SignalEpisodeRecord } from '../visibility/case-api';
 import { actOf, caseTurn, noticeTurn, signalTurn, type CaseAct, type May, type SignalAct } from './exception-acts';
 import { caseName, caseNote, casePill, customersNamed, judgedStages, kindWord, noticeNote, noticePill, openPhases, openStages, reviewSteps, signalNote, signalPill, stageOptions, stepOptions, taskWords, urgentStage, type Who } from './exception-words';
 import { exceptionsPage, type ExceptionTask } from './exceptions-address';
+import { goodsMenu, searched, unfound, useFound } from './parts';
 
 // 异常页的几张表：案件、信号、告诉客户。告诉客户与信号读的是同一本册，看的是另一面。点一行开右栏；队里勾几行可以一起办。
 
@@ -31,14 +29,6 @@ export interface ExceptionTableProps extends BookProps {
 }
 const { usePage, Book } = bookOf({ page: exceptionsPage, prefix: 'exceptions', endpoint: 'GET /exception-case-records' });
 export const exceptionHints = { cases: '搜案件号、运单号、包裹号、责任组…', signals: '搜运单号、包裹号…', notices: '搜运单号、包裹号、客户…' } as const;
-const useFound = ({ search, round }: Pick<ExceptionTableProps, 'search' | 'round'>) => useParcelSearch(useSettledKeyword(search), round);
-type Found = ReturnType<typeof useFound>;
-const unfound = (found: Found, text: string) => (found.unread ? '运单号这次没有认成，刷新再搜' : text);
-const searched = ({ term, parcels }: Found): { q: { q?: string }; parcel: Readonly<Record<string, readonly string[]>> } => ({ q: term ? { q: term } : {}, parcel: parcels?.length ? { parcel: parcels } : {} });
-const goodsMenu = (parcel: string, numberOf: NumberOf) => {
-  const { documentNumber, shipmentRequestId } = numberOf(parcel);
-  return { shipment: shipmentRequestId, copies: [...(documentNumber ? [{ label: '运单号', value: documentNumber }] : []), { label: '包裹号', value: parcelNoOf(parcel) }] };
-};
 
 // ── 案件 ──
 

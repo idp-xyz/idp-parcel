@@ -1,6 +1,6 @@
-// 办理一项索赔的判读与措辞：走到哪一步、下一步该谁做什么、五件事各核出什么、各口的答复怎么说、办理记录怎么念。
+// 办理一项索赔的判读与措辞：五件事各核出什么、各口的答复怎么说、办理记录怎么念。
 // 码一律取后端封闭词（domain.ClaimStage、ClaimRuling、ClaimCheck 的 Finding 与 application 的各结果词），查不到的码原样露出来，
-// 不猜成任何一种已知的说法。纯函数，node:test 直接跑；取数与摆放在 ClaimsWorkbench.tsx 与 ClaimDetail.tsx。
+// 不猜成任何一种已知的说法。纯函数，node:test 直接跑；摆放在 pages/claims。
 
 import { labelFor } from '../../vocabulary/status';
 import { formatInstant } from '../moment';
@@ -41,28 +41,6 @@ export function recordedOnBehalf(row: Pick<ClaimItemRecord, 'batch'>): boolean {
   return row.batch === onBehalfBatch;
 }
 
-/** 列表「下一步」那一格：轮到谁、做什么、到什么时候。 */
-export function claimNextStep(row: Pick<ClaimItemRecord, 'stage' | 'supplementDeadline' | 'reviewBy'>, now: Date): string {
-  switch (row.stage) {
-    case 'AWAITING_SCREEN':
-      // 还带着补充期限的是客户补齐了材料、等我方回来重核的那一种。
-      return row.supplementDeadline ? '材料收齐，重核资格' : '核资格';
-    case 'AWAITING_SUPPLEMENT':
-      return row.supplementDeadline ? `等客户补材料，${formatInstant(row.supplementDeadline)} 前` : '等客户补材料';
-    case 'SUPPLEMENT_OVERDUE':
-      return '补充期限已过，定延期、继续还是不予受理';
-    case 'AWAITING_CONCLUSION':
-      return '认定责任';
-    case 'AWAITING_COMPENSATION':
-      return '核定赔多少';
-    case 'CONCLUDED':
-      if (!row.reviewBy) return '—';
-      return Date.parse(row.reviewBy) > now.getTime() ? `客户可申请复核，${formatInstant(row.reviewBy)} 前` : '复核期已过';
-    default:
-      return '—';
-  }
-}
-
 // ---- 五件事 ----
 
 /** 给人看的先后：先认人，再认合同，再看时间、重复与材料。 */
@@ -95,7 +73,7 @@ export const claimRulingLabels: Readonly<Record<string, string>> = {
   APPLICANT_VERIFIED: '已核实有权代提',
 };
 
-/** 裁成这几种，索赔当场定为不予受理，之后不能再改；页面要先确认一遍。 */
+/** 裁成这几种，索赔当场定为不予受理，之后不能再改；页面要先说清。 */
 const rulingsDenying: readonly string[] = ['AFTER_DEADLINE', 'DUPLICATE', 'MATERIALS_NOT_SUPPLIED'];
 
 export function rulingDenies(ruling: string): boolean {
@@ -191,7 +169,7 @@ const undecidedText: Readonly<Record<string, string>> = {
 };
 
 const notAcceptedText: Readonly<Record<string, string>> = {
-  CLAIM_CONTENT_DIFFERS_FROM_ACCEPTED: '同一次登记已经受理过，内容与这次不同。关掉窗口重新登记一项。',
+  CLAIM_CONTENT_DIFFERS_FROM_ACCEPTED: '同一次登记已经受理过，内容与这次不同。关掉重新登记一项。',
   CLAIM_NOT_FOUND: '没有找到这项索赔，或者你看不到这个客户。',
   BASIS_MISSING: '依据没有写全。',
   APPLICANT_NOT_AUTHORIZED: '提索赔的人不在客户的代提名单上，不能受理。确认这个人有权代提的，先去更新名单。',
@@ -248,13 +226,13 @@ export function claimDecisionText(body: ClaimDecisionResponseBody): string {
     case 'REVIEW_WINDOW_CLOSED':
       return '复核期已过，结论不能再改。';
     case 'CLAIM_CONCURRENTLY_CHANGED':
-      return '刚才有别人办过这项索赔，这次没有记下。已经换成最新的内容，看过之后再办。';
+      return '刚才有别人办过这项索赔，这次没有记下。关掉重新打开，照新的来。';
     case 'NUMBERING_RULE_COLLISION':
       return '索赔号没有生成：编号规则算出的号已经用过。请系统管理员到「单据编号」检查后再登记。';
     case 'RULING_RECORDED':
       return `判断已记下。${body.screening ? screenText(body.screening.outcome, body.screening.screen, body.screening.reason) : ''}`;
     case 'RULING_NOT_APPLICABLE':
-      return '这一件现在不用人判断了，没有记下。已经换成最新的内容。';
+      return '这一件现在不用人判断了，没有记下。关掉重新打开，照新的来。';
     case 'SUPPLEMENT_EXTENDED':
       return '补充期限已延长，原来的期限留在记录里。';
     case 'CLAIM_WITHDRAWN':
@@ -297,7 +275,7 @@ export function screenProposal(proposal: ClaimProposalRecord | undefined, awaiti
   if (proposal.outcome === 'CLAIM_AWAITING_SUPPLEMENT') {
     const until = proposal.supplementBy ? ` ${formatInstant(proposal.supplementBy)} 前` : '';
     return awaiting
-      ? { text: `等客户在${until}补齐材料；收到后在下面登记，再回来核资格。` }
+      ? { text: `等客户在${until}补齐材料；收到后登上，再回来核资格。` }
       : { text: `材料不齐。确认后记为等客户补充，客户要在${until}补齐。`, action: '要客户补材料' };
   }
   if (proposal.outcome === 'UNDECIDED') {
@@ -421,27 +399,4 @@ export function claimTimeline(
     .map((entry, index) => ({ entry, index }))
     .sort((left, right) => Date.parse(right.entry.at) - Date.parse(left.entry.at) || right.index - left.index)
     .map(({ entry }) => entry);
-}
-
-// ---- 登记索赔 ----
-
-export interface ClaimEntryForm {
-  contract: string;
-  kind: string;
-  applicant: string;
-  submittedAt: string;
-  original: string;
-}
-
-export const emptyClaimEntryForm: ClaimEntryForm = { contract: '', kind: '', applicant: '', submittedAt: '', original: '' };
-
-/** 还差什么才能登记；都齐了答 null。逐格对不对由服务端判，这里只拦没填的。 */
-export function claimEntryBlockedReason(form: ClaimEntryForm, now: Date): string | null {
-  if (form.contract === '') return '请选客户合同。';
-  if (form.kind === '') return '请选索赔类型。';
-  if (form.applicant.trim() === '') return '请填是谁代客户提的。';
-  if (form.submittedAt === '') return '请填客户提出的时间。';
-  if (Date.parse(form.submittedAt) > now.getTime()) return '客户提出的时间晚于现在，请核对。';
-  if (form.original.trim() === '') return '请填客户原件的编号。';
-  return null;
 }

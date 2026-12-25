@@ -649,8 +649,12 @@ const claimStageExpression = `(CASE
 var claimItemPages = ports.ClaimItemPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"submittedAt": "i.submitted_at"},
 	Identity: []string{"i.batch_ref", "i.item_id"},
-	Filters:  map[string]string{"stage": claimStageExpression, "screen": "i.screen", "conclusion": "i.conclusion"},
-	Keyword:  []string{"i.batch_ref", "i.item_id", "i.document_number", "i.customer_ref", "i.target_ref", "i.kind_ref"},
+	Filters: map[string]string{
+		"stage": claimStageExpression, "screen": "i.screen", "conclusion": "i.conclusion",
+		"parcel": "i.target_ref", "customer": "i.customer_ref", "kind": "i.kind_ref",
+	},
+	Keyword:   []string{"i.batch_ref", "i.item_id", "i.document_number", "i.customer_ref", "i.target_ref", "i.kind_ref"},
+	KeywordOr: "parcel",
 })
 
 // ListClaimItems 上列客户索赔项册，按查询的筛选、q 与排序取游标之后的一页；缺省是新近提交在前，同刻按（批次，项）倒序。
@@ -758,12 +762,19 @@ func claimItemPosition(row ports.ClaimItemCatalogueRow, _ string) cataloguepage.
 	}
 }
 
+// withoutDeadline 是没有期限的追偿在 dueAt 这一维上取的值：游标的位置不能是空，取一个比任何期限都晚的时刻，它们就都排在最后。
+var withoutDeadline = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+
 // recoveryMatterPages 把 ports.RecoveryMatterPages 落到列上；q 里的案件与索赔单据号取自左联进来的两行，没有号时不命中。
 var recoveryMatterPages = ports.RecoveryMatterPages.MustBind(cataloguepage.Columns{
-	Sorts:    map[string]string{"openedAt": "m.opened_at", "stageSince": "m.stage_since"},
-	Identity: []string{"m.matter_id"},
-	Filters:  map[string]string{"stage": "m.stage"},
-	Keyword:  []string{"m.matter_id", "m.parcel_ref", "m.counterparty_ref", "c.document_number", "i.document_number"},
+	Sorts: map[string]string{
+		"openedAt": "m.opened_at", "stageSince": "m.stage_since",
+		"dueAt": "COALESCE(m.next_deadline_at, '" + cataloguepage.FormatInstant(withoutDeadline) + "'::timestamptz)",
+	},
+	Identity:  []string{"m.matter_id"},
+	Filters:   map[string]string{"stage": "m.stage", "parcel": "m.parcel_ref", "counterparty": "m.counterparty_ref", "kind": "m.claim_kind_ref"},
+	Keyword:   []string{"m.matter_id", "m.parcel_ref", "m.counterparty_ref", "c.document_number", "i.document_number"},
+	KeywordOr: "parcel",
 })
 
 // ListRecoveryMatters 上列追偿事项册，按查询的筛选、q 与排序取游标之后的一页；缺省是新近立项在前，同刻按事项标识倒序。
@@ -824,8 +835,13 @@ func scanRecoveryMatter(rows pgx.Rows) (ports.RecoveryMatterCatalogueRow, error)
 
 func recoveryMatterPosition(row ports.RecoveryMatterCatalogueRow, field string) cataloguepage.Position {
 	at := row.OpenedAt
-	if field == "stageSince" {
+	switch field {
+	case "stageSince":
 		at = row.StageSince
+	case "dueAt":
+		if at = withoutDeadline; row.NextDeadline != nil {
+			at = *row.NextDeadline
+		}
 	}
 	return cataloguepage.Position{Value: cataloguepage.FormatInstant(at), Identity: []string{row.MatterID}}
 }

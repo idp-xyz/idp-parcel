@@ -1,5 +1,5 @@
 // 索赔赔付核定的判读与措辞：那个数是怎么一步步来的、哪一步算不出来该怎么办、核定之后走到哪。算在服务端，这里只把它念出来。
-// 码取后端封闭词，查不到的原样露出，不猜。纯函数，node:test 直接跑；摆放在 visibility/ClaimCompensationBlock.tsx 与赔付那一签。
+// 码取后端封闭词，查不到的原样露出，不猜。纯函数，node:test 直接跑；摆放在 claims/MoneyForms.tsx 与索赔、赔付的右栏。
 
 import { compensationTermsText, noGoodsValue, percentText } from '../party/claim-compensation-terms';
 import type {
@@ -262,7 +262,7 @@ export function compensationAnswerText(body: CompensationDecisionResponseBody): 
       return latest ? `赔付已核定：${decidedAmountText(latest)}。` : '赔付已核定。';
     }
     case 'COMPENSATION_STALE':
-      return '刚才责任结论变了，或者有别人核定过这一项，这次没有记下。已经换成最新的内容，看过之后再定。';
+      return '刚才责任结论变了，或者有别人核定过这一项，这次没有记下。关掉重新打开，照新的来。';
     case 'COMPENSATION_HELD':
       return `没有记下。${compensationHoldText(body.standing?.hold ?? '') ?? '责任不成立，没有要赔的。'}`;
     case 'NOT_ACCEPTED':

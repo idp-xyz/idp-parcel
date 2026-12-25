@@ -650,9 +650,9 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   'claims-recovery': {
     title: '索赔与追偿',
-    summary: '客户索赔，以及向供应商或保险的追偿。',
+    summary: '客户索了什么、该不该赔、赔到没有，从责任方追回来没有。',
     owner: '全程追踪与异常（visibility-exception）',
-    source: 'docs/domain/visibility-exception/CONTEXT.md 客户异常通知决定、客户索赔项与供应商或保险追偿事项（金额结算归 settlement-accounting）',
+    source: 'docs/domain/visibility-exception/CONTEXT.md 客户索赔项与供应商或保险追偿事项（金额结算归 settlement-accounting）',
   },
 
   // —— 设置 · 规则与策略（主责仍在 visibility-exception）——

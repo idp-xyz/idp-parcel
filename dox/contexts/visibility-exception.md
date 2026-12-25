@@ -173,7 +173,7 @@
 | 把信号立成案件、并进案件；案件决定、结束信号发作期、手工登记异常 | `/exception-case-establishments` `/exception-signal-attachments`；`/exception-case-take-ups` `/exception-case-closures` `/exception-case-merges` `/exception-signal-episode-ends` `/exception-signal-manual-entries` |
 | 追偿：立项、期限、动作、答复；结束 | `/recovery-openings` `/recovery-deadlines` `/recovery-actions` `/recovery-responses`；`/recovery-closures` |
 | 证据决定；披露与通知 | `/evidence-submissions` `/evidence-appraisals` `/evidence-disclosure-preparations`；`/customer-disclosure-decisions` `/customer-disclosure-authorizations` `/customer-exception-notifications` |
-| 运营只读 | `/tracking-projections`（每件带旅程在哪一格与最近一次有动静的时刻，可按两样筛与排） `/eta-prediction-records` `/exception-triage-records` `/exception-case-records` `/exception-case-evidence` `/claims-recovery-records` `/recovery-matter` `/recovery-options` `/claim-handling` `/claim-entry-options` `/claim-terms` `/visibility-catalogues` |
+| 运营只读 | `/tracking-projections`（每件带旅程在哪一格与最近一次有动静的时刻，可按两样筛与排） `/eta-prediction-records` `/exception-triage-records` `/exception-case-records` `/exception-case-evidence` `/claims-recovery-records`（索赔按走到哪步、资格与责任结论、类型、客户、包裹筛，追偿按走到哪步、向谁追、损失类型、包裹筛，追偿可照最晚要提的日子排） `/recovery-matter` `/recovery-options` `/claim-handling` `/claim-entry-options` `/claim-terms` `/visibility-catalogues` |
 | 目录登记 | `/visibility-catalogue-<种类>-registrations`，种类为 `milestone-mapping` `triage-rule` `notification-policy` `claim-eligibility` `claim-authorization` `disclosure-policy` `exception-disclosure-rule` `conflict-signal-rule` `departure-gate-signal-rule`；租户的索赔类型与材料 `/claim-term-registrations` |
 
 事件消费（`cmd/parcel-dispatch`）：节点收寄，场外揽收，运输交接，移动事实，有效交付与它的撤销，异常旅程，外部承运轨迹，出发门禁补问，关务案件建立，申报提交，关务外部结果，初始路由，接受决定，终局与它的失效，赔付已核定，应追偿金额已核定与已收到多少，以及本上下文自己的投影派生与 ETA 预测两种事件。撞号重驱也在这个进程里。

@@ -1,14 +1,10 @@
 // 异常案件与客户索赔项的单据号在管理台上怎么显示（ADR-0355 决定十一；票 document-numbering/06）。纯函数，node:test 直接跑。
 //
 // 有号的单据以号为主列、可按号检索，内部标识进技术详情；没有号的单据照旧显示内部标识，技术详情按读口答的无号原因说是
-// 哪一种。号叫什么、无号原因怎么说都取共用词典 vocabulary/document-numbering，这里只管「有号 / 无号」这一个分支，
-// 本区各页（异常案件、处置请求、索赔与追偿）的单据号格都经它与 DocumentNumberCell，不各写一遍。
+// 哪一种。无号原因怎么说取共用词典 vocabulary/document-numbering，这里只管「有号 / 无号」这一个分支，
+// 本区各页的单据号格都经它与 DocumentNumberCell，不各写一遍。
 
-import { documentNumberAbsenceNote, documentTypeWords } from '../../vocabulary/document-numbering';
-
-/** 本区两类单据的号名，取共用词典。 */
-export const caseNumberName = documentTypeWords.EXCEPTION_CASE.numberName;
-export const claimNumberName = documentTypeWords.CLAIM.numberName;
+import { documentNumberAbsenceNote } from '../../vocabulary/document-numbering';
 
 /**
  * 没有号时那一句。读口答了无号原因就按词典说；处置请求册、追偿册只带所属案件的号、不带案件的无号原因，那时只说没有号，

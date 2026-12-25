@@ -1,11 +1,10 @@
-import type { ReactNode } from 'react';
 import { AlertTriangle, FolderOpen } from 'lucide-react';
 import { StatusPill } from '../../components/StatusPill';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { useAnswer } from '../../query/answers';
 import { documentNumberAbsenceNote } from '../../vocabulary/document-numbering';
 import { labelFor } from '../../vocabulary/status';
-import { Frame, Part, type SheetAction } from '../customs/CustomsSheets';
+import { Frame, Part } from '../customs/CustomsSheets';
 import { formatInstant } from '../moment';
 import { GoodsList, Unread } from '../operations/SegmentSheet';
 import { SheetWaiting } from '../operations/SheetWaiting';
@@ -16,18 +15,34 @@ import { useOperatorNames } from '../operator-access/use-operator-names';
 import { linkClass } from '../party/party-workspace-parts';
 import { technicalRows } from '../settlement/ops-ui';
 import { Note } from '../shipment-request/shipment-fields';
-import { parcelNoOf } from '../shipment-request/ref-no';
 import { useParcelNumbers } from '../shipment-request/use-parcel-numbers';
 import { exceptionTriageConditions, listCaseEvidence, listExceptionTriageRecords, type CaseEvidenceRecord, type ExceptionCaseRecord, type SignalEpisodeRecord, type SignalNoticeRecord } from '../visibility/case-api';
 import { handlerLabel, notificationScope } from '../visibility/case-presentation';
-import { recoveryKeywordHash } from '../visibility/claims-address';
+import { recoveryKeywordHash } from '../claims/claims-address';
 import { dispositionStatus } from '../visibility/exception-list';
 import { sourceContextLabels } from '../visibility/presentation';
 import { operatorRecordFactsOf } from '../visibility/signal-record';
-import { actOf, caseAlso, caseTurn, noticeTurn, signalAlso, signalTurn, type CaseAct, type May, type NextAct, type SignalAct, type Turn } from './exception-acts';
+import { actOf, caseAlso, caseTurn, noticeTurn, signalAlso, signalTurn, type CaseAct, type May, type SignalAct } from './exception-acts';
 import { loadCases, loadCaseSignals, loadMergedCases, loadSignals } from './exception-books';
-import { appraisalPill, caseName, caseNote, casePill, conclusionWord, confidenceWord, kindWord, linkageText, noticeNote, noticePill, signalNote, signalPill, type Who } from './exception-words';
+import {
+  appraisalPill,
+  caseName,
+  caseNote,
+  casePill,
+  conclusionWord,
+  confidenceWord,
+  goodsName,
+  kindWord,
+  linkageText,
+  noticeNote,
+  noticePill,
+  parcelNote,
+  signalNote,
+  signalPill,
+  type Who,
+} from './exception-words';
 import { exceptionsPage } from './exceptions-address';
+import { actionsOf, Do, Small, Waits } from './parts';
 
 // 信号与案件各自的右栏。案件照一件事的来龙去脉摆：货、为什么立、办到哪了、告诉客户没有、凭着什么、向谁追。
 
@@ -40,17 +55,6 @@ interface SheetProps {
   onClose: () => void;
 }
 const waitingOn = { page: exceptionsPage, endpoint: 'GET /exception-case-records' } as const;
-const Small = ({ children }: { children: ReactNode }) => <span className="block break-words type-caption leading-5 text-idpxyz-breadcrumb">{children}</span>;
-const Do = ({ label, title, run }: { label: string; title?: string; run: () => void }) => (
-  <button type="button" className={linkClass + ' shrink-0 whitespace-nowrap'} title={title} onClick={run}>
-    {label}
-  </button>
-);
-const actionsOf = <Act extends string>(turn: Turn<Act>, also: readonly NextAct<Act>[], run: (act: Act) => void): SheetAction[] => [
-  ...also.map(({ act, label, title }) => ({ label, title, run: () => run(act) })),
-  ...(turn && 'act' in turn ? [{ label: turn.label, title: turn.title, main: true, run: () => run(turn.act) }] : []),
-];
-const Waits = ({ turn }: { turn: Turn<string> }) => (turn && 'waits' in turn ? <p className="text-idpxyz-breadcrumb">{turn.title}。</p> : null);
 
 /** 告诉客户到哪一步了：谁定的、要在几时之前、走过哪几步。 */
 function NoticeFacts({ notice, names, who }: { notice: SignalNoticeRecord; names: TransportNames; who: Who }) {
@@ -108,7 +112,7 @@ export function SignalSheet({ id, names, who, may, told, onSignal, onCase, onClo
       <Head pill={signalPill(signal)}>{signalNote(signal)}</Head>
       <Waits turn={turn} />
       <Part title="哪件货">
-        <GoodsList objects={[signal.parcel]} numberOf={numberOf} />
+        <GoodsList objects={[signal.parcel]} numberOf={numberOf} note={parcelNote(numberOf)} />
       </Part>
       <Part title="出了什么事">
         <Facts
@@ -245,7 +249,7 @@ export function CaseSheet({ id, names, who, may, onSignal, onAct, onEvidence, on
         </p>
       ) : null}
       <Part title="哪件货">
-        <GoodsList objects={goods} numberOf={numberOf} />
+        <GoodsList objects={goods} numberOf={numberOf} note={parcelNote(numberOf)} />
       </Part>
       <Part title="为什么立">
         {signal ? (
@@ -284,7 +288,7 @@ export function CaseSheet({ id, names, who, may, onSignal, onAct, onEvidence, on
                     </button>{' '}
                     {row.notice && row.notice.stage !== 'NOT_JUDGED' ? <StatusPill {...noticePill(row.notice.stage)} /> : null}
                     <Small>{[formatInstant(row.startedAt), row.endedAt ? '过去了' : '还在', row.notice ? noticeNote(row.notice, Date.now()) : ''].filter(Boolean).join(' · ')}</Small>
-                    {row.parcel === record.rootParcel ? null : <Small>{`${numberOf(row.parcel).documentNumber ?? parcelNoOf(row.parcel)} 上的`}</Small>}
+                    {row.parcel === record.rootParcel ? null : <Small>{`${goodsName(row.parcel, numberOf)} 上的`}</Small>}
                   </span>
                   {next && 'act' in next ? <Do label={next.label} title={next.title} run={() => onSignal('notify', row)} /> : null}
                 </li>

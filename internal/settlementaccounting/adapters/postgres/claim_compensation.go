@@ -302,8 +302,12 @@ func (repository *ClaimCompensations) Save(
 var claimCompensationPages = ports.ClaimCompensationPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"decidedAt": "c.decided_at"},
 	Identity: []string{"c.compensation_id"},
-	Filters:  map[string]string{"progress": claimCompensationProgress, "method": "c.method"},
-	Keyword:  []string{"c.compensation_id", "c.claim_reference", "c.claim_item", "c.customer_id", "c.parcel_id", "c.account_id"},
+	Filters: map[string]string{
+		"progress": claimCompensationProgress, "method": "c.method",
+		"parcel": "c.parcel_id", "customer": "c.customer_id", "compensation": "c.compensation_id",
+	},
+	Keyword:   []string{"c.compensation_id", "c.claim_reference", "c.claim_item", "c.customer_id", "c.parcel_id", "c.account_id"},
+	KeywordOr: "parcel",
 })
 
 func (repository *ClaimCompensations) ListClaimCompensations(

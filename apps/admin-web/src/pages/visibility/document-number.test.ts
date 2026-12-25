@@ -1,14 +1,9 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
-import { absenceText, caseNumberName, claimNumberName, primaryReference } from './document-number';
+import { absenceText, primaryReference } from './document-number';
 
 // 本文件钉单据号的呈现：有号显号；没号照旧显内部标识，并按读口给的原因说是上线前开立还是时区未配置，不一律写成前者；
-// 号名与无号说法取共用词典。
-
-test('号名取共用词典', () => {
-  equal(caseNumberName, '案件号');
-  equal(claimNumberName, '索赔号');
-});
+// 无号说法取共用词典。
 
 test('无号原因按读口答的说；读口没带原因（引用别的单据时）只说没有号', () => {
   equal(absenceText('ISSUED_BEFORE_NUMBERING'), '上线前开立，无单据号');

@@ -1,6 +1,6 @@
-// 办理一项追偿的判读与措辞：走到哪一步、下一步该谁做什么、最晚哪天、每一次通知与索赔走到哪、能接着记什么、各口的答复怎么说。
+// 办理一项追偿的判读与措辞：最晚哪天、每一次通知与索赔走到哪、能接着记什么、各口的答复怎么说。
 // 码一律取后端封闭词（domain 的 RecoveryStepKind、RecoveryMilestone、RecoveryReceipt、RecoveryAnswer 与 application 的各结果词），
-// 查不到的码原样露出来。纯函数，node:test 直接跑；取数与摆放在 RecoveriesWorkbench.tsx 与 RecoveryDetail.tsx。
+// 查不到的码原样露出来。纯函数，node:test 直接跑；摆放在 pages/claims。
 //
 // 期限过了只说过了，不替人下结论：对方可以不按期限拒赔，也可以同意延期，认不认由它答。
 
@@ -32,6 +32,8 @@ export function recoveryStepLabel(kind: string): string {
   return recoveryStepLabels[kind] ?? kind;
 }
 
+export const recoveryStepVerb = (kind: string): string => stepVerbs[kind] ?? kind;
+
 // ---- 期限 ----
 
 const dayMs = 86_400_000;
@@ -55,7 +57,7 @@ export function daysLeftText(at: string, now: Date): string {
 
 /** 「2026-12-20 00:00 前通知对方，还有 2 天」。期限只到分钟：它多半就是某天结束的那一刻。 */
 export function dueText(due: RecoveryDueRecord, now: Date): string {
-  return `${formatInstant(due.at, { precision: 'minute' })} 前${stepVerbs[due.kind] ?? due.kind}，${daysLeftText(due.at, now)}`;
+  return `${formatInstant(due.at, { precision: 'minute' })} 前${recoveryStepVerb(due.kind)}，${daysLeftText(due.at, now)}`;
 }
 
 const receiptTexts: Readonly<Record<string, string>> = { SENT: '发出就算', DELIVERED: '送达才算', ACKNOWLEDGED: '对方确认收到才算' };
@@ -108,7 +110,7 @@ export function agreedNote(agreed: AgreedDeadlinesRecord | undefined, underAgree
       return '协议没有写这种损失最晚哪天要提。对方另外说过的，登一个期限。';
     case 'AWAITING_DELIVERY': {
       const notice = agreed.noticeDays ? `${agreed.noticeDays} 天内先通知、` : '';
-      return `协议约定从${startTexts[agreed.startsFrom ?? ''] ?? '签收那天'}数起，${notice}${agreed.claimDays ?? '—'} 天内提出索赔。这件包裹还没有签收，签收之后回这里算出日子。`;
+      return `协议约定从${startTexts[agreed.startsFrom ?? ''] ?? '签收那天'}数起，${notice}${agreed.claimDays ?? '—'} 天内提出索赔。这件包裹还没有签收，签收之后回来按「期限」照协议记下。`;
     }
     default:
       return null;
@@ -159,7 +161,7 @@ export function receiptOwed(deadline: RecoveryDeadlineRecord, attempts: readonly
     (attempt) => (attempt.kind === deadline.kind || (deadline.kind === noticeStep && attempt.kind === assertionStep)) && attempt.followUps.includes(deadline.metBy),
   );
   if (!pending) return null;
-  return deadline.metBy === 'ACKNOWLEDGED' ? '已经发出，还没记下对方确认收到。确认了就在下面那一次里记一笔，才算赶上。' : '已经发出，还没记下送到。送到了就在下面那一次里记一笔，才算赶上。';
+  return deadline.metBy === 'ACKNOWLEDGED' ? '已经发出，还没记下对方确认收到。确认了按「送到没有」记一笔，才算赶上。' : '已经发出，还没记下送到。送到了按「送到没有」记一笔，才算赶上。';
 }
 
 /** 最早一次发出去的时刻；一次都没发出去时没有，也就还没有答复可记。 */
@@ -170,64 +172,9 @@ export function firstSubmittedAt(actions: readonly RecoveryActionRecord[]): stri
     .sort((left, right) => Date.parse(left) - Date.parse(right))[0];
 }
 
-function momentProblem(at: string, what: string, now: Date, notBefore?: string): string | null {
-  if (at === '') return `请填${what}。`;
-  if (Date.parse(at) > now.getTime()) return `${what}晚于现在，请核对。`;
-  if (notBefore !== undefined && Date.parse(at) < Date.parse(notBefore)) return `${what}早于上一步（${formatInstant(notBefore)}），请核对。`;
-  return null;
-}
-
-export interface RecoverySubmissionForm {
-  sent: boolean;
-  channel: string;
-  content: string;
-  reference: string;
-  occurredAt: string;
-}
-
-export function submissionBlockedReason(form: RecoverySubmissionForm, now: Date): string | null {
-  if (form.channel.trim() === '') return '请写怎么发的，例如邮件、对方的索赔系统。';
-  if (form.content.trim() === '') return '请写发了什么，例如索赔函和哪几样附件。';
-  return momentProblem(form.occurredAt, form.sent ? '发出的时间' : '没发出去的时间', now);
-}
-
-export function followUpBlockedReason(attempt: RecoveryAttempt, occurredAt: string, now: Date): string | null {
-  return momentProblem(occurredAt, '时间', now, attempt.steps[attempt.steps.length - 1]?.occurredAt);
-}
-
 // ---- 对方答复 ----
 
 export const recoveryAnswerCodes = ['UNDER_REVIEW', 'MORE_INFORMATION', 'ACCEPTED', 'PARTIALLY_ACCEPTED', 'REJECTED'] as const;
-
-export interface RecoveryAnswerForm {
-  answer: string;
-  /** 部分认可的数，已换成最小单位；没填或读不成时是 null。 */
-  acceptedMinor: bigint | null;
-  reference: string;
-  respondedAt: string;
-  replyBy: string;
-}
-
-export function answerBlockedReason(
-  form: RecoveryAnswerForm,
-  matter: Pick<RecoveryDescriptionRecord, 'amount' | 'collectedMinor' | 'actions'>,
-  now: Date,
-): string | null {
-  const { amount } = matter;
-  if (form.answer === '') return '请选对方怎么答的。';
-  const accepts = form.answer === 'ACCEPTED' || form.answer === 'PARTIALLY_ACCEPTED';
-  if (accepts && amount === undefined) return '应追偿金额还没有核定，说不出对方认可的是哪个数。先核定，再记这次答复。';
-  if (form.answer === 'PARTIALLY_ACCEPTED' && amount !== undefined) {
-    if (form.acceptedMinor === null) return '请填对方认可多少。';
-    if (form.acceptedMinor <= 0n || form.acceptedMinor >= BigInt(amount.totalMinor)) {
-      return `部分认可的数要大于 0、小于应追偿的 ${formatMoney(amount.totalMinor, amount.currency)}；全部认可的选「全部认可」，一分不认的选「拒赔」。`;
-    }
-  }
-  const accepted = form.answer === 'ACCEPTED' ? BigInt(amount?.totalMinor ?? '0') : form.answer === 'PARTIALLY_ACCEPTED' ? (form.acceptedMinor ?? 0n) : 0n;
-  if ((accepts || form.answer === 'REJECTED') && accepted < BigInt(matter.collectedMinor)) return belowCollected;
-  if (form.reference.trim() === '') return '请填对方答复的原件：邮件主题、来函编号或存档编号。';
-  return momentProblem(form.respondedAt, '对方答复的时间', now, firstSubmittedAt(matter.actions));
-}
 
 const belowCollected = '已经收回的钱比这次认可的多。先到「收付款核销」撤掉多核的，再记这次答复。';
 
@@ -245,28 +192,6 @@ export function collectionText(matter: Pick<RecoveryMatterRecord, 'amount' | 'ac
 /** 对方认可的钱还没收齐：此时不能结束。 */
 export function stillOwed(matter: Pick<RecoveryDescriptionRecord, 'acceptedMinor' | 'collectedMinor'>): boolean {
   return matter.acceptedMinor !== undefined && BigInt(matter.acceptedMinor) > BigInt(matter.collectedMinor);
-}
-
-// ---- 下一步 ----
-
-/** 列表「下一步」那一格：轮到谁、做什么。期限另有一列，不在这里重复。 */
-export function recoveryNextStep(row: Pick<RecoveryMatterRecord, 'stage' | 'amount' | 'acceptedMinor' | 'collectedMinor'>): string {
-  switch (row.stage) {
-    case 'AMOUNT_PENDING':
-      return '核定该向对方要多少';
-    case 'TO_CLAIM':
-      return '向对方提出索赔';
-    case 'AWAITING_ANSWER':
-      return '等对方答复';
-    case 'MATERIALS_WANTED':
-      return '补齐材料，再提一次';
-    case 'AWAITING_PAYMENT':
-      return collectionText(row) ?? '等对方付款';
-    case 'REFUSED':
-      return '定再提一次，还是不追了';
-    default:
-      return '—';
-  }
 }
 
 // ---- 各口的答复 ----
@@ -300,9 +225,9 @@ export function recoveryDecisionText(body: RecoveryDecisionResponseBody, done: s
     case recoveryAlreadyOpen:
       return '这件包裹的这种损失已经在向这一家追，没有另立一项。';
     case 'RECOVERY_CHANGED':
-      return '刚才有别人办过这一项，这次没有记下。已经换成最新的内容，看过之后再办。';
+      return '刚才有别人办过这一项，这次没有记下。关掉重新打开，照新的来。';
     case 'RECOVERY_NOT_FOUND':
-      return '没有找到这一项追偿，刷新列表后再看。';
+      return '没有找到这一项追偿，刷新再看。';
     case 'NOT_ACCEPTED':
       return `没有记下。${refusalTexts[body.refusal ?? ''] ?? body.refusal ?? '内容没有写全，请核对。'}`;
     default:
@@ -339,19 +264,3 @@ export const emptyOpeningForm: RecoveryOpeningForm = {
   metBy: 'SENT',
   deadlineBasis: '',
 };
-
-/** entersDeadlines：这一家没有能照着算的期限，表单摆出由人填的那几格。 */
-export function openingBlockedReason(form: RecoveryOpeningForm, entersDeadlines: boolean): string | null {
-  if (form.kind === '') return '请选是哪种损失。';
-  if (form.candidate === '') return '请选向谁追。';
-  if (form.candidate === otherParty) {
-    if (form.counterparty === '') return '请选是哪一家。';
-    if (form.grounds.trim() === '') return '请写凭什么向它追，例如保单号、事故认定书编号。';
-    if (form.legalEntity === '') return '请选追回来的钱归哪个公司主体。';
-  }
-  if (entersDeadlines && (form.noticeBy !== '' || form.claimBy !== '')) {
-    if (form.deadlineBasis.trim() === '') return '请写期限凭什么定的，例如保单条款、对方来函。';
-    if (form.noticeBy !== '' && form.claimBy !== '' && Date.parse(form.noticeBy) > Date.parse(form.claimBy)) return '通知的期限晚于提出索赔的期限，请核对。';
-  }
-  return null;
-}

@@ -34,6 +34,7 @@ const loadCollection = domain(() => import('./pages/collection'));
 const loadTracking = domain(() => import('./pages/tracking'));
 const loadVisibility = domain(() => import('./pages/visibility'));
 const loadExceptions = domain(() => import('./pages/exceptions'));
+const loadClaims = domain(() => import('./pages/claims'));
 const loadCustoms = domain(() => import('./pages/customs'));
 const loadParty = domain(() => import('./pages/party'));
 const loadWorkDevices = domain(() => import('./pages/work-devices'));
@@ -57,6 +58,7 @@ const domainLoaders = [
   loadTracking,
   loadVisibility,
   loadExceptions,
+  loadClaims,
   loadCustoms,
   loadParty,
   loadWorkDevices,
@@ -126,7 +128,7 @@ export const pageById: Record<string, ComponentType> = {
   'cod-ledger': page(loadCollection, (m) => m.CodLedgerPage),
   'tracking-projection': page(loadTracking, (m) => m.TrackingPage),
   'exception-cases': page(loadExceptions, (m) => m.ExceptionsPage),
-  'claims-recovery': page(loadVisibility, (m) => m.ClaimsRecoveryPage),
+  'claims-recovery': page(loadClaims, (m) => m.ClaimsPage),
   'tracking-judgment-rules': page(loadVisibility, (m) => m.TrackingJudgmentRulesPage),
   'disclosure-policies': page(loadVisibility, (m) => m.DisclosurePoliciesPage),
   'claim-prerequisites': page(loadVisibility, (m) => m.ClaimPrerequisitesPage),

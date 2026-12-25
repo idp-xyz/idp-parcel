@@ -9,7 +9,7 @@ import type { OperatorNames } from '../operator-access/operator-names';
 import { DetailRow } from '../party/detail-primitives';
 import { linkClass } from '../party/party-workspace-parts';
 import { toneText } from '../party/WorkspaceTree';
-import { claimNumberedHash, recoveryKeywordHash } from '../visibility/claims-address';
+import { claimNumberedHash, recoveryKeywordHash } from '../claims/claims-address';
 import type { ExternalFundsFactRecord } from './api';
 import { abs, docKey, docState, docWords, kindWords, moneyState, moneyText, refunds, standing, sums, targetTitle, type DocEntry, type FundsBook, type MoneyEntry, type PartyEntry, type Words } from './funds-book';
 import { moneyFor } from './funds-draft';

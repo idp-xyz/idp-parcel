@@ -1,5 +1,6 @@
 // 网点收到的每件货（GET /node-handling-units）：读口的形状，和一行上说的话。纯逻辑，不带 React。
 
+import type { StatusTone } from '../../vocabulary/status';
 import { exchangeMasterData, type ApiResult } from '../catalogue-api';
 import { catalogueRequestPath, type CatalogueConditions, type CatalogueFacets, type CataloguePage } from '../catalogue-query';
 import { identityDispositionDecision, manualMeasurementDecision, manualReceptionDecision, pendingIdentityRecheckDecision } from '../operator-grants';
@@ -76,7 +77,7 @@ export function parcelsNamed({ term, parcels }: Pick<ParcelSearch, 'term' | 'par
 
 export interface Pill {
   label: string;
-  tone: 'good' | 'warn' | 'muted';
+  tone: StatusTone;
 }
 /** 说这件货用哪一条判断链：还没认出来的在前。 */
 export const headOf = (unit: HandlingUnit): HandlingUnitHead | undefined => unit.heads.find((head) => head.identityConflict) ?? unit.heads.find((head) => !head.association) ?? unit.heads[0];

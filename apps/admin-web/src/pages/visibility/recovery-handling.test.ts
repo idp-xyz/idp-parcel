@@ -4,7 +4,6 @@ import { emptyRefdataNames, setCurrentRefdataNames } from '../refdata-names';
 import type { AgreedDeadlinesRecord, RecoveryActionRecord, RecoveryDeadlineRecord } from './recovery-api';
 import {
   agreedNote,
-  answerBlockedReason,
   assertionStep,
   collectionText,
   daysLeftText,
@@ -12,20 +11,12 @@ import {
   deadlineLines,
   deadlinesToCompute,
   dueStanding,
-  emptyOpeningForm,
-  firstSubmittedAt,
-  followUpBlockedReason,
   noticeStep,
-  openingBlockedReason,
-  otherParty,
   receiptOwed,
   recoveryAttempts,
   recoveryDecisionText,
-  recoveryNextStep,
   stillOwed,
-  submissionBlockedReason,
 } from './recovery-handling';
-import { recoveryStageCodes } from './recovery-stages';
 
 const now = new Date('2026-12-17T08:00:00Z');
 const daysFromNow = (days: number) => new Date(now.getTime() + days * 86_400_000).toISOString();
@@ -104,8 +95,6 @@ test('每一次提出各自成组，只摆接得上的下一步', () => {
       [assertionStep, 1, 1, []],
     ],
   );
-  match(followUpBlockedReason(attempts[0], daysFromNow(-4), now) ?? '', /早于上一步/);
-  equal(followUpBlockedReason(attempts[0], daysFromNow(-1), now), null);
 });
 
 // Covers: 通知的期限，正式索赔送到了也算；没送到的、已经赶上的不再催着记。
@@ -119,31 +108,6 @@ test('发出去了、期限要送达才算的，提醒回来记一笔', () => {
   equal(receiptOwed(deadline({}), recoveryAttempts([action({}), action({ milestone: 'DELIVERY_FAILED' })])), null);
 });
 
-test('记一次提出要写怎么发、发了什么、什么时候', () => {
-  const form = { sent: true, channel: '邮件', content: '索赔函', reference: '', occurredAt: daysFromNow(-1) };
-  equal(submissionBlockedReason(form, now), null);
-  match(submissionBlockedReason({ ...form, channel: ' ' }, now) ?? '', /怎么发/);
-  match(submissionBlockedReason({ ...form, content: '' }, now) ?? '', /发了什么/);
-  match(submissionBlockedReason({ ...form, occurredAt: daysFromNow(1) }, now) ?? '', /晚于现在/);
-});
-
-// Covers: 响应不是金额——全部认可取应追偿金额，部分认可要在零与它之间；已经收回的不能被一次答复抹掉。
-test('记答复之前先拦住说不通的', () => {
-  withScales(() => {
-    const matter = { amount: { sequence: 1, currency: 'CNY', totalMinor: '10000', decidedAt: daysFromNow(-5) }, collectedMinor: '0', actions: [action({}), action({ attempt: 2, occurredAt: daysFromNow(-5) })] };
-    const form = { answer: 'PARTIALLY_ACCEPTED', acceptedMinor: 4000n, reference: '来函-1', respondedAt: daysFromNow(-1), replyBy: '' };
-    equal(firstSubmittedAt(matter.actions), daysFromNow(-5));
-    equal(answerBlockedReason(form, matter, now), null);
-    match(answerBlockedReason({ ...form, acceptedMinor: 10000n }, matter, now) ?? '', /全部认可的选/);
-    match(answerBlockedReason({ ...form, acceptedMinor: null }, matter, now) ?? '', /认可多少/);
-    match(answerBlockedReason(form, { ...matter, amount: undefined }, now) ?? '', /还没有核定/);
-    match(answerBlockedReason({ ...form, answer: 'REJECTED' }, { ...matter, collectedMinor: '1' }, now) ?? '', /撤掉多核的/);
-    match(answerBlockedReason({ ...form, reference: '' }, matter, now) ?? '', /原件/);
-    match(answerBlockedReason({ ...form, respondedAt: daysFromNow(-6) }, matter, now) ?? '', /早于上一步/);
-    equal(answerBlockedReason({ ...form, answer: 'UNDER_REVIEW', acceptedMinor: null }, { ...matter, amount: undefined }, now), null);
-  });
-});
-
 test('收了多少、还差多少；认可的没收齐时不能结束', () => {
   withScales(() => {
     const amount = { currency: 'CNY', totalMinor: '10000' };
@@ -154,24 +118,6 @@ test('收了多少、还差多少；认可的没收齐时不能结束', () => {
     ok(!stillOwed({ acceptedMinor: '8000', collectedMinor: '8000' }));
     ok(!stillOwed({ collectedMinor: '0' }));
   });
-});
-
-test('轮得到人的每一步都说得出下一步，办完的两步没有', () => {
-  const quiet = recoveryStageCodes.filter((stage) => recoveryNextStep({ stage, collectedMinor: '0' }) === '—');
-  deepEqual(quiet, ['RECOVERED', 'ENDED']);
-});
-
-test('立项要说清向谁追；不凭协议的还要说凭什么、钱归谁；期限填了就要写凭据', () => {
-  const form = { ...emptyOpeningForm, kind: 'LOSS', candidate: 'SYN-CARRIER' };
-  equal(openingBlockedReason(form, false), null);
-  match(openingBlockedReason({ ...form, kind: '' }, false) ?? '', /哪种损失/);
-  match(openingBlockedReason({ ...form, candidate: '' }, false) ?? '', /向谁追/);
-  const other = { ...form, candidate: otherParty, counterparty: 'SYN-INSURER', grounds: '保单-1', legalEntity: 'SYN-LE' };
-  equal(openingBlockedReason(other, true), null);
-  match(openingBlockedReason({ ...other, grounds: ' ' }, true) ?? '', /凭什么/);
-  match(openingBlockedReason({ ...other, legalEntity: '' }, true) ?? '', /公司主体/);
-  match(openingBlockedReason({ ...other, claimBy: daysFromNow(5) }, true) ?? '', /期限凭什么/);
-  match(openingBlockedReason({ ...other, noticeBy: daysFromNow(6), claimBy: daysFromNow(5), deadlineBasis: '条款 7' }, true) ?? '', /晚于提出索赔/);
 });
 
 test('各口的答复说成话，后端的拒绝词都有话说', () => {

@@ -558,6 +558,15 @@ func TestClaimItemPagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 			{params("q", "SYN-ITEM-2"), 1},
 			{params("q", "syn-clm-syn-batch-a-syn-item-4"), 1},
 			{params("q", "SYN-ITEM", "screen", "ELIGIBLE"), 3},
+			{params("parcel", "SYN-PARCEL-1/loss"), 5},
+			{params("parcel", "SYN-PARCEL-2"), 0},
+			{params("q", "SYN-ITEM-2", "parcel", "SYN-PARCEL-1/loss"), 5},
+			{params("q", "SYN-ITEM-2", "parcel", "SYN-PARCEL-2"), 1},
+			{params("customer", "SYN-CUSTOMER-1", "screen", "ELIGIBLE"), 3},
+			{params("customer", "SYN-CUSTOMER-2"), 0},
+			{params("kind", "SYN-LOSS"), 5},
+			{params("kind", "SYN-LOSS", "kind", "SYN-DELAY", "screen", "ELIGIBLE"), 3},
+			{params("kind", "SYN-DELAY"), 0},
 		},
 		sorts: map[string][]string{
 			"submittedAt": append(numbered("SYN-BATCH-A/SYN-ITEM-", 1, 2, 3, 4, 5), "SYN-BATCH-B/SYN-ITEM-0"),
@@ -565,7 +574,7 @@ func TestClaimItemPagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 	})
 }
 
-// Covers: 追偿事项册——同刻建立的行按事项标识倒序收尾；q 覆盖事项、包裹、对方与案件单据号；只看某一步也翻得齐。
+// Covers: 追偿事项册——同刻建立的行按事项标识倒序收尾；q 覆盖事项、包裹、对方与案件单据号，parcel 与它取或；只看某一步也翻得齐。
 func TestRecoveryMatterPagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 	fixture := newCaseReviewFixture(t)
 	tenant := reviewValue(t, domain.NewTenantID, "SYN-TENANT-01")
@@ -590,12 +599,79 @@ func TestRecoveryMatterPagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 			{params("q", "syn-party-2"), 1},
 			{params("q", "SYN-PARCEL-4"), 1},
 			{params("q", "SYN-MATTER", "stage", "AMOUNT_PENDING"), 5},
+			{params("parcel", "SYN-PARCEL-4"), 1},
+			{params("q", "SYN-MATTER-3", "parcel", "SYN-PARCEL-4"), 2},
+			{params("counterparty", "SYN-PARTY-2"), 1},
+			{params("counterparty", "SYN-PARTY-2", "parcel", "SYN-PARCEL-4"), 0},
+			{params("kind", "LOSS", "counterparty", "SYN-PARTY-2"), 1},
+			{params("kind", "SYN-DELAY"), 0},
 		},
 		sorts: map[string][]string{
+			"dueAt":      numbered("SYN-MATTER-", 1, 2, 3, 4, 5, 6),
 			"openedAt":   numbered("SYN-MATTER-", 1, 2, 3, 4, 5, 6),
 			"stageSince": numbered("SYN-MATTER-", 1, 2, 3, 4, 5, 6),
 		},
 	})
+}
+
+// Covers: 按期限排——快到期的在前，没有期限的不论几时立的都排在最后，一页一件地翻也不重不漏；倒过来排同样翻得齐。
+func TestRecoveryMattersSortByTheDeadlineThatComesFirst(t *testing.T) {
+	fixture := newCaseReviewFixture(t)
+	tenant := reviewValue(t, domain.NewTenantID, "SYN-TENANT-01")
+	for id, days := range map[string]int{"SYN-LATE": 30, "SYN-NONE-A": 0, "SYN-SOON": 3, "SYN-NONE-B": 0, "SYN-MIDDLE": 9} {
+		matter := matterDueIn(t, id, days)
+		fixture.inTx(t, t.Context(), func(txCtx context.Context) error {
+			_, err := fixture.recoveries.Open(txCtx, tenant, matter)
+			return err
+		})
+	}
+	for sort, want := range map[string][]string{
+		"dueAt":  {"SYN-SOON", "SYN-MIDDLE", "SYN-LATE", "SYN-NONE-A", "SYN-NONE-B"},
+		"-dueAt": {"SYN-NONE-B", "SYN-NONE-A", "SYN-LATE", "SYN-MIDDLE", "SYN-SOON"},
+	} {
+		query := pageQuery(t, ports.RecoveryMatterPages, params("sort", sort))
+		var walked []string
+		for range want {
+			page, err := fixture.review.ListRecoveryMatters(t.Context(), tenant, customerscope.All(), 1, query)
+			if err != nil {
+				t.Fatalf("%s：%v", sort, err)
+			}
+			walked = append(walked, idsOf(page.Rows, func(row ports.RecoveryMatterCatalogueRow) string { return row.MatterID })...)
+			if page.Next == "" {
+				break
+			}
+			query = pageQuery(t, ports.RecoveryMatterPages, params("sort", sort, "after", page.Next))
+		}
+		if !reflect.DeepEqual(walked, want) {
+			t.Errorf("%s 走过 %v，应为 %v", sort, walked, want)
+		}
+	}
+}
+
+// matterDueIn 是立项之后 days 天到期的一项；days 为零的没有期限。
+func matterDueIn(t *testing.T, id string, days int) *domain.RecoveryMatter {
+	t.Helper()
+	matter, err := domain.OpenRecoveryMatter(domain.RecoveryMatterSpec{
+		ID:           build(t, domain.NewRecoveryMatterID, id),
+		Parcel:       build(t, domain.NewTrackedParcelReference, "SYN-PARCEL-"+id),
+		Kind:         build(t, domain.NewClaimKindReference, "SYN-LOSS"),
+		Counterparty: build(t, domain.NewCounterpartyReference, "SYN-PARTY-1"),
+		Agreement:    build(t, domain.NewLiabilityBasisReference, "SYN-AGREEMENT-1/v1"),
+		LegalEntity:  build(t, domain.NewLegalEntityReference, "SYN-ENTITY-1"),
+		OpenedBy:     "SYN-OPERATOR-1",
+		OpenedAt:     claimBaseAt,
+	})
+	if err != nil {
+		t.Fatalf("立追偿 %s：%v", id, err)
+	}
+	if days > 0 {
+		recoveryStep(t, matter.SetDeadline(domain.RecoveryDeadline{
+			Kind: domain.FormalAssertion, At: claimBaseAt.Add(time.Duration(days) * 24 * time.Hour), MetBy: domain.RecoveryCountsWhenDelivered,
+			Source: domain.RecoveryDeadlineFromAgreement, Basis: "SYN-AGREEMENT-1/v1", Start: domain.RecoveryStartsFromService,
+			StartedAt: claimBaseAt, Days: days, RecordedBy: "SYN-OPERATOR-1", RecordedAt: claimBaseAt,
+		}))
+	}
+	return matter
 }
 
 // versionedCatalogue 是区间型目录共用的翻页用例：第 n 版生效于 listBaseAt 之后 n 个 48 小时，后一版接续闭合前一版，

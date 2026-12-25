@@ -1,8 +1,7 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 import { AlertTriangle, BadgeCheck, CircleCheck, FileLock2, FilePlus2, FolderInput, FolderPlus, GitMerge, Megaphone } from 'lucide-react';
 import { useAnswer } from '../../query/answers';
 import { labelFor } from '../../vocabulary/status';
-import type { ApiResult } from '../catalogue-api';
 import { formatInstant } from '../moment';
 import { Choice, FormFrame } from '../network/network-fields';
 import { goodsLinesOf, goodsNumberReaders, resolveGoods } from '../operations/handover-goods';
@@ -10,7 +9,7 @@ import type { TransportNames } from '../operations/use-transport-names';
 import { exceptionCaseMergeDecision } from '../operator-grants';
 import { inputClass, linkClass } from '../party/party-workspace-parts';
 import { Hint, Slot } from '../party/PublicationRun';
-import { ReadAgain, useOnce } from '../shipment-request/label-fields';
+import { ReadAgain } from '../shipment-request/label-fields';
 import { parcelNoOf } from '../shipment-request/ref-no';
 import { Apart, area, card, Known, Loading, PickOne, Reading, Unseen, useTouched } from '../shipment-request/sheet-parts';
 import { Line, Note, Pick, Results, useShipmentWrite, Words, type SheetForm } from '../shipment-request/shipment-fields';
@@ -21,7 +20,8 @@ import type { CaseEvidenceRecord, ExceptionCaseRecord, ExceptionSignalRecordResp
 import { actOf, noticeTurn, type May } from './exception-acts';
 import { loadCases, loadOpenCases, loadSignals, usePrecedents, type Precedents } from './exception-books';
 import { establishJobs, job, recordJob, signalRef, tellIssues, type Lost, type Made, type Recorded } from './exception-run';
-import { caseName, caseNote, conclusionWord, kindWord, noticePill, openStages, signalNote, type Who } from './exception-words';
+import { caseName, caseNote, conclusionWord, goodsName, goodsNames, kindWord, noticePill, openStages, signalNote, type Who } from './exception-words';
+import { Small, useRows } from './parts';
 
 // 异常页的几张表单。一条与几条是同一份：几条一起办时，要单独看的那几条点出来不混在里面。
 
@@ -29,11 +29,12 @@ type OwnForm = SheetForm & { names: TransportNames; may: May; who: Who };
 type NumberOf = ReturnType<typeof useParcelNumbers>;
 const useJobs = (sheet: OwnForm, unsaved: boolean, unit = '条') => useShipmentWrite({ unsaved, unit, domain: 'visibility', onDirty: sheet.onDirty, onDone: sheet.onDone });
 const useLost = () => useRef<Lost>(new Set()).current;
-const goodsName = (parcel: string, numberOf: NumberOf) => numberOf(parcel).documentNumber ?? parcelNoOf(parcel);
 /** 这几件货分属哪几个客户账户；认不出的不算。 */
 const accountsOf = (parcels: readonly string[], numberOf: NumberOf) => new Set(parcels.flatMap((parcel) => numberOf(parcel).customerAccountId ?? []));
-const signalName = (numberOf: NumberOf) => (signal: SignalEpisodeRecord) => `${goodsName(signal.parcel, numberOf)} ${kindWord(signal.kind)}`;
-const Small = ({ children }: { children: ReactNode }) => <span className="block break-words type-caption leading-5 text-idpxyz-breadcrumb">{children}</span>;
+const signalName = (rows: readonly SignalEpisodeRecord[], numberOf: NumberOf) => {
+  const nameOf = goodsNames(rows.map(({ parcel }) => parcel), numberOf);
+  return (signal: SignalEpisodeRecord) => `${nameOf(signal.parcel)} ${kindWord(signal.kind)}`;
+};
 function Signals({ label, rows, nameOf }: { label: string; rows: readonly SignalEpisodeRecord[]; nameOf: (signal: SignalEpisodeRecord) => string }) {
   return (
     <ul aria-label={label} className="space-y-2">
@@ -45,11 +46,6 @@ function Signals({ label, rows, nameOf }: { label: string; rows: readonly Signal
       ))}
     </ul>
   );
-}
-/** 点了名的几条重新读过再办；没读到、找不到的说一声。 */
-function useRows<Row>(ids: readonly string[], load: (ids: readonly string[]) => Promise<ApiResult<Row[]>>, what: string) {
-  const { body: rows, failed, retry } = useOnce(() => load(ids));
-  return { rows, wait: failed ? <ReadAgain what={what} retry={retry} /> : !rows ? <Reading /> : !rows.length ? <p className="type-body text-idpxyz-breadcrumb">没有找到，或者这几件货不在你能看到的范围里。</p> : null };
 }
 
 // ── 一条信号归到哪 ──
@@ -76,7 +72,7 @@ export function EstablishForm({ ids, onAttach, ...sheet }: SignalFormProps & { o
 function EstablishBody({ rows, precedents, unseen, onAttach, ...sheet }: OwnForm & { rows: readonly SignalEpisodeRecord[]; precedents: Precedents; unseen: number; onAttach: (ids: readonly string[]) => void }) {
   const free = rows.filter((row) => !row.case);
   const numberOf = useParcelNumbers(rows.map(({ parcel }) => parcel));
-  const nameOf = signalName(numberOf);
+  const nameOf = signalName(rows, numberOf);
   const parcels = [...new Set(free.map(({ parcel }) => parcel))];
   const { draft, touched, put } = useTouched(() => ({ team: free[0] ? precedents.teamOf(free[0].kind) : '', grounds: '', takeUp: 'mine' as 'mine' | 'team', together: (parcels.length === 1 ? 'one' : 'each') as 'one' | 'each' }));
   const write = useJobs(sheet, touched.current);
@@ -206,7 +202,7 @@ export function AttachForm({ ids, onOne: _onOne, ...sheet }: SignalFormProps) {
 function AttachBody({ rows, unseen, ...sheet }: OwnForm & { rows: readonly SignalEpisodeRecord[]; unseen: number }) {
   const free = rows.filter((row) => !row.case);
   const numberOf = useParcelNumbers(rows.map(({ parcel }) => parcel));
-  const nameOf = signalName(numberOf);
+  const nameOf = signalName(rows, numberOf);
   const { draft, touched, put } = useTouched(() => ({ caseId: '', grounds: '' }));
   const write = useJobs(sheet, touched.current);
   const lost = useLost();
@@ -250,7 +246,7 @@ export function EndForm({ ids, onOne: _onOne, ...sheet }: SignalFormProps) {
 function EndBody({ rows, unseen, ...sheet }: OwnForm & { rows: readonly SignalEpisodeRecord[]; unseen: number }) {
   const live = rows.filter((row) => !row.endedAt);
   const numberOf = useParcelNumbers(rows.map(({ parcel }) => parcel));
-  const nameOf = signalName(numberOf);
+  const nameOf = signalName(rows, numberOf);
   const { draft, touched, put } = useTouched(() => ({ basis: '' }));
   const write = useJobs(sheet, touched.current);
   const lost = useLost();
@@ -394,7 +390,7 @@ function NotifyRound({ ids, onOne, said, onStep, ...sheet }: SignalFormProps & {
 const stepOf = (row: SignalEpisodeRecord) => (row.notice?.stage === 'SEND_FAILED' ? 'TO_SEND' : row.notice?.stage);
 function NotifyBody({ rows, unseen, onOne, said, onStep, ...sheet }: OwnForm & { rows: readonly SignalEpisodeRecord[]; unseen: number; onOne: (id: string) => void; said: string; onStep: (said: string) => void }) {
   const numberOf = useParcelNumbers(rows.map(({ parcel }) => parcel));
-  const nameOf = signalName(numberOf);
+  const nameOf = signalName(rows, numberOf);
   const able = rows.filter((row) => actOf(noticeTurn(row, sheet.may)));
   const [first] = able;
   const step = first ? stepOf(first) : undefined;

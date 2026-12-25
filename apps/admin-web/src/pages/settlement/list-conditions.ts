@@ -7,8 +7,21 @@
 
 import type { WorkbenchSort } from '../../templates/workbench';
 import type { CatalogueConditions } from '../catalogue-query';
-import { workbenchSortParam } from '../visibility/list-conditions';
 import { registryConditions, type CustomerStatementRecord, type RegistryConditions } from './api';
+
+/**
+ * 表头排序态 → 读口的 `sort`。缺省序（读口不带 sort 时的次序）不写进查询串，不带检索的第一页因此是裸路径；其余按列换成读口的
+ * 维名，倒序加 `-`。没有对应维的列不该给 sortKey——查不到就当缺省序。
+ */
+export function workbenchSortParam(
+  sort: WorkbenchSort,
+  fields: Readonly<Record<string, string>>,
+  defaultSort: WorkbenchSort,
+): string | undefined {
+  const field = fields[sort.key];
+  if (field === undefined || (sort.key === defaultSort.key && sort.dir === defaultSort.dir)) return undefined;
+  return sort.dir === 1 ? field : `-${field}`;
+}
 
 // —— 客户对账单（ports.CustomerStatementPages 与 DisputedCustomerStatementPages）——
 

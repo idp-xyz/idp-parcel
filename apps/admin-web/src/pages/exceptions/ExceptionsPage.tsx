@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { AlertTriangle, CircleHelp, Copy, ExternalLink, Eye, FolderOpen, Megaphone, Pencil, Plus } from 'lucide-react';
 import { Button, Dialog, DialogContent } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
@@ -21,12 +21,12 @@ import '../party/supplier-workspace.css';
 import { KeyTable, useCopy } from '../party/party-workspace-parts';
 import { SupplyMenu, type SupplyMenuEntry, type SupplyMenuState } from '../party/SupplyMenu';
 import { ListBar, TaskBar, useLeaveGuard, useSidePane, WorkspaceBody, WorkspaceHead, type WorkspaceView } from '../party/WorkspaceFrame';
+import { claimsHash } from '../claims/claims-address';
+import { OpeningForm } from '../claims/RecoveryForms';
 import { runShipmentJobs, type Settled } from '../shipment-request/shipment-draft';
 import { useSheetKeys } from '../shipment-request/use-sheet-keys';
 import { useHeldGrants } from '../use-operator-grants';
 import { exceptionTriageConditions, listExceptionCaseRecords, listExceptionTriageRecords, type CaseEvidenceRecord, type ExceptionCaseRecord, type ExceptionSignalRecordResponseBody, type SignalEpisodeRecord } from '../visibility/case-api';
-import { recoveryKeywordHash } from '../visibility/claims-address';
-import { RecoveryOpeningDialog } from '../visibility/RecoveryOpeningDialog';
 import type { CaseAct, SignalAct } from './exception-acts';
 import { job, type Lost } from './exception-run';
 import { caseName, openStages, reviewSteps, taskWords } from './exception-words';
@@ -52,7 +52,7 @@ const placeHash = (hash: string, { show, task }: Place) => Object.entries({ show
 /** 眼前看的是哪里、搜着什么；再进来时对得上，才算是回到原处。 */
 const lookAt = ({ show, task }: Place, search: string) => JSON.stringify([show, task, search]);
 
-type OpenForm = { kind: SignalAct | 'close' | 'merge'; ids: readonly string[] } | { kind: 'record' } | { kind: 'evidence'; act: EvidenceAct; record: ExceptionCaseRecord; evidence?: CaseEvidenceRecord };
+type OpenForm = { kind: SignalAct | 'close' | 'merge'; ids: readonly string[] } | { kind: 'record' } | { kind: 'recover'; record: ExceptionCaseRecord } | { kind: 'evidence'; act: EvidenceAct; record: ExceptionCaseRecord; evidence?: CaseEvidenceRecord };
 const noTicks: ReadonlyMap<string, never> = new Map<string, never>();
 
 /** 异常。出了什么事、立没立案、谁在办、告诉客户没有，在一处看，下一步的键就在行上；几条一样的勾上一起办。 */
@@ -73,7 +73,6 @@ export function ExceptionsPage() {
   const [form, setForm] = useState<(OpenForm & { key: number }) | null>(null);
   const [tickedCases, setTickedCases] = useState<ReadonlyMap<string, ExceptionCaseRecord>>(noTicks);
   const [tickedSignals, setTickedSignals] = useState<ReadonlyMap<string, SignalEpisodeRecord>>(noTicks);
-  const [recovering, setRecovering] = useState<ExceptionCaseRecord | null>(null);
   const [menu, setMenu] = useState<SupplyMenuState | null>(null);
   const [helping, setHelping] = useState(false);
   // 从别处点进来的看的是整队：每进来一次换一张新表，不带着上回翻到第几页。
@@ -126,8 +125,11 @@ export function ExceptionsPage() {
   noted.current = useAddressArrival(arrive);
   useEffect(() => {
     const open = hashQueryValue(ownHash(), 'open');
-    if (open || lastLook.current !== lookAt(place, search)) setKinds({});
-    if (open) setPicked(open);
+    // 回到原来那一份的接着看；从别处点进来的，上回开着的那一条不一定在这一份里。
+    if (open || lastLook.current !== lookAt(place, search)) {
+      setKinds({});
+      setPicked(open || null);
+    }
     write(place);
   }, []);
   useEffect(() => {
@@ -161,6 +163,7 @@ export function ExceptionsPage() {
   const formOf = (open: OpenForm & { key: number }): ReactNode => {
     const { key } = open;
     if (open.kind === 'record') return <RecordForm key={key} {...sheet} onRules={rulesHash} onRecorded={recorded} onDone={done('登好了')} />;
+    if (open.kind === 'recover') return <OpeningForm key={key} {...sheet} seed={{ parcel: open.record.rootParcel, caseId: open.record.caseId }} onOpened={(matter) => leave(() => void (window.location.hash = claimsHash({ show: 'recoveries', open: matter })))} onDone={done('立好了')} />;
     if (open.kind === 'evidence') {
       const { act, record, evidence } = open;
       if (!evidence) return <EvidenceForm key={key} {...sheet} record={record} onDone={done('登好了')} />;
@@ -202,7 +205,7 @@ export function ExceptionsPage() {
   };
 
   const signalAct = (kind: SignalAct, signal: SignalEpisodeRecord) => openForm({ kind, ids: [signal.episodeId] }, show === 'cases' ? undefined : signal.episodeId);
-  const caseAct = (act: CaseAct, record: ExceptionCaseRecord) => (act === 'takeUp' ? void takeUp([record]) : act === 'recover' ? setRecovering(record) : openForm({ kind: act, ids: [record.caseId] }, record.caseId));
+  const caseAct = (act: CaseAct, record: ExceptionCaseRecord) => (act === 'takeUp' ? void takeUp([record]) : act === 'recover' ? openForm({ kind: 'recover', record }, record.caseId) : openForm({ kind: act, ids: [record.caseId] }, record.caseId));
   const openCase = (id: string) => goTo({ show: 'cases', task: '' }, id);
   const openSignal = (id: string) => goTo({ show: 'signals', task: '' }, id);
   const sheetOf = (id: string): ReactNode => {
@@ -212,9 +215,7 @@ export function ExceptionsPage() {
   };
   const side = form ? formOf(form) : picked ? sheetOf(picked) : null;
   const pane = useSidePane('exceptions.split.layout', { open: !!side, min: 460 });
-  useSheetKeys({ sheet: !!side, blocked: !!menu || helping || !!recovering || guard.asking, onClose: () => (form ? leave(() => undefined) : setPicked(null)), onHelp: () => setHelping(true) });
-  // 立项窗口按这一份认「还是同一次打开」。
-  const seed = useMemo(() => (recovering ? { parcel: recovering.rootParcel, caseId: recovering.caseId } : undefined), [recovering]);
+  useSheetKeys({ sheet: !!side, blocked: !!menu || helping || guard.asking, onClose: () => (form ? leave(() => undefined) : setPicked(null)), onHelp: () => setHelping(true) });
 
   const onMenu = (event: Pick<MouseEvent, 'clientX' | 'clientY' | 'preventDefault'>, { id, shipment, copies, steps }: BookMenuRow) => {
     event.preventDefault();
@@ -312,7 +313,6 @@ export function ExceptionsPage() {
       </div>
       {menu ? <SupplyMenu menu={menu} onClose={() => setMenu(null)} /> : null}
       {guard.dialog}
-      <RecoveryOpeningDialog open={!!recovering} seed={seed} onOpenChange={(open) => (open ? undefined : setRecovering(null))} onOpened={(_, parcel) => void (window.location.hash = recoveryKeywordHash(parcel))} />
       <Dialog open={helping} onOpenChange={setHelping}>
         <DialogContent className="max-h-[85vh] overflow-y-auto p-6" aria-label="快捷键">
           <div className="space-y-4">

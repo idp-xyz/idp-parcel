@@ -22,8 +22,8 @@ export interface NextAct<Act> {
 }
 export type Turn<Act> = NextAct<Act> | { waits: string; title: string } | null;
 export type May = (decision: string) => boolean;
-const waits = (decision: string) => ({ waits: `等${labelFor(decision)}`, title: `要由有「${labelFor(decision)}」授予的同事办` });
-const gated = <Act>(may: May, decision: string, act: NextAct<Act>): Turn<Act> => (may(decision) ? act : waits(decision));
+export const waits = (decision: string) => ({ waits: `等${labelFor(decision)}`, title: `要由有「${labelFor(decision)}」授予的同事办` });
+export const gated = <Act>(may: May, decision: string, act: NextAct<Act>): Turn<Act> => (may(decision) ? act : waits(decision));
 export const actOf = <Act>(turn: Turn<Act>): Act | undefined => (turn && 'act' in turn ? turn.act : undefined);
 
 const establish: NextAct<SignalAct> = { act: 'establish', label: '立案', title: '要有人办的，立一件案件交给责任组' };

@@ -36,7 +36,7 @@ export function CompensationSteps({ computation, voice = customerVoice }: { comp
   if (!rule) return null;
   return (
     <div className="space-y-2">
-      <p className="text-idpxyz-text">{voice.rule}：{rule}。</p>
+      <p className="type-body text-idpxyz-text">{voice.rule}：{rule}。</p>
       {goods.length > 0 ? <StepRows steps={goods} /> : null}
       {freight.length > 0 ? <StepRows steps={freight} /> : null}
     </div>

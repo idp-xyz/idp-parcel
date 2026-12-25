@@ -3,6 +3,8 @@
 import { labelFor } from '../../vocabulary/status';
 import { formatInstant } from '../moment';
 import type { Pill } from '../operations/handling-units';
+import type { ParcelNumberCell } from '../shipment-request/parcel-numbers';
+import { parcelNoOf } from '../shipment-request/ref-no';
 import type { CaseEvidenceRecord, CustomerNoticeStage, ExceptionCaseRecord, SignalEpisodeRecord, SignalNoticeRecord, SignalStep } from '../visibility/case-api';
 import type { ExceptionTask } from './exceptions-address';
 
@@ -115,3 +117,13 @@ const appraisalPills: Readonly<Record<string, Pill>> = {
   DISCREDITED: { label: '不采信', tone: 'muted' },
 };
 export const appraisalPill = ({ appraisal }: Pick<CaseEvidenceRecord, 'appraisal'>): Pill => appraisalPills[appraisal] ?? { label: labelFor(appraisal), tone: 'muted' };
+
+type NumbersOf = (parcel: string) => Pick<ParcelNumberCell, 'documentNumber'>;
+export const goodsName = (parcel: string, numberOf: NumbersOf) => numberOf(parcel).documentNumber ?? parcelNoOf(parcel);
+/** 几件一起列的：同一票里的几件运单号一样，后面带上包裹号才分得开。 */
+export const goodsNames = (parcels: readonly string[], numberOf: NumbersOf) => (parcel: string) => {
+  const name = goodsName(parcel, numberOf);
+  return parcels.some((each) => each !== parcel && goodsName(each, numberOf) === name) ? `${name} 包裹 ${parcelNoOf(parcel)}` : name;
+};
+/** 单说一件货的，运单号底下写明是哪个包裹。 */
+export const parcelNote = (numberOf: NumbersOf) => (parcel: string) => (numberOf(parcel).documentNumber ? `包裹 ${parcelNoOf(parcel)}` : '');

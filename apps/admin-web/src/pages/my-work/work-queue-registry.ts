@@ -1,5 +1,6 @@
 import { queryClient } from '../../query/client';
 import { currentTenantKey } from '../../query/session';
+import { claimsAtHash, claimsHash, stagesOfTask } from '../claims/claims-address';
 import { casesHash, unadmittedObjectsHash } from '../customs/cases-address';
 import { exceptionsHash } from '../exceptions/exceptions-address';
 import { disputedStatementsHash } from '../settlement/reconciliation-address';
@@ -11,7 +12,6 @@ import { labelHash, labelPage, type LabelTask } from '../shipment-request/label-
 import { shipmentPage, shipmentTaskHash, type ShipmentTask } from '../shipment-request/shipment-address';
 import { trackingHash, trackingPage } from '../tracking/tracking-address';
 import type { ClaimStageCode } from '../visibility/claim-stages';
-import { claimsAtStageHash, compensationsAtHash, progressAwaitingPayment, progressToPay, recoveriesAtHash } from '../visibility/claims-address';
 import type { RecoveryStageCode } from '../visibility/recovery-stages';
 import {
   abandonedDeliveryTally,
@@ -263,7 +263,7 @@ export const workQueues: readonly WorkQueueSpec[] = [
     key: 'claims-to-screen',
     page: 'claims-recovery',
     part: '待核资格',
-    hash: claimsAtStageHash('AWAITING_SCREEN'),
+    hash: claimsAtHash('claims', 'AWAITING_SCREEN'),
     waiting: '客户提了索赔，等核对能不能受理',
     decisions: ['CLAIM_ELIGIBILITY_SCREENING', 'CLAIM_ELIGIBILITY_RULING'],
     load: async () => readingOf(await claimsAt('AWAITING_SCREEN'), claimItemTally),
@@ -272,7 +272,7 @@ export const workQueues: readonly WorkQueueSpec[] = [
     key: 'claims-supplement-overdue',
     page: 'claims-recovery',
     part: '补充期限已过',
-    hash: claimsAtStageHash('SUPPLEMENT_OVERDUE'),
+    hash: claimsAtHash('claims', 'SUPPLEMENT_OVERDUE'),
     waiting: '客户没有按期补齐索赔材料，等人定延期、继续还是不予受理',
     decisions: ['CLAIM_ELIGIBILITY_RULING'],
     load: async () => readingOf(await claimsAt('SUPPLEMENT_OVERDUE'), overdueClaimTally),
@@ -281,7 +281,7 @@ export const workQueues: readonly WorkQueueSpec[] = [
     key: 'claims-to-conclude',
     page: 'claims-recovery',
     part: '待认定责任',
-    hash: claimsAtStageHash('AWAITING_CONCLUSION'),
+    hash: claimsAtHash('claims', 'AWAITING_CONCLUSION'),
     waiting: '索赔已受理，等认定该不该赔',
     decisions: ['CLAIM_LIABILITY_CONCLUSION'],
     load: async () => readingOf(await claimsAt('AWAITING_CONCLUSION'), claimItemTally),
@@ -290,7 +290,7 @@ export const workQueues: readonly WorkQueueSpec[] = [
     key: 'claims-to-compensate',
     page: 'claims-recovery',
     part: '待核定赔付',
-    hash: claimsAtStageHash('AWAITING_COMPENSATION'),
+    hash: claimsAtHash('claims', 'AWAITING_COMPENSATION'),
     waiting: '责任已经认定，等核定赔多少',
     decisions: ['CLAIM_COMPENSATION'],
     load: async () => readingOf(await claimsAt('AWAITING_COMPENSATION'), claimItemTally),
@@ -299,19 +299,19 @@ export const workQueues: readonly WorkQueueSpec[] = [
     key: 'compensations-to-pay',
     page: 'claims-recovery',
     part: '赔付待付款',
-    hash: compensationsAtHash(progressToPay),
+    hash: claimsHash({ task: 'pay' }),
     waiting: '赔付已经核定为另行付款，等财务付给客户、再核销',
     decisions: ['FUNDS_MAPPING', 'FUNDS_APPLICATION'],
     load: async () => {
       const { listClaimCompensations } = await import('../settlement/claim-compensation-api');
-      return readingOf(await listClaimCompensations({ sort: 'decidedAt', filters: { progress: progressAwaitingPayment } }), compensationToPayTally);
+      return readingOf(await listClaimCompensations({ sort: 'decidedAt', filters: { progress: stagesOfTask('pay') } }), compensationToPayTally);
     },
   },
   {
     key: 'recoveries-to-value',
     page: 'claims-recovery',
     part: '待定追偿金额',
-    hash: recoveriesAtHash('AMOUNT_PENDING'),
+    hash: claimsAtHash('recoveries', 'AMOUNT_PENDING'),
     waiting: '要向供应商或责任方追，等核定该要多少',
     decisions: ['RECOVERY_AMOUNT'],
     load: () => recoveriesAt('AMOUNT_PENDING'),
@@ -320,7 +320,7 @@ export const workQueues: readonly WorkQueueSpec[] = [
     key: 'recoveries-to-claim',
     page: 'claims-recovery',
     part: '追偿待提出',
-    hash: recoveriesAtHash('TO_CLAIM'),
+    hash: claimsAtHash('recoveries', 'TO_CLAIM'),
     waiting: '该要多少已经定了，等赶在期限前向对方提出',
     decisions: ['RECOVERY_HANDLING'],
     load: () => recoveriesAt('TO_CLAIM'),
@@ -329,7 +329,7 @@ export const workQueues: readonly WorkQueueSpec[] = [
     key: 'recoveries-materials-wanted',
     page: 'claims-recovery',
     part: '追偿要补材料',
-    hash: recoveriesAtHash('MATERIALS_WANTED'),
+    hash: claimsAtHash('recoveries', 'MATERIALS_WANTED'),
     waiting: '对方要补材料，补齐了才往下审',
     decisions: ['RECOVERY_HANDLING'],
     load: () => recoveriesAt('MATERIALS_WANTED'),
@@ -338,7 +338,7 @@ export const workQueues: readonly WorkQueueSpec[] = [
     key: 'recoveries-refused',
     page: 'claims-recovery',
     part: '追偿被拒',
-    hash: recoveriesAtHash('REFUSED'),
+    hash: claimsAtHash('recoveries', 'REFUSED'),
     waiting: '对方拒赔，等定再提一次还是不追了',
     decisions: ['RECOVERY_HANDLING', 'RECOVERY_CLOSURE'],
     load: () => recoveriesAt('REFUSED'),
@@ -347,7 +347,7 @@ export const workQueues: readonly WorkQueueSpec[] = [
     key: 'recoveries-to-collect',
     page: 'claims-recovery',
     part: '追偿待收款',
-    hash: recoveriesAtHash('AWAITING_PAYMENT'),
+    hash: claimsAtHash('recoveries', 'AWAITING_PAYMENT'),
     waiting: '对方认可了，等收到钱或从应付里扣下、再核销',
     decisions: ['FUNDS_MAPPING', 'FUNDS_APPLICATION'],
     load: () => recoveriesAt('AWAITING_PAYMENT'),

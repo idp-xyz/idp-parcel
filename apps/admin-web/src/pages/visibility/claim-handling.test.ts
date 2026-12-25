@@ -7,14 +7,11 @@ import {
   claimCheckScope,
   claimCheckText,
   claimDecisionText,
-  claimEntryBlockedReason,
   claimKey,
   claimMaterialLines,
   claimMoved,
-  claimNextStep,
   claimReceiptText,
   claimTimeline,
-  emptyClaimEntryForm,
   inCheckOrder,
   needsSupplementDeadline,
   recordedOnBehalf,
@@ -40,17 +37,6 @@ test('每一步与每种核对结果都有中文词', () => {
   for (const outcome of ['PASSED', 'DENIED', 'SHORT_OF_MATERIALS', 'UNDECIDED', 'REFUSED']) ok(scopeLabels(claimCheckScope)[outcome], outcome);
   for (const decision of ['CLAIM_RECORD_ON_BEHALF', 'CLAIM_ELIGIBILITY_SCREENING', 'CLAIM_ELIGIBILITY_RULING', 'CLAIM_LIABILITY_CONCLUSION', 'CLAIM_LIABILITY_REVIEW'])
     ok(labelFor(decision) !== decision, decision);
-});
-
-test('下一步说轮到谁；复核期过了就不再说客户可申请', () => {
-  const now = new Date('2026-12-16T00:00:00Z');
-  equal(claimNextStep({ stage: 'AWAITING_SCREEN' }, now), '核资格');
-  equal(claimNextStep({ stage: 'AWAITING_SCREEN', supplementDeadline: '2026-12-20T00:00:00Z' }, now), '材料收齐，重核资格');
-  ok(claimNextStep({ stage: 'AWAITING_SUPPLEMENT', supplementDeadline: '2026-12-20T00:00:00Z' }, now).startsWith('等客户补材料'));
-  ok(claimNextStep({ stage: 'CONCLUDED', reviewBy: '2026-12-20T00:00:00Z' }, now).startsWith('客户可申请复核'));
-  equal(claimNextStep({ stage: 'CONCLUDED', reviewBy: '2026-12-15T00:00:00Z' }, now), '复核期已过');
-  equal(claimNextStep({ stage: 'AWAITING_COMPENSATION', reviewBy: '2026-12-20T00:00:00Z' }, now), '核定赔多少');
-  equal(claimNextStep({ stage: 'INELIGIBLE' }, now), '—');
 });
 
 test('五件事按先认人再认合同的次序摆，每种结果词都说得成话', () => {
@@ -93,7 +79,7 @@ test('核对的话里带上来由：缺哪件、和哪项重复、谁裁定的',
   equal(claimCheckText(check({ finding: 'NOT_DUPLICATE', ruledBy: 'op-1', others: [{ batch: 'B', item: 'I2' }] }), claim, words), '看过 CLM-0002。合成操作员 裁定：不是重复索赔。');
 });
 
-test('只有裁成不予受理的几种要先确认', () => {
+test('裁成不予受理的只有三种', () => {
   deepEqual(
     ['WITHIN_DEADLINE', 'AFTER_DEADLINE', 'NOT_DUPLICATE', 'DUPLICATE', 'MATERIALS_SUFFICIENT', 'MATERIALS_NOT_SUPPLIED', 'APPLICANT_VERIFIED'].filter(rulingDenies),
     ['AFTER_DEADLINE', 'DUPLICATE', 'MATERIALS_NOT_SUPPLIED'],
@@ -163,15 +149,6 @@ test('办理记录新的在前；客户自己提的与撤的由索赔行补上�
     ['凭客户的要求撤回', '客户提出索赔'],
   );
   equal(onBehalf[0].note, '客户原件：SYN-TICKET-1');
-});
-
-test('登记索赔逐格拦没填的，客户提出的时间不能晚于现在', () => {
-  const now = new Date('2026-12-16T00:00:00Z');
-  const full = { contract: 'SYN-CONTRACT-01', kind: 'LOSS', applicant: 'SYN-APPLICANT-01', submittedAt: '2026-12-15T00:00:00Z', original: 'SYN-TICKET-1' };
-  equal(claimEntryBlockedReason(full, now), null);
-  equal(claimEntryBlockedReason(emptyClaimEntryForm, now), '请选客户合同。');
-  equal(claimEntryBlockedReason({ ...full, submittedAt: '2026-12-17T00:00:00Z' }, now), '客户提出的时间晚于现在，请核对。');
-  equal(claimEntryBlockedReason({ ...full, original: ' ' }, now), '请填客户原件的编号。');
 });
 
 test('同号的项落在两个批次里不是同一项；客服代登记的认得出', () => {

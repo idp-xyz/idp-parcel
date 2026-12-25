@@ -1,5 +1,5 @@
 // 应追偿金额的判读与措辞。计算单与赔客户那一张同一个形状，逐步怎么念取 claim-compensation-words.ts；这里只写向供应商要钱时不同的几句。
-// 纯函数，node:test 直接跑；摆放在 visibility/RecoveryAmountBlock.tsx。
+// 纯函数，node:test 直接跑；摆放在 claims/MoneyForms.tsx 与追偿的右栏。
 
 import type { ComputationVoice } from './claim-compensation-words';
 import { lossRefusalText } from './claim-compensation-words';
@@ -60,7 +60,7 @@ const refusalTexts: Readonly<Record<string, string>> = {
   LOSS_OVER_DECLARED_VALUE: '协议按申报的货值赔，货损不能高于申报货值，也不能换币种。',
   LOSS_NOT_USED: '协议不赔货值，不用填货损。',
   REASON_REQUIRED: '这次要写依据。',
-  NOTHING_TO_RECOVER: '算下来没有要追的。不追的，在下面结束这一项。',
+  NOTHING_TO_RECOVER: '算下来没有要追的。不追的，在这一项上按「不追了」。',
   UNCHANGED: '和上一次核定的一样，没有要改的。',
   INVALID_AMOUNT: '金额不成立，请核对。',
 };
@@ -91,7 +91,7 @@ export function recoveryAmountAnswerText(body: RecoveryAmountDecisionResponseBod
       return latest ? `应追偿金额已核定：${formatMoney(latest.totalMinor, latest.currency)}` : '应追偿金额已核定';
     }
     case 'RECOVERY_AMOUNT_STALE':
-      return '刚才有别人核定过这一项，这次没有记下。已经换成最新的内容，看过之后再定。';
+      return '刚才有别人核定过这一项，这次没有记下。关掉重新打开，照新的来。';
     case 'RECOVERY_AMOUNT_HELD':
       return `没有记下。${body.standing?.hold === currencyRequiredHold ? '先选向对方要哪种币。' : recoveryAmountHoldText(body.standing?.hold ?? '')}`;
     case 'NOT_ACCEPTED':
