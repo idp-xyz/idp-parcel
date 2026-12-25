@@ -5,4 +5,3 @@ export { LedgerAccountsPage } from './LedgerAccountsPage';
 export { LedgerBooksPage } from './LedgerBooksPage';
 export { SettlementApplicationPage } from './SettlementApplicationPage';
 export { SettlementParametersPage } from './SettlementParametersPage';
-export { VouchersPage } from './VouchersPage';

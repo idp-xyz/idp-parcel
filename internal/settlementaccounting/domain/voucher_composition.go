@@ -128,6 +128,20 @@ type VoucherComposition struct {
 	Deferred int
 }
 
+// Earlier 是业务日在期初之前的来源有几条、最早是哪一天。它们出在这一期，记账日期就落在这一期里：前一期还没出的，先出前一期才记得对。
+func (composition VoucherComposition) Earlier(period AccountingPeriod) (count int, since string) {
+	first := period.FirstDay()
+	for _, vouched := range composition.Sources {
+		if date := vouched.Source.Date; date < first {
+			count++
+			if since == "" || date < since {
+				since = date
+			}
+		}
+	}
+	return count, since
+}
+
 const (
 	maxGapSamples   = 5
 	maxSummaryRunes = 50

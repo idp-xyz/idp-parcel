@@ -4,6 +4,7 @@
 import type { RegistrationResponseBody } from '../../components/registration';
 import type { VoucherLayout } from '../../vocabulary/voucher-layouts';
 import { exchangeMasterData, exchangeMasterDataFile, postMasterData, type ApiResult } from '../catalogue-api';
+import { catalogueRequestPath, type CatalogueConditions, type CatalogueFacets, type CataloguePage } from '../catalogue-query';
 import { registerSettlementParameter } from './api';
 
 export type VoucherKind = 'RECEIVABLE' | 'COMPENSATION' | 'PAYABLE' | 'RECOVERY' | 'FUNDS';
@@ -105,6 +106,9 @@ export interface VoucherPreviewResponseBody {
   blocked: number;
   /** 期末之后才发生、留到下一期的条数。 */
   deferred: number;
+  /** 业务日在这个月以前、这次出就记进这个月的条数，与其中最早的一天。后台还是旧的那一版时缺席。 */
+  earlier?: number;
+  earlierSince?: string;
   vouchers: VoucherRecord[];
   gaps: VoucherGapRecord[];
 }
@@ -133,8 +137,23 @@ export interface VoucherBatchRecord {
   events: { event: string; at: string; operator: string; reason?: string }[];
 }
 
-export function listVoucherBatches(legalEntity: string): Promise<ApiResult<{ outcome: string; batches: VoucherBatchRecord[] }>> {
-  return exchangeMasterData(`/settlement-voucher-batches?${new URLSearchParams({ legalEntity }).toString()}`);
+/** 一家公司没作废的批次里最晚的那一期，与几批等着登入账；一批都没出过的不在其中。 */
+export interface VoucherStandingRecord {
+  legalEntity: string;
+  lastPeriod: string;
+  waiting: number;
+}
+export interface VoucherBatchListResponseBody {
+  outcome: string;
+  batches: VoucherBatchRecord[];
+  standings: VoucherStandingRecord[];
+  page: CataloguePage;
+  facets?: CatalogueFacets;
+}
+
+/** 凭证批次册的一页：legalEntity、period、state 可筛，state 带分面，检索词覆盖批号。 */
+export function listVoucherBatches(conditions: CatalogueConditions = {}, after: string | null = null): Promise<ApiResult<VoucherBatchListResponseBody>> {
+  return exchangeMasterData(catalogueRequestPath('/settlement-voucher-batches', conditions, after));
 }
 
 export function listVouchers(batch: string): Promise<ApiResult<{ outcome: string; batch: VoucherBatchRecord; vouchers: VoucherRecord[] }>> {

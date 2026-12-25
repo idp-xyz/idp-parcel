@@ -14,7 +14,7 @@ func init() {
 		lines: map[string]endpointLine{
 			"/settlement-ledger-books":    {method: http.MethodGet, face: operationsReadFace()},
 			"/settlement-voucher-preview": {method: http.MethodGet, face: operationsReadFace(), probe: "/settlement-voucher-preview?legalEntity=SYN-PROBE&period=2026-01"},
-			"/settlement-voucher-batches": {method: http.MethodGet, face: operationsReadFace(), probe: "/settlement-voucher-batches?legalEntity=SYN-PROBE"},
+			"/settlement-voucher-batches": {method: http.MethodGet, face: operationsReadFace(), probe: "/settlement-voucher-batches"},
 			"/settlement-vouchers":        {method: http.MethodGet, face: operationsReadFace(), probe: "/settlement-vouchers?batch=SYN-PROBE"},
 			"/settlement-voucher-sources": {method: http.MethodGet, face: operationsReadFace(), probe: "/settlement-voucher-sources?batch=SYN-PROBE&voucher=1"},
 			"/settlement-voucher-file":    {method: http.MethodGet, face: operationsReadFace(), probe: "/settlement-voucher-file?batch=SYN-PROBE"},

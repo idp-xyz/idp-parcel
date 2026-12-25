@@ -1,5 +1,6 @@
 import { isOperatorRefusal } from '../auth/access-refusal';
 import type { ModuleInfo } from '../navigation';
+import { customerVisibilityNotes } from '../components/action-feedback';
 import { httpRows } from '../components/states/technical-details';
 import type { EmptyAction, TemplateViewState } from '../templates/state-slot';
 import type { ApiResult } from './catalogue-api';
@@ -57,6 +58,9 @@ export function catalogueViewState<Body>(
     return { kind: answer.kind, facts: { owner: options.module.owner, source: options.module.source } };
   }
   if (answer.kind === 'callerProblem') {
+    // 看不见那几家客户不是调用出了错：说清缺的是可见范围、找谁加。
+    const unseen = customerVisibilityNotes[answer.code];
+    if (unseen) return { kind: 'error', title: '在你能看到的客户以外', description: unseen, technical: httpRows(answer.status, answer.code) };
     return {
       kind: 'error',
       title: '调用方式问题',

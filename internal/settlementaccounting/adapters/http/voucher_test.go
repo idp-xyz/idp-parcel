@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 	settlementhttp "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
@@ -28,6 +29,8 @@ type voucherDeskDouble struct {
 	command   application.GenerateVouchersCommand
 	batch     application.VoucherBatchCommand
 	did       string
+	listed    cataloguepage.Query
+	limit     int
 }
 
 func (desk *voucherDeskDouble) Preview(_ context.Context, plan application.VoucherPlan) (application.VoucherPreview, error) {
@@ -43,8 +46,16 @@ func (desk *voucherDeskDouble) ListLedgerBooks(context.Context, domain.TenantID)
 	return []ports.LedgerBookRevision{desk.preview.Book}, desk.err
 }
 
-func (desk *voucherDeskDouble) ListVoucherBatches(context.Context, domain.TenantID, domain.LegalEntityReference) ([]ports.VoucherBatch, error) {
-	return []ports.VoucherBatch{desk.export.Batch}, desk.err
+func (desk *voucherDeskDouble) ListVoucherBatches(_ context.Context, _ domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[ports.VoucherBatch], error) {
+	desk.listed, desk.limit = query, limit
+	return cataloguepage.Result[ports.VoucherBatch]{
+		Rows: []ports.VoucherBatch{desk.export.Batch}, Total: 1,
+		Facets: cataloguepage.Facets{"state": {{Value: "GENERATED", Count: 2}}},
+	}, desk.err
+}
+
+func (desk *voucherDeskDouble) VoucherStandings(context.Context, domain.TenantID) ([]ports.VoucherEntityStanding, error) {
+	return []ports.VoucherEntityStanding{{LegalEntity: "SYN-LE-01", LastPeriod: "2026-11", Waiting: 2}}, desk.err
 }
 
 func (desk *voucherDeskDouble) VoucherSources(_ context.Context, _ domain.TenantID, _ string, _, limit int) ([]ports.VouchedSourceRow, error) {
@@ -113,7 +124,8 @@ func syntheticVoucherDesk(t *testing.T) *voucherDeskDouble {
 			Closing: "2026-12-31", Digest: "SYN-DIGEST", Parties: map[string]domain.VoucherParty{"SYN-CUST": {Name: "SYN 客户"}},
 			Composition: domain.VoucherComposition{
 				Vouchers: vouchers, Blocked: 2,
-				Gaps: []domain.VoucherGap{{Cause: domain.GapPartyCode, Subject: "SYN-CUST", Sources: 2, Samples: []string{"CHARGE/CH-1"}}},
+				Sources: []domain.VouchedSource{{Source: domain.VoucherSource{Date: "2026-11-28"}}, {Source: domain.VoucherSource{Date: "2026-12-01"}}},
+				Gaps:    []domain.VoucherGap{{Cause: domain.GapPartyCode, Subject: "SYN-CUST", Sources: 2, Samples: []string{"CHARGE/CH-1"}}},
 			},
 		},
 		export: application.VoucherExport{
@@ -143,7 +155,8 @@ func TestVoucherReadsAnswerInMinorUnitStrings(t *testing.T) {
 	gap := preview["gaps"].([]any)[0].(map[string]any)
 	entry := preview["vouchers"].([]any)[0].(map[string]any)["entries"].([]any)[0].(map[string]any)
 	if preview["outcome"] != "VOUCHERS_PREVIEWED" || preview["digest"] != "SYN-DIGEST" || preview["blocked"] != 2.0 || gap["subjectName"] != "SYN 客户" ||
-		entry["bookMinor"] != "1000" || desk.plan.Period.String() != "2026-12" || desk.plan.FirstNumber != 3 {
+		entry["bookMinor"] != "1000" || desk.plan.Period.String() != "2026-12" || desk.plan.FirstNumber != 3 ||
+		preview["earlier"] != 1.0 || preview["earlierSince"] != "2026-11-28" {
 		t.Fatalf("预览 = %v，问的 %+v", preview, desk.plan)
 	}
 	for _, broken := range []string{"", "?legalEntity=SYN-LE-01", "?legalEntity=SYN-LE-01&period=2026-13", "?legalEntity=SYN-LE-01&period=2026-12&firstNumber=0"} {
@@ -152,7 +165,15 @@ func TestVoucherReadsAnswerInMinorUnitStrings(t *testing.T) {
 		}
 	}
 
-	batches := answerOf(t, serveGet(settlementhttp.NewQueryVoucherBatchesEndpoint(intake, desk), "/settlement-voucher-batches?legalEntity=SYN-LE-01"))
+	batches := answerOf(t, serveGet(settlementhttp.NewQueryVoucherBatchesEndpoint(intake, desk), "/settlement-voucher-batches?legalEntity=SYN-LE-01&state=GENERATED&pageSize=20"))
+	standing := batches["standings"].([]any)[0].(map[string]any)
+	if desk.limit != 20 || !slices.Equal(desk.listed.Filters["legalEntity"], []string{"SYN-LE-01"}) || !slices.Equal(desk.listed.Filters["state"], []string{"GENERATED"}) ||
+		standing["lastPeriod"] != "2026-11" || standing["waiting"] != 2.0 || batches["facets"].(map[string]any)["state"].([]any)[0].(map[string]any)["count"] != 2.0 {
+		t.Fatalf("批次 = %v，问的 %+v", batches, desk.listed)
+	}
+	if response := serveGet(settlementhttp.NewQueryVoucherBatchesEndpoint(intake, desk), "/settlement-voucher-batches?state=NOPE"); response.Code != http.StatusBadRequest {
+		t.Errorf("认不出的状态 = %d，want 400", response.Code)
+	}
 	batch := batches["batches"].([]any)[0].(map[string]any)
 	if batch["state"] != "VOIDED" || batch["bookMinor"] != "1000" || batch["events"].([]any)[0].(map[string]any)["reason"] != "科目选错" {
 		t.Fatalf("批次 = %v", batches)

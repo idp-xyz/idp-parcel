@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
@@ -189,15 +191,16 @@ func (repository *VoucherBatches) MoveVoucherBatch(
 	return true, nil
 }
 
-const voucherBatchSQL = `
-SELECT batch.batch_id, batch.legal_entity_id, batch.period, batch.sequence, batch.book_revision, batch.book_currency, batch.first_number,
-       batch.last_number, batch.voucher_count, batch.source_count, batch.book_minor, batch.content_digest, batch.state,
+const (
+	voucherBatchSource  = "settlement_accounting.voucher_batch AS batch"
+	voucherBatchColumns = `batch_id, legal_entity_id, period, sequence, book_revision, book_currency, first_number, last_number, voucher_count,
+       source_count, book_minor, content_digest, state,
        (SELECT jsonb_agg(jsonb_build_object('kind', event.event, 'at', event.occurred_at, 'operator', event.operator, 'reason', event.reason)
                          ORDER BY event.sequence)
           FROM settlement_accounting.voucher_batch_event AS event
-         WHERE event.tenant_id = batch.tenant_id AND event.batch_id = batch.batch_id)
-  FROM settlement_accounting.voucher_batch AS batch
- WHERE batch.tenant_id = $1`
+         WHERE event.tenant_id = batch.tenant_id AND event.batch_id = batch.batch_id)`
+	voucherBatchSQL = `SELECT ` + voucherBatchColumns + ` FROM ` + voucherBatchSource + ` WHERE tenant_id = $1 AND batch_id = $2`
+)
 
 func scanVoucherBatch(row pgx.Row) (ports.VoucherBatch, error) {
 	var batch ports.VoucherBatch
@@ -232,7 +235,7 @@ func (repository *VoucherBatches) VoucherBatch(ctx context.Context, tenant domai
 	if err != nil {
 		return ports.VoucherBatch{}, false, fmt.Errorf("voucher batch: %w", err)
 	}
-	found, err := scanVoucherBatch(querier.QueryRow(ctx, voucherBatchSQL+` AND batch.batch_id = $2`, tenant.String(), batch))
+	found, err := scanVoucherBatch(querier.QueryRow(ctx, voucherBatchSQL, tenant.String(), batch))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.VoucherBatch{}, false, nil
 	}
@@ -242,31 +245,90 @@ func (repository *VoucherBatches) VoucherBatch(ctx context.Context, tenant domai
 	return found, true, nil
 }
 
+var voucherBatchPages = ports.VoucherBatchPages.MustBind(cataloguepage.Columns{
+	Sorts:    map[string]string{"period": "period"},
+	Identity: []string{"sequence", "legal_entity_id"},
+	Filters:  map[string]string{"legalEntity": "legal_entity_id", "period": "period", "state": "state"},
+	Keyword:  []string{"batch_id"},
+})
+
 func (repository *VoucherBatches) ListVoucherBatches(
-	ctx context.Context, tenant domain.TenantID, entity domain.LegalEntityReference,
-) ([]ports.VoucherBatch, error) {
+	ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.VoucherBatch], error) {
+	fail := func(err error) (cataloguepage.Result[ports.VoucherBatch], error) {
+		return cataloguepage.Result[ports.VoucherBatch]{}, fmt.Errorf("list voucher batches: %w", err)
+	}
+	if limit < 1 {
+		return fail(fmt.Errorf("limit must be positive, got %d", limit))
+	}
+	const base = "tenant_id = $1"
+	args := []any{tenant.String()}
+	plan, err := voucherBatchPages.Plan(query, base, args, limit)
+	if err != nil {
+		return fail(err)
+	}
 	querier, err := repository.db.ReadExecutor(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list voucher batches: %w", err)
+		return fail(err)
 	}
-	rows, err := querier.Query(ctx, voucherBatchSQL+` AND batch.legal_entity_id = $2 ORDER BY batch.period DESC, batch.sequence DESC`,
-		tenant.String(), entity.String())
+	var total int64
+	if err := querier.QueryRow(ctx, plan.CountSQL(voucherBatchSource), plan.Args...).Scan(&total); err != nil {
+		return fail(fmt.Errorf("count: %w", err))
+	}
+	rows, err := querier.Query(ctx, plan.PageSQL(voucherBatchColumns, voucherBatchSource), plan.PageArgs...)
 	if err != nil {
-		return nil, fmt.Errorf("list voucher batches: %w", err)
+		return fail(err)
 	}
 	defer rows.Close()
-	var batches []ports.VoucherBatch
+	batches := make([]ports.VoucherBatch, 0, limit)
 	for rows.Next() {
 		batch, err := scanVoucherBatch(rows)
 		if err != nil {
-			return nil, fmt.Errorf("list voucher batches: %w", err)
+			return fail(err)
 		}
 		batches = append(batches, batch)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list voucher batches: %w", err)
+		return fail(err)
 	}
-	return batches, nil
+	rows.Close()
+	page, err := cataloguepage.Finish(query, batches, limit, total, func(batch ports.VoucherBatch, _ string) cataloguepage.Position {
+		return cataloguepage.Position{Value: batch.Period, Identity: []string{strconv.Itoa(batch.Sequence), batch.LegalEntity}}
+	})
+	if err != nil {
+		return fail(err)
+	}
+	if page.Facets, err = countFacets(ctx, querier, voucherBatchPages, query, base, args, voucherBatchSource); err != nil {
+		return fail(err)
+	}
+	return page, nil
+}
+
+func (repository *VoucherBatches) VoucherStandings(ctx context.Context, tenant domain.TenantID) ([]ports.VoucherEntityStanding, error) {
+	fail := func(err error) ([]ports.VoucherEntityStanding, error) {
+		return nil, fmt.Errorf("voucher standings: %w", err)
+	}
+	querier, err := repository.db.ReadExecutor(ctx)
+	if err != nil {
+		return fail(err)
+	}
+	rows, err := querier.Query(ctx, `
+		SELECT legal_entity_id, max(period), count(*) FILTER (WHERE state = 'GENERATED')
+		  FROM settlement_accounting.voucher_batch
+		 WHERE tenant_id = $1 AND state <> 'VOIDED'
+		 GROUP BY legal_entity_id ORDER BY legal_entity_id`, tenant.String())
+	if err != nil {
+		return fail(err)
+	}
+	standings, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ports.VoucherEntityStanding, error) {
+		var standing ports.VoucherEntityStanding
+		err := row.Scan(&standing.LegalEntity, &standing.LastPeriod, &standing.Waiting)
+		return standing, err
+	})
+	if err != nil {
+		return fail(err)
+	}
+	return standings, nil
 }
 
 func (repository *VoucherBatches) Vouchers(ctx context.Context, tenant domain.TenantID, batch string) ([]domain.Voucher, error) {

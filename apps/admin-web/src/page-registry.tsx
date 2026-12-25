@@ -35,6 +35,7 @@ const loadOperating = domain(() => import('./pages/operating'));
 const loadStatements = domain(() => import('./pages/statements'));
 const loadSupplierBills = domain(() => import('./pages/supplier-bills'));
 const loadCollection = domain(() => import('./pages/collection'));
+const loadVouchers = domain(() => import('./pages/vouchers'));
 const loadTracking = domain(() => import('./pages/tracking'));
 const loadVisibility = domain(() => import('./pages/visibility'));
 const loadExceptions = domain(() => import('./pages/exceptions'));
@@ -62,6 +63,7 @@ const domainLoaders = [
   loadOperating,
   loadStatements,
   loadCollection,
+  loadVouchers,
   loadTracking,
   loadVisibility,
   loadExceptions,
@@ -117,7 +119,7 @@ export const pageById: Record<string, ComponentType> = {
   'fee-items': page(loadSettlement, (m) => m.FeeItemsPage),
   'charge-codes': page(loadSettlement, (m) => m.ChargeCodesPage),
   'ledger-books': page(loadSettlement, (m) => m.LedgerBooksPage),
-  vouchers: page(loadSettlement, (m) => m.VouchersPage),
+  vouchers: page(loadVouchers, (m) => m.VouchersPage),
   'settlement-parameters': page(loadSettlement, (m) => m.SettlementParametersPage),
   'stage-admission': page(loadGovernance, (m) => m.StageAdmissionPage),
   'golive-guide': page(loadGoLive, (m) => m.GoLiveGuidePage),

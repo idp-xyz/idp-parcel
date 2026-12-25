@@ -49,7 +49,8 @@ import {
 import { ledgerAccountRows, type LedgerAccountRow } from './ledger-accounts';
 import { rowsOfRegister, type SettlementParameterRow } from './parameters';
 import { useFeeItemNames } from './use-fee-item-names';
-import { useLedgerEntities, vouchersHash } from './use-ledger-entities';
+import { vouchersHash } from '../vouchers/vouchers-address';
+import { useLedgerEntities } from './use-ledger-entities';
 import { listLedgerBooks, registerLedgerBook, type LedgerBookRecord } from './voucher-api';
 
 // 「账务 → 账套设置」（主责：财务、上线实施）。一家公司主体一份：本位币与时区、由本系统出哪几种凭证、往来与银行记哪个科目、外币用
@@ -141,7 +142,7 @@ export function LedgerBooksPage() {
             </p>
           </div>
           {entity !== '' && book ? (
-            <Button variant="outline" onClick={() => (window.location.hash = vouchersHash(entity))}>
+            <Button variant="outline" onClick={() => (window.location.hash = vouchersHash({ entity }))}>
               去出凭证
             </Button>
           ) : null}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 	saapplication "go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 	sadomain "go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
 	saports "go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
@@ -21,9 +22,11 @@ func (unwiredVouchers) ListLedgerBooks(context.Context, sadomain.TenantID) ([]sa
 	return nil, errors.New("unwired")
 }
 
-func (unwiredVouchers) ListVoucherBatches(
-	context.Context, sadomain.TenantID, sadomain.LegalEntityReference,
-) ([]saports.VoucherBatch, error) {
+func (unwiredVouchers) ListVoucherBatches(context.Context, sadomain.TenantID, int, cataloguepage.Query) (cataloguepage.Result[saports.VoucherBatch], error) {
+	return cataloguepage.Result[saports.VoucherBatch]{}, errors.New("unwired")
+}
+
+func (unwiredVouchers) VoucherStandings(context.Context, sadomain.TenantID) ([]saports.VoucherEntityStanding, error) {
 	return nil, errors.New("unwired")
 }
 

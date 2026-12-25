@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/ledgerbookjson"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/voucherfile"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
@@ -37,7 +38,8 @@ type VoucherDesk interface {
 
 // VoucherBatchReader 读批次册。
 type VoucherBatchReader interface {
-	ListVoucherBatches(ctx context.Context, tenant domain.TenantID, entity domain.LegalEntityReference) ([]ports.VoucherBatch, error)
+	ListVoucherBatches(ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[ports.VoucherBatch], error)
+	VoucherStandings(ctx context.Context, tenant domain.TenantID) ([]ports.VoucherEntityStanding, error)
 	VoucherSources(ctx context.Context, tenant domain.TenantID, batch string, voucher, limit int) ([]ports.VouchedSourceRow, error)
 }
 
@@ -159,15 +161,18 @@ type voucherGapBody struct {
 }
 
 type voucherPreviewResponse struct {
-	Outcome      string           `json:"outcome"`
-	BookRevision int              `json:"bookRevision,omitempty"`
-	BookCurrency string           `json:"bookCurrency,omitempty"`
-	FirstNumber  int              `json:"firstNumber,omitempty"`
-	Closing      string           `json:"closing,omitempty"`
-	Digest       string           `json:"digest,omitempty"`
-	Sources      int              `json:"sources"`
-	Blocked      int              `json:"blocked"`
-	Deferred     int              `json:"deferred"`
+	Outcome      string `json:"outcome"`
+	BookRevision int    `json:"bookRevision,omitempty"`
+	BookCurrency string `json:"bookCurrency,omitempty"`
+	FirstNumber  int    `json:"firstNumber,omitempty"`
+	Closing      string `json:"closing,omitempty"`
+	Digest       string `json:"digest,omitempty"`
+	Sources      int    `json:"sources"`
+	Blocked      int    `json:"blocked"`
+	Deferred     int    `json:"deferred"`
+	// Earlier 是业务日在期初之前、这次出就记进这一期的来源条数；EarlierSince 是其中最早的一天。
+	Earlier      int              `json:"earlier"`
+	EarlierSince string           `json:"earlierSince,omitempty"`
 	Vouchers     []voucherBody    `json:"vouchers"`
 	Gaps         []voucherGapBody `json:"gaps"`
 }
@@ -200,6 +205,7 @@ func NewPreviewVouchersEndpoint(intake CatalogueQueryIntake, desk VoucherDesk) h
 			Deferred: preview.Composition.Deferred, Vouchers: voucherBodiesOf(preview.Composition.Vouchers),
 			Gaps: make([]voucherGapBody, 0, len(preview.Composition.Gaps)),
 		}
+		body.Earlier, body.EarlierSince = preview.Composition.Earlier(plan.Period)
 		if preview.Outcome != application.VoucherBookNotConfigured {
 			body.BookCurrency = preview.Book.Book.Currency()
 		}
@@ -273,7 +279,14 @@ func voucherBatchBodyOf(batch ports.VoucherBatch) voucherBatchBody {
 	return body
 }
 
-// NewQueryVoucherBatchesEndpoint 列一家法人的全部批次，新的在前（GET /settlement-voucher-batches?legalEntity=）。
+type voucherStandingBody struct {
+	LegalEntity string `json:"legalEntity"`
+	LastPeriod  string `json:"lastPeriod"`
+	Waiting     int    `json:"waiting"`
+}
+
+// NewQueryVoucherBatchesEndpoint 翻凭证批次册，新的在前（GET /settlement-voucher-batches）；另答每家公司出到哪一期、几批等着登入账，不随
+// 筛选变。
 func NewQueryVoucherBatchesEndpoint(intake CatalogueQueryIntake, reader VoucherBatchReader) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if !guardGet(response, request) {
@@ -283,24 +296,44 @@ func NewQueryVoucherBatchesEndpoint(intake CatalogueQueryIntake, reader VoucherB
 		if !ok {
 			return
 		}
-		entity, err := domain.NewLegalEntityReference(request.URL.Query().Get("legalEntity"))
+		values, err := cataloguepage.ParseQuery(request.URL.RawQuery)
 		if err != nil {
-			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
+			writePageQueryProblem(response, err)
 			return
 		}
-		batches, err := reader.ListVoucherBatches(request.Context(), query.Scope.Tenant(), entity)
+		pageQuery, err := ports.VoucherBatchPages.Decode(values)
+		if err != nil {
+			writePageQueryProblem(response, err)
+			return
+		}
+		limit := query.Limit
+		if pageQuery.PageSize > 0 {
+			limit = pageQuery.PageSize
+		}
+		page, err := reader.ListVoucherBatches(request.Context(), query.Scope.Tenant(), limit, pageQuery)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
 		}
-		body := make([]voucherBatchBody, 0, len(batches))
-		for _, batch := range batches {
-			body = append(body, voucherBatchBodyOf(batch))
+		standings, err := reader.VoucherStandings(request.Context(), query.Scope.Tenant())
+		if err != nil {
+			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+			return
 		}
-		writeJSON(response, http.StatusOK, struct {
-			Outcome string             `json:"outcome"`
-			Batches []voucherBatchBody `json:"batches"`
-		}{outcomeVoucherBatchesListed, body})
+		body := struct {
+			Outcome   string                `json:"outcome"`
+			Batches   []voucherBatchBody    `json:"batches"`
+			Standings []voucherStandingBody `json:"standings"`
+			Page      cataloguepage.Page    `json:"page"`
+			Facets    cataloguepage.Facets  `json:"facets,omitempty"`
+		}{outcomeVoucherBatchesListed, make([]voucherBatchBody, 0, len(page.Rows)), make([]voucherStandingBody, 0, len(standings)), page.Page(limit), page.Facets}
+		for _, batch := range page.Rows {
+			body.Batches = append(body.Batches, voucherBatchBodyOf(batch))
+		}
+		for _, standing := range standings {
+			body.Standings = append(body.Standings, voucherStandingBody(standing))
+		}
+		writeJSON(response, http.StatusOK, body)
 	})
 }
 

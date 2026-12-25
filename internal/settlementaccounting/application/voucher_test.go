@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
@@ -115,7 +116,11 @@ func (desk *voucherDeskDouble) VoucherBatch(_ context.Context, _ domain.TenantID
 	return batch, found, nil
 }
 
-func (desk *voucherDeskDouble) ListVoucherBatches(context.Context, domain.TenantID, domain.LegalEntityReference) ([]ports.VoucherBatch, error) {
+func (desk *voucherDeskDouble) ListVoucherBatches(context.Context, domain.TenantID, int, cataloguepage.Query) (cataloguepage.Result[ports.VoucherBatch], error) {
+	return cataloguepage.Result[ports.VoucherBatch]{}, nil
+}
+
+func (desk *voucherDeskDouble) VoucherStandings(context.Context, domain.TenantID) ([]ports.VoucherEntityStanding, error) {
 	return nil, nil
 }
 

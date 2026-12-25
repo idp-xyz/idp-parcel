@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
 )
 
@@ -73,6 +74,27 @@ const (
 	VoucherBatchVoided    VoucherBatchState = "VOIDED"
 )
 
+// VoucherBatchPages 是凭证批次册（GET /settlement-voucher-batches）的声明：新的期间在前，同一期后出的在前。各家公司排在一起，按 legalEntity
+// 收窄；state 带分面，还有几批没登入账由它答。q 覆盖批号，期间写在里面。
+var VoucherBatchPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
+	Name:        "voucher-batches",
+	Sorts:       []cataloguepage.SortDimension{{Name: "period", Kind: cataloguepage.Text}},
+	DefaultSort: cataloguepage.Sort{Field: "period", Descending: true},
+	Identity:    []cataloguepage.ValueKind{cataloguepage.Integer, cataloguepage.Text},
+	Filters: []cataloguepage.FilterDimension{
+		{Name: "legalEntity"},
+		{Name: "period"},
+		{Name: "state", Vocabulary: []string{string(VoucherBatchGenerated), string(VoucherBatchPosted), string(VoucherBatchVoided)}, Facet: true},
+	},
+})
+
+// VoucherEntityStanding 是一家公司的凭证出到哪了：没作废的批次里最晚的那一期，与还没登入账的批数。一批都没出过的不在其中。
+type VoucherEntityStanding struct {
+	LegalEntity string
+	LastPeriod  string
+	Waiting     int
+}
+
 // VoucherBatchEventKind 是一批凭证上发生的一件事。
 type VoucherBatchEventKind string
 
@@ -132,7 +154,8 @@ type VoucherBatchStore interface {
 	// MoveVoucherBatch 把一批从 from 移到 to、记下这件事；作废同时放开它占着的来源。此刻不在 from 答假。
 	MoveVoucherBatch(ctx context.Context, tenant domain.TenantID, batch string, from, to VoucherBatchState, event VoucherBatchEvent) (bool, error)
 	VoucherBatch(ctx context.Context, tenant domain.TenantID, batch string) (VoucherBatch, bool, error)
-	ListVoucherBatches(ctx context.Context, tenant domain.TenantID, entity domain.LegalEntityReference) ([]VoucherBatch, error)
+	ListVoucherBatches(ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[VoucherBatch], error)
+	VoucherStandings(ctx context.Context, tenant domain.TenantID) ([]VoucherEntityStanding, error)
 	Vouchers(ctx context.Context, tenant domain.TenantID, batch string) ([]domain.Voucher, error)
 	// VoucherSources 列一张凭证的来源，至多 limit 行。
 	VoucherSources(ctx context.Context, tenant domain.TenantID, batch string, voucher, limit int) ([]VouchedSourceRow, error)

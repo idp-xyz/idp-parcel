@@ -1,19 +1,8 @@
 import { useEffect, useState } from 'react';
-import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
+import { hashQueryValue } from '../../templates/address-query';
 import { useOwnAddressChange } from '../../templates/use-own-address-change';
 import { listGroupLegalEntities } from '../party/api';
-
-// 账套设置与记账凭证都按公司主体摆：此刻看哪一家放在地址上，从凭证的缺口去补账套、补完再回来，看的还是同一家。
-
-const LEDGER_ENTITY_PARAM = 'entity';
-
-export function ledgerBooksHash(entity: string): string {
-  return hashWithQueryValue('#/ledger-books', LEDGER_ENTITY_PARAM, entity);
-}
-
-export function vouchersHash(entity: string): string {
-  return hashWithQueryValue('#/vouchers', LEDGER_ENTITY_PARAM, entity);
-}
+import { LEDGER_ENTITY_PARAM } from './ledger-books-address';
 
 export interface LedgerEntity {
   id: string;

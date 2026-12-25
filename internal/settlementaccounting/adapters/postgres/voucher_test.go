@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	adapter "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
@@ -404,10 +406,33 @@ func TestAVoucherBatchTakesItsSourcesUntilVoided(t *testing.T) {
 		t.Fatalf("第三批 = %+v err %v", third, err)
 	}
 
-	listed, err := batches.ListVoucherBatches(t.Context(), tenant, book.LegalEntity())
+	page, err := batches.ListVoucherBatches(t.Context(), tenant, 20, voucherBatchQuery(t, "legalEntity=SYN-LE-01"))
+	listed := page.Rows
 	if err != nil || len(listed) != 3 || listed[0].Sequence != 3 || listed[1].State != ports.VoucherBatchPosted || listed[2].State != ports.VoucherBatchVoided ||
 		len(listed[2].Events) != 2 || listed[2].Events[0] != generated || listed[2].Events[1] != voided {
 		t.Fatalf("批次 = %+v err %v", listed, err)
+	}
+	// 翻页接得上，不重不漏；按状态与公司收窄，各状态几批与各家出到哪一期另答。
+	head, err := batches.ListVoucherBatches(t.Context(), tenant, 2, voucherBatchQuery(t, ""))
+	if err != nil || len(head.Rows) != 2 || head.Total != 3 || head.Next == "" {
+		t.Fatalf("头一页 = %+v err %v", head, err)
+	}
+	tail, err := batches.ListVoucherBatches(t.Context(), tenant, 2, voucherBatchQuery(t, "after="+url.QueryEscape(head.Next)))
+	if err != nil || len(tail.Rows) != 1 || tail.Rows[0].ID != first.ID || tail.Next != "" {
+		t.Fatalf("第二页 = %+v err %v", tail, err)
+	}
+	waiting, err := batches.ListVoucherBatches(t.Context(), tenant, 20, voucherBatchQuery(t, "state=GENERATED&period=2026-12"))
+	if err != nil || len(waiting.Rows) != 1 || waiting.Rows[0].Sequence != 3 || !slices.Equal(waiting.Facets["state"], []cataloguepage.FacetCount{
+		{Value: "GENERATED", Count: 1}, {Value: "POSTED", Count: 1}, {Value: "VOIDED", Count: 1},
+	}) {
+		t.Fatalf("待入账 = %+v err %v", waiting, err)
+	}
+	if other, err := batches.ListVoucherBatches(t.Context(), tenant, 20, voucherBatchQuery(t, "legalEntity=SYN-LE-02")); err != nil || len(other.Rows) != 0 {
+		t.Fatalf("别家 = %+v err %v", other, err)
+	}
+	standings, err := batches.VoucherStandings(t.Context(), tenant)
+	if err != nil || !slices.Equal(standings, []ports.VoucherEntityStanding{{LegalEntity: "SYN-LE-01", LastPeriod: "2026-12", Waiting: 1}}) {
+		t.Fatalf("各家 = %+v err %v", standings, err)
 	}
 	found, exists, err := batches.VoucherBatch(t.Context(), tenant, second.ID)
 	if err != nil || !exists || len(found.Events) != 2 || found.Events[1] != posted || found.BookMinor != 700 {
@@ -424,4 +449,17 @@ func TestAVoucherBatchTakesItsSourcesUntilVoided(t *testing.T) {
 	if vouched, err := batches.HasVouchers(t.Context(), tenant, book.LegalEntity()); err != nil || !vouched {
 		t.Fatalf("出过凭证，HasVouchers = %v %v", vouched, err)
 	}
+}
+
+func voucherBatchQuery(t *testing.T, raw string) cataloguepage.Query {
+	t.Helper()
+	values, err := cataloguepage.ParseQuery(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query, err := ports.VoucherBatchPages.Decode(values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return query
 }
