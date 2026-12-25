@@ -11,7 +11,7 @@ import (
 )
 
 // ChargeCatalogueReader 是本端点消费的读口：客户费用册与供应商预期成本版本册两本
-// 册子的列表读面（票 admin-skeleton-closure-batch/04）。
+// 册子的列表读面（票 admin-skeleton-closure-batch/04），连同从成本与账单合出来的两份：该付给供应商的成本、等账单的供应商。
 type ChargeCatalogueReader interface {
 	ListCustomerCharges(
 		ctx context.Context,
@@ -26,6 +26,18 @@ type ChargeCatalogueReader interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.SupplierExpectedCostCatalogueRow], error)
+	ListSupplierCosts(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[ports.SupplierCostRow], error)
+	ListUnbilledSuppliers(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[ports.UnbilledSupplierRow], error)
 }
 
 // 编译期锁缝：读口形状与端口保持一致——本端点不新造查询语义。
@@ -119,6 +131,10 @@ func NewQuerySettlementChargesEndpoint(
 			serveCustomerCharges(response, request, values, reader, weights, tenant, query.Scope.Customers(), query.Limit)
 		case registrySupplierExpectedCost:
 			serveSupplierExpectedCosts(response, request, values, reader, tenant, query.Limit)
+		case registrySupplierCost:
+			serveSupplierCosts(response, request, values, reader, tenant, query.Limit)
+		case registryUnbilledSupplier:
+			serveUnbilledSuppliers(response, request, values, reader, tenant, query.Limit)
 		default:
 			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 		}

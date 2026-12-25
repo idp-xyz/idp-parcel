@@ -1,15 +1,13 @@
-// 供应商账单按金额范围审核的判读（ADR-0357 决定二至五；票 document-numbering/13）：一行上还有哪几段没审、争议还剩哪几段没解、
-// 表单里一串金额怎么排成范围、本地拦哪些错、载荷与答复那一句。纯函数，node:test 直接跑；取数与表单在 SupplierBillPanel.tsx。
+// 供应商账单按金额范围审核的判读（ADR-0357 决定二至五）：一行上还有哪几段没审、争议还剩哪几段没解、还能通过多少、标识怎么定、
+// 答复那一句。纯函数，node:test 直接跑；人给的结果怎么拆成一段一段在 pages/supplier-bills 的 supplier-bills-audit.ts。
 //
-// 范围按最小币单位的整数、左闭右开记位置（服务端的 [rangeFrom, rangeTo)）。人照账单按主单位填金额（19.20），页面按币种的小数位换成最小单位，页面把它们从这一行（或这段争议）里第一处
-// 还空着的地方起依次排开——位置只让「不重叠」「再审只落在原争议之内」在结构上成立，不给人多一件要想的事。金额全程用 bigint，不经
-// 浮点；服务端照样判范围、已匹配金额与上限，这里只拦人能当场改的错。
+// 范围按最小币单位的整数、左闭右开记位置（服务端的 [rangeFrom, rangeTo)）。金额全程用 bigint，不经浮点；服务端照样判范围、已匹配
+// 金额与上限。
 
 import { withNotAcceptedTail } from '../../components/registration/answer-rows';
 import { documentNumberAbsenceNote, documentNumberTooLongNote, numberingCollisionNote } from '../../vocabulary/document-numbering';
 import { labelFor } from '../../vocabulary/status';
 import { operatorSubjectOf } from '../operator-access/operator-names';
-import { majorAmountProblem, majorOfMinor, minorOfMajor } from './money';
 
 /** 审核结果的三种字面（领域 AuditVerdict）。 */
 export type AuditVerdict = 'PASSED' | 'DISPUTED' | 'REJECTED';
@@ -96,102 +94,7 @@ export function passHeadroom(matchedAmount: string, decisions: readonly LineAudi
   return headroom > 0n ? headroom : 0n;
 }
 
-/**
- * 把一串金额依次排进还空着的各段：每个金额整段落在一处空当里（一份决定是连续的一段），从最前面一处排得下的空当、紧接着上一段
- * 往后排。排不下（金额比哪一处剩下的都大）答 null，由表单说「超过了还没审的那一段」。
- */
-export function layoutRanges(free: readonly MinorRange[], amounts: readonly bigint[]): MinorRange[] | null {
-  const remaining = free.map((range) => ({ ...range }));
-  const laid: MinorRange[] = [];
-  for (const amount of amounts) {
-    if (amount <= 0n) return null;
-    const slot = remaining.find((range) => range.to - range.from >= amount);
-    if (!slot) return null;
-    laid.push({ from: slot.from, to: slot.from + amount });
-    slot.from += amount;
-  }
-  return laid;
-}
-
-// —— 表单 ——
-
-export interface AuditRowDraft {
-  verdict: AuditVerdict;
-  /** 主单位的金额串（例如 19.20），人照账单填；换成最小单位用 auditRowAmount。 */
-  amount: string;
-  basis: string;
-  /** 审核决定标识：这一行草稿第一次提交前定下，重发落回同一份（ADR-0355 决定十）。 */
-  decision: string;
-}
-
-export interface AuditDraftContext {
-  /** 能排的那几段：直接审时是这一行还没审的各段，再审时是这段争议还没解的各段。 */
-  free: readonly MinorRange[];
-  /** 还能通过多少（passHeadroom）。 */
-  headroom: bigint;
-  /** 再审：只能通过或拒绝，都要带依据。 */
-  resolving: boolean;
-}
-
-export interface AuditDraftProblems {
-  rows: Record<'verdict' | 'amount' | 'basis', string | null>[];
-  /** 整张表单的那一句：一行都没有、合计超出、通过超出。 */
-  overall: string | null;
-}
-
-/** 一段的金额换成最小单位；读不出、不是正数或小数位没读到时是 0n（表单据此不排范围）。 */
-export function auditRowAmount(row: Pick<AuditRowDraft, 'amount'>, scale: number | undefined): bigint {
-  if (scale === undefined) return 0n;
-  const minor = minorOfMajor(row.amount, scale);
-  return minor !== null && minor > 0n ? minor : 0n;
-}
-
-/** 最小单位的金额按主单位写，给整张表单那一句用；小数位没读到时写最小单位的数。 */
-const majorText = (minor: bigint, scale: number | undefined): string => (scale === undefined ? minor.toString() : majorOfMinor(minor, scale));
-
-/** `scale` 是这张账单币种的小数位（currencyMinorScale）；没读到时每一段的金额都答「稍后再填」，不猜。 */
-export function auditDraftProblems(rows: readonly AuditRowDraft[], context: AuditDraftContext, scale: number | undefined): AuditDraftProblems {
-  const problems: AuditDraftProblems = {
-    rows: rows.map((row) => ({
-      verdict: context.resolving && row.verdict === 'DISPUTED' ? '再审只能通过或拒绝' : null,
-      amount: majorAmountProblem(row.amount, scale, '这一段的金额'),
-      basis:
-        (row.verdict !== 'PASSED' || context.resolving) && row.basis.trim() === ''
-          ? row.verdict === 'PASSED'
-            ? '写一句为什么解除争议、凭什么通过'
-            : row.verdict === 'DISPUTED'
-              ? '写一句争的是什么、凭什么'
-              : '写一句为什么拒绝'
-          : [...row.basis].length > 1000
-            ? '依据写不下就附证据另存，这里至多 1000 字'
-            : null,
-    })),
-    overall: null,
-  };
-  if (rows.length === 0) {
-    problems.overall = '至少给一段结果';
-    return problems;
-  }
-  if (problems.rows.some((row) => row.amount !== null)) return problems;
-  const amounts = rows.map((row) => auditRowAmount(row, scale));
-  const total = amounts.reduce((sum, amount) => sum + amount, 0n);
-  const available = totalOf(context.free);
-  const passing = rows.reduce((sum, row, index) => (row.verdict === 'PASSED' ? sum + amounts[index] : sum), 0n);
-  if (total > available) {
-    problems.overall = context.resolving
-      ? `几段合计 ${majorText(total, scale)}，超过了这段争议还没解的 ${majorText(available, scale)}`
-      : `几段合计 ${majorText(total, scale)}，超过了这一行还没审的 ${majorText(available, scale)}`;
-  } else if (passing > context.headroom) {
-    problems.overall = `通过的合计 ${majorText(passing, scale)}，这一行最多还能通过 ${majorText(context.headroom, scale)}；超出的部分和预期成本对不上，只能争议或拒绝`;
-  } else if (layoutRanges(context.free, amounts) === null) {
-    problems.overall = '有一段排不进还空着的地方（它比哪一处空当都大），拆小一点';
-  }
-  return problems;
-}
-
-export function hasAuditDraftProblems(problems: AuditDraftProblems): boolean {
-  return problems.overall !== null || problems.rows.some((row) => Object.values(row).some((problem) => problem !== null));
-}
+// —— 载荷 ——
 
 /** 审核口新形载荷的一份（ADR-0357 决定五）。 */
 export interface RangedAuditPayload {
@@ -204,40 +107,6 @@ export interface RangedAuditPayload {
   rangeTo: string;
   basis?: string;
   resolvesDispute?: string;
-}
-
-/** 一张表单排好的各段，一段一份载荷；依据只在写了时带（载荷严格解码，空串也是一个值），再审带上所解的争议。 */
-export function rangedAuditPayloads(
-  target: { claim: string; version: string; line: string; resolvesDispute?: string },
-  rows: readonly AuditRowDraft[],
-  ranges: readonly MinorRange[],
-): RangedAuditPayload[] {
-  return rows.map((row, index) => ({
-    claim: target.claim,
-    version: target.version,
-    line: target.line,
-    decision: row.decision,
-    verdict: row.verdict,
-    rangeFrom: String(ranges[index].from),
-    rangeTo: String(ranges[index].to),
-    ...(row.basis.trim() !== '' ? { basis: row.basis.trim() } : {}),
-    ...(target.resolvesDispute ? { resolvesDispute: target.resolvesDispute } : {}),
-  }));
-}
-
-/**
- * 一张审核表单开出来时的第一段：直接审时，能通过就先放「通过」、金额取还能通过的与还没审的两者之小；一分也通过不了（差异那一段、
- * 找不到对应的成本、重复收费）就放「争议」、金额取还没审的全部。再审时放「通过」、金额取这段争议还没解的全部，人可以改成拒绝。
- */
-export function firstAuditRow(context: AuditDraftContext, decision: string, scale: number | undefined): AuditRowDraft {
-  const available = totalOf(context.free);
-  // 小数位没读到就不预填：预填一个最小单位的数，人会照着当成元。
-  const prefill = (minor: bigint) => (scale === undefined ? '' : majorOfMinor(minor, scale));
-  if (context.resolving) return { verdict: 'PASSED', amount: prefill(available), basis: '', decision };
-  if (context.headroom > 0n) {
-    return { verdict: 'PASSED', amount: prefill(context.headroom < available ? context.headroom : available), basis: '', decision };
-  }
-  return { verdict: 'DISPUTED', amount: prefill(available), basis: '', decision };
 }
 
 // —— 标识 ——
@@ -297,23 +166,19 @@ export interface RangedAuditAnswer {
 export const rangedAuditSettled = new Set(['PAYABLE_FORMED', 'EXISTING_PAYABLE', 'DISPUTE_RECORDED', 'REJECTION_RECORDED', 'EXISTING_DECISION']);
 
 const undecidedWords: Record<string, string> = {
-  AUDIT_AUTHORITY_UNCONFIGURED: '这家供应商在这个公司主体下还没有登记审核人（审核授权未配置）',
-  PAYABLE_ACCOUNT_UNCONFIGURED: '这家供应商在这个公司主体下还没有登记应付归集账户（未配置）',
-  AUDIT_ESCALATION_UNCONFIGURED: '本公司还没有登记越权审核上限（未配置），不默认放行',
+  AUDIT_AUTHORITY_UNCONFIGURED: '这家的账单由谁审还没登',
+  PAYABLE_ACCOUNT_UNCONFIGURED: '付给这家的应付账户还没登',
+  AUDIT_ESCALATION_UNCONFIGURED: '公司的审核上限还没登',
   // 早先登成角色名或工号的那一行：后端比不了点下提交的是不是他。重登一条会换掉旧行。
-  AUDIT_AUTHORITY_NOT_OPERATOR: '审核授权登的不是操作者，按操作者重登一条',
+  AUDIT_AUTHORITY_NOT_OPERATOR: '审核人登的不是系统里的操作者，要照操作者重登',
 };
 
 /** 未受理点名的那一格在审核表上的名字。 */
 const auditFieldLabels: Record<string, string> = { line: '账单行', decision: '审核标识', resolvesDispute: '所解的争议' };
 
-/**
- * 审核口答复的那一句。segment 是表单上这一段的说法（例如「第 2 行 50.00 CNY」），money 是页面的金额写法（ops-ui 的
- * formatMoney），operatorName 把操作者标识说成人名（登了姓名示姓名），都由调用方交进来，本文件不引 tsx。
- */
+/** 审核口答复的那一句。money 是页面的金额写法，operatorName 把操作者标识说成人名，都由调用方交进来，本文件不引 tsx。 */
 export function rangedAuditAnswerText(
   body: RangedAuditAnswer,
-  segment: string,
   currency: string,
   money: (amount: string, currency: string) => string = (amount, unit) => `${amount} ${unit}`,
   operatorName: (operator: string) => string = operatorSubjectOf,
@@ -325,82 +190,41 @@ export function rangedAuditAnswerText(
   };
   switch (body.outcome) {
     case 'PAYABLE_FORMED':
-      return `${segment}审核通过，形成应付 ${payable()}${body.amount ? `，金额 ${money(body.amount, body.currency ?? currency)}` : ''}。`;
+      return `形成应付 ${payable()}${body.amount ? `，${money(body.amount, body.currency ?? currency)}` : ''}`;
     case 'EXISTING_PAYABLE':
-      return `${segment}已经通过过，应付 ${payable()}，没有重复形成。`;
+      return `刚才那次已经通过了，应付 ${payable()}`;
     case 'DISPUTE_RECORDED':
-      return `${segment}记为争议，不形成应付、也不算拒绝；核实之后在这一行对这段争议再审。`;
+      return '记成争议了，先不付；和供应商核实以后再审';
     case 'REJECTION_RECORDED':
-      return `${segment}已拒绝，这份账单上不再审这一段；供应商要再收这笔，得另开追加账单。`;
+      return '拒绝了，不付；供应商还要收，得另开追加账单';
     case 'EXISTING_DECISION':
-      return `${segment}已经给过同样的结果，没有重复记。`;
+      return '刚才那次已经定好了';
     case 'PAYABLE_CONFLICT':
     case 'DECISION_CONFLICT':
-      return `${segment}没有记下：这个审核标识已经用在别的内容上；刷新这张账单后重审。`;
+      return '没有定上：同一次提交的内容变过了。关掉再打开这张账单审';
     case 'RANGE_ALREADY_DECIDED':
-      return `${segment}没有记下：这一段已经有审核结果了（可能有人刚审过）；刷新这张账单看最新的去向。`;
-    case 'LINE_NOT_AUDITABLE': {
-      const bound =
-        body.matchedAmount !== undefined
-          ? `这一行最多只能通过 ${money(body.matchedAmount, currency)}${body.passedAmount && body.passedAmount !== '0' ? `，已通过 ${money(body.passedAmount, currency)}` : ''}`
-          : '这一行能通过的已经用完';
-      return `${segment}没有通过：${bound}。超出的部分和预期成本对不上，只能记争议或拒绝；真要多付，先更正预期成本、以新版本重新登记账单再审。`;
-    }
+      return '没有定上：这一段刚有人定过了。关掉再打开，看现在定成了什么';
+    case 'LINE_NOT_AUDITABLE':
+      return `没有通过：${body.matchedAmount !== undefined ? `这一行最多付 ${money(body.matchedAmount, currency)}${body.passedAmount && body.passedAmount !== '0' ? `，已经通过 ${money(body.passedAmount, currency)}` : ''}` : '这一行能付的已经用完'}。多出来的只能争议或拒绝；真要多付，先把成本改对，再登更正版来审`;
     case 'EXPECTED_COST_EXCEEDED': {
-      const bound =
-        body.expectedAmount !== undefined && body.expectedPassedAmount !== undefined
-          ? `这一行对的那份预期成本一共 ${money(body.expectedAmount, currency)}，各张账单上已经凭它通过 ${money(body.expectedPassedAmount, currency)}`
-          : '这一行对的那份预期成本已经被别的账单行通过过';
-      return `${segment}没有通过：${bound}，再通过这一段就付超了。多半是同一笔钱被开了两次账单：这一段记争议或拒绝；真是另一笔钱，另登一份预期成本或承运商调整成本，以新版本重新登记账单再审。`;
+      const bound = body.expectedAmount !== undefined && body.expectedPassedAmount !== undefined ? `这笔成本一共 ${money(body.expectedAmount, currency)}，各张账单上已经通过 ${money(body.expectedPassedAmount, currency)}` : '别的账单上已经凭这笔成本通过了';
+      return `没有通过：${bound}，再付就超了。多半是同一笔钱开了两次账单，记争议或拒绝；真是另一笔钱，先登一笔成本，再登更正版来审`;
     }
-    case 'ACTOR_NOT_AUDITOR': {
-      const who = body.registeredAuditor ? `登记的审核人（${operatorName(body.registeredAuditor)}）` : '登记的审核人';
-      return `${segment}没有记下：这家供应商在这个公司主体下，通过与拒绝只由${who}提交，你不是他。记争议不在此限。`;
-    }
+    case 'ACTOR_NOT_AUDITOR':
+      return `没有定上：付还是不付，只由登记的审核人${body.registeredAuditor ? `（${operatorName(body.registeredAuditor)}）` : ''}定；挂争议不限`;
     case 'AUDIT_MUST_ESCALATE':
-      return `${segment}没有形成应付：这一行的金额超过本公司登记的越权审核上限，要升级审批。升级后由谁终审还没有定，这一段先停着。`;
+      return '没有形成应付：金额超过公司登记的审核上限，要升级审批；升级以后由谁终审还没有定，先停着';
     case 'SOURCE_NOT_ACCEPTED':
-      return withNotAcceptedTail(
-        `${segment}没有审核：找不到这张账单或这一行，或这一段不在这一行（再审要落在原争议之内）；刷新后重试。`,
-        body,
-        auditFieldLabels,
-      );
+      return withNotAcceptedTail('没有定上：没有找到这一行，或者这一段不在这一行里。关掉再打开这张账单审。', body, auditFieldLabels);
     case 'AUDIT_UNDECIDED': {
       const reason = body.undecidedReason ? undecidedWords[body.undecidedReason] : undefined;
-      return reason
-        ? `${segment}没有记下：${reason}。登好之后再审。`
-        : `${segment}没有记下：服务端这一次没有答出结果（${body.undecidedReason ?? '原因未说'}），稍后重试。`;
+      return reason ? `没有定上：${reason}。到「结算参数」里登好再审` : '没有定上：系统这一次没有答出结果，过一会儿再按一次';
     }
     case 'NUMBERING_RULE_COLLISION':
       return numberingCollisionNote(body.documentType);
     case 'DOCUMENT_NUMBER_TOO_LONG':
       return documentNumberTooLongNote(body.documentType);
     default:
-      return `服务端答 ${body.outcome}`;
+      return `系统答复 ${body.outcome}。`;
   }
-}
-
-/**
- * 接收口答「主张供应商冲突」时的那一句（ADR-0357 决定一）：同一份主张的新版本换了供应商。supplierName 把供应商编码说成名字，由调用方
- * 交进来。
- */
-export function claimSupplierConflictText(
-  body: { registeredSupplier?: string },
-  supplierName: (supplier: string) => string = (supplier) => supplier,
-): string {
-  const original = body.registeredSupplier ? `是${supplierName(body.registeredSupplier)}的` : '是另一家供应商的';
-  return `没有登记：这份账单之前登记的版本${original}，同一份账单的新版本不能换供应商。换了供应商的来件是另一家的账单，另登一张。`;
-}
-
-/** 接收口答「账单号冲突」时的那一句（ADR-0357 决定一）：号已标识另一份主张，或这份主张已以另一个号登记。 */
-export function billNumberConflictText(
-  body: { registeredClaim?: string; registeredSupplierBillNumber?: string },
-  billNumber: string,
-  claimLabel: (claim: string) => string = (claim) => claim,
-): string {
-  if (body.registeredSupplierBillNumber) {
-    return `没有登记：这份账单已经以账单号 ${body.registeredSupplierBillNumber} 登记过，同一份账单的新版本不能换账单号；照来件核对。`;
-  }
-  const registered = body.registeredClaim ? `（${claimLabel(body.registeredClaim)}）` : '';
-  return `没有登记：这家供应商的账单号 ${billNumber.trim()} 已经登记过${registered}。去看已登记的那份；供应商更正后重发的，在那一份上以新版本登记。`;
 }

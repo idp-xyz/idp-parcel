@@ -114,10 +114,11 @@ func customerStatementSpec(name string, selectors ...string) cataloguepage.Spec 
 // 缺省序是收到时刻倒序，与迁移前同一口径：收到时刻是账单到达的业务时刻，比落库时刻更贴近操作者说的「新来的账单」。它原本只
 // 在主张文档里，迁移 0056 把它导出成取值函数 settlement_accounting.supplier_bill_received_at，以约束保证非空、可比，再建同形的
 // 表达式索引（该票 spec「可排维与行标识的列必须非空」）。同刻的决胜键（主张身份、版本）改为与排序同向倒序。另放
-// 账期 period。不放状态维：账单册上没有领域状态，管理台的接收进度（待审核、审核人未配置、有争议待再审、已审完）是页面从读口的
-// 几个和派生的呈现词，其中一格还读此刻审核授权册上有没有这一组——把它搬进 SQL 就是在服务端另立一份状态规则，这一类的取舍在
-// ADR-0372。q 覆盖主张身份、账单号、供应商、账期与法人。claim、supplier、supplierBillNumber 是登记表单精确检索页外账单的
+// 账期 period。q 覆盖主张身份、账单号、供应商、账期与法人。claim、supplier、supplierBillNumber 是登记表单精确检索页外账单的
 // 参数，登为选择器（见文件头注）。
+//
+// progress 是这一版走到哪（SupplierBillProgress）；auditor 是此刻审核授权册上登的那一位，要审的人据它只看自己的。parcel 是各行所对成本
+// 落在哪几件上，与 q 取或：手里拿着运单号问「这一票的账单收到没有」。suppliers 是按名称认到的几家，任一家的都算；supplier 只收一家。
 var SupplierBillReceptionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "supplier-bill-receptions",
 	Sorts: []cataloguepage.SortDimension{
@@ -126,7 +127,13 @@ var SupplierBillReceptionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	},
 	DefaultSort: cataloguepage.Sort{Field: "receivedAt", Descending: true},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text, cataloguepage.Text},
-	Selectors:   []string{"registry", "claim", "supplier", "supplierBillNumber"},
+	Filters: []cataloguepage.FilterDimension{
+		{Name: "progress", Vocabulary: SupplierBillProgressWords(), Facet: true},
+		{Name: "auditor"},
+		{Name: "suppliers"},
+		{Name: "parcel"},
+	},
+	Selectors: []string{"registry", "claim", "supplier", "supplierBillNumber"},
 })
 
 // ExternalFundsFactPages 是已采用外部资金事实册（GET /settlement-funds-applications）的声明。
@@ -187,14 +194,19 @@ var CostAllocationPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 //
 // 缺省序是审核时刻倒序，与迁移前同一口径：新形成的应付在前。同刻的决胜键应付标识改为与排序同向倒序。应付单号可缺（记无号
 // 原因），不放作可排维（该票 spec「可排维与行标识的列必须非空」）。q 覆盖应付标识、应付单号、主张身份、账单号、供应商与账期。documentNumber、claim、supplier
-// 是精确检索的参数，登为选择器（见文件头注）。settled 是已经付足：没撤销的核销付到它上面的净额不少于审核通过的金额。
+// 是精确检索的参数，登为选择器（见文件头注）。settled 是已经付足：没撤销的核销付到它上面的净额不少于审核通过的金额。parcel 是它凭的
+// 那笔成本落在哪几件上，与 q 取或。suppliers 同 SupplierBillReceptionPages 的那一维。
 var AuditedPayablePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name:        "audited-payables",
 	Sorts:       []cataloguepage.SortDimension{{Name: "auditedAt", Kind: cataloguepage.Instant}},
 	DefaultSort: cataloguepage.Sort{Field: "auditedAt", Descending: true},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
-	Filters:     []cataloguepage.FilterDimension{{Name: "settled", Vocabulary: cataloguepage.BooleanVocabulary()}},
-	Selectors:   []string{"documentNumber", "claim", "supplier"},
+	Filters: []cataloguepage.FilterDimension{
+		{Name: "settled", Vocabulary: cataloguepage.BooleanVocabulary(), Facet: true},
+		{Name: "suppliers"},
+		{Name: "parcel"},
+	},
+	Selectors: []string{"documentNumber", "claim", "supplier"},
 })
 
 // WarehouseAdoptionPages 是运营查阅仓储计费采用列表的查询声明（ADR-0144）。

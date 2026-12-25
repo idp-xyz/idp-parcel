@@ -2609,6 +2609,24 @@ func (unwiredSettlementCharges) ListSupplierExpectedCosts(
 	return cataloguepage.Result[settlementports.SupplierExpectedCostCatalogueRow]{}, errOrchestrationNotWired
 }
 
+func (unwiredSettlementCharges) ListSupplierCosts(
+	context.Context,
+	settlementdomain.TenantID,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[settlementports.SupplierCostRow], error) {
+	return cataloguepage.Result[settlementports.SupplierCostRow]{}, errOrchestrationNotWired
+}
+
+func (unwiredSettlementCharges) ListUnbilledSuppliers(
+	context.Context,
+	settlementdomain.TenantID,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[settlementports.UnbilledSupplierRow], error) {
+	return cataloguepage.Result[settlementports.UnbilledSupplierRow]{}, errOrchestrationNotWired
+}
+
 // unwiredSettlementStatements 的方法表与 settlementports.StatementCatalogueRead、DisputedStatementRead、StatementLineRead、
 // SupplierBillLineRead、AuditedPayableCatalogueRead 逐一对上。
 type unwiredSettlementStatements struct{}

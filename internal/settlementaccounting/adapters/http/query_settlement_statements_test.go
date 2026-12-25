@@ -20,6 +20,7 @@ type stubStatementCatalogue struct {
 	statements []ports.CustomerStatementCatalogueRow
 	receptions []ports.SupplierBillReceptionCatalogueRow
 	unbilled   []ports.UnbilledAccountRow
+	facets     cataloguepage.Facets
 	err        error
 
 	gotTenant          string
@@ -46,7 +47,7 @@ func (stub *stubStatementCatalogue) ListSupplierBillReceptions(
 	_ context.Context, tenant domain.TenantID, filter ports.SupplierBillReceptionFilter, limit int, _ cataloguepage.Query,
 ) (cataloguepage.Result[ports.SupplierBillReceptionCatalogueRow], error) {
 	stub.gotTenant, stub.gotLimit, stub.gotReceptionFilter = tenant.String(), limit, filter
-	page := cataloguepage.Result[ports.SupplierBillReceptionCatalogueRow]{Rows: stub.receptions, Total: int64(len(stub.receptions))}
+	page := cataloguepage.Result[ports.SupplierBillReceptionCatalogueRow]{Rows: stub.receptions, Total: int64(len(stub.receptions)), Facets: stub.facets}
 	if len(stub.receptions) > limit {
 		page.Rows, page.Next = stub.receptions[:limit], "SYN-CURSOR-NEXT"
 	}
@@ -352,7 +353,8 @@ func TestSupplierBillReceptionQueryTranscribesCountsAndAuthority(t *testing.T) {
 
 // Covers: AT-SA-232 — 账单册的汇总逐格透出：主张金额之和、按匹配分类原名计的行数（没有的分类没有键，空也答 {} 不答 null）、
 // 已形成应付的行数与金额、已匹配而没有应付的行数、到达时刻；被追加的原主张与接收操作者缺席即不出键。AT-SA-233、AT-SA-234：
-// 已拒绝、仍在争议中、还没有结果三个和与供应商账单号照实透出，没有账单号不出键。
+// 已拒绝、仍在争议中、还没有结果三个和与供应商账单号照实透出，没有账单号不出键。走到哪、该谁审、被哪一版换掉同此，各步各几张在
+// facets 上。
 func TestSupplierBillReceptionQueryCarriesTheBillSummary(t *testing.T) {
 	register := &stubStatementCatalogue{
 		receptions: []ports.SupplierBillReceptionCatalogueRow{
@@ -364,15 +366,17 @@ func TestSupplierBillReceptionQueryCarriesTheBillSummary(t *testing.T) {
 				RejectedMinor: 300, OpenDisputeMinor: 200, UndecidedMinor: 1800, SupplierBillNumber: "INV-1",
 				AuditAuthorityConfigured: false, AuditAuthorityConfiguredNow: true,
 				ReceivedAt: catalogueBaseAt.Add(-time.Hour), Supplements: "SYN-SUP-01/INV-0", OperationEvidence: "OPERATOR/syn#clerk",
-				RecordedAt: catalogueBaseAt,
+				RecordedAt: catalogueBaseAt, Progress: ports.SupplierBillReplaced, Auditor: "syn#auditor", ReplacedBy: "2",
 			},
 			{Claim: "SYN-SUP-01/INV-2", ClaimVersion: "1", Supplier: "SYN-SUP-01", LegalEntity: "SYN-LE-01", Period: "2026-08",
 				Currency: "CNY", ReceivedAt: catalogueBaseAt, RecordedAt: catalogueBaseAt},
 		},
 	}
+	register.facets = cataloguepage.Facets{"progress": {{Value: "REPLACED", Count: 1}}}
 	response := serveGet(statementsEndpoint(register), "/settlement-statements?registry=supplier-bill-reception")
 	var body struct {
 		Receptions []map[string]json.RawMessage `json:"receptions"`
+		Facets     map[string]json.RawMessage   `json:"facets"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || len(body.Receptions) != 2 {
 		t.Fatalf("decode %s: %v", response.Body.Bytes(), err)
@@ -388,6 +392,9 @@ func TestSupplierBillReceptionQueryCarriesTheBillSummary(t *testing.T) {
 		"openDisputeAmount":          `"200"`,
 		"undecidedAmount":            `"1800"`,
 		"supplierBillNumber":         `"INV-1"`,
+		"progress":                   `"REPLACED"`,
+		"auditor":                    `"syn#auditor"`,
+		"replacedBy":                 `"2"`,
 		"receivedAt":                 `"` + catalogueBaseAt.Add(-time.Hour).Format(time.RFC3339Nano) + `"`,
 		"supplementsClaim":           `"SYN-SUP-01/INV-0"`,
 		"operationEvidence":          `"OPERATOR/syn#clerk"`,
@@ -402,10 +409,13 @@ func TestSupplierBillReceptionQueryCarriesTheBillSummary(t *testing.T) {
 	if got := string(bare["classificationCounts"]); got != `{}` {
 		t.Fatalf("没有匹配的分类计数要答 {}：%s", got)
 	}
-	for _, absent := range []string{"supplementsClaim", "operationEvidence", "supplierBillNumber"} {
+	for _, absent := range []string{"supplementsClaim", "operationEvidence", "supplierBillNumber", "auditor", "replacedBy"} {
 		if _, present := bare[absent]; present {
 			t.Fatalf("缺席的 %q 不该出键：%s", absent, response.Body.String())
 		}
+	}
+	if got := string(body.Facets["progress"]); got != `[{"value":"REPLACED","count":1}]` {
+		t.Fatalf("各步各几张没有透出：%s", response.Body.String())
 	}
 }
 

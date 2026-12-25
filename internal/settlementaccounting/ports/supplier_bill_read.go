@@ -64,6 +64,24 @@ type SupplierBillLineEntry struct {
 	RejectedMinor    int64
 	OpenDisputeMinor int64
 	UndecidedMinor   int64
+	// Cost 是这一行所对的那笔成本此刻的样子；没有点名成本，或那一版读不到时为 nil。
+	Cost *SupplierBillLineCost
+}
+
+// SupplierBillLineCost 是账单行所对的那笔成本：落在哪几件、什么时候发生的，与登了这张账单之后它有没有变。ReplacedBy 与 CurrentMinor
+// 是接着纠正它的最新一版与那一版的金额，没被纠正时 ReplacedBy 为空、CurrentMinor 就是它自己的金额。PassedMinor 是各张账单上
+// 凭这笔成本已经通过的合计，它改算前后的各版都算；审核时的上限只拦点名的那一版，同一笔钱付没付过要看这一格。
+type SupplierBillLineCost struct {
+	Manual       bool
+	Reason       string
+	Scope        string
+	OccurredAt   time.Time
+	Parcels      []string
+	AmountMinor  int64
+	ReplacedBy   string
+	CurrentMinor int64
+	Withdrawn    bool
+	PassedMinor  int64
 }
 
 // SupplierBillLines 是一份已接收的供应商账单主张的全貌：主张身份与版本、供应商、法人、账期、币种、到达与落库时刻、被追加的
@@ -82,7 +100,10 @@ type SupplierBillLines struct {
 	AuditAuthorityConfigured bool
 	OperationEvidence        string
 	RecordedAt               time.Time
-	Lines                    []SupplierBillLineEntry
+	// Auditor 与 ReplacedBy 同 SupplierBillReceptionCatalogueRow 的那两格。
+	Auditor    string
+	ReplacedBy string
+	Lines      []SupplierBillLineEntry
 }
 
 // SupplierBillLineRead 按租户、主张身份与版本读一份账单的各行；不在本租户的册上答 false。
@@ -126,6 +147,9 @@ type AuditedPayableCatalogueRow struct {
 	RangeToMinor       *int64
 	ResolvesDispute    string
 	SupplierBillNumber string
+	// FeeItem 与 Parcels 取自它凭的那笔成本，读不到就空着。
+	FeeItem string
+	Parcels []string
 }
 
 // AuditedPayableFilter 是审核应付册的检索维：应付单号、主张身份、供应商，各自精确相等；空串即不按这一维筛，几维同给取交集。

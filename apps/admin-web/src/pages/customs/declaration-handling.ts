@@ -4,9 +4,9 @@
 // 放行时协议没有在用的版本，都算不出来，那一格照实说卡在哪里。纯函数，node:test 直接跑；引别的目录只引零依赖的纯 .ts。
 
 import type { GuidedSelectOption } from '../../components/guided-form/guided-forms';
-import { hashWithQueryValue } from '../../templates/address-query';
 import { customsChargeReason, quantityFormLabels } from '../party/charge-conditions';
 import type { SupplierAgreementRecord } from '../party/api';
+import { customsFeeHash } from '../supplier-bills/supplier-bills-address';
 import type { CustomsCaseBody, DeclarationUnitBody } from './api';
 
 export const declarationHandlingPath = '/customs-declaration-handlings';
@@ -224,7 +224,5 @@ export function handlingRefusalText(body: DeclarationHandlingResponseBody): stri
   return body.cause ?? '没有记下，请核对后再试。';
 }
 
-/** 「照账单登一笔报关费」的去处：供应商账单与应付的人工登记签，带着这一批打开表单。 */
-export function manualCustomsFeeHash(unit: string): string {
-  return hashWithQueryValue(hashWithQueryValue('#/supplier-bills', 'tab', 'manual-costs'), 'declaration', unit);
-}
+/** 「照账单登一笔报关费」的去处：供应商账单与应付里人工登记的成本，带着这一批打开表单。 */
+export const manualCustomsFeeHash = customsFeeHash;

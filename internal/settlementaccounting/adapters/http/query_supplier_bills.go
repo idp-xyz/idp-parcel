@@ -40,6 +40,8 @@ type supplierBillLinesResponse struct {
 	ReceivedAt               string                 `json:"receivedAt,omitempty"`
 	SupplementsClaim         string                 `json:"supplementsClaim,omitempty"`
 	AuditAuthorityConfigured *bool                  `json:"auditAuthorityConfigured,omitempty"`
+	Auditor                  string                 `json:"auditor,omitempty"`
+	ReplacedBy               string                 `json:"replacedBy,omitempty"`
 	OperationEvidence        string                 `json:"operationEvidence,omitempty"`
 	RecordedAt               string                 `json:"recordedAt,omitempty"`
 	Lines                    []supplierBillLineBody `json:"lines,omitempty"`
@@ -69,6 +71,22 @@ type supplierBillLineBody struct {
 	OpenDisputeAmount string                     `json:"openDisputeAmount"`
 	UndecidedAmount   string                     `json:"undecidedAmount"`
 	Decisions         []supplierBillDecisionBody `json:"decisions"`
+	Cost              *supplierBillLineCostBody  `json:"cost,omitempty"`
+}
+
+// supplierBillLineCostBody 照 ports.SupplierBillLineCost 转写：所对那笔成本此刻的样子。没点名成本或那一版读不到时整格缺席；
+// replacedBy 与 currentAmount 只在它后来被纠正了才有。
+type supplierBillLineCostBody struct {
+	Manual        bool     `json:"manual"`
+	Reason        string   `json:"reason"`
+	Scope         string   `json:"scope,omitempty"`
+	OccurredAt    string   `json:"occurredAt"`
+	Parcels       []string `json:"parcels"`
+	Amount        string   `json:"amount"`
+	ReplacedBy    string   `json:"replacedBy,omitempty"`
+	CurrentAmount string   `json:"currentAmount,omitempty"`
+	Withdrawn     bool     `json:"withdrawn"`
+	PassedAmount  string   `json:"passedAmount"`
 }
 
 // supplierBillDecisionBody 是一行上的一份审核决定：verdict 是 PASSED / DISPUTED / REJECTED，rangeFrom、rangeTo 是这一行主张
@@ -130,6 +148,7 @@ func NewQuerySupplierBillLinesEndpoint(intake CatalogueQueryIntake, reader Suppl
 			Outcome: outcomeSupplierBillLinesListed, Claim: found.Claim, ClaimVersion: found.ClaimVersion,
 			Supplier: found.Supplier, SupplierBillNumber: found.SupplierBillNumber, LegalEntity: found.LegalEntity, Period: found.Period, Currency: found.Currency,
 			ReceivedAt: rfc3339(found.ReceivedAt), SupplementsClaim: found.Supplements, AuditAuthorityConfigured: &configured,
+			Auditor: found.Auditor, ReplacedBy: found.ReplacedBy,
 			OperationEvidence: found.OperationEvidence, RecordedAt: rfc3339(found.RecordedAt),
 			Lines: make([]supplierBillLineBody, 0, len(found.Lines)),
 		}
@@ -152,6 +171,15 @@ func supplierBillLineBodyOf(line ports.SupplierBillLineEntry) supplierBillLineBo
 	if line.ExpectedVersion != "" {
 		body.ExpectedAmount = minorAmount(line.ExpectedMinor)
 		body.VarianceAmount = minorAmount(line.ClaimedMinor - line.ExpectedMinor)
+	}
+	if cost := line.Cost; cost != nil {
+		body.Cost = &supplierBillLineCostBody{
+			Manual: cost.Manual, Reason: cost.Reason, Scope: cost.Scope, OccurredAt: rfc3339(cost.OccurredAt), Parcels: textsOrEmpty(cost.Parcels),
+			Amount: minorAmount(cost.AmountMinor), ReplacedBy: cost.ReplacedBy, Withdrawn: cost.Withdrawn, PassedAmount: minorAmount(cost.PassedMinor),
+		}
+		if cost.ReplacedBy != "" {
+			body.Cost.CurrentAmount = minorAmount(cost.CurrentMinor)
+		}
 	}
 	for _, decision := range line.Decisions {
 		entry := supplierBillDecisionBody{
@@ -198,6 +226,8 @@ type auditedPayableListResponse struct {
 	Truncated bool                 `json:"truncated"`
 	Payables  []auditedPayableBody `json:"payables"`
 	Page      cataloguepage.Page   `json:"page"`
+	// Facets 给出付清与没付清的各有几笔（settled）。
+	Facets cataloguepage.Facets `json:"facets,omitempty"`
 }
 
 // auditedPayableBody 逐字段透出一笔审核应付。documentNumber 与 documentNumberAbsence 恰出其一，理由同 supplierBillPayableBody；
@@ -227,6 +257,9 @@ type auditedPayableBody struct {
 	RangeTo               string `json:"rangeTo,omitempty"`
 	ResolvesDispute       string `json:"resolvesDispute,omitempty"`
 	SupplierBillNumber    string `json:"supplierBillNumber,omitempty"`
+	// feeItem 与 parcels 取自它凭的那笔成本，读不到时缺席与空。
+	FeeItem string   `json:"feeItem,omitempty"`
+	Parcels []string `json:"parcels"`
 }
 
 // NewQueryAuditedPayablesEndpoint 交回审核应付册的 HTTP 入口（GET /settlement-audited-payables）。可选检索维 documentNumber、
@@ -273,10 +306,12 @@ func NewQueryAuditedPayablesEndpoint(intake CatalogueQueryIntake, reader Audited
 				AuditedAt: rfc3339(row.AuditedAt), RecordedAt: rfc3339(row.RecordedAt),
 				RangeFrom: optionalMinor(row.RangeFromMinor), RangeTo: optionalMinor(row.RangeToMinor),
 				ResolvesDispute: row.ResolvesDispute, SupplierBillNumber: row.SupplierBillNumber,
+				FeeItem: row.FeeItem, Parcels: textsOrEmpty(row.Parcels),
 			})
 		}
 		writeJSON(response, http.StatusOK, auditedPayableListResponse{
 			Outcome: outcomeAuditedPayablesListed, Truncated: page.Next != "", Payables: bodies, Page: page.Page(query.Limit),
+			Facets: page.Facets,
 		})
 	})
 }

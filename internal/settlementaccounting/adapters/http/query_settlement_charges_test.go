@@ -23,6 +23,8 @@ import (
 type stubChargeCatalogue struct {
 	charges []ports.CustomerChargeCatalogueRow
 	costs   []ports.SupplierExpectedCostCatalogueRow
+	payable []ports.SupplierCostRow
+	waiting []ports.UnbilledSupplierRow
 	err     error
 
 	gotTenant string
@@ -41,6 +43,20 @@ func (stub *stubChargeCatalogue) ListSupplierExpectedCosts(
 ) (cataloguepage.Result[ports.SupplierExpectedCostCatalogueRow], error) {
 	stub.gotTenant, stub.gotLimit = tenant.String(), limit
 	return cataloguepage.Result[ports.SupplierExpectedCostCatalogueRow]{Rows: stub.costs, Total: int64(len(stub.costs))}, stub.err
+}
+
+func (stub *stubChargeCatalogue) ListSupplierCosts(
+	_ context.Context, tenant domain.TenantID, limit int, _ cataloguepage.Query,
+) (cataloguepage.Result[ports.SupplierCostRow], error) {
+	stub.gotTenant, stub.gotLimit = tenant.String(), limit
+	return cataloguepage.Result[ports.SupplierCostRow]{Rows: stub.payable, Total: int64(len(stub.payable))}, stub.err
+}
+
+func (stub *stubChargeCatalogue) ListUnbilledSuppliers(
+	_ context.Context, tenant domain.TenantID, limit int, _ cataloguepage.Query,
+) (cataloguepage.Result[ports.UnbilledSupplierRow], error) {
+	stub.gotTenant, stub.gotLimit = tenant.String(), limit
+	return cataloguepage.Result[ports.UnbilledSupplierRow]{Rows: stub.waiting, Total: int64(len(stub.waiting))}, stub.err
 }
 
 func chargesEndpoint(register *stubChargeCatalogue) http.Handler {
@@ -390,6 +406,8 @@ func TestEmptyChargeRegistersAnswerEmptyArrays(t *testing.T) {
 	for registry, key := range map[string]string{
 		"customer-charge":        "charges",
 		"supplier-expected-cost": "costs",
+		"supplier-cost":          "costs",
+		"unbilled-supplier":      "suppliers",
 	} {
 		t.Run(registry, func(t *testing.T) {
 			response := serveGet(endpoint, "/settlement-charges?registry="+registry)
@@ -406,7 +424,7 @@ func TestEmptyChargeRegistersAnswerEmptyArrays(t *testing.T) {
 // Covers: ADR-0022/ADR-0029 — 读不回是答案未形成（5xx），不伪装成空册。
 func TestFailingChargeReadsAreNoAnswerRatherThanEmptyRegisters(t *testing.T) {
 	endpoint := chargesEndpoint(&stubChargeCatalogue{err: errors.New("connection refused")})
-	for _, registry := range []string{"customer-charge", "supplier-expected-cost"} {
+	for _, registry := range []string{"customer-charge", "supplier-expected-cost", "supplier-cost", "unbilled-supplier"} {
 		t.Run(registry, func(t *testing.T) {
 			response := serveGet(endpoint, "/settlement-charges?registry="+registry)
 			if response.Code != http.StatusInternalServerError {

@@ -65,11 +65,18 @@ func (catalogue *StatementCatalogue) FindSupplierBillLines(
 		matchesJSON   []byte
 		decisionsJSON []byte
 		evidence      *string
+		auditor       *string
+		latest        string
 		recordedAt    time.Time
 	)
 	err = querier.QueryRow(ctx,
 		`SELECT r.supplier_ref, n.bill_number, r.legal_entity, r.period_ref, r.currency, r.claim, r.matches,
 		        r.audit_authority_configured, r.operation_evidence, r.recorded_at,
+		        (SELECT a.auditor_id FROM settlement_accounting.supplier_audit_authority AS a
+		          WHERE a.tenant_id = r.tenant_id AND a.supplier_id = r.supplier_ref AND a.legal_entity_id = r.legal_entity),
+		        (SELECT latest.claim_version FROM settlement_accounting.supplier_bill_reception AS latest
+		          WHERE latest.tenant_id = r.tenant_id AND latest.claim_id = r.claim_id
+		          ORDER BY latest.recorded_at DESC, latest.claim_version DESC LIMIT 1),
 		        (SELECT COALESCE(
 		                    json_agg(
 		                        json_build_object(
@@ -105,7 +112,7 @@ func (catalogue *StatementCatalogue) FindSupplierBillLines(
 		  WHERE r.tenant_id = $1 AND r.claim_id = $2 AND r.claim_version = $3`,
 		tenant.String(), claim, version,
 	).Scan(&found.Supplier, &billNumber, &found.LegalEntity, &found.Period, &found.Currency, &claimJSON, &matchesJSON,
-		&found.AuditAuthorityConfigured, &evidence, &recordedAt, &decisionsJSON)
+		&found.AuditAuthorityConfigured, &evidence, &recordedAt, &auditor, &latest, &decisionsJSON)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.SupplierBillLines{}, false, nil
 	}
@@ -116,6 +123,10 @@ func (catalogue *StatementCatalogue) FindSupplierBillLines(
 	found.SupplierBillNumber = catalogueText(billNumber)
 	found.OperationEvidence = catalogueText(evidence)
 	found.RecordedAt = recordedAt.UTC()
+	found.Auditor = catalogueText(auditor)
+	if latest != version {
+		found.ReplacedBy = latest
+	}
 
 	// 行模型与写侧同一份（supplier_bill_reception.go 的 claimDocument、matchRow）：写侧改键名，这里跟着改，不会静默读空。
 	var document claimDocument
@@ -134,8 +145,17 @@ func (catalogue *StatementCatalogue) FindSupplierBillLines(
 	found.Supplements = document.Supplements
 
 	matchByLine := make(map[string]matchRow, len(matches))
+	versions := make([]string, 0, len(matches))
 	for _, match := range matches {
 		matchByLine[match.Line] = match
+		if match.Expected != "" {
+			versions = append(versions, match.Expected)
+		}
+	}
+	// 成本后来有没有变不在账单那一条语句里取：它是账单以外的册，两次读之间新落的纠正只会让这一格更新。
+	costs, err := catalogue.billLineCosts(ctx, tenant, versions)
+	if err != nil {
+		return ports.SupplierBillLines{}, false, fmt.Errorf("find supplier bill lines: %w", err)
 	}
 	entriesByLine := make(map[string][]ports.SupplierBillLineDecision, len(decisions))
 	domainByLine := make(map[string][]domain.BillLineAuditDecision, len(decisions))
@@ -164,6 +184,9 @@ func (catalogue *StatementCatalogue) FindSupplierBillLines(
 			entry.Classification, entry.ExpectedVersion, entry.ExpectedMinor = match.Classification, match.Expected, match.ExpectedMinor
 			entry.Basis, entry.MatchedAt = match.Basis, &matchedAt
 			entry.MatchedMinor = domain.MatchedAmountFor(classification, line.ClaimedMinor, match.ExpectedMinor)
+			if cost, read := costs[match.Expected]; read {
+				entry.Cost = &cost
+			}
 		}
 		found.Lines = append(found.Lines, entry)
 	}
@@ -212,8 +235,13 @@ func valueOr(value *int64) int64 {
 var auditedPayablePages = ports.AuditedPayablePages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"auditedAt": "p.audited_at"},
 	Identity: []string{"p.payable_id"},
-	Filters:  map[string]string{"settled": "(COALESCE(paid.paid_minor, 0) >= p.amount_minor)::text"},
-	Keyword:  []string{"p.payable_id", "p.document_number", "p.claim_id", "n.bill_number", "r.supplier_ref", "r.period_ref"},
+	Filters: map[string]string{
+		"settled": "(COALESCE(paid.paid_minor, 0) >= p.amount_minor)::text", "parcel": costParcels("p.tenant_id", "p.expected_version"),
+		"suppliers": "r.supplier_ref",
+	},
+	MultiValued: []string{"parcel"},
+	KeywordOr:   "parcel",
+	Keyword:     []string{"p.payable_id", "p.document_number", "p.claim_id", "n.bill_number", "r.supplier_ref", "r.period_ref"},
 })
 
 // auditedPayableSource 里的已付按应付聚成一份再连上，理由同 customerStatementTable；口径同 paidOnPayableSQL。
@@ -259,12 +287,12 @@ func (catalogue *StatementCatalogue) ListAuditedPayables(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := auditedPayablePages.Plan(query,
-		`p.tenant_id = $1
+	const base = `p.tenant_id = $1
 		    AND ($2::text = '' OR p.document_number = $2)
 		    AND ($3::text = '' OR p.claim_id = $3)
-		    AND ($4::text = '' OR r.supplier_ref IS NULL OR r.supplier_ref = $4)`,
-		[]any{tenant.String(), filter.DocumentNumber, filter.Claim, filter.Supplier}, limit)
+		    AND ($4::text = '' OR r.supplier_ref IS NULL OR r.supplier_ref = $4)`
+	args := []any{tenant.String(), filter.DocumentNumber, filter.Claim, filter.Supplier}
+	plan, err := auditedPayablePages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -280,7 +308,12 @@ func (catalogue *StatementCatalogue) ListAuditedPayables(
 		`p.payable_id, p.document_number, p.document_number_absence, p.claim_id, p.line_ref, p.expected_version,
 		        r.supplier_ref, r.period_ref, p.legal_entity, p.account_id, p.currency, p.amount_minor, COALESCE(paid.paid_minor, 0),
 		        p.auditor_ref, p.operation_evidence, p.audited_at, p.recorded_at,
-		        d.range_from_minor, d.range_to_minor, d.resolves_decision, n.bill_number`,
+		        d.range_from_minor, d.range_to_minor, d.resolves_decision, n.bill_number,
+		        COALESCE((SELECT cost.fee_item FROM settlement_accounting.supplier_expected_cost AS cost
+		                   WHERE cost.tenant_id = p.tenant_id AND cost.version = p.expected_version),
+		                 (SELECT manual.fee_item FROM settlement_accounting.supplier_cost_adjustment AS manual
+		                   WHERE manual.tenant_id = p.tenant_id AND manual.version = p.expected_version), ''),
+		        `+costParcels("p.tenant_id", "p.expected_version"),
 		auditedPayableSource), plan.PageArgs...)
 	if err != nil {
 		return fail(err)
@@ -301,7 +334,7 @@ func (catalogue *StatementCatalogue) ListAuditedPayables(
 			&row.Payable, &number, &absence, &row.Claim, &row.Line, &row.ExpectedVersion,
 			&supplier, &period, &row.LegalEntity, &row.Account, &row.Currency, &row.AmountMinor, &row.PaidMinor,
 			&row.AuditorRef, &evidence, &auditedAt, &recorded,
-			&row.RangeFromMinor, &row.RangeToMinor, &resolves, &billNo,
+			&row.RangeFromMinor, &row.RangeToMinor, &resolves, &billNo, &row.FeeItem, &row.Parcels,
 		); err != nil {
 			return fail(err)
 		}
@@ -327,6 +360,9 @@ func (catalogue *StatementCatalogue) ListAuditedPayables(
 			return cataloguepage.Position{Value: cataloguepage.FormatInstant(row.AuditedAt), Identity: []string{row.Payable}}
 		})
 	if err != nil {
+		return fail(err)
+	}
+	if page.Facets, err = countFacets(ctx, querier, auditedPayablePages, query, base, args, auditedPayableSource); err != nil {
 		return fail(err)
 	}
 	return page, nil

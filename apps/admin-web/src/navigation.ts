@@ -693,7 +693,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   'supplier-bills': {
     title: '供应商账单与应付',
-    summary: '登记供应商发来的账单、逐行审核，审核通过的金额形成应付。',
+    summary: '收到的账单对着我们算好的成本逐行核，审过的形成应付；还有哪些成本没收到账单、哪笔应付没付清，也在这里看。',
     owner: '结算与经营核算（settlement-accounting）',
     source:
       'docs/application/settlement-accounting/UC-SA-004-RECEIVE-MATCH-AND-AUDIT-SUPPLIER-BILL.md 与 CONTEXT.md「供应商主张与审核应付」',

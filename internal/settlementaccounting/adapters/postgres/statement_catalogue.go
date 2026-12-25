@@ -404,25 +404,31 @@ func scanCustomerStatement(scan func(dest ...any) error) (ports.CustomerStatemen
 	return row, nil
 }
 
-// supplierBillReceptionPages 把账单接收册的声明落到列上，列名都是 supplierBillReceptionWith 导出的。
+// supplierBillReceptionPages 把账单接收册的声明落到列上，列名都是 supplierBillReceptionTable 导出的。
 var supplierBillReceptionPages = ports.SupplierBillReceptionPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"receivedAt": "r.received_at", "period": "r.period_ref"},
 	Identity: []string{"r.claim_id", "r.claim_version"},
-	Keyword:  []string{"r.claim_id", "r.bill_number", "r.supplier_ref", "r.period_ref", "r.legal_entity"},
+	Filters:  map[string]string{"progress": supplierBillProgress, "auditor": "r.auditor", "suppliers": "r.supplier_ref", "parcel": supplierBillParcels},
+	// 按行上那一笔成本逐笔取包裹，理由同 customerStatementParcels。
+	MultiValued: []string{"parcel"},
+	KeywordOr:   "parcel",
+	Keyword:     []string{"r.claim_id", "r.bill_number", "r.supplier_ref", "r.period_ref", "r.legal_entity"},
 })
 
-// supplierBillReceptionWith 是账单接收册的取数来源：接收行连同账单号册上的号与分配方，收到时刻经迁移 0056 的取值函数导出成
-// 一列。读面调的必须就是那个函数而不是展开写的同义表达式：函数标了 IMMUTABLE、体内的文本转时刻却不是，规划器因此不内联它，
-// 只有调同一个函数，那条表达式索引才认得出来。
-const supplierBillReceptionWith = `WITH r AS (
+// supplierBillReceptionTable 是账单接收册的取数来源：接收行连同账单号册上的号与分配方，收到时刻经迁移 0056 的取值函数导出成
+// 一列，再带上此刻审核授权册上登的那一位。读面调的必须就是那个函数而不是展开写的同义表达式：函数标了 IMMUTABLE、体内的文本转时刻却
+// 不是，规划器因此不内联它，只有调同一个函数，那条表达式索引才认得出来。
+const supplierBillReceptionTable = `(
 		SELECT b.tenant_id, b.claim_id, b.claim_version, b.supplier_ref, b.legal_entity, b.period_ref, b.currency,
 		       b.claim, b.matches, b.audit_authority_configured, b.operation_evidence, b.recorded_at,
 		       settlement_accounting.supplier_bill_received_at(b.claim) AS received_at,
-		       n.bill_number, n.supplier_ref AS bill_supplier_ref
+		       n.bill_number, n.supplier_ref AS bill_supplier_ref, a.auditor_id AS auditor
 		  FROM settlement_accounting.supplier_bill_reception AS b
 		  LEFT JOIN settlement_accounting.supplier_bill_number AS n
 		    ON n.tenant_id = b.tenant_id AND n.claim_id = b.claim_id
-	) `
+		  LEFT JOIN settlement_accounting.supplier_audit_authority AS a
+		    ON a.tenant_id = b.tenant_id AND a.supplier_id = b.supplier_ref AND a.legal_entity_id = b.legal_entity
+	) AS r`
 
 // supplierBillReceptionCondition 是读面的固定条件：租户与 ports.SupplierBillReceptionFilter 的三维（$2 主张身份、$3 供应商、
 // $4 账单号，空串即不筛）。按账单号检索时，供应商比的是号册上的分配方（$3 对 bill_supplier_ref）：号是那家供应商分配的；
@@ -432,9 +438,46 @@ const supplierBillReceptionCondition = `r.tenant_id = $1
 		    AND ($3::text = '' OR ($4::text = '' AND r.supplier_ref = $3) OR ($4::text <> '' AND r.bill_supplier_ref = $3))
 		    AND ($4::text = '' OR r.bill_number = $4)`
 
-// supplierBillReceptionSelection 与 supplierBillReceptionLaterals 是取页那一句的列与来源。三个占位由 fmt 填：已匹配那个分类与
-// 两种审核结果的字面只出现在取页那一句里，总数那一句不带，编号因此接在取页参数之后（见 ListSupplierBillReceptions）。
-const (
+// 一版账单各行上的审核决定按结果分开的三个和，求法与 domain.TallyLineDecisions 一致：仍在争议中 = 直接给的争议之和减去全部再审
+// 之和；还没有结果 = 逐行主张金额减去直接给的各段之和、不小于零。结果的字面取自领域。
+var (
+	supplierBillDecisions = `FROM settlement_accounting.supplier_bill_audit_decision AS d
+		         WHERE d.tenant_id = r.tenant_id
+		           AND d.claim_id = r.claim_id
+		           AND d.line_ref IN (SELECT l ->> 'line' FROM jsonb_array_elements(r.claim -> 'lines') AS l)`
+	supplierBillRejected = `(SELECT COALESCE(sum(d.range_to_minor - d.range_from_minor), 0)::bigint
+		          ` + supplierBillDecisions + ` AND d.verdict = '` + domain.AuditRejected.String() + `')`
+	supplierBillOpenDispute = `(SELECT GREATEST(
+		                   COALESCE(sum(d.range_to_minor - d.range_from_minor)
+		                            FILTER (WHERE d.verdict = '` + domain.AuditDisputed.String() + `' AND d.resolves_decision IS NULL), 0)
+		                 - COALESCE(sum(d.range_to_minor - d.range_from_minor)
+		                            FILTER (WHERE d.resolves_decision IS NOT NULL), 0),
+		                 0)::bigint
+		          ` + supplierBillDecisions + `)`
+)
+
+const supplierBillUndecided = `(SELECT COALESCE(sum(GREATEST((l ->> 'claimed_minor')::bigint - COALESCE((
+		                    SELECT sum(d.range_to_minor - d.range_from_minor)
+		                      FROM settlement_accounting.supplier_bill_audit_decision AS d
+		                     WHERE d.tenant_id = r.tenant_id
+		                       AND d.claim_id = r.claim_id
+		                       AND d.line_ref = l ->> 'line'
+		                       AND d.resolves_decision IS NULL), 0), 0)), 0)::bigint
+		           FROM jsonb_array_elements(r.claim -> 'lines') AS l)`
+
+// supplierBillProgress 判一版账单走到哪（ports.SupplierBillProgress）。登的是不是操作者，同 domain.AuditorReference.IsOperator：最后一个
+// 井号前后都不空。
+var supplierBillProgress = `(CASE
+	WHEN ` + laterBillVersion("r") + ` THEN 'REPLACED'
+	WHEN ` + supplierBillUndecided + ` > 0 THEN CASE WHEN r.auditor ~ '^.+#[^#]+$' THEN 'AWAITING_AUDIT' ELSE 'NO_AUDITOR' END
+	WHEN ` + supplierBillOpenDispute + ` > 0 THEN 'DISPUTED'
+	ELSE 'AUDITED' END)`
+
+var supplierBillParcels = `ARRAY(SELECT unnest(` + costParcels("r.tenant_id", "match->>'expected'") + `)
+	  FROM jsonb_array_elements(r.matches) AS match)`
+
+// supplierBillReceptionSelection 与 supplierBillReceptionLaterals 是取页那一句的列与来源。
+var (
 	supplierBillReceptionSelection = `r.claim_id, r.claim_version, r.supplier_ref, r.legal_entity, r.period_ref, r.currency,
 		        jsonb_array_length(r.claim -> 'lines')::bigint,
 		        jsonb_array_length(r.matches)::bigint,
@@ -445,19 +488,11 @@ const (
 		                   FROM jsonb_array_elements(r.matches) AS m
 		                  GROUP BY 1) AS c),
 		        payables.lines, payables.minor,
-		        audits.rejected, audits.open_dispute,
-		        (SELECT COALESCE(sum(GREATEST((l ->> 'claimed_minor')::bigint - COALESCE((
-		                    SELECT sum(d.range_to_minor - d.range_from_minor)
-		                      FROM settlement_accounting.supplier_bill_audit_decision AS d
-		                     WHERE d.tenant_id = r.tenant_id
-		                       AND d.claim_id = r.claim_id
-		                       AND d.line_ref = l ->> 'line'
-		                       AND d.resolves_decision IS NULL), 0), 0)), 0)::bigint
-		           FROM jsonb_array_elements(r.claim -> 'lines') AS l),
+		        ` + supplierBillRejected + `, ` + supplierBillOpenDispute + `, ` + supplierBillUndecided + `,
 		        r.bill_number,
 		        (SELECT count(*)::bigint
 		           FROM jsonb_array_elements(r.matches) AS m
-		          WHERE m ->> 'classification' = $%[1]d
+		          WHERE m ->> 'classification' = '` + domain.LineMatched.String() + `'
 		            AND NOT EXISTS (
 		                SELECT 1
 		                  FROM settlement_accounting.audited_payable AS p
@@ -465,37 +500,25 @@ const (
 		                   AND p.claim_id = r.claim_id
 		                   AND p.line_ref = m ->> 'line')),
 		        r.audit_authority_configured,
-		        EXISTS (
-		            SELECT 1
-		              FROM settlement_accounting.supplier_audit_authority AS a
-		             WHERE a.tenant_id = r.tenant_id
-		               AND a.supplier_id = r.supplier_ref
-		               AND a.legal_entity_id = r.legal_entity),
+		        r.auditor,
+		        ` + supplierBillProgress + `,
+		        (SELECT latest.claim_version
+		           FROM settlement_accounting.supplier_bill_reception AS latest
+		          WHERE latest.tenant_id = r.tenant_id AND latest.claim_id = r.claim_id
+		          ORDER BY latest.recorded_at DESC, latest.claim_version DESC
+		          LIMIT 1),
 		        r.received_at,
 		        r.claim ->> 'supplements',
 		        r.operation_evidence,
 		        r.recorded_at`
-	supplierBillReceptionLaterals = `r
+	supplierBillReceptionLaterals = supplierBillReceptionTable + `
 		  CROSS JOIN LATERAL (
 		        SELECT count(DISTINCT p.line_ref)::bigint AS lines, COALESCE(sum(p.amount_minor), 0)::bigint AS minor
 		          FROM settlement_accounting.audited_payable AS p
 		         WHERE p.tenant_id = r.tenant_id
 		           AND p.claim_id = r.claim_id
 		           AND p.line_ref IN (SELECT l ->> 'line' FROM jsonb_array_elements(r.claim -> 'lines') AS l)
-		       ) AS payables
-		  CROSS JOIN LATERAL (
-		        SELECT COALESCE(sum(d.range_to_minor - d.range_from_minor) FILTER (WHERE d.verdict = $%[2]d), 0)::bigint AS rejected,
-		               GREATEST(
-		                   COALESCE(sum(d.range_to_minor - d.range_from_minor)
-		                            FILTER (WHERE d.verdict = $%[1]d AND d.resolves_decision IS NULL), 0)
-		                 - COALESCE(sum(d.range_to_minor - d.range_from_minor)
-		                            FILTER (WHERE d.resolves_decision IS NOT NULL), 0),
-		                 0)::bigint AS open_dispute
-		          FROM settlement_accounting.supplier_bill_audit_decision AS d
-		         WHERE d.tenant_id = r.tenant_id
-		           AND d.claim_id = r.claim_id
-		           AND d.line_ref IN (SELECT l ->> 'line' FROM jsonb_array_elements(r.claim -> 'lines') AS l)
-		       ) AS audits`
+		       ) AS payables`
 )
 
 func (catalogue *StatementCatalogue) ListSupplierBillReceptions(
@@ -511,8 +534,8 @@ func (catalogue *StatementCatalogue) ListSupplierBillReceptions(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := supplierBillReceptionPages.Plan(query, supplierBillReceptionCondition,
-		[]any{tenant.String(), filter.Claim, filter.Supplier, filter.SupplierBillNumber}, limit)
+	args := []any{tenant.String(), filter.Claim, filter.Supplier, filter.SupplierBillNumber}
+	plan, err := supplierBillReceptionPages.Plan(query, supplierBillReceptionCondition, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -521,31 +544,21 @@ func (catalogue *StatementCatalogue) ListSupplierBillReceptions(
 		return fail(err)
 	}
 	var total int64
-	if err := querier.QueryRow(ctx, supplierBillReceptionWith+plan.CountSQL("r"), plan.Args...).Scan(&total); err != nil {
+	if err := querier.QueryRow(ctx, plan.CountSQL(supplierBillReceptionTable), plan.Args...).Scan(&total); err != nil {
 		return fail(fmt.Errorf("count: %w", err))
 	}
 
 	// 缺省按到达的业务时刻倒序（同刻按主张身份与版本，同向）：最新收到的账单总在第一页上。按主张身份排，超过一页之后排在
 	// 后面的是主张身份靠后的账单，最新收到的那一份可能根本不在第一页上。
 	//
-	// 审核授权有两格：audit_authority_configured 是接收时写下的快照，另一格读这一刻审核授权册上有没有这一组——审核步骤在
+	// 审核授权有两样：audit_authority_configured 是接收时写下的快照，auditor 是这一刻审核授权册上登的那一位——审核步骤在
 	// 审核那一刻读的正是这本册（理由见 ports.SupplierBillReceptionCatalogueRow）。
 	//
 	// 汇总都在库内一条语句里求（同一快照）：行金额之和与分类计数各展开一次 jsonb；应付只数落在这一版各行上的那几笔——
 	// 应付不带主张版本，同一主张的另一版若多出一行，那一行的应付不算进这一版。「已匹配却没有应付」按行逐条看应付在不在，
 	// 已匹配那个分类的字面取自领域，不在 SQL 里另写一份。一行可以有几份应付（一段一份，ADR-0357 决定三），应付行数数的是
-	// 有应付的行，不是应付的份数。
-	//
-	// 审核决定的三个和（已拒绝、仍在争议中、还没有任何结果）也只数这一版各行上的决定，求法与 domain.TallyLineDecisions 一致：
-	// 仍在争议中 = 直接给的争议之和减去全部再审之和，还没有结果 = 逐行主张金额减去直接给的各段之和、不小于零。结果的字面取自
-	// 领域。账单号取账单号册，不论哪一版带来。
-	next := len(plan.PageArgs)
-	args := append(append([]any(nil), plan.PageArgs...),
-		domain.LineMatched.String(), domain.AuditDisputed.String(), domain.AuditRejected.String())
-	rows, err := querier.Query(ctx, supplierBillReceptionWith+plan.PageSQL(
-		fmt.Sprintf(supplierBillReceptionSelection, next+1),
-		fmt.Sprintf(supplierBillReceptionLaterals, next+2, next+3),
-	), args...)
+	// 有应付的行，不是应付的份数。账单号取账单号册，不论哪一版带来。
+	rows, err := querier.Query(ctx, plan.PageSQL(supplierBillReceptionSelection, supplierBillReceptionLaterals), plan.PageArgs...)
 	if err != nil {
 		return fail(err)
 	}
@@ -560,6 +573,8 @@ func (catalogue *StatementCatalogue) ListSupplierBillReceptions(
 			supplements       *string
 			evidence          *string
 			billNumber        *string
+			auditor           *string
+			latest            string
 			recordedAt        time.Time
 		)
 		if err := rows.Scan(
@@ -570,7 +585,7 @@ func (catalogue *StatementCatalogue) ListSupplierBillReceptions(
 			&row.PayableLineCount, &row.PayableMinor,
 			&row.RejectedMinor, &row.OpenDisputeMinor, &row.UndecidedMinor, &billNumber,
 			&row.MatchedWithoutPayableCount,
-			&row.AuditAuthorityConfigured, &row.AuditAuthorityConfiguredNow, &receivedAt, &supplements, &evidence, &recordedAt,
+			&row.AuditAuthorityConfigured, &auditor, &row.Progress, &latest, &receivedAt, &supplements, &evidence, &recordedAt,
 		); err != nil {
 			return fail(err)
 		}
@@ -578,6 +593,10 @@ func (catalogue *StatementCatalogue) ListSupplierBillReceptions(
 			return fail(fmt.Errorf("分类计数解码：%w", err))
 		}
 		row.ReceivedAt = receivedAt.UTC()
+		row.Auditor, row.AuditAuthorityConfiguredNow = catalogueText(auditor), auditor != nil
+		if latest != row.ClaimVersion {
+			row.ReplacedBy = latest
+		}
 		row.SupplierBillNumber = catalogueText(billNumber)
 		row.Supplements = catalogueText(supplements)
 		row.OperationEvidence = catalogueText(evidence)
@@ -599,6 +618,9 @@ func (catalogue *StatementCatalogue) ListSupplierBillReceptions(
 			return position
 		})
 	if err != nil {
+		return fail(err)
+	}
+	if page.Facets, err = countFacets(ctx, querier, supplierBillReceptionPages, query, supplierBillReceptionCondition, args, supplierBillReceptionTable); err != nil {
 		return fail(err)
 	}
 	return page, nil

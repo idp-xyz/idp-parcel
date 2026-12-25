@@ -91,6 +91,20 @@ func (stub *pagingCatalogues) ListSupplierExpectedCosts(
 	return pagingResult[ports.SupplierExpectedCostCatalogueRow](), nil
 }
 
+func (stub *pagingCatalogues) ListSupplierCosts(
+	_ context.Context, _ domain.TenantID, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.SupplierCostRow], error) {
+	stub.record(limit, query)
+	return pagingResult[ports.SupplierCostRow](), nil
+}
+
+func (stub *pagingCatalogues) ListUnbilledSuppliers(
+	_ context.Context, _ domain.TenantID, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.UnbilledSupplierRow], error) {
+	stub.record(limit, query)
+	return pagingResult[ports.UnbilledSupplierRow](), nil
+}
+
 func (stub *pagingCatalogues) ListCustomerStatements(
 	_ context.Context, _ domain.TenantID, _ domain.CustomerVisibility, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.CustomerStatementCatalogueRow], error) {
@@ -211,19 +225,25 @@ func pagedCatalogues() []pagedCatalogue {
 		{name: "supplier-expected-costs", target: "/settlement-charges?registry=supplier-expected-cost", sort: "-recordedAt",
 			pages: ports.SupplierExpectedCostPages,
 			last:  cataloguepage.Position{Value: "SYN-OCC-01", Identity: []string{"SYN-FEE-01", "SYN-COST-01"}}, handler: charges},
+		{name: "supplier-costs", target: "/settlement-charges?registry=supplier-cost", sort: "-recordedAt",
+			filter: "progress", word: "AWAITING_BILL", pages: ports.SupplierCostPages,
+			last: cataloguepage.Position{Value: "2026-08-28T09:00:00Z", Identity: []string{"SYN-COST-01"}}, handler: charges},
+		{name: "unbilled-suppliers", target: "/settlement-charges?registry=unbilled-supplier", sort: "supplier",
+			pages: ports.UnbilledSupplierPages,
+			last:  cataloguepage.Position{Value: "2026-08-28T09:00:00Z", Identity: []string{"SYN-SUP-01", "CNY"}}, handler: charges},
 		{name: "customer-statements", target: "/settlement-statements?registry=customer-statement", sort: "-publishedAt",
 			filter: "voided", word: "true", pages: ports.CustomerStatementPages, last: statement, handler: statements},
 		{name: "unbilled-accounts", target: "/settlement-statements?registry=unbilled-account", sort: "-account",
 			pages: ports.UnbilledAccountPages,
 			last:  cataloguepage.Position{Value: "SYN-ACC-01", Identity: []string{"SYN-ACC-01"}}, handler: statements},
 		{name: "supplier-bill-receptions", target: "/settlement-statements?registry=supplier-bill-reception", sort: "period",
-			pages: ports.SupplierBillReceptionPages,
-			last:  cataloguepage.Position{Value: "2026-08-28T09:00:00Z", Identity: []string{"SYN-SUP-01/SYN-INV-01", "1"}}, handler: statements},
+			filter: "progress", word: "NO_AUDITOR", pages: ports.SupplierBillReceptionPages,
+			last: cataloguepage.Position{Value: "2026-08-28T09:00:00Z", Identity: []string{"SYN-SUP-01/SYN-INV-01", "1"}}, handler: statements},
 		{name: "disputed-customer-statements", target: "/settlement-disputed-statements?", sort: "-publishedAt",
 			filter: "voided", word: "false", pages: ports.DisputedCustomerStatementPages, last: statement, handler: disputed},
 		{name: "audited-payables", target: "/settlement-audited-payables?", sort: "auditedAt",
-			pages: ports.AuditedPayablePages,
-			last:  cataloguepage.Position{Value: "2026-08-28T09:00:00Z", Identity: []string{"SYN-PAYABLE-01"}}, handler: payables},
+			filter: "settled", word: "false", pages: ports.AuditedPayablePages,
+			last: cataloguepage.Position{Value: "2026-08-28T09:00:00Z", Identity: []string{"SYN-PAYABLE-01"}}, handler: payables},
 		{name: "external-funds-facts", target: "/settlement-funds-applications?", sort: "-occurredAt",
 			filter: "kind", word: "PAYMENT_FAILED", pages: ports.ExternalFundsFactPages,
 			last: cataloguepage.Position{Value: "SYN-FACT-01", Identity: []string{"SYN-FACT-01", "SYN-V1"}}, handler: funds},

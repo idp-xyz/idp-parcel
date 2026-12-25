@@ -11,6 +11,7 @@ import { linkClass } from '../party/party-workspace-parts';
 import { toneText } from '../party/WorkspaceTree';
 import { claimNumberedHash, recoveryKeywordHash } from '../claims/claims-address';
 import { statementsHash } from '../statements/statements-address';
+import { billsHash } from '../supplier-bills/supplier-bills-address';
 import type { ExternalFundsFactRecord } from './api';
 import { abs, docKey, docState, docWords, kindWords, moneyState, moneyText, refunds, standing, sums, targetTitle, type DocEntry, type FundsBook, type MoneyEntry, type PartyEntry, type Words } from './funds-book';
 import { moneyFor } from './funds-draft';
@@ -121,7 +122,7 @@ export function MoneySheet({ money, book, operators, actions, onOpen, onReverse,
 
 const homes: Record<DocEntry['kind'], (doc: DocEntry) => { href: string; label: string }> = {
   STATEMENT: (doc) => ({ href: statementsHash({ open: doc.title }), label: '对账单' }),
-  PAYABLE: () => ({ href: '#/supplier-bills', label: '供应商账单与应付' }),
+  PAYABLE: (doc) => ({ href: billsHash({ show: 'payables', keyword: doc.title }), label: '供应商账单与应付' }),
   CUSTOMER_COMPENSATION: (doc) => ({ href: claimNumberedHash(doc.title), label: '索赔与追偿' }),
   RECOVERY_ACKNOWLEDGEMENT: (doc) => ({ href: recoveryKeywordHash(doc.title), label: '索赔与追偿' }),
 };

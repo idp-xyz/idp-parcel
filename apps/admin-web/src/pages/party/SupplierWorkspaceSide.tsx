@@ -19,13 +19,13 @@ import {
 } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import { RecordDetailHeader } from '../../templates/RecordDetail';
-import { ADDRESS_KEYWORD_PARAM, hashWithQueryValue } from '../../templates/address-query';
 import { useTabScroll } from '../../templates/workspace-view-state';
 import { DetailReadoutCard as Card, DetailReadoutField as Field, DetailReadoutGrid as Grid } from '../../components/DetailReadout';
 import { StatusPill } from '../../components/StatusPill';
 import { statusToneText } from '../../components/status-tone';
 import { priceCardStatus, priceCardStatusLabel } from '../pricing/price-card-content';
 import { priceCardHash } from '../pricing/price-card-address';
+import { billsHash } from '../supplier-bills/supplier-bills-address';
 import { AgreementActions } from './AgreementSections';
 import { renewalIssue } from './agreement-options';
 import { endLabel, periodText, startLabel } from './agreement-period';
@@ -344,7 +344,7 @@ function AgreementSide({ data, network, a, mayWrite, onSelect, onClose, onAction
               state="unread"
               title="账单与应付"
               action={
-                <a className={linkClass} href={hashWithQueryValue('#/supplier-bills', ADDRESS_KEYWORD_PARAM, a.supplierId)}>
+                <a className={linkClass} href={billsHash({ keyword: a.supplierId })}>
                   看账单
                 </a>
               }

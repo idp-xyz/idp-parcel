@@ -13,6 +13,8 @@ import type {
 export const chargeRegistryLabels: Record<ChargeRegistry, string> = {
   'customer-charge': '客户费用',
   'supplier-expected-cost': '供应商预期成本',
+  'supplier-cost': '供应商成本',
+  'unbilled-supplier': '等账单的供应商',
 };
 
 export const statementRegistryLabels: Record<StatementRegistry, string> = {

@@ -325,6 +325,11 @@ export function chargeTally(body: PageOf & { charges: { formedAt: string; confir
   return { total: totalOf(body, body.charges), since: body.charges.map((row) => row.confirmationBases?.map((basis) => basis.recordedAt).sort()[0] ?? row.formedAt) };
 }
 
+/** 供应商账单：从收到那一刻算起。调用方按收到时刻正序取。 */
+export function supplierBillTally(body: PageOf & { receptions: { receivedAt?: string }[] }): QueueTally {
+  return { total: totalOf(body, body.receptions), since: body.receptions.map((row) => row.receivedAt), oldestInHand: true };
+}
+
 /** 核定为另行付款、还没付清的赔付：从核定那一刻起在等付款。调用方按核定时刻正序取。 */
 export function compensationToPayTally(body: PageOf & { compensations: { decidedAt?: string }[] }): QueueTally {
   return { total: totalOf(body, body.compensations), since: body.compensations.map((row) => row.decidedAt), oldestInHand: true };

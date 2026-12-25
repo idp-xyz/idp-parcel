@@ -231,6 +231,9 @@ func serveSupplierBillReceptions(
 			SupplierBillNumber:          row.SupplierBillNumber,
 			AuditAuthorityConfigured:    row.AuditAuthorityConfigured,
 			AuditAuthorityConfiguredNow: row.AuditAuthorityConfiguredNow,
+			Auditor:                     row.Auditor,
+			Progress:                    string(row.Progress),
+			ReplacedBy:                  row.ReplacedBy,
 			ReceivedAt:                  rfc3339(row.ReceivedAt),
 			SupplementsClaim:            row.Supplements,
 			OperationEvidence:           row.OperationEvidence,
@@ -242,6 +245,7 @@ func serveSupplierBillReceptions(
 		Truncated:  page.Next != "",
 		Receptions: bodies,
 		Page:       page.Page(limit),
+		Facets:     page.Facets,
 	})
 }
 
@@ -327,6 +331,8 @@ type supplierBillReceptionListResponse struct {
 	Truncated  bool                        `json:"truncated"`
 	Receptions []supplierBillReceptionBody `json:"receptions"`
 	Page       cataloguepage.Page          `json:"page"`
+	// Facets 给出走到每一步的各有几张（progress）。
+	Facets cataloguepage.Facets `json:"facets,omitempty"`
 }
 
 // supplierBillReceptionBody 逐字段透出一份供应商账单主张。
@@ -343,6 +349,9 @@ type supplierBillReceptionListResponse struct {
 // 按范围审核之后（ADR-0357）另带：rejectedAmount、openDisputeAmount、undecidedAmount 是已拒绝、仍在争议中、还没有任何结果的金额
 // （payableAmount 即已通过的），只是求和；supplierBillNumber 是供应商账单号册上的号，缺席读作未记——页面对这种旧行照旧从主张
 // 标识取号显示，读口不拆。
+//
+// auditor 是此刻登的审核人，没登缺席；progress 是走到哪（ports.SupplierBillProgress）；replacedBy 是同一份主张最新的那一版，这一版就是
+// 最新的时缺席。
 type supplierBillReceptionBody struct {
 	Claim                       string           `json:"claim"`
 	ClaimVersion                string           `json:"claimVersion"`
@@ -363,6 +372,9 @@ type supplierBillReceptionBody struct {
 	SupplierBillNumber          string           `json:"supplierBillNumber,omitempty"`
 	AuditAuthorityConfigured    bool             `json:"auditAuthorityConfigured"`
 	AuditAuthorityConfiguredNow bool             `json:"auditAuthorityConfiguredNow"`
+	Auditor                     string           `json:"auditor,omitempty"`
+	Progress                    string           `json:"progress"`
+	ReplacedBy                  string           `json:"replacedBy,omitempty"`
 	ReceivedAt                  string           `json:"receivedAt"`
 	SupplementsClaim            string           `json:"supplementsClaim,omitempty"`
 	OperationEvidence           string           `json:"operationEvidence,omitempty"`

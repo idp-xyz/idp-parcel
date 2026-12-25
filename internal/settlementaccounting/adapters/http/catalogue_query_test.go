@@ -84,6 +84,20 @@ func (stub unreachableCatalogues) ListSupplierExpectedCosts(
 	return cataloguepage.Result[ports.SupplierExpectedCostCatalogueRow]{}, nil
 }
 
+func (stub unreachableCatalogues) ListSupplierCosts(
+	context.Context, domain.TenantID, int, cataloguepage.Query,
+) (cataloguepage.Result[ports.SupplierCostRow], error) {
+	stub.refuse("supplier cost")
+	return cataloguepage.Result[ports.SupplierCostRow]{}, nil
+}
+
+func (stub unreachableCatalogues) ListUnbilledSuppliers(
+	context.Context, domain.TenantID, int, cataloguepage.Query,
+) (cataloguepage.Result[ports.UnbilledSupplierRow], error) {
+	stub.refuse("unbilled supplier")
+	return cataloguepage.Result[ports.UnbilledSupplierRow]{}, nil
+}
+
 func (stub unreachableCatalogues) ListCustomerStatements(
 	context.Context, domain.TenantID, domain.CustomerVisibility, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.CustomerStatementCatalogueRow], error) {
@@ -191,6 +205,16 @@ func refusedCatalogueEndpoints(t *testing.T, intake settlementhttp.CatalogueQuer
 		{
 			name:    "charges",
 			target:  "/settlement-charges?registry=customer-charge",
+			handler: settlementhttp.NewQuerySettlementChargesEndpoint(intake, unreachable, nil),
+		},
+		{
+			name:    "supplier-costs",
+			target:  "/settlement-charges?registry=supplier-cost",
+			handler: settlementhttp.NewQuerySettlementChargesEndpoint(intake, unreachable, nil),
+		},
+		{
+			name:    "unbilled-suppliers",
+			target:  "/settlement-charges?registry=unbilled-supplier",
 			handler: settlementhttp.NewQuerySettlementChargesEndpoint(intake, unreachable, nil),
 		},
 		{

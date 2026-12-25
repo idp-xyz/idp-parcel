@@ -37,8 +37,8 @@ export function registryConditions<Registry extends string>(
 
 // —— 费用与计费页（GET /settlement-charges）——
 
-/** 费用册封闭两格，与传输层 ?registry= 分派同词。 */
-export type ChargeRegistry = 'customer-charge' | 'supplier-expected-cost';
+/** 费用册封闭四格，与传输层 ?registry= 分派同词。 */
+export type ChargeRegistry = 'customer-charge' | 'supplier-expected-cost' | 'supplier-cost' | 'unbilled-supplier';
 
 /**
  * 一种已到达的确认依据。「到了哪几种」与「这类费用要哪一种」是两张表两个答案，
@@ -176,6 +176,74 @@ export interface SupplierExpectedCostRecord {
   occurrenceMembers?: string[];
 }
 
+/** 对着一笔成本的一行账单（ports.SupplierCostBillLine）；整行被拒绝的不在里面。 */
+export interface SupplierCostBillRecord {
+  claim: string;
+  claimVersion: string;
+  supplierBillNumber?: string;
+  line: string;
+  claimedAmount: string;
+  rejectedAmount: string;
+}
+
+/**
+ * 该付给供应商的一笔成本（ports.SupplierCostRow）：系统照协议算的只列在用的那一版，与人工登记的合在一本里。金额是最小币单位的整数串；
+ * 只有一种来源才有的几格，另一种来源上缺席。supplier 缺席是较早形成、没记下是哪家的。
+ */
+export interface SupplierCostRecord {
+  version: string;
+  manual: boolean;
+  supplier?: string;
+  feeItem: string;
+  reason: string;
+  currency: string;
+  amount: string;
+  occurredAt: string;
+  recordedAt: string;
+  parcels: string[];
+  declaration?: string;
+  scope?: string;
+  occurrenceBasis?: string;
+  legalEntity?: string;
+  agreement?: string;
+  basis?: string;
+  original?: string;
+  enteredBy?: string;
+  withdrawalReason?: string;
+  withdrawnBy?: string;
+  withdrawnAt?: string;
+  /** AWAITING_BILL / ON_BILL / PAYABLE / SUPPLIER_UNRECORDED / WITHDRAWN。 */
+  progress: string;
+  billedAmount: string;
+  payableAmount: string;
+  bills: SupplierCostBillRecord[];
+}
+
+export interface SupplierCostListResponseBody {
+  outcome: 'SUPPLIER_COSTS_LISTED';
+  costs: SupplierCostRecord[];
+  page: CataloguePage;
+  /** 各步各几笔（progress）。 */
+  facets?: CatalogueFacets;
+}
+
+/** 还有成本没上账单的一家供应商、一种币种（ports.UnbilledSupplierRow）。 */
+export interface UnbilledSupplierRecord {
+  supplier: string;
+  currency: string;
+  costCount: number;
+  costAmount: string;
+  manualCount: number;
+  earliestAt: string;
+  latestAt: string;
+}
+
+export interface UnbilledSupplierListResponseBody {
+  outcome: 'UNBILLED_SUPPLIERS_LISTED';
+  suppliers: UnbilledSupplierRecord[];
+  page: CataloguePage;
+}
+
 export interface CustomerChargeListResponseBody {
   outcome: 'CUSTOMER_CHARGES_LISTED';
   charges: CustomerChargeRecord[];
@@ -195,9 +263,11 @@ export interface SupplierExpectedCostListResponseBody {
 interface ChargeBodyByRegistry {
   'customer-charge': CustomerChargeListResponseBody;
   'supplier-expected-cost': SupplierExpectedCostListResponseBody;
+  'supplier-cost': SupplierCostListResponseBody;
+  'unbilled-supplier': UnbilledSupplierListResponseBody;
 }
 
-/** 收哪些键见 ports.CustomerChargePages 与 SupplierExpectedCostPages。 */
+/** 收哪些键见 ports.CustomerChargePages、SupplierExpectedCostPages、SupplierCostPages 与 UnbilledSupplierPages。 */
 export function listSettlementCharges<Registry extends ChargeRegistry>(
   conditions: RegistryConditions<Registry>,
   after: string | null = null,
@@ -317,6 +387,12 @@ export interface SupplierBillReceptionRecord {
   supplierBillNumber?: string;
   auditAuthorityConfigured: boolean;
   auditAuthorityConfiguredNow: boolean;
+  /** 这一版走到哪：AWAITING_AUDIT / NO_AUDITOR / DISPUTED / AUDITED / REPLACED。 */
+  progress?: string;
+  /** 此刻审核授权册上登的那一位「发行方#sub」；早先登成角色名的照册上的字。 */
+  auditor?: string;
+  /** 同一份主张更新的那一版；只在 REPLACED 时有。 */
+  replacedBy?: string;
   /** 账单到达的业务时刻（录入的人照来件写），不是落库时刻。 */
   receivedAt: string;
   /** 被追加的原主张；缺席即不是追加主张。 */
@@ -370,6 +446,8 @@ export interface SupplierBillReceptionListResponseBody {
   truncated: boolean;
   receptions: SupplierBillReceptionRecord[];
   page: CataloguePage;
+  /** 各步各几张（progress）。 */
+  facets?: CatalogueFacets;
 }
 
 interface StatementBodyByRegistry {
@@ -1013,6 +1091,24 @@ export interface SupplierBillLineRecord {
   openDisputeAmount: string;
   undecidedAmount: string;
   decisions: SupplierBillLineDecisionRecord[];
+  cost?: SupplierBillLineCostRecord;
+}
+
+/**
+ * 账单行所对那笔成本此刻的样子（ports.SupplierBillLineCost）；没点名成本或那一版读不到时整格缺席。replacedBy 与 currentAmount 只在它
+ * 后来被纠正了才有；passedAmount 是各张账单上凭这笔成本已经通过的合计，改算前后的各版都算。
+ */
+export interface SupplierBillLineCostRecord {
+  manual: boolean;
+  reason: string;
+  scope?: string;
+  occurredAt: string;
+  parcels: string[];
+  amount: string;
+  replacedBy?: string;
+  currentAmount?: string;
+  withdrawn: boolean;
+  passedAmount: string;
 }
 
 export interface SupplierBillLinesResponseBody {
@@ -1027,6 +1123,8 @@ export interface SupplierBillLinesResponseBody {
   receivedAt?: string;
   supplementsClaim?: string;
   auditAuthorityConfigured?: boolean;
+  auditor?: string;
+  replacedBy?: string;
   operationEvidence?: string;
   recordedAt?: string;
   lines?: SupplierBillLineRecord[];
@@ -1064,6 +1162,9 @@ export interface AuditedPayableRecord {
   rangeTo?: string;
   resolvesDispute?: string;
   supplierBillNumber?: string;
+  feeItem?: string;
+  /** 它凭的那笔成本落在哪几件上。 */
+  parcels?: string[];
 }
 
 /** 审核应付册缺省按审核时间倒序；truncated 与 page.next 不为空同义，页面读 page。 */
@@ -1072,6 +1173,8 @@ export interface AuditedPayableListResponseBody {
   truncated: boolean;
   payables: AuditedPayableRecord[];
   page: CataloguePage;
+  /** 付足与没付足的各几笔（settled）。 */
+  facets?: CatalogueFacets;
 }
 
 /**

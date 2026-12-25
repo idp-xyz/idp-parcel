@@ -1,9 +1,6 @@
 import type { RegistrationResponseBody } from '../../components/registration';
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
-import type { SupplierExpectedCostRecord } from './api';
 import { majorAmountProblem, minorOfMajor, majorOfMinor } from './money';
-import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
-import { localInputToInstant } from './local-input';
 import { rowsOfRegister, type SettlementParameterRow } from './parameters';
 
 /**
@@ -50,20 +47,6 @@ export interface SupplierCostAdjustmentRecord {
 export interface SupplierCostAdjustmentsResponseBody {
   outcome: 'SUPPLIER_COST_ADJUSTMENTS_LISTED';
   rows: SupplierCostAdjustmentRecord[];
-}
-
-/** 查看口的地址：带包裹号就只看那一件的，带供应商就只看那一家的。 */
-export function supplierCostAdjustmentListPath(parcel = '', supplier = ''): string {
-  const conditions = new URLSearchParams();
-  if (parcel.trim() !== '') conditions.set('parcel', parcel.trim());
-  if (supplier.trim() !== '') conditions.set('supplier', supplier.trim());
-  const query = conditions.toString();
-  return query === '' ? supplierCostAdjustmentPaths.list : `${supplierCostAdjustmentPaths.list}?${query}`;
-}
-
-/** 查看口：按登记时刻从新到旧交回近的那些；筛选见 supplierCostAdjustmentListPath。 */
-export function listSupplierCostAdjustments(parcel = '', supplier = ''): Promise<ApiResult<SupplierCostAdjustmentsResponseBody>> {
-  return exchangeMasterData<SupplierCostAdjustmentsResponseBody>(supplierCostAdjustmentListPath(parcel, supplier));
 }
 
 /**
@@ -116,13 +99,6 @@ export function adjustmentNameOf(version: string): string {
   return version.startsWith(adjustmentVersionPrefix) ? version.slice(adjustmentVersionPrefix.length) : version;
 }
 
-/** 这一笔落在哪里，一句话。 */
-export function adjustmentScopeText(row: Pick<SupplierCostAdjustmentRecord, 'parcels' | 'declaration'>): string {
-  if (row.declaration) return `报关批次 ${row.declaration}（${row.parcels.length} 件）`;
-  if (row.parcels.length === 0) return '不分到包裹';
-  return row.parcels.length === 1 ? row.parcels[0] : `${row.parcels[0]} 等 ${row.parcels.length} 件`;
-}
-
 // —— 登记表单 ——
 
 export type CostScope = 'PARCELS' | 'DECLARATION' | 'NONE';
@@ -137,8 +113,8 @@ export interface SupplierCostAdjustmentDraft {
   /** 一行一个包裹号，逗号、空格隔开也认。 */
   parcels: string;
   declaration: string;
-  /** datetime-local 的值。 */
-  incurredLocal: string;
+  /** 服务发生的时刻，带时区。 */
+  incurredAt: string;
   feeItem: string;
   currency: string;
   pricing: CostPricing;
@@ -153,7 +129,7 @@ export interface SupplierCostAdjustmentDraft {
 
 export function emptyAdjustmentDraft(id: string): SupplierCostAdjustmentDraft {
   return {
-    id, kind: SERVICE_FEE, supplier: '', scope: 'PARCELS', parcels: '', declaration: '', incurredLocal: '', feeItem: '', currency: '',
+    id, kind: SERVICE_FEE, supplier: '', scope: 'PARCELS', parcels: '', declaration: '', incurredAt: '', feeItem: '', currency: '',
     pricing: 'AMOUNT', amount: '', quantity: '', unit: '', unitPrice: '', note: '', original: '',
   };
 }
@@ -228,11 +204,11 @@ export function adjustmentDraftProblems(draft: SupplierCostAdjustmentDraft, scal
   }
   if (draft.scope === 'DECLARATION' && draft.declaration.trim() === '') problems.declaration = '选报关批次';
   if (!isCarrierAdjustment(draft.kind)) {
-    const at = localInputToInstant(draft.incurredLocal);
-    if (at === null) problems.incurredLocal = '填服务是什么时候发生的';
-    else if (Date.parse(at) > now.getTime()) problems.incurredLocal = '还没到这个时间';
+    const at = Date.parse(draft.incurredAt);
+    if (Number.isNaN(at)) problems.incurredAt = '填服务是什么时候发生的';
+    else if (at > now.getTime()) problems.incurredAt = '还没到这个时间';
   }
-  if (draft.feeItem.trim() === '') problems.feeItem = '填费用项目';
+  if (draft.feeItem.trim() === '') problems.feeItem = '选费用项目';
   if (draft.currency === '') problems.currency = '选币种';
   if (draft.pricing === 'AMOUNT') {
     const problem = majorAmountProblem(draft.amount, scale, '金额');
@@ -274,7 +250,7 @@ export function adjustmentPayloadOf(draft: SupplierCostAdjustmentDraft, scale: n
     supplier: draft.supplier,
     ...(draft.scope === 'PARCELS' ? { parcels: parcelsIn(draft.parcels) } : {}),
     ...(draft.scope === 'DECLARATION' ? { declaration: draft.declaration.trim() } : {}),
-    ...(isCarrierAdjustment(draft.kind) ? {} : { incurredAt: localInputToInstant(draft.incurredLocal) ?? '' }),
+    ...(isCarrierAdjustment(draft.kind) ? {} : { incurredAt: draft.incurredAt }),
     feeItem: draft.feeItem.trim(),
     kind: draft.kind,
     basis: basisTextOf(draft),
@@ -298,84 +274,15 @@ export function sharedWithoutRule(members: number, feeItem: string, ruledFeeItem
 
 // —— 答复 ——
 
-const registeredOutcomes: ReadonlySet<string> = new Set(['ADJUSTMENT_REGISTERED', 'ALREADY_REGISTERED']);
-
-export function adjustmentRegistered(body: RegistrationResponseBody): boolean {
-  return registeredOutcomes.has(body.outcome);
-}
-
-export const supplierCostAdjustmentOutcomeLabels: Record<string, string> = {
-  ADJUSTMENT_REGISTERED: '已登记；登记供应商账单时可以选它了',
-  ALREADY_REGISTERED: '这一笔先前已经登过，内容相同',
-  CONTENT_CONFLICT: '这个标识下已有内容不同的一笔，没有覆盖；关掉重开一张再登',
-  INPUT_NOT_ACCEPTED: '内容不成立，没有登记',
-  ADJUSTMENT_WITHDRAWN: '已撤下',
-  ALREADY_WITHDRAWN: '先前已经撤下',
-  ADJUSTMENT_NOT_FOUND: '没有这一笔，可能已被别人处理；刷新后再看',
-  PAYABLE_ALREADY_FORMED: '已经凭这一笔审核出了应付，撤不下',
+const refusalWords: Record<string, string> = {
+  CONTENT_CONFLICT: '这一笔登过，内容不一样，没有覆盖；关掉重开一张再登',
+  INPUT_NOT_ACCEPTED: '内容不成立，没有办成',
+  ADJUSTMENT_NOT_FOUND: '没有这一笔，可能别人已经处理了；刷新再看',
+  PAYABLE_ALREADY_FORMED: '已经凭这一笔形成了应付，撤不下',
 };
 
 /** 没登成、没撤成时说的那一句：服务端给了中文原话就用它的，否则用这边的词。 */
 export function adjustmentRefusalText(body: RegistrationResponseBody): string {
   if (body.refusal !== undefined && /[一-鿿]/.test(body.refusal)) return body.refusal;
-  return supplierCostAdjustmentOutcomeLabels[body.outcome] ?? body.outcome;
-}
-
-// —— 页内地址 ——
-
-/** 「供应商账单与应付」的「人工登记的成本」签；别处（报关批次上的「照账单登一笔」）带着报关批次指过来。 */
-export const MANUAL_COSTS_TAB = 'manual-costs';
-
-/** 地址点名的是不是这一签。 */
-export function namesManualCosts(hash: string): boolean {
-  return hashQueryValue(hash, 'tab') === MANUAL_COSTS_TAB;
-}
-
-/** 地址点名要登哪一个报关批次的报关费；没点名为空串。 */
-export function requestedDeclarationOf(hash: string): string {
-  return namesManualCosts(hash) ? hashQueryValue(hash, 'declaration') : '';
-}
-
-/** 打开过表单就把这两格从地址上拿掉：刷新或切回来不再重开一张。 */
-export function withoutRequestedDeclaration(hash: string): string {
-  return hashWithQueryValue(hashWithQueryValue(hash, 'declaration', ''), 'tab', '');
-}
-
-// —— 账单登记表单 ——
-
-/**
- * 把人工登记的成本摆成账单登记表单里「对的是哪一笔预期成本」那一格能选的样子。账单行按版本标识点名预期成本，它的版本标识就在同一个
- * 名字空间里，所以选它与选一版预期成本交上去的是同一格。表单只用得到版本、供应商、币种、金额、费用项目、时刻与一句来历；来历写进
- * agreement 那一格，其余评价上才有的格留空。撤下的标成 withdrawn，表单不列。
- */
-export function adjustmentsAsExpectedCosts(rows: readonly SupplierCostAdjustmentRecord[]): SupplierExpectedCostRecord[] {
-  return rows.map((row) => ({
-    version: row.version,
-    occurrence: row.declaration ?? row.parcels[0] ?? '',
-    occurrenceReason: row.kind,
-    occurrenceVersion: '',
-    occurredAt: row.incurredAt ?? row.registeredAt,
-    feeItem: row.feeItem,
-    purchaseRuleVersion: '',
-    agreement: `人工登记（${adjustmentKindLabels[row.kind] ?? row.kind}）· ${adjustmentScopeText(row)}`,
-    supplier: row.supplier,
-    evaluation: '',
-    originalCurrency: row.currency,
-    originalAmount: row.amountMinor,
-    settlementCurrency: row.currency,
-    settlementAmount: row.amountMinor,
-    ...(row.withdrawnAt ? { withdrawn: true } : {}),
-    recordedAt: row.registeredAt,
-    ...(row.declaration ? { occurrenceScope: row.declaration } : {}),
-    occurrenceMembers: row.parcels,
-  }));
-}
-
-/** 把按供应商取回的那几笔并进表单已有的那张成本表：同一版本只留一份，已有的留下。 */
-export function mergeCostsByVersion(
-  base: readonly SupplierExpectedCostRecord[],
-  extra: readonly SupplierExpectedCostRecord[],
-): SupplierExpectedCostRecord[] {
-  const seen = new Set(base.map((cost) => cost.version));
-  return [...base, ...extra.filter((cost) => !seen.has(cost.version))];
+  return refusalWords[body.outcome] ?? `系统答复 ${body.outcome}。`;
 }

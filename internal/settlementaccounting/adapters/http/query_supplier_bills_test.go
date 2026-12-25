@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -34,8 +35,9 @@ func (stub *stubSupplierBillLines) FindSupplierBillLines(
 }
 
 type stubAuditedPayables struct {
-	rows []ports.AuditedPayableCatalogueRow
-	err  error
+	rows   []ports.AuditedPayableCatalogueRow
+	facets cataloguepage.Facets
+	err    error
 
 	gotTenant string
 	gotFilter ports.AuditedPayableFilter
@@ -47,7 +49,7 @@ func (stub *stubAuditedPayables) ListAuditedPayables(
 	_ context.Context, tenant domain.TenantID, filter ports.AuditedPayableFilter, limit int, _ cataloguepage.Query,
 ) (cataloguepage.Result[ports.AuditedPayableCatalogueRow], error) {
 	stub.gotTenant, stub.gotFilter, stub.gotLimit = tenant.String(), filter, limit
-	page := cataloguepage.Result[ports.AuditedPayableCatalogueRow]{Rows: stub.rows, Total: int64(len(stub.rows))}
+	page := cataloguepage.Result[ports.AuditedPayableCatalogueRow]{Rows: stub.rows, Total: int64(len(stub.rows)), Facets: stub.facets}
 	if len(stub.rows) > limit {
 		page.Rows, page.Next = stub.rows[:limit], "SYN-CURSOR-NEXT"
 	}
@@ -62,10 +64,13 @@ func TestSupplierBillLinesQueryTranscribesMatchAndPayable(t *testing.T) {
 	stub := &stubSupplierBillLines{has: true, found: ports.SupplierBillLines{
 		Claim: "SYN-SUP-01/INV-1", ClaimVersion: "1", Supplier: "SYN-SUP-01", SupplierBillNumber: "INV-1", LegalEntity: "SYN-LE-01", Period: "2026-08",
 		Currency: "CNY", ReceivedAt: catalogueBaseAt, AuditAuthorityConfigured: false, RecordedAt: catalogueBaseAt,
+		Auditor: "syn#auditor", ReplacedBy: "2",
 		Lines: []ports.SupplierBillLineEntry{
 			{
 				Line: "1", FeeItem: "SYN-FEE-01", ClaimedMinor: 1000, Classification: "MATCHED", ExpectedVersion: "SYN-EXP-1",
 				ExpectedMinor: 1000, MatchedAt: &matchedAt, MatchedMinor: 1000, PassedMinor: 600, OpenDisputeMinor: 400,
+				Cost: &ports.SupplierBillLineCost{Reason: "LAST_MILE", Scope: "SYN-SCOPE-01", OccurredAt: catalogueBaseAt, Parcels: []string{"SYN-PARCEL-01"},
+					AmountMinor: 1000, ReplacedBy: "SYN-EXP-9", CurrentMinor: 900, PassedMinor: 600},
 				Decisions: []ports.SupplierBillLineDecision{
 					{
 						Decision: "PAYABLE-1", Verdict: "PASSED", RangeFromMinor: 0, RangeToMinor: 600, ClaimVersion: "1",
@@ -79,7 +84,8 @@ func TestSupplierBillLinesQueryTranscribesMatchAndPayable(t *testing.T) {
 				},
 			},
 			{Line: "2", FeeItem: "SYN-FEE-02", ClaimedMinor: 2000, Classification: "PRICE_VARIANCE", ExpectedVersion: "SYN-EXP-2",
-				ExpectedMinor: 1800, Basis: "合同价 18 元", MatchedAt: &matchedAt},
+				ExpectedMinor: 1800, Basis: "合同价 18 元", MatchedAt: &matchedAt,
+				Cost: &ports.SupplierBillLineCost{Manual: true, Reason: "SERVICE_FEE", OccurredAt: catalogueBaseAt, AmountMinor: 1800, CurrentMinor: 1800, Withdrawn: true}},
 			{Line: "3", FeeItem: "SYN-FEE-03", ClaimedMinor: 300, Classification: "NO_MATCHING_OCCURRENCE", Basis: "查过 8 月干线",
 				MatchedAt: &matchedAt},
 		},
@@ -93,13 +99,15 @@ func TestSupplierBillLinesQueryTranscribesMatchAndPayable(t *testing.T) {
 		Outcome                  string `json:"outcome"`
 		SupplierBillNumber       string `json:"supplierBillNumber"`
 		AuditAuthorityConfigured *bool  `json:"auditAuthorityConfigured"`
+		Auditor                  string `json:"auditor"`
+		ReplacedBy               string `json:"replacedBy"`
 		Lines                    []map[string]json.RawMessage
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
 	if body.Outcome != "SUPPLIER_BILL_LINES_LISTED" || body.SupplierBillNumber != "INV-1" || body.AuditAuthorityConfigured == nil ||
-		*body.AuditAuthorityConfigured || len(body.Lines) != 3 {
+		*body.AuditAuthorityConfigured || len(body.Lines) != 3 || body.Auditor != "syn#auditor" || body.ReplacedBy != "2" {
 		t.Fatalf("账单面走样（审核授权没配也要说出 false）：%s", response.Body.String())
 	}
 	text := func(line map[string]json.RawMessage, key string) string {
@@ -149,7 +157,16 @@ func TestSupplierBillLinesQueryTranscribesMatchAndPayable(t *testing.T) {
 	if string(variance["decisions"]) != "[]" {
 		t.Fatalf("没有决定的行 decisions 要是空数组：%s", response.Body.String())
 	}
-	for _, absent := range []string{"expectedVersion", "expectedAmount", "varianceAmount"} {
+	// 所对成本此刻的样子：后来被纠正的带出新的一版与金额，撤下的说撤下，没落在包裹上的给空数组。
+	moment := catalogueBaseAt.Format(time.RFC3339Nano)
+	if want := `{"manual":false,"reason":"LAST_MILE","scope":"SYN-SCOPE-01","occurredAt":"` + moment + `","parcels":["SYN-PARCEL-01"],"amount":"1000",` +
+		`"replacedBy":"SYN-EXP-9","currentAmount":"900","withdrawn":false,"passedAmount":"600"}`; string(matched["cost"]) != want {
+		t.Fatalf("所对成本走样：%s", matched["cost"])
+	}
+	if want := `{"manual":true,"reason":"SERVICE_FEE","occurredAt":"` + moment + `","parcels":[],"amount":"1800","withdrawn":true,"passedAmount":"0"}`; string(variance["cost"]) != want {
+		t.Fatalf("撤下了的成本走样：%s", variance["cost"])
+	}
+	for _, absent := range []string{"expectedVersion", "expectedAmount", "varianceAmount", "cost"} {
 		if _, present := missing[absent]; present {
 			t.Fatalf("没有对应发生项的行不该带 %q：%s", absent, response.Body.String())
 		}
@@ -185,11 +202,11 @@ func TestAuditedPayablesQueryTranscribesNumbersAndPassesFilters(t *testing.T) {
 		{Payable: "PAYABLE-1", DocumentNumber: "AP-202608-00001", Claim: "SYN-SUP-01/INV-1", Line: "1", ExpectedVersion: "SYN-EXP-1",
 			Supplier: "SYN-SUP-01", Period: "2026-08", LegalEntity: "SYN-LE-01", Account: "SYN-ACC-PAYABLE", Currency: "CNY",
 			AmountMinor: 1000, PaidMinor: 1000, AuditorRef: "SYN-AUDITOR-ROLE", OperationEvidence: "OPERATOR/syn#auditor",
-			AuditedAt: catalogueBaseAt, RecordedAt: catalogueBaseAt},
+			AuditedAt: catalogueBaseAt, RecordedAt: catalogueBaseAt, FeeItem: "SYN-FEE-01", Parcels: []string{"SYN-PARCEL-01"}},
 		{Payable: "PAYABLE-2", DocumentNumberAbsence: "ISSUED_BEFORE_NUMBERING", Claim: "SYN-SUP-01/INV-0", Line: "1",
 			ExpectedVersion: "SYN-EXP-0", Supplier: "SYN-SUP-01", Period: "2026-07", LegalEntity: "SYN-LE-01", Account: "SYN-ACC-PAYABLE",
 			Currency: "CNY", AmountMinor: 500, AuditorRef: "SYN-AUDITOR-ROLE", AuditedAt: catalogueBaseAt, RecordedAt: catalogueBaseAt},
-	}}
+	}, facets: cataloguepage.Facets{"settled": {{Value: "true", Count: 1}, {Value: "false", Count: 1}}}}
 	selfReported := serveGet(settlementhttp.NewQueryAuditedPayablesEndpoint(grantedIntake(), stub),
 		"/settlement-audited-payables?documentNumber=AP-202608-00001&claim=SYN-SUP-01%2FINV-1&supplier=SYN-SUP-01&tenant=TENANT-9")
 	assertPageQueryRefused(t, selfReported)
@@ -209,9 +226,13 @@ func TestAuditedPayablesQueryTranscribesNumbersAndPassesFilters(t *testing.T) {
 		Outcome   string           `json:"outcome"`
 		Truncated *bool            `json:"truncated"`
 		Payables  []map[string]any `json:"payables"`
+		Facets    json.RawMessage  `json:"facets"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
+	}
+	if string(body.Facets) != `{"settled":[{"value":"true","count":1},{"value":"false","count":1}]}` {
+		t.Fatalf("付清没付清各几笔没有透出：%s", body.Facets)
 	}
 	if body.Outcome != "AUDITED_PAYABLES_LISTED" || len(body.Payables) != 2 || body.Truncated == nil || *body.Truncated {
 		t.Fatalf("应付册走样：%s", response.Body.String())
@@ -224,13 +245,16 @@ func TestAuditedPayablesQueryTranscribesNumbersAndPassesFilters(t *testing.T) {
 	if _, present := numbered["documentNumberAbsence"]; present {
 		t.Fatalf("有号就不出无号原因：%v", numbered)
 	}
+	if numbered["feeItem"] != "SYN-FEE-01" || !reflect.DeepEqual(numbered["parcels"], []any{"SYN-PARCEL-01"}) || !reflect.DeepEqual(before["parcels"], []any{}) {
+		t.Fatalf("费用项目与包裹走样：%v / %v", numbered, before)
+	}
 	if numbered["paidAmount"] != "1000" || numbered["settled"] != true || before["paidAmount"] != "0" || before["settled"] != false {
 		t.Fatalf("已付与付足没有走样：%v / %v", numbered, before)
 	}
 	if before["documentNumberAbsence"] != "ISSUED_BEFORE_NUMBERING" {
 		t.Fatalf("没号要说原因：%v", before)
 	}
-	for _, absent := range []string{"documentNumber", "operationEvidence"} {
+	for _, absent := range []string{"documentNumber", "operationEvidence", "feeItem"} {
 		if _, present := before[absent]; present {
 			t.Fatalf("没号、不记提交方的那一笔不该带 %q：%v", absent, before)
 		}

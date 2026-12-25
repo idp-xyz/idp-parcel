@@ -6,6 +6,7 @@ import { casesHash, unadmittedObjectsHash } from '../customs/cases-address';
 import { exceptionsHash } from '../exceptions/exceptions-address';
 import { disputedStatementsHash } from '../statements/statements-address';
 import { settlementStallsHash } from '../settlement/parameters-address';
+import { billsHash, mineOnly, progressOfTask as progressOfBillTask, supplierBillsPage } from '../supplier-bills/supplier-bills-address';
 import { routeHash, routePage, type RouteTask } from '../network/route-address';
 import { nodeOpsHash, nodeOpsPage, type NodeOpsTask } from '../operations/node-ops-address';
 import { transportHash, transportPage, type TransportTask } from '../operations/transport-address';
@@ -38,6 +39,7 @@ import {
   recoveryTally,
   seriesRegistrationTally,
   seriesReviewTally,
+  supplierBillTally,
   waitingSignalTally,
   type QueueDuty,
   type QueueReading,
@@ -128,6 +130,13 @@ const recoveriesAt = async (stage: RecoveryStageCode) => {
 const chargesIn = async (task: ChargeTask) => {
   const api = await import('../settlement/api');
   return readingOf(await api.listSettlementCharges(api.registryConditions('customer-charge', { sort: 'formedAt', filters: { progress: [progressOfTask[task]] } })), chargeTally);
+};
+/** 供应商账单里的一队；付不付只由登记的审核人定，`auditor` 给了就只数归这个人审的，点进去看的也是这几张。 */
+const billsIn = async (task: keyof typeof progressOfBillTask, auditor?: string | null) => {
+  if (auditor === null) return { kind: 'count', total: 0, since: [] } as const;
+  const api = await import('../settlement/api');
+  const filters = { progress: [progressOfBillTask[task]], ...(auditor ? { auditor: [auditor] } : {}) };
+  return readingOf(await api.listSettlementStatements(api.registryConditions('supplier-bill-reception', { sort: 'receivedAt', filters })), supplierBillTally);
 };
 const pendingBy = (sort: string) => ({ sort, filters: { state: ['PENDING'] } }) as const;
 
@@ -482,6 +491,33 @@ export const workQueues: readonly WorkQueueSpec[] = [
     load: () => chargesIn('condition'),
   },
   {
+    key: 'supplier-bills-to-audit',
+    page: supplierBillsPage,
+    part: '要审',
+    hash: billsHash({ task: 'audit', only: mineOnly }),
+    waiting: '登记给你审的供应商账单，逐行核完才形成应付',
+    decisions: ['SUPPLIER_BILL_AUDIT'],
+    load: (me) => billsIn('audit', me),
+  },
+  {
+    key: 'supplier-bills-disputed',
+    page: supplierBillsPage,
+    part: '争议要再审',
+    hash: billsHash({ task: 'dispute', only: mineOnly }),
+    waiting: '和供应商核实以后，定争着的钱付还是不付',
+    decisions: ['SUPPLIER_BILL_DISPUTE_DECISION'],
+    load: (me) => billsIn('dispute', me),
+  },
+  {
+    key: 'supplier-bills-no-auditor',
+    page: supplierBillsPage,
+    part: '没登审核人',
+    hash: billsHash({ task: 'auditor' }),
+    waiting: '这几家供应商的账单由谁审还没登，账单停着',
+    registryWrite: true,
+    load: () => billsIn('auditor'),
+  },
+  {
     key: 'billing-stalls',
     page: 'settlement-parameters',
     part: '计费停摆',
@@ -497,7 +533,6 @@ export const workQueues: readonly WorkQueueSpec[] = [
  * 有待办、但首页今天数不出来的页：「待办」只是页面上的一个筛选，或是页面从几个读口的和派生的呈现词，读口上没有这一格。照实列出来，不报 0。
  */
 export const uncountedQueuePages: readonly (QueueDuty & { page: string })[] = [
-  { page: 'supplier-bills', decisions: ['SUPPLIER_BILL_AUDIT', 'SUPPLIER_BILL_DISPUTE_DECISION'] },
   { page: 'settlement-application', decisions: ['FUNDS_MAPPING', 'FUNDS_APPLICATION'] },
 ];
 

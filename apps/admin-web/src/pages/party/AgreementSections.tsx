@@ -25,6 +25,7 @@ import { postMasterData } from '../catalogue-api';
 import { formatInstant } from '../moment';
 import { operatorLabel } from '../operator-access/operator-names';
 import { useOperatorNames } from '../operator-access/use-operator-names';
+import { billsHash } from '../supplier-bills/supplier-bills-address';
 import type { SupplierAgreementRecord } from './api';
 import { channelViewHash } from './channel-workspace-address';
 import { agreementStartHash } from './agreement-detail-view';
@@ -329,7 +330,7 @@ export function AgreementRelated({ record: r }: RecordProps) {
         </a>
       ))}
       {r.supplier ? (
-        <a className="text-idpxyz-breadcrumb" href={link('supplier-bills', r.supplier)}>
+        <a className="text-idpxyz-breadcrumb" href={billsHash({ keyword: r.supplier })}>
           按供应商查账单与应付 ↗
         </a>
       ) : null}

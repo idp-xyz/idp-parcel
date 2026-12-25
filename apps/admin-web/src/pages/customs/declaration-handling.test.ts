@@ -116,5 +116,5 @@ test('答复：写下与没变都算成；没受理说服务端那一句；人�
   equal(handlingLanded({ outcome: 'HANDLING_NOT_ACCEPTED', cause: '没有这个报关批次。' }), false);
   equal(handlingRefusalText({ outcome: 'HANDLING_NOT_ACCEPTED', cause: '没有这个报关批次。' }), '没有这个报关批次。');
   ok(handlingRefusalText({ outcome: 'HANDLING_UNDECIDED' }).includes('稍后'));
-  equal(manualCustomsFeeHash('SYN-DU-1'), '#/supplier-bills?tab=manual-costs&declaration=SYN-DU-1');
+  equal(manualCustomsFeeHash('SYN-DU-1'), '#/supplier-bills?show=manual&declaration=SYN-DU-1');
 });
