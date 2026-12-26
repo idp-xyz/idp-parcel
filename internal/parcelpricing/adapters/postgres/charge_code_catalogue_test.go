@@ -82,6 +82,25 @@ func TestChargeCodeCatalogueAppendsARevisionPerRenameAndReadsTheLatest(t *testin
 	save(tenant, "BASE_FREIGHT", "首重运费", ports.ChargeCodeRegistered)
 	save(tenant, "FUEL_SURCHARGE", "燃油附加费", ports.ChargeCodeRegistered)
 	save(other, "PEAK_SURCHARGE", "旺季附加费", ports.ChargeCodeRegistered)
+	// 照着的已不是最新一版的不追加；同名的照样是重放。
+	for name, want := range map[string]ports.ChargeCodeSaveOutcome{"别的名称": ports.ChargeCodeConflict, "首重运费": ports.ChargeCodeReplayed} {
+		seen, err := domain.NewChargeCodeSeenRevision(1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Transactor().WithinTransaction(t.Context(), func(ctx context.Context) error {
+			got, err := codes.SaveChargeCode(ctx, tenant, chargeCodeRegistration(t, "BASE_FREIGHT", name).Seeing(seen), at)
+			if err != nil {
+				return err
+			}
+			if got != want {
+				return errors.New(string(got) + " != " + string(want))
+			}
+			return nil
+		}); err != nil {
+			t.Fatalf("照着第 1 版登 %s：%v", name, err)
+		}
+	}
 
 	listed, err := codes.ListChargeCodes(t.Context(), tenant)
 	if err != nil {

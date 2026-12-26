@@ -42,7 +42,6 @@ export function viewValue(key: string, v: unknown): boolean {
   }
   if (key.endsWith('.filter') && record(v)) {
     const fields = key === 'business-parties.filter' ? ['relationship', 'registrationCountry', 'companyPartyId', 'maintenance', 'hasContact', 'effectiveSince', 'effectiveUntil', 'registeredSince', 'registeredUntil']
-      : key === 'ChargeCodesPage.filter' ? ['keyword', 'group', 'standing', 'feeItem', 'ledger']
       : ['DeliveryHandoverNotesSection.filter', 'DeliveryPreAdvicesSection.filter'].includes(key) ? ['node', 'day', 'documentNumber'] : [];
     return fields.length > 0 && Object.keys(v).length === fields.length && fields.every(k => safeViewText(v[k]));
   }

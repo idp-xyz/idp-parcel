@@ -12,6 +12,7 @@ import { useTabViewRef, useTabViewState } from '../../templates/workspace-view-s
 import type { ChargeCodeListResponseBody } from '../../vocabulary/charge-code-catalogue';
 import { chargeCodeWithCode } from '../../vocabulary/status';
 import { exchangeMasterData, type ApiResult } from '../catalogue-api';
+import { codeTaskHash } from '../charge-codes/charge-codes-address';
 import type { SheetAction } from '../customs/CustomsSheets';
 import type { BookMenuRow } from '../operations/book';
 import '../party/party-workspace.css';
@@ -223,7 +224,7 @@ export function FeeItemsPage() {
         <TaskBar tasks={toFix || place.fix ? [{ task: 'fix' as const, text: toFix ? `要补 ${toFix} 项` : '要补', why: '在收客户的费用，却没定几时算数或归在哪天：费用会停住' }] : []} task={place.fix ? 'fix' : ''} onTask={(next) => goTo({ fix: next === 'fix' })}>
           {rows.length ? <span className="text-idpxyz-text">{`${rows.length} 项，归了 ${rows.reduce((sum, { codes: mine }) => sum + mine.length, 0)} 个费用代码`}</span> : null}
           {unsorted.length ? (
-            <a className={linkClass} href="#/charge-codes" title={unsorted.map(chargeCodeWithCode).join('、')}>
+            <a className={linkClass} href={codeTaskHash('sort')} title={unsorted.map(chargeCodeWithCode).join('、')}>
               {`还有 ${unsorted.length} 个在用的费用代码没归类`}
             </a>
           ) : null}

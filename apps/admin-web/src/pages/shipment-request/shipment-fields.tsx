@@ -59,7 +59,7 @@ export function useShipmentWrite({ unsaved, unit = '件', domain = 'shipment-req
   /** 这张表单送过的一件：登上了，或没等到答复、说不准登没登上。答了没收的不算。 */
   const sent = (key: string): Settled | undefined => {
     const one = landed.current.get(key);
-    return one && (one.done || (one.stop && !one.refused)) ? one : undefined;
+    return one?.done || one?.unsure ? one : undefined;
   };
   return { ...state, form, sent, write, edited: () => setState((now) => (now.alarm ? { ...now, alarm: '' } : now)) };
 }
@@ -183,10 +183,10 @@ export function Words({ label, value, issue, hint, placeholder, onChange }: { la
     </Slot>
   );
 }
-export function Line({ label, value, issue, hint, placeholder, onChange }: { label: string; value: string; issue?: string; hint?: string; placeholder?: string; onChange: (value: string) => void }) {
+export function Line({ label, value, issue, hint, placeholder, onChange, onLeave }: { label: string; value: string; issue?: string; hint?: string; placeholder?: string; onChange: (value: string) => void; /** 离开这一格时：把写的规整过来。边敲边改字会打断输入法，也会把光标挪走。 */ onLeave?: () => void }) {
   return (
     <Slot label={label} must issue={issue}>
-      <input className={inputClass} placeholder={placeholder} value={value} data-wrong={issue ? '' : undefined} onChange={(e) => onChange(e.target.value)} />
+      <input className={inputClass} placeholder={placeholder} value={value} data-wrong={issue ? '' : undefined} onChange={(e) => onChange(e.target.value)} onBlur={onLeave} />
       {hint ? <Hint>{hint}</Hint> : null}
     </Slot>
   );

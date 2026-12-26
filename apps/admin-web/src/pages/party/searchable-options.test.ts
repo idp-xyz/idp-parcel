@@ -34,6 +34,9 @@ test('当前值是手填的、候选里没有：保留为一项，括注可选',
   equal(items[1].label, 'MANUAL-1（手填，不在读面上）');
   equal(searchItemsOf(options, 'MANUAL-1')[1].label, 'MANUAL-1');
   equal(unknownLabelOf('X'), 'X');
+  // 空着本身有意思的格写自己的字，搜索键不跟着变。
+  equal(searchItemsOf(options, '', undefined, undefined, '以后再归')[0].label, '以后再归');
+  equal(searchItemsOf(options, '', undefined, undefined, '以后再归')[0].key, searchItemsOf(options, '')[0].key);
   // 值是对象与版本合成的键时，调用方给整句显示，不把键露出来。
   equal(searchItemsOf(options, '["CC","v1"]', undefined, 'CC · v1（手填）')[1].label, 'CC · v1（手填）');
 });

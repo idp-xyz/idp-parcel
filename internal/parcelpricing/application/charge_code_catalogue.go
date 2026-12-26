@@ -21,19 +21,24 @@ const (
 	ChargeCodeRecorded        RegisterChargeCodeOutcome = "REGISTERED"
 	ChargeCodeAlreadyRecorded RegisterChargeCodeOutcome = "ALREADY_REGISTERED"
 	ChargeCodeNotAccepted     RegisterChargeCodeOutcome = "NOT_ACCEPTED"
+	// ChargeCodeRevisedSince：照着的已不是最新一版，别人刚登过或刚改过名，没有动它。
+	ChargeCodeRevisedSince RegisterChargeCodeOutcome = "CONFLICT"
 )
 
-// RegisterChargeCodeCommand 是一次登记：租户取自操作者信封，代码与名称取自表单。
+// RegisterChargeCodeCommand 是一次登记：租户取自操作者信封，代码与名称取自表单。SeenRevision 是照着哪一版登的，没说的不核。
 type RegisterChargeCodeCommand struct {
-	Tenant domain.TenantID
-	Code   string
-	Name   string
+	Tenant       domain.TenantID
+	Code         string
+	Name         string
+	SeenRevision *int
 }
 
-// RegisterChargeCodeResult 是登记结果。未受理时 Field 点名立不住的那一格（chargeCode 或 name）。
+// RegisterChargeCodeResult 是登记结果。未受理时 Field 点名立不住的那一格（chargeCode、name 或 seenRevision）；
+// 别人刚登过、刚改过时 Cause 是给人看的那一句。
 type RegisterChargeCodeResult struct {
 	Outcome RegisterChargeCodeOutcome
 	Field   string
+	Cause   string
 }
 
 type RegisterChargeCodeHandler struct {
@@ -64,6 +69,13 @@ func (handler *RegisterChargeCodeHandler) Handle(ctx context.Context, command Re
 	if err != nil {
 		return RegisterChargeCodeResult{Outcome: ChargeCodeNotAccepted, Field: "chargeCode"}, nil
 	}
+	if command.SeenRevision != nil {
+		seen, err := domain.NewChargeCodeSeenRevision(*command.SeenRevision)
+		if err != nil {
+			return RegisterChargeCodeResult{Outcome: ChargeCodeNotAccepted, Field: "seenRevision"}, nil
+		}
+		registration = registration.Seeing(seen)
+	}
 	saved, err := handler.codes.SaveChargeCode(ctx, command.Tenant, registration, handler.clock.Now())
 	if err != nil {
 		return RegisterChargeCodeResult{}, fmt.Errorf("register charge code: %w", err)
@@ -73,6 +85,12 @@ func (handler *RegisterChargeCodeHandler) Handle(ctx context.Context, command Re
 		return RegisterChargeCodeResult{Outcome: ChargeCodeRecorded}, nil
 	case ports.ChargeCodeReplayed:
 		return RegisterChargeCodeResult{Outcome: ChargeCodeAlreadyRecorded}, nil
+	case ports.ChargeCodeConflict:
+		cause := fmt.Sprintf("%s 的名称刚有人改过；没有动它，关上再打开，照现在的改", code)
+		if command.SeenRevision != nil && *command.SeenRevision == 0 {
+			cause = fmt.Sprintf("%s 刚有人登了；没有动它", code)
+		}
+		return RegisterChargeCodeResult{Outcome: ChargeCodeRevisedSince, Cause: cause}, nil
 	default:
 		return RegisterChargeCodeResult{}, fmt.Errorf("register charge code: unexpected catalogue outcome %q", saved)
 	}

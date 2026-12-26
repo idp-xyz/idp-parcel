@@ -111,7 +111,7 @@
 
 - 每条费用行有计价费用代码、方向、范围、基数和方法。
 - 计价费用代码只在计价费用代码目录上定义；价卡（编辑器与 Excel 导入）、仓储计费方案与结算的费用项目映射都只能选目录里的码，服务端在预览、登记、发布与映射登记时核对，有码不在目录答 `CHARGE_CODE_NOT_CATALOGUED` 并点名是哪几个，一行不落。内置的最低收费、最高收费（`MINIMUM_CHARGE` `MAXIMUM_CHARGE`）总在目录上、不登记，不能当卡上的费用代码，映射可以选。名称是租户取值：目录建起之前卡、草稿与方案上已有的码由迁移收进目录，常见的几个带参考名称，其余名称留空、页面照码显示。
-- 产品随发布带一份行业参考费用代码库（管理台 `chargeCodeLibrary`）：按运费、燃油与时段、派送区域、包裹规格、特殊货物、派送服务、异常与改派、退件、集货与口岸、报关清关、增值服务、仓储履约、折扣分组，每个码带参考名称、行业通行的英文叫法与计收说明。「账务 → 费用代码」页上勾选、改名后成批登进目录，逐码答复；库里的码不会自己进目录。参考库的码一经发布不改写，要换叫法只改参考名称；同一种费用只留一个码，已不推荐的码只保留参考名称。
+- 产品随发布带一份行业参考费用代码库（管理台 `chargeCodeLibrary`）：按运费、燃油与时段、派送区域、包裹规格、特殊货物、派送服务、异常与改派、退件、集货与口岸、报关清关、增值服务、仓储履约、折扣分组，每个码带参考名称、行业通行的英文叫法与计收说明。「账务 → 费用代码」页上勾选、可先改名再登进目录，一码一码登、逐码答复，断了接着登不重复；库里的码不会自己进目录。参考库的码一经发布不改写，要换叫法只改参考名称；同一种费用只留一个码，已不推荐的码只保留参考名称。
 - 判定条件只读已声明的特征，可读体积重、自身计价重量与地址性质；恰等于阈值不触发。读地址性质而输入没声明时评价待判断，不套默认。
 - 未命中的规则也要在解释里留痕。
 - 互斥组内多条满足时取声明优先级最高的，同级取金额最高的；仍选不出唯一一条是冲突。
@@ -157,7 +157,7 @@
 | 参考序列 | `/pricing-reference-series` `/pricing-reference-series-previews` `/pricing-reference-series-registrations` `/pricing-reference-series-reviews` `/pricing-reference-series-coverage` `/pricing-reference-series-schedule-registrations` |
 | 分区与偏远目录 | `/pricing-reference-catalogues` `/pricing-reference-catalogue-registrations` `/pricing-reference-catalogue-reviews` |
 | 职责规则 | `/pricing-duty-rules-administration` `/pricing-price-card-approval-duty-rule-registrations` `/pricing-reference-review-duty-rule-registrations` |
-| 计价费用代码目录 | `/pricing-charge-codes`（读，含内置两码，每个码带此刻用到它的在用价卡数、其中的销售价卡数与在用仓储计费方案数：价卡按方案算、取此刻选得中的版本，码取含总额上下限内置码的那一份；方案取每个范围此刻生效的那一版） `/pricing-charge-code-registrations`（登记与改名，持登记册配置写授予） |
+| 计价费用代码目录 | `/pricing-charge-codes`（读，含内置两码，每个码带此刻用到它的在用价卡数、其中的销售价卡数与在用仓储计费方案数：价卡按方案算、取此刻选得中的版本，码取含总额上下限内置码的那一份；方案取每个范围此刻生效的那一版） `/pricing-charge-code-registrations`（登记与改名，持登记册配置写授予；可点名照着哪一版改，照着的不是最新一版时答冲突、不动它） |
 
 离线口（运营在数据库网络内手跑，不监听端口）：`cmd/parcel-pricing-register`（配置登记，费用代码用 `-kind charge-code`）、`cmd/parcel-pricing-feed`（序列批量喂价）、`cmd/parcel-pricing-template`（写出价卡导入空白模板）。
 

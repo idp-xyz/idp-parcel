@@ -1,19 +1,16 @@
 import type { ReactNode } from 'react';
 import { ListTree } from 'lucide-react';
-import { hashWithQueryValue } from '../../templates/address-query';
 import { chargeCodeWithCode } from '../../vocabulary/status';
+import { codesOfItemHash, unsorted } from '../charge-codes/charge-codes-address';
 import { Frame, Part, type SheetAction } from '../customs/CustomsSheets';
 import { formatInstant } from '../moment';
 import { Quiet } from '../operations/node-ops-parts';
 import { Facts } from '../operations/TransportSheets';
 import { linkClass } from '../party/party-workspace-parts';
-import { FEE_ITEM_FILTER_PARAM } from '../settlement/charge-codes';
 import { Note } from '../shipment-request/shipment-fields';
 import { endings, gapText, nameOf, rateText, wordOf, type FeeItem } from './fee-items-words';
 
 // 右栏：一个费用项目归了哪些代码，客户费用照什么规矩算数，几件货一起的怎么分。
-
-const codesHash = (feeItem: string) => hashWithQueryValue('#/charge-codes', FEE_ITEM_FILTER_PARAM, feeItem);
 
 /** 一样读到没有：还在读，和问了没答上来，说法不一样。 */
 export type Known = 'read' | 'reading' | 'missed';
@@ -37,7 +34,7 @@ export function FeeItemSheet({ row, usage, owing, actions, onClose }: { row: Fee
         ) : (
           <p className="text-idpxyz-breadcrumb">还没有费用代码归进来。</p>
         )}
-        <a className={linkClass} href={codesHash(codes.length ? feeItem : '')}>
+        <a className={linkClass} href={codesOfItemHash(codes.length ? feeItem : unsorted)}>
           {codes.length ? '去看这几个费用代码' : '去费用代码里归'}
         </a>
         {usage === 'missed' ? <p className="text-idpxyz-breadcrumb">费用代码在哪些价格表上用着，这次没有读到，缺不缺规矩还不知道。</p> : usage === 'reading' ? <p className="text-idpxyz-breadcrumb">正在读这些代码在哪些价格表上用着…</p> : null}

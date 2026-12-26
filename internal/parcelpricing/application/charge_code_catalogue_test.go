@@ -19,9 +19,14 @@ type chargeCodeCatalogueDouble struct {
 	catalogued map[string]string
 	saved      []domain.ChargeCodeRegistration
 	asked      [][]string
+	// raced 为真时答照着的已不是最新一版。
+	raced bool
 }
 
 func (double *chargeCodeCatalogueDouble) SaveChargeCode(_ context.Context, _ domain.TenantID, registration domain.ChargeCodeRegistration, _ time.Time) (ports.ChargeCodeSaveOutcome, error) {
+	if double.raced {
+		return ports.ChargeCodeConflict, nil
+	}
 	if double.catalogued[registration.Code().String()] == registration.Name().String() {
 		return ports.ChargeCodeReplayed, nil
 	}
@@ -91,6 +96,30 @@ func TestTheChargeCodeCatalogueRegistersARenameAsARevisionAndRefusesMalformedInp
 	}
 	if got := register("PEAK_SURCHARGE", " "); got.Outcome != application.ChargeCodeNotAccepted || got.Field != "name" {
 		t.Fatalf("空名称 = %+v", got)
+	}
+}
+
+// Covers: 照着的已不是最新一版时不收，说清是刚有人登了还是刚有人改了名；版次不成形的未受理。
+func TestALateChargeCodeRegistrationIsRefusedInWords(t *testing.T) {
+	handler, err := application.NewRegisterChargeCodeHandler(&chargeCodeCatalogueDouble{raced: true}, fixedClock{at: time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	register := func(seen int) application.RegisterChargeCodeResult {
+		t.Helper()
+		result, err := handler.Handle(t.Context(), application.RegisterChargeCodeCommand{Tenant: previewTenant(t), Code: "PEAK_SURCHARGE", Name: "旺季附加费", SeenRevision: &seen})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	for seen, want := range []string{"PEAK_SURCHARGE 刚有人登了；没有动它", "PEAK_SURCHARGE 的名称刚有人改过；没有动它，关上再打开，照现在的改"} {
+		if got := register(seen); got.Outcome != application.ChargeCodeRevisedSince || got.Cause != want {
+			t.Fatalf("照着第 %d 版 = %+v", seen, got)
+		}
+	}
+	if got := register(-1); got.Outcome != application.ChargeCodeNotAccepted || got.Field != "seenRevision" {
+		t.Fatalf("负的版次 = %+v", got)
 	}
 }
 

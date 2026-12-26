@@ -38,6 +38,7 @@ const loadCollection = domain(() => import('./pages/collection'));
 const loadVouchers = domain(() => import('./pages/vouchers'));
 const loadLedgerAccounts = domain(() => import('./pages/ledger-accounts'));
 const loadFeeItems = domain(() => import('./pages/fee-items'));
+const loadChargeCodes = domain(() => import('./pages/charge-codes'));
 const loadTracking = domain(() => import('./pages/tracking'));
 const loadVisibility = domain(() => import('./pages/visibility'));
 const loadExceptions = domain(() => import('./pages/exceptions'));
@@ -68,6 +69,7 @@ const domainLoaders = [
   loadVouchers,
   loadLedgerAccounts,
   loadFeeItems,
+  loadChargeCodes,
   loadTracking,
   loadVisibility,
   loadExceptions,
@@ -121,7 +123,7 @@ export const pageById: Record<string, ComponentType> = {
   'settlement-application': page(loadSettlement, (m) => m.SettlementApplicationPage),
   'ledger-accounts': page(loadLedgerAccounts, (m) => m.LedgerAccountsPage),
   'fee-items': page(loadFeeItems, (m) => m.FeeItemsPage),
-  'charge-codes': page(loadSettlement, (m) => m.ChargeCodesPage),
+  'charge-codes': page(loadChargeCodes, (m) => m.ChargeCodesPage),
   'ledger-books': page(loadSettlement, (m) => m.LedgerBooksPage),
   vouchers: page(loadVouchers, (m) => m.VouchersPage),
   'settlement-parameters': page(loadSettlement, (m) => m.SettlementParametersPage),

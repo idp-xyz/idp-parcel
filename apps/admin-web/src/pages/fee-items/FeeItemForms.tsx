@@ -27,24 +27,24 @@ export function AddForm({ rows, ...sheet }: SheetForm & { rows: readonly FeeItem
   const write = useFeeWrite(sheet, touched.current);
   // 登上的、没等到答复的，随后就可能在册上了：接着办的时候不能说它登重了，也不能再换成别的。
   const sent = { item: write.sent('item'), confirmation: write.sent('confirmation'), attribution: write.sent('attribution') };
-  const others = sent.item ? rows.filter(({ feeItem }) => feeItem !== draft.code) : rows;
-  const issues = { code: codeIssue(draft.code, others), name: nameIssue(draft.name, others) };
+  const code = normalizeCode(draft.code);
+  const issues = sent.item ? { code: undefined, name: undefined } : { code: codeIssue(code, rows), name: nameIssue(draft.name, rows) };
   const shown = write.tried ? issues : { code: undefined, name: undefined };
   const edit = (next: Partial<typeof draft>) => (write.edited(), put(next));
   const send = () =>
     void write.write(!!issues.code || !!issues.name, [
-      first(itemJob(draft.code, draft.name)),
-      ...(draft.confirmation === 'later' ? [] : [confirmationJob(draft.code, draft.confirmation)]),
-      ...(draft.attribution === 'later' ? [] : [attributionJob(draft.code, draft.attribution)]),
+      first(itemJob(code, draft.name)),
+      ...(draft.confirmation === 'later' ? [] : [confirmationJob(code, draft.confirmation)]),
+      ...(draft.attribution === 'later' ? [] : [attributionJob(code, draft.attribution)]),
     ]);
   return (
     <FormFrame icon={FilePlus2} title="登一项费用" intro="费用代码归进来以后，对账和毛利都照这一项汇总" write={write} submit="登记" onSubmit={send} onClose={sheet.onClose}>
       {sent.item ? (
-        <Sent label="名称与编码" value={`${draft.name.trim()}（${draft.code}）`} by={sent.item} />
+        <Sent label="名称与编码" value={`${draft.name.trim()}（${code}）`} by={sent.item} />
       ) : (
         <>
           <Line label="名称" value={draft.name} issue={shown.name} placeholder="如 运费" hint="各页都显示它，以后可以改" onChange={(name) => edit({ name })} />
-          <Line label="编码" value={draft.code} issue={shown.code} placeholder="如 FEE-FREIGHT" hint="照财务系统里的口径编，登了不能改" onChange={(code) => edit({ code: normalizeCode(code) })} />
+          <Line label="编码" value={draft.code} issue={shown.code} placeholder="如 FEE-FREIGHT" hint="照财务系统里的口径编，登了不能改" onChange={(typed) => edit({ code: typed })} onLeave={() => code !== draft.code && put({ code })} />
         </>
       )}
       {sent.confirmation ? (

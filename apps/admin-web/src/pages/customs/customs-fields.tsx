@@ -43,10 +43,10 @@ export function useCustomsWrite({ unsaved, onDirty, onDone }: { unsaved: boolean
 }
 
 /** 能从用过的里挑、也能写新的一格。 */
-export function KnownInput({ id, label, value, known, nameOf, wrong, placeholder, onChange }: { id: string; label: string; value: string; known: readonly string[]; /** 候选是编号时，名称写在旁边。 */ nameOf?: (text: string) => string; wrong?: boolean; placeholder?: string; onChange: (value: string) => void }) {
+export function KnownInput({ id, label, value, known, nameOf, wrong, placeholder, onChange, onLeave }: { id: string; label: string; value: string; known: readonly string[]; /** 候选是编号时，名称写在旁边。 */ nameOf?: (text: string) => string; wrong?: boolean; placeholder?: string; onChange: (value: string) => void; onLeave?: () => void }) {
   return (
     <>
-      <input aria-label={label} className={inputClass} list={known.length ? id : undefined} placeholder={placeholder} value={value} data-wrong={wrong ? '' : undefined} onChange={(e) => onChange(e.target.value)} />
+      <input aria-label={label} className={inputClass} list={known.length ? id : undefined} placeholder={placeholder} value={value} data-wrong={wrong ? '' : undefined} onChange={(e) => onChange(e.target.value)} onBlur={onLeave} />
       {known.length ? (
         <datalist id={id}>
           {known.map((text) => (

@@ -34,15 +34,16 @@ function keyOf(value: string, label: string): string {
 }
 
 /**
- * 选单的条目：「未选」在最前；当前值是手填的、候选里没有时保留为一项（读面刷新不静默清掉人填好的东西）；然后是候选。
+ * 选单的条目：空着的那一项在最前（`emptyLabel` 是它写什么）；当前值是手填的、候选里没有时保留为一项（读面刷新不静默清掉人填好的东西）；然后是候选。
  */
 export function searchItemsOf(
   options: readonly { value: string; label: string }[],
   current: string,
   unknownNote?: string,
   unknownLabel?: string,
+  emptyLabel: string = noneLabel,
 ): SearchItem[] {
-  const items: SearchItem[] = [{ key: noneLabel, value: '', label: noneLabel }];
+  const items: SearchItem[] = [{ key: noneLabel, value: '', label: emptyLabel }];
   if (current !== '' && !options.some((option) => option.value === current)) {
     // 值本身不好读时（对象与版本合成的键）由调用方给整句显示。
     const label = unknownLabel ?? unknownLabelOf(current, unknownNote);

@@ -2,10 +2,8 @@ import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import { ledgerAccountTemplates } from '../../vocabulary/ledger-account-templates';
 import {
-  chargeCodeLedgerAccounts,
   ledgerAccountChoices,
   ledgerAccountRows,
-  ledgerBatchSummary,
   ledgerSideRefusal,
   templatePlan,
   toggleTemplateEntry,
@@ -49,7 +47,6 @@ test('科目按树排、带各级上级的名称；数得出下级与记在上�
   equal(income?.childCount, 2);
   equal(income?.activeChildCount, 1);
   deepEqual(rows.find((row) => row.code === '600101')?.chargeCodes, [{ chargeCode: 'BASE_FREIGHT', side: 'INCOME' }]);
-  deepEqual(chargeCodeLedgerAccounts(parameterRows).get('BASE_FREIGHT'), { INCOME: '600101', COST: '6401' });
 });
 
 test('一头可选的科目：在用、末级、合类别与方向；损益科目排前，代收代付的往来科目排后', () => {
@@ -94,13 +91,4 @@ test('两套模板：一级科目照各自准则的编号，明细挂在模板�
       if (entry.parent) equal(present.has(entry.parent) && entry.code.startsWith(entry.parent), true, entry.code);
     }
   }
-});
-
-test('成批结果归成三堆', () => {
-  const summary = ledgerBatchSummary([
-    { subject: '6001', answer: { kind: 'outcome', status: 201, body: { outcome: 'REGISTERED' } } },
-    { subject: '6401', answer: { kind: 'outcome', status: 200, body: { outcome: 'ALREADY_REGISTERED' } } },
-    { subject: '640101', answer: { kind: 'outcome', status: 200, body: { outcome: 'TARGET_MISSING', cause: '上级科目 6401 还不在会计科目里' } } },
-  ]);
-  deepEqual(summary, { done: ['6001'], unchanged: ['6401'], failed: [{ subject: '640101', reason: '没有登记：上级科目 6401 还不在会计科目里' }] });
 });

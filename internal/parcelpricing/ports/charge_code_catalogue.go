@@ -15,6 +15,8 @@ const (
 	ChargeCodeRegistered ChargeCodeSaveOutcome = "REGISTERED"
 	// ChargeCodeReplayed：这个代码最新一版就是这个名称，什么都没写。
 	ChargeCodeReplayed ChargeCodeSaveOutcome = "ALREADY_REGISTERED"
+	// ChargeCodeConflict：登记的人照着的已不是最新一版，什么都没写。
+	ChargeCodeConflict ChargeCodeSaveOutcome = "CONFLICT"
 )
 
 // ChargeCodeRegister 往目录登一版。写入在没有环境事务时拒绝。

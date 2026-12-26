@@ -43,6 +43,26 @@ test('几件一起取消：断在半路只接着办剩下的，没答复的那�
   match(landed.get('cancel|DPCL-B')!.text, /已经收寄，取消不了/);
 });
 
+test('没登录、没授予的明明白白没收；先前没等到答复的那一次，还是说不准', async () => {
+  const jobs = cancelJobs('SHR-SYN-1', ['DPCL-A'], (id) => id, { reason: '不寄了', original: 'SYN-1' });
+  const denied = { status: 403, body: { error: { code: 'OPERATOR_NOT_GRANTED' } } };
+  const expired = { status: 401, body: { error: { code: 'OPERATOR_CREDENTIAL_REJECTED' } } };
+  const unsure = (landed: Map<string, Settled>) => [...landed.values()].map((each) => [each.done, !!each.unsure]);
+  answering(denied);
+  const fresh = await run(jobs);
+  match(fresh.stopped, /没有办这件事的权限/);
+  deepEqual(unsure(fresh.landed), [[false, false]]);
+  answering('down', expired);
+  const { landed } = await run(jobs);
+  deepEqual(unsure(landed), [[false, true]]);
+  match((await run(jobs, landed)).stopped, /登录过期/);
+  deepEqual(unsure(landed), [[false, true]]);
+  const other = cancelJobs('SHR-SYN-1', ['DPCL-A'], (id) => id, { reason: '换了个说法', original: 'SYN-1' });
+  answering(denied);
+  await run(other, landed);
+  deepEqual(unsure(landed), [[false, false]]);
+});
+
 test('取消成立而通知没发出去：原样再交一次就是重发；还没发出去的不算办成，下一次接着发', async () => {
   const jobs = cancelJobs('SHR-SYN-1', ['DPCL-A'], (id) => id, { reason: '不寄了', original: 'SYN-1' });
   const stuck = { body: { outcome: 'PARCEL_CANCELLED', cancellationId: 'C-1', handoffReference: 'H-1' } };

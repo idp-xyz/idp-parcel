@@ -35,6 +35,26 @@ func (name ChargeCodeName) String() string { return name.value }
 type ChargeCodeRegistration struct {
 	code ChargeCode
 	name ChargeCodeName
+	seen ChargeCodeSeenRevision
+}
+
+// ChargeCodeSeenRevision 是登记的人照着这个代码的哪一版来登的：零版即他看到目录上还没有。别人在这以后又登过的，不能悄悄盖掉。
+// 没说的不核——受控登记口照目录上最新一版往后追加。
+type ChargeCodeSeenRevision struct {
+	revision int
+	stated   bool
+}
+
+func NewChargeCodeSeenRevision(revision int) (ChargeCodeSeenRevision, error) {
+	if revision < 0 {
+		return ChargeCodeSeenRevision{}, fmt.Errorf("%w: seen revision %d", ErrInvalidChargeCode, revision)
+	}
+	return ChargeCodeSeenRevision{revision: revision, stated: true}, nil
+}
+
+// Allows 答照着这一版来登，此刻最新是 latest 版时还作不作数。
+func (seen ChargeCodeSeenRevision) Allows(latest int) bool {
+	return !seen.stated || seen.revision == latest
 }
 
 func NewChargeCodeRegistration(code ChargeCode, name ChargeCodeName) (ChargeCodeRegistration, error) {
@@ -49,6 +69,13 @@ func NewChargeCodeRegistration(code ChargeCode, name ChargeCodeName) (ChargeCode
 
 func (registration ChargeCodeRegistration) Code() ChargeCode     { return registration.code }
 func (registration ChargeCodeRegistration) Name() ChargeCodeName { return registration.name }
+
+// Seeing 带上登记的人照着哪一版。
+func (registration ChargeCodeRegistration) Seeing(seen ChargeCodeSeenRevision) ChargeCodeRegistration {
+	registration.seen = seen
+	return registration
+}
+func (registration ChargeCodeRegistration) Seen() ChargeCodeSeenRevision { return registration.seen }
 
 // BuiltInChargeCodes 是引擎自己出的费用行用的码（总额上下限的补足与冲减，ADR-0348）。它们不由哪张卡声明，所以每个租户的
 // 目录里都算有，不用登；登了只是给它起租户自己的名称。

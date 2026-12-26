@@ -52,6 +52,8 @@ export interface Reading {
   over?: boolean;
   /** 停下来了，但答复是有的：这一件没收，后面几件都靠它。 */
   refused?: boolean;
+  /** 在门口就被挡下来的（没登录、没授予）：这一次没收；上一次没等到答复的，还是说不准。 */
+  barred?: boolean;
   /** 逐条列出来的缘故。 */
   lines?: readonly string[];
   /** 记在哪一笔面单交易上：点开它看现在怎样。 */
@@ -75,6 +77,8 @@ export interface Settled extends Reading {
   name?: string;
   content: string;
   at: string;
+  /** 送出去过、没等到答复：说不准登没登上。 */
+  unsure?: boolean;
 }
 
 /** 一件一件办。办成了的不再送；答出「没成」的往下走；没有答案的停在那里，再按一次从它接着。 */
@@ -87,7 +91,8 @@ export async function runShipmentJobs(jobs: readonly ShipmentJob[], pressed: str
     const at = before?.stop && before.content === content ? before.at : pressed;
     step(index + 1);
     const reading = await job.run(at);
-    landed.set(job.key, { ...reading, key: job.key, name: job.name, content, at });
+    const unsure = !reading.done && !!(reading.barred ? before?.unsure && before.content === content : reading.stop && !reading.refused);
+    landed.set(job.key, { ...reading, key: job.key, name: job.name, content, at, ...(unsure ? { unsure } : {}) });
     if (reading.stop) return reading.text;
   }
   return '';
@@ -95,18 +100,18 @@ export async function runShipmentJobs(jobs: readonly ShipmentJob[], pressed: str
 
 /** 没有业务答案的几种。 */
 export function unread(answer: Exclude<ApiResult<unknown>, { kind: 'outcome' }>, problems: Readonly<Record<string, string>> = {}): Reading {
-  const stop = (text: string): Reading => ({ done: false, stop: true, text });
+  const barred = (text: string): Reading => ({ done: false, stop: true, barred: true, text });
   switch (answer.kind) {
     case 'callerProblem':
       return { done: false, text: problems[answer.code] ?? problems[String(answer.status)] ?? problemMessage(answer.code) };
     case 'loginRequired':
-      return stop('登录过期了，重新登录后再试。');
+      return barred('登录过期了，重新登录后再试。');
     case 'notGranted':
-      return stop('你没有办这件事的权限，请管理员在「操作者与授予」里授予。');
+      return barred('你没有办这件事的权限，请管理员在「操作者与授予」里授予。');
     case 'unconfigured':
-      return stop('这台管理台还没接上操作者登录渠道，请部署的人配置后再试。');
+      return barred('这台管理台还没接上操作者登录渠道，请部署的人配置后再试。');
     default:
-      return stop('没有等到答复。再按一次接着办，办过的不会重复。');
+      return { done: false, stop: true, text: '没有等到答复。再按一次接着办，办过的不会重复。' };
   }
 }
 export type Said = Reading | string;

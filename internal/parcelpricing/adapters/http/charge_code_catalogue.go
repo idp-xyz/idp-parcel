@@ -35,10 +35,12 @@ var (
 	_ ChargeCodeListReader         = (*application.ListChargeCodesHandler)(nil)
 )
 
-// ChargeCodePayload 是登记载荷，与受控登记口 parcel-pricing-register -kind charge-code 的文档同形，只少 tenantId 一格。
+// ChargeCodePayload 是登记载荷，与受控登记口 parcel-pricing-register -kind charge-code 的文档同形，只少 tenantId 一格、多 seenRevision
+// 一格：照着哪一版登的，见 domain.ChargeCodeSeenRevision。
 type ChargeCodePayload struct {
-	ChargeCode string `json:"chargeCode"`
-	Name       string `json:"name"`
+	ChargeCode   string `json:"chargeCode"`
+	Name         string `json:"name"`
+	SeenRevision *int   `json:"seenRevision,omitempty"`
 }
 
 // DecodeChargeCodePayload 封闭解码：未知键与尾随内容都答坏报文。
@@ -67,16 +69,18 @@ func (intake *OperatorRegistryIntake) IntakeChargeCodeRegistration(ctx context.C
 	if err != nil {
 		return application.RegisterChargeCodeCommand{}, err
 	}
-	return application.RegisterChargeCodeCommand{Tenant: operator.Tenant, Code: payload.ChargeCode, Name: payload.Name}, nil
+	return application.RegisterChargeCodeCommand{Tenant: operator.Tenant, Code: payload.ChargeCode, Name: payload.Name, SeenRevision: payload.SeenRevision}, nil
 }
 
 type chargeCodeRegistrationAnswer struct {
 	Outcome    string `json:"outcome"`
 	ChargeCode string `json:"chargeCode,omitempty"`
 	Field      string `json:"field,omitempty"`
+	Cause      string `json:"cause,omitempty"`
 }
 
-// NewRegisterChargeCodeEndpoint 交回目录登记的 HTTP 入口。判据同本包其余登记口：`已登记`取 201，重放与`未受理`是治理答案取 200。
+// NewRegisterChargeCodeEndpoint 交回目录登记的 HTTP 入口。判据同本包其余登记口：`已登记`取 201，重放、`未受理`与别人刚登过的
+// 冲突是治理答案取 200。
 func NewRegisterChargeCodeEndpoint(intake ChargeCodeRegistrationIntake, registrar ChargeCodeRegistrar) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodPost {
@@ -94,7 +98,7 @@ func NewRegisterChargeCodeEndpoint(intake ChargeCodeRegistrationIntake, registra
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
 		}
-		answer := chargeCodeRegistrationAnswer{Outcome: string(result.Outcome), Field: result.Field}
+		answer := chargeCodeRegistrationAnswer{Outcome: string(result.Outcome), Field: result.Field, Cause: result.Cause}
 		if result.Outcome != application.ChargeCodeNotAccepted {
 			answer.ChargeCode = command.Code
 		}

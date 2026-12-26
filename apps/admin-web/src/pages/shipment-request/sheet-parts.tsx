@@ -25,11 +25,11 @@ export function useTouched<Draft>(first: () => Draft) {
   };
 }
 export const Reading = () => <p className="type-body text-idpxyz-breadcrumb">正在读…</p>;
-export const Known = ({ label, value, known, nameOf, issue, hint, must = true, placeholder, onChange }: { label: string; value: string; known: readonly string[]; nameOf?: (text: string) => string; issue?: string; hint?: string; must?: boolean; placeholder?: string; onChange: (value: string) => void }) => {
+export const Known = ({ label, value, known, nameOf, issue, hint, must = true, placeholder, onChange, onLeave }: { label: string; value: string; known: readonly string[]; nameOf?: (text: string) => string; issue?: string; hint?: string; must?: boolean; placeholder?: string; onChange: (value: string) => void; /** 离开这一格时：把写的规整过来。 */ onLeave?: () => void }) => {
   const id = useId();
   return (
     <Slot label={label} must={must} issue={issue}>
-      <KnownInput id={id} label={label} value={value} known={known} nameOf={nameOf} wrong={!!issue} placeholder={placeholder} onChange={onChange} />
+      <KnownInput id={id} label={label} value={value} known={known} nameOf={nameOf} wrong={!!issue} placeholder={placeholder} onChange={onChange} onLeave={onLeave} />
       {hint ? <Hint>{hint}</Hint> : null}
     </Slot>
   );

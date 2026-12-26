@@ -259,7 +259,7 @@ export function SearchableSelect({
       </select>
     );
   }
-  const items = searchItemsOf(options, value, unknownNote, unknownLabel);
+  const items = searchItemsOf(options, value, unknownNote, unknownLabel, emptyLabel);
   const combobox = (
     <Combobox
       options={items.map((item) => ({ value: item.key, label: item.label }))}

@@ -49,6 +49,15 @@ func TestTheChargeCodeRegistrationMouthTakesTheAuthenticatedTenant(t *testing.T)
 	if len(recorded.commands) != 1 || recorded.commands[0].Tenant.String() != "SYN-TENANT-01" || recorded.commands[0].Name != "旺季附加费" {
 		t.Fatalf("命令 = %+v", recorded.commands)
 	}
+	if recorded.commands[0].SeenRevision != nil {
+		t.Fatalf("没说照着哪一版 = %v", *recorded.commands[0].SeenRevision)
+	}
+	raced := &chargeCodeRegistrarDouble{result: application.RegisterChargeCodeResult{Outcome: application.ChargeCodeRevisedSince, Cause: "PEAK_SURCHARGE 刚有人登了；没有动它"}}
+	if response := post(raced, `{"chargeCode": "PEAK_SURCHARGE", "name": "旺季附加费", "seenRevision": 0}`); response.Code != http.StatusOK ||
+		!strings.Contains(response.Body.String(), `"outcome":"CONFLICT"`) || !strings.Contains(response.Body.String(), `"cause":"PEAK_SURCHARGE 刚有人登了；没有动它"`) ||
+		raced.commands[0].SeenRevision == nil || *raced.commands[0].SeenRevision != 0 {
+		t.Fatalf("别人刚登过 = %d %s", response.Code, response.Body)
+	}
 	refused := &chargeCodeRegistrarDouble{result: application.RegisterChargeCodeResult{Outcome: application.ChargeCodeNotAccepted, Field: "name"}}
 	if response := post(refused, `{"chargeCode": "PEAK_SURCHARGE", "name": ""}`); response.Code != http.StatusOK ||
 		!strings.Contains(response.Body.String(), `"field":"name"`) || strings.Contains(response.Body.String(), `"chargeCode"`) {

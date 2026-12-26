@@ -37,17 +37,6 @@ export interface MappedChargeCode {
 }
 const revisionOf = ({ revision }: Record<string, string | undefined>) => (Number(revision) ? { revision: Number(revision) } : {});
 
-/** 每个费用代码两头的科目。 */
-export function chargeCodeLedgerAccounts(parameterRows: readonly SettlementParameterRow[]): Map<string, Partial<Record<LedgerSide, string>>> {
-  const mapped = new Map<string, Partial<Record<LedgerSide, string>>>();
-  for (const row of rowsOfRegister([...parameterRows], 'charge-code-ledger-account')) {
-    const code = row.fields.pricing_charge_code ?? '';
-    const side = row.fields.side as LedgerSide;
-    mapped.set(code, { ...mapped.get(code), [side]: row.fields.ledger_account ?? '' });
-  }
-  return mapped;
-}
-
 /** 科目按树排：一级按编码，下级跟在上级后面、也按编码。上级不在册（不该有）就当一级摆，不丢行。 */
 export function ledgerAccountRows(parameterRows: readonly SettlementParameterRow[]): LedgerAccountRow[] {
   const rows = rowsOfRegister([...parameterRows], 'ledger-account');
@@ -190,11 +179,6 @@ export function toggleTemplateEntry(plan: readonly TemplatePlanEntry[], selected
   return next;
 }
 
-export interface LedgerBatchResult {
-  subject: string;
-  answer: ApiResult<RegistrationResponseBody>;
-}
-
 /** 一笔科目登记的答复写成一句话。 */
 export function ledgerAnswerText(answer: ApiResult<RegistrationResponseBody>): string {
   switch (answer.kind) {
@@ -220,31 +204,4 @@ export function ledgerAnswerText(answer: ApiResult<RegistrationResponseBody>): s
     default:
       return '连不上系统，没有登记';
   }
-}
-
-export function ledgerBatchSummary(results: readonly LedgerBatchResult[]): { done: string[]; unchanged: string[]; failed: { subject: string; reason: string }[] } {
-  const outcomeOf = (result: LedgerBatchResult) => (result.answer.kind === 'outcome' ? result.answer.body.outcome : '');
-  return {
-    done: results.filter((result) => outcomeOf(result) === 'REGISTERED').map((result) => result.subject),
-    unchanged: results.filter((result) => outcomeOf(result) === 'ALREADY_REGISTERED').map((result) => result.subject),
-    failed: results
-      .filter((result) => !['REGISTERED', 'ALREADY_REGISTERED'].includes(outcomeOf(result)))
-      .map((result) => ({ subject: result.subject, reason: ledgerAnswerText(result.answer) })),
-  };
-}
-
-/** 给几个费用代码的同一头选同一个科目：一个码一笔，逐笔等答复。 */
-export async function registerChargeCodeLedgerAccounts(
-  codes: readonly string[],
-  side: LedgerSide,
-  account: string,
-  onProgress?: (done: number) => void,
-): Promise<LedgerBatchResult[]> {
-  const results: LedgerBatchResult[] = [];
-  for (const chargeCode of codes) {
-    const answer = await registerSettlementParameter('charge-code-ledger-account', { pricingChargeCode: chargeCode, side, ledgerAccount: account });
-    results.push({ subject: chargeCode, answer });
-    onProgress?.(results.length);
-  }
-  return results;
 }

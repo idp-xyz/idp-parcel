@@ -2,6 +2,7 @@
 // settlementaccounting/domain 的 voucher_composition.go、voucher_source.go 与 application/voucher.go 为准。
 
 import { chargeCodeWithCode, type StatusTone } from '../../vocabulary/status';
+import { codeHash } from '../charge-codes/charge-codes-address';
 import { currentDisplayTimeZone, wallTimeOf } from '../moment';
 import { accountHash } from '../ledger-accounts/accounts-address';
 import { refHash } from '../party/ref-links';
@@ -153,7 +154,8 @@ export function gapAdvice({ cause, subject = '', subjectName }: Pick<VoucherGapR
   switch (cause) {
     case 'CHARGE_CODE_WITHOUT_ACCOUNT': {
       const side = subject.startsWith('COST/') ? '成本科目' : '收入科目';
-      return { title: `费用代码 ${chargeCodeWithCode(subject.slice(subject.indexOf('/') + 1))} 没选${side}`, how: `给它选一个${side}`, fix: { label: '去费用代码', href: '#/charge-codes' } };
+      const code = subject.slice(subject.indexOf('/') + 1);
+      return { title: `费用代码 ${chargeCodeWithCode(code)} 没选${side}`, how: `给它选一个${side}`, fix: { label: '去费用代码', href: codeHash(code) } };
     }
     case 'FEE_ITEM_WITHOUT_ACCOUNT':
       return { title: `费用项目 ${feeItemWithCode(subject)} 没选成本科目`, how: '人工登记的供应商成本没有费用代码，按费用项目记，在账套设置里给它选', fix: books };

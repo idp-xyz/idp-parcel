@@ -33,6 +33,7 @@ var (
 )
 
 // SaveChargeCode 登一版。两拍并发追加同一版次，后到者撞主键，回滚到保存点后按提交后的目录再判一次：赢家与这一份同名就是重放。
+// 照着的已不是最新一版的答冲突，不追加。
 func (repository *ChargeCodes) SaveChargeCode(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -77,6 +78,9 @@ func (repository *ChargeCodes) saveOnce(
 	}
 	if latestName != nil && *latestName == registration.Name().String() {
 		return ports.ChargeCodeReplayed, false, nil
+	}
+	if !registration.Seen().Allows(latestRevision) {
+		return ports.ChargeCodeConflict, false, nil
 	}
 	if _, err := executor.Exec(ctx, "SAVEPOINT charge_code"); err != nil {
 		return "", false, err
