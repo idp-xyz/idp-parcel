@@ -9,7 +9,7 @@ import { formatInstant } from '../moment';
 import { SheetWaiting } from '../operations/SheetWaiting';
 import { Facts, Head, useWho } from '../operations/TransportSheets';
 import { linkClass } from '../party/party-workspace-parts';
-import { voucherKindLabel } from '../settlement/ledger-books';
+import { voucherKindLabel } from '../ledger-books/ledger-books-words';
 import { formatMoney } from '../settlement/money';
 import { technicalRows } from '../settlement/ops-ui';
 import { downloadVoucherFile, listVoucherSources, type LedgerBookRecord, type VoucherBatchMove, type VoucherBatchRecord, type VoucherGapRecord, type VoucherRecord } from '../settlement/voucher-api';

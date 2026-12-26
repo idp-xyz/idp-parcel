@@ -47,6 +47,10 @@ func TestLedgerBookReadsBackAsWritten(t *testing.T) {
 		t.Fatalf("写回来是 %s", written)
 	}
 
+	_, seeing, err := registrationjson.LedgerBookFromJSON([]byte(strings.Replace(ledgerBookInput, `"bookCurrency"`, `"seenRevision": 2, "bookCurrency"`, 1)))
+	if err != nil || !seeing.Seen().Allows(2) || seeing.Seen().Allows(3) || !book.Seen().Allows(3) {
+		t.Fatalf("照着第 2 版 = %+v，没说的不核；err %v", seeing.Seen(), err)
+	}
 	if _, _, err := registrationjson.LedgerBookFromJSON([]byte(strings.Replace(ledgerBookInput, `"voucherWord"`, `"word"`, 1))); err == nil {
 		t.Fatal("不认识的格也收了")
 	}

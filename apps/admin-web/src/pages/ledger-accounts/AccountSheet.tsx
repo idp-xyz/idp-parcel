@@ -7,7 +7,7 @@ import { formatInstant } from '../moment';
 import { Facts } from '../operations/TransportSheets';
 import { linkClass } from '../party/party-workspace-parts';
 import { ledgerSideLabels } from '../settlement/ledger-accounts';
-import { ledgerBooksHash } from '../settlement/ledger-books-address';
+import { ledgerBooksHash } from '../ledger-books/ledger-books-address';
 import { Note } from '../shipment-request/shipment-fields';
 import { toRepick, usesOf, type Account, type BooksRead } from './accounts-words';
 

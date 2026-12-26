@@ -1,7 +1,7 @@
 // 记账凭证页的地址：哪一种看法、等人的哪一队、哪家公司、哪个月、出过的哪一批、打开哪一张。别的页拼过来的地址时也引它，只放零依赖的。
 
 import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
-import { LEDGER_ENTITY_PARAM } from '../settlement/ledger-books-address';
+import { LEDGER_ENTITY_PARAM } from '../ledger-books/ledger-books-address';
 
 export const vouchersPage = 'vouchers';
 

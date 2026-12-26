@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import { deepEqual, equal, match, ok } from 'node:assert/strict';
 import { moduleInfoById } from '../../navigation';
 import { catalogueViewState } from '../catalogue-view';
-import { ledgerBooksHash } from '../settlement/ledger-books-address';
+import { ledgerBooksHash } from '../ledger-books/ledger-books-address';
 import type { VoucherBatchRecord, VoucherRecord } from '../settlement/voucher-api';
 import { voucherPlaceHash, voucherPlaceOf, vouchersHash } from './vouchers-address';
 import { loadBatches, loadCompanies } from './vouchers-books';

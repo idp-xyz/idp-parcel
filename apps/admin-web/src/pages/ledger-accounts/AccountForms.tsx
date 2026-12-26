@@ -6,7 +6,7 @@ import { Choice, FormFrame } from '../network/network-fields';
 import { inputClass, linkClass } from '../party/party-workspace-parts';
 import { Hint, Slot } from '../party/PublicationRun';
 import { ledgerSideLabels, templatePlan, toggleTemplateEntry, type MappedChargeCode } from '../settlement/ledger-accounts';
-import { ledgerBooksHash } from '../settlement/ledger-books-address';
+import { ledgerBooksHash } from '../ledger-books/ledger-books-address';
 import { first } from '../settlement/registration-reading';
 import { PickOne, useTouched } from '../shipment-request/sheet-parts';
 import { Line, Note, Results, Sent, useShipmentWrite, type SheetForm } from '../shipment-request/shipment-fields';

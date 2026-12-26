@@ -140,8 +140,11 @@ type LedgerBookSpec struct {
 	Layouts []VoucherLayout
 }
 
-// LedgerBook 是登记成形的账套。
-type LedgerBook struct{ spec LedgerBookSpec }
+// LedgerBook 是登记成形的账套。seen 只在登记那一刻有：读回来的不带。
+type LedgerBook struct {
+	spec LedgerBookSpec
+	seen SeenRevision
+}
 
 var voucherExternalSystem = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$`)
 
@@ -276,6 +279,13 @@ func NewLedgerBook(spec LedgerBookSpec) (LedgerBook, error) {
 func (book LedgerBook) Spec() LedgerBookSpec              { return book.spec }
 func (book LedgerBook) LegalEntity() LegalEntityReference { return book.spec.LegalEntity }
 func (book LedgerBook) Currency() string                  { return book.spec.Currency }
+
+// Seeing 带上登记的人照着哪一版。
+func (book LedgerBook) Seeing(seen SeenRevision) LedgerBook {
+	book.seen = seen
+	return book
+}
+func (book LedgerBook) Seen() SeenRevision { return book.seen }
 
 // Layout 按名称取一套导出版式，不点名取默认的那一套。
 func (book LedgerBook) Layout(name string) (VoucherLayout, bool) {

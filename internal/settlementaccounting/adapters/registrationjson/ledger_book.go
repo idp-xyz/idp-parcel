@@ -8,12 +8,14 @@ import (
 )
 
 type ledgerBookDocument struct {
-	TenantID    string `json:"tenantId"`
-	LegalEntity string `json:"legalEntity"`
+	TenantID     string `json:"tenantId"`
+	LegalEntity  string `json:"legalEntity"`
+	SeenRevision *int   `json:"seenRevision,omitempty"`
 	ledgerbookjson.Document
 }
 
-// LedgerBookFromJSON 译一份账套设置。某一格不成形时错误是 *domain.LedgerBookFieldError，点名哪一格。
+// LedgerBookFromJSON 译一份账套设置。某一格不成形时错误是 *domain.LedgerBookFieldError，点名哪一格。seenRevision 是照着哪一版登的，见
+// domain.SeenRevision。
 func LedgerBookFromJSON(raw []byte) (domain.TenantID, domain.LedgerBook, error) {
 	var document ledgerBookDocument
 	if err := decodeStrict(raw, &document); err != nil {
@@ -31,5 +33,9 @@ func LedgerBookFromJSON(raw []byte) (domain.TenantID, domain.LedgerBook, error) 
 	if err != nil {
 		return domain.TenantID{}, domain.LedgerBook{}, err
 	}
-	return tenant, book, nil
+	seen, err := seenRevision(document.SeenRevision)
+	if err != nil {
+		return domain.TenantID{}, domain.LedgerBook{}, err
+	}
+	return tenant, book.Seeing(seen), nil
 }

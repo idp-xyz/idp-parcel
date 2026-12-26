@@ -2,7 +2,7 @@
 
 import type { BalanceDirection, LedgerAccountCategory } from '../../vocabulary/ledger-account-templates';
 import { ledgerAccountChoices, ledgerAccountRows, ledgerSideLabels, type LedgerAccountDraft, type LedgerAccountRow, type LedgerSide } from '../settlement/ledger-accounts';
-import { postingRoleLabel } from '../settlement/ledger-books';
+import { postingRoleLabel } from '../ledger-books/ledger-books-words';
 import type { SettlementParameterRow } from '../settlement/parameters';
 import type { LedgerBookRecord } from '../settlement/voucher-api';
 import type { AccountPlace } from './accounts-address';

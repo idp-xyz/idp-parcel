@@ -28,6 +28,7 @@ func NewRegisterLedgerBookHandler(
 
 // RegisterLedgerBook 判这几条再存：选到的科目都在册、在用、是末级，类别合它的用途；成本科目的费用项目在目录里；出过凭证之后不换
 // 本位币——换了，同一个科目上前后两种币加在一起，财务系统那边对不上。用途没选科目的不拦：先登一半、预览时按缺口补是正常的做法。
+// 账套整份登，登记的人照着的已不是最新一版时不收：照登会把别人刚改的那几格一起改回去。
 func (handler *RegisterLedgerBookHandler) RegisterLedgerBook(
 	ctx context.Context, tenant domain.TenantID, book domain.LedgerBook,
 ) (ports.CatalogueRegistrationEffect, error) {
@@ -89,5 +90,12 @@ func (handler *RegisterLedgerBookHandler) RegisterLedgerBook(
 			}
 		}
 	}
-	return handler.books.SaveLedgerBook(ctx, tenant, book, handler.clock.Now())
+	effect, err := handler.books.SaveLedgerBook(ctx, tenant, book, handler.clock.Now())
+	if err != nil || effect != ports.CatalogueConflict {
+		return effect, err
+	}
+	if book.Seen().Unregistered() {
+		return 0, &StaleRegistrationError{cause: "这家公司的账套刚有人设好了；没有动它，关上再打开看看"}
+	}
+	return 0, &StaleRegistrationError{cause: "这家公司的账套刚有人改过；没有动它，关上再打开，照现在的改"}
 }

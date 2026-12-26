@@ -76,7 +76,7 @@ func TestVoucherStoresRefuseToRunOutsideATransaction(t *testing.T) {
 	}
 }
 
-// Covers: 账套按法人排版次——内容不变是重放，改了追加一版，读回来与登进去的逐格相同；别的租户读不到。
+// Covers: 账套按法人排版次——内容不变是重放，改了追加一版，照着旧版来的不追加，读回来与登进去的逐格相同；别的租户读不到。
 func TestLedgerBooksAppendRevisions(t *testing.T) {
 	db := catalogueDB(t)
 	books, _, _ := voucherStores(t, db)
@@ -98,6 +98,13 @@ func TestLedgerBooksAppendRevisions(t *testing.T) {
 	save(first, ports.CatalogueRegistered)
 	save(first, ports.CatalogueReplay)
 	save(second, ports.CatalogueRegistered)
+	// 照着的已不是最新一版的不追加；与最新一版逐格相同的照样是重放。
+	late, err := domain.NewSeenRevision(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	save(first.Seeing(late), ports.CatalogueConflict)
+	save(second.Seeing(late), ports.CatalogueReplay)
 	found, registered, err := books.LedgerBook(t.Context(), tenant, first.LegalEntity())
 	if err != nil || !registered || found.Revision != 2 || fmt.Sprint(found.Book.Spec()) != fmt.Sprint(second.Spec()) {
 		t.Fatalf("最新一版 = %+v 在册 %v err %v", found, registered, err)

@@ -725,7 +725,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   'ledger-books': {
     title: '账套设置',
-    summary: '一家公司主体一份：本位币、由本系统出哪几种凭证、往来与银行记哪个科目、外币用哪条汇率、导入文件的版式。',
+    summary: '一家公司一份，照它在财务系统里的那套账设：用什么币、哪几种凭证由这里出、记哪些科目、导入文件排成什么样。',
     owner: '结算与经营核算（settlement-accounting）',
     source: 'dox/contexts/settlement-accounting.md 记账凭证',
   },

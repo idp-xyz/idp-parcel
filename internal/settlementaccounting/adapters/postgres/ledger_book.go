@@ -103,7 +103,8 @@ func (repository *LedgerBooks) ListLedgerBooks(ctx context.Context, tenant domai
 	return books, nil
 }
 
-// SaveLedgerBook 登一版：与最新一版逐格相同是重放，否则追加。与生成凭证同一把锁，改设置与生成排队，一批凭证不会半新半旧。
+// SaveLedgerBook 登一版：与最新一版逐格相同是重放，照着的已不是最新一版答冲突，否则追加。与生成凭证同一把锁，改设置与生成排队，一批
+// 凭证不会半新半旧，两个人同时改也分得出先后。
 func (repository *LedgerBooks) SaveLedgerBook(
 	ctx context.Context, tenant domain.TenantID, book domain.LedgerBook, at time.Time,
 ) (ports.CatalogueRegistrationEffect, error) {
@@ -118,20 +119,28 @@ func (repository *LedgerBooks) SaveLedgerBook(
 	if err != nil {
 		return 0, fmt.Errorf("save ledger book: %w", err)
 	}
-	tag, err := executor.Exec(ctx, `
-		WITH latest AS (
-			SELECT revision, document
-			  FROM settlement_accounting.ledger_book_current
-			 WHERE tenant_id = $1 AND legal_entity_id = $2)
-		INSERT INTO settlement_accounting.ledger_book (tenant_id, legal_entity_id, revision, document, registered_at)
-		SELECT $1, $2, COALESCE((SELECT revision FROM latest), 0) + 1, $3::jsonb, $4
-		 WHERE NOT EXISTS (SELECT 1 FROM latest WHERE document = $3::jsonb)`,
-		tenant.String(), book.LegalEntity().String(), string(raw), at.UTC())
-	if err != nil {
+	var (
+		latest int
+		same   bool
+	)
+	if err := executor.QueryRow(ctx, `
+		SELECT COALESCE(max(revision), 0), COALESCE(bool_or(document = $3::jsonb), false)
+		  FROM settlement_accounting.ledger_book_current
+		 WHERE tenant_id = $1 AND legal_entity_id = $2`,
+		tenant.String(), book.LegalEntity().String(), string(raw)).Scan(&latest, &same); err != nil {
 		return 0, fmt.Errorf("save ledger book: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
+	if same {
 		return ports.CatalogueReplay, nil
+	}
+	if !book.Seen().Allows(latest) {
+		return ports.CatalogueConflict, nil
+	}
+	if _, err := executor.Exec(ctx, `
+		INSERT INTO settlement_accounting.ledger_book (tenant_id, legal_entity_id, revision, document, registered_at)
+		VALUES ($1, $2, $3, $4::jsonb, $5)`,
+		tenant.String(), book.LegalEntity().String(), latest+1, string(raw), at.UTC()); err != nil {
+		return 0, fmt.Errorf("save ledger book: %w", err)
 	}
 	return ports.CatalogueRegistered, nil
 }

@@ -15,8 +15,9 @@ import (
 
 // ledgerBookDouble 替账套册，至多一个账套。
 type ledgerBookDouble struct {
-	book  *ports.LedgerBookRevision
-	saved []domain.LedgerBook
+	book   *ports.LedgerBookRevision
+	saved  []domain.LedgerBook
+	effect ports.CatalogueRegistrationEffect
 }
 
 func (register *ledgerBookDouble) LedgerBook(_ context.Context, _ domain.TenantID, entity domain.LegalEntityReference) (ports.LedgerBookRevision, bool, error) {
@@ -35,6 +36,9 @@ func (register *ledgerBookDouble) ListLedgerBooks(context.Context, domain.Tenant
 
 func (register *ledgerBookDouble) SaveLedgerBook(_ context.Context, _ domain.TenantID, book domain.LedgerBook, _ time.Time) (ports.CatalogueRegistrationEffect, error) {
 	register.saved = append(register.saved, book)
+	if register.effect != 0 {
+		return register.effect, nil
+	}
 	return ports.CatalogueRegistered, nil
 }
 
@@ -390,6 +394,25 @@ func TestRegisteringALedgerBookChecksItsAccounts(t *testing.T) {
 	}
 	if saved, err := run(&existing, false, toDollar); err != nil || saved != 1 {
 		t.Fatalf("没出过凭证可以换 存 %d err %v", saved, err)
+	}
+}
+
+// Covers: 账套整份登，照着的已不是最新一版时不收，说清是刚有人设好了还是刚有人改过。
+func TestALateLedgerBookIsRefusedInWords(t *testing.T) {
+	desk := voucherDesk()
+	handler, err := application.NewRegisterLedgerBookHandler(&ledgerBookDouble{effect: ports.CatalogueConflict}, desk, desk, cataloguedFeeItems{"SYN-FEE"}, fixedClock{at: ledgerAt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for revision, want := range []string{"这家公司的账套刚有人设好了；没有动它，关上再打开看看", "这家公司的账套刚有人改过；没有动它，关上再打开，照现在的改"} {
+		seen, err := domain.NewSeenRevision(revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stale *application.StaleRegistrationError
+		if _, err := handler.RegisterLedgerBook(t.Context(), mustAccountValue(t, domain.NewTenantID, "SYN-T1"), ledgerBookFor(t, nil).Seeing(seen)); !errors.As(err, &stale) || stale.Error() != want {
+			t.Fatalf("照着第 %d 版 err = %v", revision, err)
+		}
 	}
 }
 

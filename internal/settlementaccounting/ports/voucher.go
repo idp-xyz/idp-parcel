@@ -15,7 +15,7 @@ type LedgerBookRevision struct {
 	RegisteredAt time.Time
 }
 
-// LedgerBookRegister 是账套册，一家责任法人一个。改了追加一版，内容不变答重放。
+// LedgerBookRegister 是账套册，一家责任法人一个。改了追加一版，内容不变答重放，照着的已不是最新一版答冲突。
 type LedgerBookRegister interface {
 	LedgerBook(ctx context.Context, tenant domain.TenantID, entity domain.LegalEntityReference) (LedgerBookRevision, bool, error)
 	ListLedgerBooks(ctx context.Context, tenant domain.TenantID) ([]LedgerBookRevision, error)

@@ -7,8 +7,8 @@ import { currentDisplayTimeZone, wallTimeOf } from '../moment';
 import { accountHash } from '../ledger-accounts/accounts-address';
 import { refHash } from '../party/ref-links';
 import { feeItemWithCode } from '../settlement/fee-item-names';
-import { ledgerBooksHash } from '../settlement/ledger-books-address';
-import { postingRoleLabel, voucherKindLabel } from '../settlement/ledger-books';
+import { ledgerBooksHash } from '../ledger-books/ledger-books-address';
+import { monthName, postingRoleLabel, voucherKindLabel } from '../ledger-books/ledger-books-words';
 import { formatMoney } from '../settlement/money';
 import type { VoucherBatchRecord, VoucherBatchState, VoucherEntryRecord, VoucherGapRecord, VoucherPreviewResponseBody, VoucherRecord } from '../settlement/voucher-api';
 import type { VoucherTask } from './vouchers-address';
@@ -27,7 +27,7 @@ export const taskWords: Readonly<Record<VoucherTask, { text: string; unit: strin
 
 /** 此刻是哪个月，照页面显示时间的时区；到底截到哪一天由服务端按账套时区答。 */
 export const thisMonth = (now: Date): string => wallTimeOf(now, currentDisplayTimeZone()).slice(0, 7);
-export const monthName = (period: string): string => `${period.slice(0, 4)} 年 ${Number(period.slice(5, 7))} 月`;
+export { monthName };
 
 /** 编不出来时说的那几句；编得出来答 null。 */
 export function holdOf(outcome: string, period: string): { title: string; text: string; /** 去账套设置补得上。 */ book?: true } | null {
