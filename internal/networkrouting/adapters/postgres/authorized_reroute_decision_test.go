@@ -91,6 +91,26 @@ func saveSuggestion(t *testing.T, stores decisionStores, key domain.InitialRoute
 	return id
 }
 
+// saveTie 落一行原先就无路由、比出并列而带建议的复核：没有被复核的计划。
+func saveTie(t *testing.T, stores decisionStores, key domain.InitialRouteJudgmentKey, correlation string) domain.RequestCorrelationID {
+	t.Helper()
+	id := scalar(t, domain.NewRequestCorrelationID, correlation)
+	blockers := []string{"LOWEST_COST_TIED/candidate-1"}
+	suggestion, err := domain.NewRerouteSuggestion(domain.RerouteSuggestionSpec{
+		Key: key, Trigger: scalar(t, domain.NewRerouteTriggerReference, correlation), Candidates: planCandidates(t), Blockers: blockers, SuggestedAt: reassessedAtTS,
+	})
+	if err != nil {
+		t.Fatalf("构造建议：%v", err)
+	}
+	saveReassessment(t, stores.transactor, t.Context(), stores.reassessments, id, ports.ReassessmentRecord{
+		Correlation: id, Key: key, Conclusion: ports.ReassessmentPlanLapsed,
+		CandidateState: ports.CandidatesAvailable, RerouteState: domain.SuggestionOnly, RerouteBlockers: blockers,
+		Suggestion: suggestion, HasSuggestion: true,
+		ReassessedAt: reassessedAtTS, TriggerOccurredAt: decisionSuggestionAt,
+	})
+	return id
+}
+
 // saveOtherReassessment 在同一判断键上落另一次复核（原先无路由、无合格候选），触发业务时间由调用方给。
 func saveOtherReassessment(t *testing.T, stores decisionStores, key domain.InitialRouteJudgmentKey, correlation string, at time.Time) {
 	t.Helper()
@@ -107,13 +127,18 @@ func saveOtherReassessment(t *testing.T, stores decisionStores, key domain.Initi
 
 func authorizedDecision(t *testing.T, key domain.InitialRouteJudgmentKey, suggestion domain.RequestCorrelationID, version string) ports.AuthorizedRerouteDecision {
 	t.Helper()
+	return authorizedDecisionOver(t, key, suggestion, version, scalar(t, domain.NewRoutePlanVersionID, "RPV-0001"))
+}
+
+func authorizedDecisionOver(t *testing.T, key domain.InitialRouteJudgmentKey, suggestion domain.RequestCorrelationID, version string, original domain.RoutePlanVersionID) ports.AuthorizedRerouteDecision {
+	t.Helper()
 	plan := formedPlan(t, key, version)
 	decision, err := domain.FormRerouteDecision(domain.RerouteDecisionSpec{
 		Authority:    domain.SuggestionOnly,
 		Mode:         domain.AuthorizedRoleReroute,
 		DecidedBy:    scalar(t, domain.NewAuthorizedRoleReference, decisionOperator),
 		Trigger:      scalar(t, domain.NewRerouteTriggerReference, suggestion.String()),
-		OriginalPlan: scalar(t, domain.NewRoutePlanVersionID, "RPV-0001"),
+		OriginalPlan: original,
 		NewPlan:      plan,
 		DecidedAt:    reassessedAtTS.Add(2 * time.Hour),
 	})
@@ -192,6 +217,28 @@ func TestAnAuthorizedRerouteDecisionRoundTripsAndJoinsTheRoutingHistory(t *testi
 	}
 	if _, found, err := stores.windows.LoadPlannedLegWindow(ctx, key.TenantID, reference); err != nil || !found {
 		t.Fatalf("段窗口读口没找到决定形成的计划：found=%v err=%v", found, err)
+	}
+}
+
+// Covers: 原先就没有路、复核比出并列的那份建议整行往返，没有被复核的计划；授权角色据它择一的决定也没有原计划，形成的计划进路由历史。
+func TestAChoiceOnAParcelThatNeverHadARouteRoundTripsWithoutAnOriginalPlan(t *testing.T) {
+	stores := newDecisionStores(t)
+	key := routeKey(t, "tenant-1", "parcel-1")
+	suggestion := saveTie(t, stores, key, "trigger-2")
+	kept, present, err := stores.reassessments.FindByCorrelation(t.Context(), key.TenantID, suggestion)
+	if err != nil || !present || !kept.HasSuggestion || kept.ReviewedPlan.String() != "" || kept.LapseBasis.String() != "" ||
+		kept.RerouteState != domain.SuggestionOnly || kept.CandidateState != ports.CandidatesAvailable {
+		t.Fatalf("读回的复核 = %+v，present=%v err=%v", kept, present, err)
+	}
+	if outcome := saveDecision(t, stores, authorizedDecisionOver(t, key, suggestion, "RPV-0001", domain.RoutePlanVersionID{})); outcome != ports.AuthorizedRerouteDecisionSaved {
+		t.Fatalf("save outcome = %d", outcome)
+	}
+	found, present, err := stores.decisions.FindBySuggestion(t.Context(), key.TenantID, suggestion)
+	if err != nil || !present || found.Decision.OriginalPlan().String() != "" || found.Decision.NewPlan().Version().String() != "RPV-0001" {
+		t.Fatalf("读回的决定 = %+v，present=%v err=%v", found, present, err)
+	}
+	if formed, err := stores.reassessments.FormedPlans(t.Context(), key); err != nil || len(formed) != 1 || formed[0].Version().String() != "RPV-0001" {
+		t.Fatalf("路由历史里的计划 = %v，err=%v", formed, err)
 	}
 }
 

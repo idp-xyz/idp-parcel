@@ -19,8 +19,8 @@ const plan = { version: 'V', source: 'INITIAL_ROUTE', routeStrategy: 'SYN-RS@1',
 
 // Covers: 六格各有词；下面一行小字说的是为什么停在这里。
 test('现在怎样与为什么', () => {
-  equal(standingPill('CHOICE_PENDING').label, '等人定走哪条');
-  equal(standingPill('SYN-NEW').label, 'SYN-NEW');
+  equal(standingPill({ standing: 'CHOICE_PENDING' }).label, '等人定走哪条');
+  equal(standingPill({ standing: 'SYN-NEW' }).label, 'SYN-NEW');
   equal(standingNote(row({ standing: 'CHOICE_PENDING', notFormed: { reason: 'CANDIDATES_TIED', tiedCandidates: ['A@1', 'B@1'] } }), names), '2 条一样便宜');
   equal(standingNote(row({ standing: 'NOT_FORMED', notFormed: { reason: 'CANDIDATE_COSTS_PENDING' } }), names), '成本算不出');
   equal(standingNote(row({ standing: 'REROUTE_PENDING', plan: { ...plan, leftBasis: 'PLAN_ORIGIN_MISMATCH/SYN-NODE-LAX' } }), names), '货到了 洛杉矶枢纽，不在原来那条路上');
@@ -35,7 +35,10 @@ test('现在怎样与为什么', () => {
   match(nowhere('CANDIDATE_REVIEW_UNDECIDED'), /没比出该走哪条/);
   match(nowhere('NO_QUALIFIED_CANDIDATES'), /还是都走不了/);
   equal(nowhere('CANDIDATE_REVIEW_UNDECIDED', { plan: { ...plan, leftBasis: 'SYN-CLOSURE-7' } }), 'SYN-CLOSURE-7 · 没比出该换哪条');
-  match(reviewText('CANDIDATE_REVIEW_UNDECIDED'), /一样便宜/);
+  match(reviewText('CANDIDATE_REVIEW_UNDECIDED'), /缺成本价/);
+  // 一直没有路、复核比出几条一样便宜的：没有原来那条可改，说成头一次定。
+  deepEqual([standingPill({ standing: 'REROUTE_PENDING', plan }).label, standingPill({ standing: 'REROUTE_PENDING' }).label], ['等人改路', '等人定走哪条']);
+  match(standingNote(row({ standing: 'REROUTE_PENDING' }), names), /几条一样便宜/);
   equal(reviewText('NO_QUALIFIED_CANDIDATES'), '没有一条走得了');
   match(reviewText('CANDIDATES_AVAILABLE'), /不许改/);
   // 交接时间早于参照点的不用人做什么，不拿它惊动人。
@@ -71,6 +74,7 @@ test('为什么不走了、为什么没自动改', () => {
 test('该做的那一步：有授予的能定、能改，没有的说等谁；缺东西的谁都看得到缺什么', () => {
   const [yes, no] = [() => true, () => false];
   equal(routeStep({ standing: 'CHOICE_PENDING' }, yes)?.act, 'choose');
+  deepEqual([routeStep({ standing: 'REROUTE_PENDING', plan }, yes)?.label, routeStep({ standing: 'REROUTE_PENDING' }, yes)?.label], ['改路', '定走哪条']);
   equal(routeStep({ standing: 'REROUTE_PENDING' }, yes)?.act, 'reroute');
   equal(routeStep({ standing: 'CHOICE_PENDING' }, no)?.act, undefined);
   equal(routeStep({ standing: 'CHOICE_PENDING' }, no)?.label, '等同事办');

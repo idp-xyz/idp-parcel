@@ -587,3 +587,51 @@ func restrictionOn(t *testing.T, candidate, restriction string) domain.HardConst
 	}
 	return finding
 }
+
+// Covers: 原先就没有路、复核时几条一样便宜——授权角色据那份建议择一，形成首个当前有效计划，从决定的时刻起生效；没有哪份计划
+// 被替代。此后的复核从这份计划判起。
+func TestAChoiceOnAFormerNoRouteFormsTheFirstPlan(t *testing.T) {
+	base := newReassessFixture(t)
+	priorNoRoute(t, base)
+	base.evidence.byParcel["parcel-1"] = tiedEvidence(t)
+	tied, _ := handleOK(t, base, reassessCommand(t, "node-origin")).Record()
+	fixture := wireDecide(t, base, tied.Correlation)
+
+	result := fixture.decideOK(t, fixture.command(t, "candidate-2"))
+
+	if result.Outcome() != application.RerouteDecided {
+		t.Fatalf("outcome = %q/%q, want REROUTE_DECIDED", result.Outcome(), result.UndecidedReason())
+	}
+	formed, _ := result.Decision()
+	if formed.Decision.OriginalPlan().String() != "" {
+		t.Fatalf("原计划 = %q; 没有哪份计划被替代", formed.Decision.OriginalPlan())
+	}
+	plan := formed.Decision.NewPlan()
+	if plan.SelectedCandidate().String() != "candidate-2" || !plan.EffectiveFrom().Equal(decidedAt) {
+		t.Fatalf("新计划选了 %q、从 %s 起生效, want candidate-2、%s", plan.SelectedCandidate(), plan.EffectiveFrom(), decidedAt)
+	}
+
+	fixture.evidence.byParcel["parcel-1"] = evidenceBeforeFreeze(t)
+	next := handleOK(t, base, reassessCommandAt(t, "trigger-after", "node-origin", decidedAt.Add(time.Hour)))
+	if kept, _ := next.Record(); kept.ReviewedPlan != plan.Version() {
+		t.Fatalf("下一次复核 = %q、复核的是 %q, want 从决定形成的 %q 判起", next.Outcome(), kept.ReviewedPlan, plan.Version())
+	}
+}
+
+// Covers: 建议说没有路而路由历史里却有一份当前有效计划——两处对不上，响亮报错，不在它旁边再立一份。
+func TestAChoiceIsLoudWhenAPlanIsAlreadyInForce(t *testing.T) {
+	base := newReassessFixture(t)
+	priorNoRoute(t, base)
+	base.evidence.byParcel["parcel-1"] = tiedEvidence(t)
+	tied, _ := handleOK(t, base, reassessCommand(t, "node-origin")).Record()
+	fixture := wireDecide(t, base, tied.Correlation)
+	record := currentPlanRecord(t)
+	fixture.routes.records[record.Key] = record
+
+	if _, err := fixture.decide.Decide(context.Background(), fixture.command(t, "candidate-1")); !errors.Is(err, application.ErrInconsistentRouteStart) {
+		t.Fatalf("err = %v, want ErrInconsistentRouteStart", err)
+	}
+	if fixture.decisions.saves != 0 {
+		t.Fatalf("落了 %d 份决定, want 0", fixture.decisions.saves)
+	}
+}

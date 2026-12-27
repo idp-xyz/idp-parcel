@@ -33,15 +33,17 @@ const pills: Readonly<Record<string, Pill>> = {
   PLAN_IN_FORCE: { label: '路线已定', tone: 'good' },
   CONCLUDED: { label: '已走完', tone: 'muted' },
 };
-export const standingPill = (standing: string): Pill => pills[standing] ?? { label: standing, tone: 'muted' };
+/** 一直没有路、复核比出几条一样便宜的，也在等人改路那一队里，但没有哪条路可改，是头一次定。 */
+const firstChoice = ({ standing, plan }: Pick<ParcelRouteStanding, 'standing' | 'plan'>) => standing === 'REROUTE_PENDING' && !plan;
+export const standingPill = (row: Pick<ParcelRouteStanding, 'standing' | 'plan'>): Pill => pills[firstChoice(row) ? 'CHOICE_PENDING' : row.standing] ?? { label: row.standing, tone: 'muted' };
 
 /** 各队是哪一格。 */
 export const taskStanding: Readonly<Record<RouteTask, string>> = { choice: 'CHOICE_PENDING', reroute: 'REROUTE_PENDING', unrouted: 'NOT_FORMED', blocked: 'NO_CURRENT_ROUTE' };
 export const taskText: Readonly<Record<RouteTask, { text: (count: number | null) => string; why: string }>> = {
   choice: { text: (count) => `${count ?? ''} 件几条一样便宜，等人定`.trim(), why: '系统比不出一条，等人定走哪条' },
-  reroute: { text: (count) => `${count ?? ''} 件原来的路走不了，等人改`.trim(), why: '有别的路能走，系统不能自己改' },
+  reroute: { text: (count) => `${count ?? ''} 件有路能换，等人改`.trim(), why: '原来的路走不了，或者一直没有路；现在有路能走，系统不能自己定' },
   unrouted: { text: (count) => `${count ?? ''} 件没定出路线`.trim(), why: '网络或价格表缺了东西，补好以后系统会自动再定；地址缺的要重新下单' },
-  blocked: { text: (count) => `${count ?? ''} 件没有路可走`.trim(), why: '线路都走不了，或者系统比不出该走哪条；货下一次交接时会再比一次' },
+  blocked: { text: (count) => `${count ?? ''} 件没有路可走`.trim(), why: '线路都走不了，或者资料不全比不出来；货下一次交接时会再比一次' },
 };
 
 const beforeDash = (words: string) => words.split('——')[0];
@@ -129,9 +131,9 @@ export const blockersText = (blockers: readonly string[]): string =>
 export const recheckNeedsWork = (row: Pick<ParcelRouteStanding, 'recheck'>) => !!row.recheck && notJudgedNeedsAction({ reason: row.recheck.reason });
 
 const undecidedReview = 'CANDIDATE_REVIEW_UNDECIDED';
-/** 没有路可走的，最近一次复核比出来怎样。「没比出来」时读口不说是哪一种，两种都说。 */
+/** 没有路可走的，最近一次复核比出来怎样。 */
 export function reviewText(candidateState: string): string {
-  if (candidateState === undecidedReview) return '没比出该走哪条：可能几条一样便宜，也可能缺成本价、选线规则或清关资料。一样便宜的系统不替人挑，停用一条或改一条的成本价，让它们分出高低';
+  if (candidateState === undecidedReview) return '没比出该走哪条：缺成本价、选线规则或清关资料，或者几条的成本币种不一样';
   return candidateState === 'NO_QUALIFIED_CANDIDATES' ? '没有一条走得了' : '有别的路走得了，但有限制没解除，不许改过去';
 }
 
@@ -144,7 +146,7 @@ export function standingNote(row: ParcelRouteStanding, names: RouteNames): strin
     case 'NOT_FORMED':
       return notFormedWord(notFormed?.reason ?? '');
     case 'REROUTE_PENDING':
-      return leftWhy(plan?.leftBasis, names);
+      return plan ? leftWhy(plan.leftBasis, names) : '后来又比过，几条一样便宜';
     case 'NO_CURRENT_ROUTE':
       if (plan) return [leftWhy(plan.leftBasis, names), review?.candidateState === undecidedReview ? '没比出该换哪条' : ''].filter(Boolean).join(' · ');
       if (review) return review.candidateState === undecidedReview ? '后来又比过，没比出该走哪条' : '后来又比过，还是都走不了';
@@ -162,12 +164,13 @@ export interface RouteStep {
   title: string;
   act?: 'choose' | 'reroute' | 'see';
 }
-export function routeStep(row: Pick<ParcelRouteStanding, 'standing'>, may: (decision: string) => boolean): RouteStep | null {
+export function routeStep(row: Pick<ParcelRouteStanding, 'standing' | 'plan'>, may: (decision: string) => boolean): RouteStep | null {
   switch (row.standing) {
     case 'CHOICE_PENDING':
     case 'REROUTE_PENDING': {
       if (!may(routeDecision)) return { label: '等同事办', title: '要有「授权改路」授予的人来定' };
-      return row.standing === 'CHOICE_PENDING' ? { label: '定走哪条', title: '几条一样便宜，定走哪条', act: 'choose' } : { label: '改路', title: '原来的路走不了，换一条', act: 'reroute' };
+      const act = row.standing === 'CHOICE_PENDING' ? 'choose' : 'reroute';
+      return act === 'choose' || firstChoice(row) ? { label: '定走哪条', title: '几条一样便宜，定走哪条', act } : { label: '改路', title: '原来的路走不了，换一条', act };
     }
     case 'NOT_FORMED':
     case 'NO_CURRENT_ROUTE':

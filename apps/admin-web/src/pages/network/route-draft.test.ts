@@ -33,6 +33,7 @@ test('并列的取打平的几条，改路的只取走得了的几条', () => {
   deepEqual([choiceOfTie(tie).candidates, choiceOfTie(tie).cost], [['A@1', 'B@1'], { amount: '1230', currency: 'CNY' }]);
   const suggestion = { ...key, correlationId: 'R1', declaredParcelId: 'P1', shipmentRequestId: 'S1', blockers: [], candidates: [{ id: 'A@1', outcome: 'QUALIFIED' }, { id: 'B@1', outcome: 'ELIMINATED', reason: 'X' }], suggestedAt: '', recordedAt: '', state: 'PENDING' } satisfies RerouteSuggestionRecord;
   deepEqual([choiceOfSuggestion(suggestion).candidates, choiceOfSuggestion(suggestion).suggestion], [['A@1'], 'R1']);
+  deepEqual([choiceOfSuggestion(suggestion).first, choiceOfSuggestion({ ...suggestion, reviewedPlan: 'V1' }).first], [true, false]);
 });
 
 test('送出去的只有包裹、选的那条与为什么；改路另带对着哪一次建议', async () => {

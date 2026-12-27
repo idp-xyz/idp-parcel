@@ -444,7 +444,8 @@ export interface RerouteDecisionBody {
   suggestion: string;
   declaredParcelId: string;
   candidate: string;
-  originalPlan: string;
+  /** 原先就没有路的那件头一次定，没有哪份计划被替代，不带。 */
+  originalPlan?: string;
   newPlanVersion: string;
   effectiveFromNode: string;
   effectiveFrom: string;

@@ -77,8 +77,8 @@ func TestAfterALapseTheNextTriggerReassessesFromNoRoute(t *testing.T) {
 	}
 }
 
-// Covers: ADR-0249 决定二末条、越权风险点 3——失效之后走无路由线，候选评估未决或最低成本并列时继续无当前有效路由，候选
-// 评估记未决；不形成首个计划，也不挂建议（这条线没有被复核计划）。两格都入账。
+// Covers: ADR-0249 决定二末条、越权风险点 3——失效之后走无路由线，候选评估未决或最低成本并列时继续无当前有效路由，不形成首个
+// 计划，两格都入账。并列的挂一份建议等授权角色择一，候选评估记可用；未决的没有哪几条可让人择。
 func TestAfterALapseAnUndecidedOrTiedReviewStaysNoRoute(t *testing.T) {
 	unknown, err := domain.NewHardConstraintFinding(domain.HardConstraintFindingSpec{
 		Candidate: value(t, domain.NewCandidateID, "candidate-1"),
@@ -91,9 +91,13 @@ func TestAfterALapseAnUndecidedOrTiedReviewStaysNoRoute(t *testing.T) {
 	}
 	undecided := evidenceBeforeFreeze(t)
 	undecided.HardConstraints = []domain.HardConstraintFinding{unknown}
-	for name, evidence := range map[string]ports.InitialRouteEvidence{
-		"候选评估未决": undecided,
-		"最低成本并列": tiedEvidence(t),
+	for name, want := range map[string]struct {
+		evidence  ports.InitialRouteEvidence
+		state     ports.CandidateReviewState
+		suggested bool
+	}{
+		"候选评估未决": {evidence: undecided, state: ports.CandidateReviewUndecided},
+		"最低成本并列": {evidence: tiedEvidence(t), state: ports.CandidatesAvailable, suggested: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fixture := newReassessFixture(t)
@@ -102,17 +106,17 @@ func TestAfterALapseAnUndecidedOrTiedReviewStaysNoRoute(t *testing.T) {
 			fixture.evidence.byParcel["parcel-1"] = restrictedSelectedCandidate(t, evidenceBeforeFreeze(t))
 			lapsedOnPickup(t, fixture)
 
-			fixture.evidence.byParcel["parcel-1"] = evidence
+			fixture.evidence.byParcel["parcel-1"] = want.evidence
 			result := handleOK(t, fixture, reassessCommandAt(t, "trigger-2", "node-origin", reassessedAt.Add(time.Hour)))
 			if result.Outcome() != application.ReassessedPlanLapsed {
 				t.Fatalf("outcome = %q/%q, want PLAN_LAPSED——仍无当前有效路由", result.Outcome(), result.UndecidedReason())
 			}
 			stayed, _ := result.Record()
-			if stayed.ReviewedPlan.String() != "" || stayed.HasNewPlan || stayed.HasSuggestion || stayed.HasDecision {
-				t.Fatalf("记录 = %+v; 无路由线不复核已失效的计划、不形成计划、不挂建议", stayed)
+			if stayed.ReviewedPlan.String() != "" || stayed.HasNewPlan || stayed.HasDecision {
+				t.Fatalf("记录 = %+v; 无路由线不复核已失效的计划、不形成计划", stayed)
 			}
-			if stayed.CandidateState != ports.CandidateReviewUndecided {
-				t.Fatalf("候选评估 = %q, want CANDIDATE_REVIEW_UNDECIDED", stayed.CandidateState)
+			if stayed.CandidateState != want.state || stayed.HasSuggestion != want.suggested {
+				t.Fatalf("候选评估 = %q、建议在场 = %v, want %q、%v", stayed.CandidateState, stayed.HasSuggestion, want.state, want.suggested)
 			}
 		})
 	}

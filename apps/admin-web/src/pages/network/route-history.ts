@@ -51,11 +51,12 @@ const rerouteWords: Readonly<Record<string, string>> = {
   SUGGESTION_ONLY: '有别的路能走，系统没有自己改',
   AUTOMATIC_ALLOWED: '有别的路能走，系统没改成',
 };
-/** 原来的路走不了以后：有没有别的路，有的话为什么没改过去。 */
-function otherWays({ conclusion, candidateState, rerouteState = '' }: Recheck): string {
+/** 原来的路走不了以后：有没有别的路，有的话为什么没改过去。一直没有路的，等人定只因为几条一样便宜。 */
+function otherWays({ conclusion, reviewedPlan, candidateState, rerouteState = '' }: Recheck): string {
   if (conclusion !== 'PLAN_LAPSED') return '';
   if (candidateState === 'NO_QUALIFIED_CANDIDATES') return '没有别的路能走';
-  if (candidateState === 'CANDIDATE_REVIEW_UNDECIDED') return '没比出该走哪条：可能几条一样便宜，也可能资料不全';
+  if (candidateState === 'CANDIDATE_REVIEW_UNDECIDED') return '没比出该走哪条，资料不全';
+  if (!reviewedPlan && rerouteState === 'SUGGESTION_ONLY') return '几条一样便宜，等人定走哪条';
   return rerouteWords[rerouteState] ?? '';
 }
 export const recheckNote = (row: Recheck, names: RouteNames) => [leftWhy(row.lapseBasis, names), otherWays(row)].filter(Boolean).join('；');
@@ -79,8 +80,8 @@ export function routeHistoryOf({ initial, ties, reassessments, notJudged, sugges
       return { key: recordKeys.recheck(row.correlationId), records: [recordKeys.recheck(row.correlationId)], at: row.reassessedAt, text: row.conclusion === 'STILL_APPLICABLE' ? '复核过，照旧走' : pill.label, note: recheckNote(row, names) || undefined, tone: pill.tone };
     }),
     ...notJudged.map((row): RouteEvent => ({ key: recordKeys.missed(row.correlationId), records: [recordKeys.missed(row.correlationId)], at: row.settledAt, text: '复核没判成', note: notJudgedWhole(row.reason), tone: 'warn' })),
-    ...suggestions.flatMap(({ correlationId, decision }): RouteEvent[] =>
-      decision ? [{ key: recordKeys.reroute(correlationId), records: [recordKeys.reroute(correlationId)], at: decision.decidedAt, text: `改走 ${names.line(decision.candidate)}`, note: decision.basis, tone: 'info', by: decision.decidedBy }] : [],
+    ...suggestions.flatMap(({ correlationId, reviewedPlan, decision }): RouteEvent[] =>
+      decision ? [{ key: recordKeys.reroute(correlationId), records: [recordKeys.reroute(correlationId)], at: decision.decidedAt, text: `${reviewedPlan ? '改走' : '定了走'} ${names.line(decision.candidate)}`, note: decision.basis, tone: 'info', by: decision.decidedBy }] : [],
     ),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   return events.reduce<RouteEvent[]>((line, event) => {

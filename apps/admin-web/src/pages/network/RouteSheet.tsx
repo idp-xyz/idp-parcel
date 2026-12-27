@@ -92,7 +92,7 @@ function Body({ row, record, names, may, onAct, onClose }: RouteSheetProps & { r
     const cost = tie?.tied.find((each) => each.candidate === candidate);
     return cost ? formatMoney(String(cost.amountMinor), cost.currency, cost.currency, refdata) : '';
   };
-  const pill = standingPill(row.standing);
+  const pill = standingPill(row);
   const step = cancelled ? null : routeStep(row, may);
   const act = step?.act;
   const actions: SheetAction[] = step && act && act !== 'see' ? [{ label: step.label, title: step.title, main: true, run: () => onAct(act, row) }] : [];
@@ -110,7 +110,8 @@ function Body({ row, record, names, may, onAct, onClose }: RouteSheetProps & { r
       </p>
       {cancelled ? <Note>这一件取消了，不用再替它定路线。</Note> : null}
       {row.standing === 'CHOICE_PENDING' ? <p>{notFormed?.tiedCandidates?.length ?? 0} 条线路一样便宜，系统选不出一条。定下来以前，这件货没有路线。</p> : null}
-      {row.standing === 'REROUTE_PENDING' ? (
+      {row.standing === 'REROUTE_PENDING' && !plan ? <p>头一次比的时候没有一条走得了。后来又比过，{suggestion?.state === 'PENDING' ? `${suggestion.blockers.length} 条` : '几条'}线路一样便宜，系统选不出一条。定下来以前，这件货没有路线。</p> : null}
+      {row.standing === 'REROUTE_PENDING' && plan ? (
         <p>
           {left ? `${left}，` : ''}原来的路走不了了。{suggestion?.state === 'PENDING' ? `现在走得了的有 ${suggestion.candidates.filter((each) => each.outcome === 'QUALIFIED').length} 条，系统没有自己改：${blockersText(suggestion.blockers)}。` : ''}
         </p>

@@ -14,7 +14,7 @@ import { choiceOfSuggestion, choiceOfTie, routeJob, togetherWith, type RouteChoi
 import type { RouteNames } from './route-standing';
 import { versionedCodeText } from './route-selection';
 
-// 路线规划页的表单：几条一样便宜定走哪条，和原来的路走不了改走哪条。两件事一种填法：选一条、勾上一起定的几件、写一句为什么。
+// 路线规划页的表单：几条一样便宜定走哪条，和原来的路走不了改走哪条；一直没有路、复核比出几条一样便宜的，走改路那一口，话照头一次定的说。两件事一种填法：选一条、勾上一起定的几件、写一句为什么。
 
 const texts: Readonly<Record<RouteChoiceKind, { title: string; what: string; submit: string; hint: string; gone: string }>> = {
   choose: { title: '几条一样便宜，定一条', what: '走哪条', submit: '就走这条', hint: '如：这条少转一次', gone: '这一件现在不用人定了：刚有同事定过，或者系统重新比出了一条。' },
@@ -42,7 +42,6 @@ const unique = (choices: readonly RouteChoice[], first: string) => {
 };
 
 export function RouteForm({ kind, parcel, names, ...sheet }: { kind: RouteChoiceKind; parcel: string; names: RouteNames } & SheetForm) {
-  const text = texts[kind];
   const read = useOnce(() => choicesOf(kind, parcel));
   const [candidate, setCandidate] = useState('');
   const [basis, setBasis] = useState('');
@@ -51,6 +50,7 @@ export function RouteForm({ kind, parcel, names, ...sheet }: { kind: RouteChoice
   const customers = useCustomerNames();
   const refdata = useRefdataNames();
   const mine = read.body?.find((each) => each.parcel === parcel);
+  const text = texts[mine?.first ? 'choose' : kind];
   const peers = useMemo(() => (mine && read.body ? togetherWith(mine, read.body) : []), [mine, read.body]);
   const numberOf = useParcelNumbers(peers.map((each) => each.parcel));
   const { documentNumber, unread, note } = numberOf(parcel);

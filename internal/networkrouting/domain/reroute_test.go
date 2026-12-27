@@ -104,6 +104,17 @@ func TestARerouteDecisionKeepsItsModeBasisAndBoundary(t *testing.T) {
 		t.Fatal("实际决定方没有随决定保全")
 	}
 
+	// 原先就没有路的，授权角色定的是头一份计划，没有被替代的那一份；自动改路总是从一份计划改出去。
+	manual.OriginalPlan = domain.RoutePlanVersionID{}
+	if first, err := domain.FormRerouteDecision(manual); err != nil || first.OriginalPlan().String() != "" {
+		t.Fatalf("原计划 = %q，err = %v; 授权角色头一次定不带原计划", first.OriginalPlan(), err)
+	}
+	unmoored := rerouteSpec(t, domain.AutomaticRerouteAllowed, domain.AutomaticReroute)
+	unmoored.OriginalPlan = domain.RoutePlanVersionID{}
+	if _, err := domain.FormRerouteDecision(unmoored); !errors.Is(err, domain.ErrInvalidReroute) {
+		t.Fatalf("err = %v; 自动改路没有原计划", err)
+	}
+
 	samePlan := rerouteSpec(t, domain.AutomaticRerouteAllowed, domain.AutomaticReroute)
 	samePlan.OriginalPlan = samePlan.NewPlan.Version()
 	if _, err := domain.FormRerouteDecision(samePlan); !errors.Is(err, domain.ErrInvalidReroute) {

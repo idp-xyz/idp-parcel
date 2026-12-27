@@ -110,7 +110,7 @@ export function ParcelsTable({ search, onSearch, picked, onPick, aside, blind, n
       key: 'standing',
       header: '现在怎样',
       render: (row) => (
-        <Standing pill={standingPill(row.standing)} note={cancelled(row) ? '这一件取消了' : standingNote(row, names)} />
+        <Standing pill={standingPill(row)} note={cancelled(row) ? '这一件取消了' : standingNote(row, names)} />
       ),
     },
     {
@@ -238,10 +238,10 @@ const books = {
   },
   reroutes: {
     what: '怎么改的',
-    empty: { title: '还没有要人改路的', text: '原来的路走不了、系统又不能自己改时，记在这里。' },
+    empty: { title: '还没有要人改路的', text: '有路能走、系统又不能自己定时，记在这里。' },
     dimension: 'state',
     options: words(suggestionPills),
-    load: rowsBy(listRerouteSuggestions, (body) => body.suggestions.map((row) => ({ ...idsOf(row), key: recordKeys.reroute(row.correlationId), at: row.suggestedAt, pill: known(suggestionPills, row.state), say: (names) => (row.decision ? `改走 ${names.line(row.decision.candidate)}` : `系统没自己改：${blockersText(row.blockers)}`) }))),
+    load: rowsBy(listRerouteSuggestions, (body) => body.suggestions.map((row) => ({ ...idsOf(row), key: recordKeys.reroute(row.correlationId), at: row.suggestedAt, pill: known(suggestionPills, row.state), say: (names) => (row.decision ? `${row.reviewedPlan ? '改走' : '定了走'} ${names.line(row.decision.candidate)}` : `系统没自己改：${blockersText(row.blockers)}`) }))),
   },
   ties: {
     what: '走了哪条',

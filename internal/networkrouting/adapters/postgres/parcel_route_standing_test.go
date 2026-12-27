@@ -41,7 +41,7 @@ func (stores standingStores) formed(t *testing.T, tenant, parcel, version string
 	return key
 }
 
-// layStandings 铺出六格各一件，另有改过路的两件（复核形成的与授权改路形成的）、后来才头一次定出路线的一件和他租户的一件。
+// layStandings 铺出六格各一件，另有改过路的两件（复核形成的与授权改路形成的）、后来才头一次定出路线的一件、后来比出并列的两件（还没定的与定了的）和他租户的一件。
 func layStandings(t *testing.T, stores standingStores) {
 	t.Helper()
 	ctx := t.Context()
@@ -86,6 +86,14 @@ func layStandings(t *testing.T, stores standingStores) {
 	formedLater := firstPlanFormedAt(t, firstLater, "trigger-first-later", "RPV-F1", reassessedAtTS.Add(-time.Hour))
 	saveReassessment(t, stores.transactor, ctx, stores.reassessments, formedLater.Correlation, formedLater)
 
+	// 头一次没有路，后来复核比出并列：等人定，没有哪份计划。定了的那一件，头一条路是人定的，没改过路。
+	laterTied := routeKey(t, "tenant-1", "parcel-later-tied")
+	saveRoute(t, stores.transactor, ctx, stores.routes, ports.InitialRouteRecord{Key: laterTied, NoRoute: noRouteJudgment(t, laterTied), HasNoRoute: true})
+	saveTie(t, stores.decisionStores, laterTied, "trigger-later-tied")
+	laterChosen := routeKey(t, "tenant-1", "parcel-later-chosen")
+	saveRoute(t, stores.transactor, ctx, stores.routes, ports.InitialRouteRecord{Key: laterChosen, NoRoute: noRouteJudgment(t, laterChosen), HasNoRoute: true})
+	saveDecision(t, stores.decisionStores, authorizedDecisionOver(t, laterChosen, saveTie(t, stores.decisionStores, laterChosen, "trigger-later-chosen"), "RPV-L1", domain.RoutePlanVersionID{}))
+
 	stores.formed(t, "tenant-1", "parcel-concluded", "RPV-C1")
 	insertApplicabilityRow(t, stores.pool, ctx, "RPV-C1", "CONCLUDED", "delivered", "", reassessedAtTS)
 
@@ -109,8 +117,8 @@ func TestEachParcelShowsWhereItsRouteStandsAgainstARealDatabase(t *testing.T) {
 	stores := newStandingStores(t)
 	layStandings(t, stores)
 	page := stores.list(t, "tenant-1", customerscope.All(), 50, "")
-	if len(page.Rows) != 10 || page.Total != 10 || page.Next != "" {
-		t.Fatalf("列出 %d 件、总数 %d、下一页 %q，应为 10 件一页", len(page.Rows), page.Total, page.Next)
+	if len(page.Rows) != 12 || page.Total != 12 || page.Next != "" {
+		t.Fatalf("列出 %d 件、总数 %d、下一页 %q，应为 12 件一页", len(page.Rows), page.Total, page.Next)
 	}
 	byParcel := map[string]ports.ParcelRouteStandingRow{}
 	for _, row := range page.Rows {
@@ -122,16 +130,18 @@ func TestEachParcelShowsWhereItsRouteStandsAgainstARealDatabase(t *testing.T) {
 		source        ports.ParcelRoutePlanSource
 		applicability string
 	}{
-		"parcel-tie":         {standing: ports.ParcelRouteChoicePending},
-		"parcel-pending":     {standing: ports.ParcelRouteNotFormed},
-		"parcel-in-force":    {ports.ParcelRoutePlanInForce, "RPV-KEPT", ports.ParcelRoutePlanFromInitialRoute, "CURRENTLY_EFFECTIVE"},
-		"parcel-rerouted":    {ports.ParcelRoutePlanInForce, "RPV-R2", ports.ParcelRoutePlanFromReassessment, "CURRENTLY_EFFECTIVE"},
-		"parcel-suggested":   {ports.ParcelRouteReroutePending, "RPV-S1", ports.ParcelRoutePlanFromInitialRoute, "LAPSED"},
-		"parcel-decided":     {ports.ParcelRoutePlanInForce, "RPV-D2", ports.ParcelRoutePlanFromRerouteChoice, "CURRENTLY_EFFECTIVE"},
-		"parcel-no-route":    {standing: ports.ParcelRouteNoCurrentRoute},
-		"parcel-overtaken":   {ports.ParcelRouteNoCurrentRoute, "RPV-O1", ports.ParcelRoutePlanFromInitialRoute, "LAPSED"},
-		"parcel-concluded":   {ports.ParcelRouteConcluded, "RPV-C1", ports.ParcelRoutePlanFromInitialRoute, "CONCLUDED"},
-		"parcel-first-later": {ports.ParcelRoutePlanInForce, "RPV-F1", ports.ParcelRoutePlanFromReassessment, "CURRENTLY_EFFECTIVE"},
+		"parcel-tie":          {standing: ports.ParcelRouteChoicePending},
+		"parcel-pending":      {standing: ports.ParcelRouteNotFormed},
+		"parcel-in-force":     {ports.ParcelRoutePlanInForce, "RPV-KEPT", ports.ParcelRoutePlanFromInitialRoute, "CURRENTLY_EFFECTIVE"},
+		"parcel-rerouted":     {ports.ParcelRoutePlanInForce, "RPV-R2", ports.ParcelRoutePlanFromReassessment, "CURRENTLY_EFFECTIVE"},
+		"parcel-suggested":    {ports.ParcelRouteReroutePending, "RPV-S1", ports.ParcelRoutePlanFromInitialRoute, "LAPSED"},
+		"parcel-decided":      {ports.ParcelRoutePlanInForce, "RPV-D2", ports.ParcelRoutePlanFromRerouteChoice, "CURRENTLY_EFFECTIVE"},
+		"parcel-no-route":     {standing: ports.ParcelRouteNoCurrentRoute},
+		"parcel-overtaken":    {ports.ParcelRouteNoCurrentRoute, "RPV-O1", ports.ParcelRoutePlanFromInitialRoute, "LAPSED"},
+		"parcel-concluded":    {ports.ParcelRouteConcluded, "RPV-C1", ports.ParcelRoutePlanFromInitialRoute, "CONCLUDED"},
+		"parcel-later-tied":   {standing: ports.ParcelRouteReroutePending},
+		"parcel-later-chosen": {ports.ParcelRoutePlanInForce, "RPV-L1", ports.ParcelRoutePlanFromRerouteChoice, "CURRENTLY_EFFECTIVE"},
+		"parcel-first-later":  {ports.ParcelRoutePlanInForce, "RPV-F1", ports.ParcelRoutePlanFromReassessment, "CURRENTLY_EFFECTIVE"},
 	} {
 		row, listed := byParcel[parcel]
 		if !listed || row.Standing != want.standing || (row.Plan != nil) != (want.version != "") {
@@ -157,7 +167,7 @@ func TestEachParcelShowsWhereItsRouteStandsAgainstARealDatabase(t *testing.T) {
 			t.Errorf("%s 从 %v 等起，应从原来那条走不了的 %v 起", parcel, row.WaitingSince, row.Plan.LeftAt)
 		}
 	}
-	for _, parcel := range []string{"parcel-tie", "parcel-pending", "parcel-no-route"} {
+	for _, parcel := range []string{"parcel-tie", "parcel-pending", "parcel-no-route", "parcel-later-tied"} {
 		if row := byParcel[parcel]; !row.WaitingSince.Equal(row.JudgedAt) {
 			t.Errorf("%s 从 %v 等起，应从停住的 %v 起", parcel, row.WaitingSince, row.JudgedAt)
 		}
@@ -220,11 +230,11 @@ func TestParcelRouteStandingsFilterCountAndPageAgainstARealDatabase(t *testing.T
 	}
 	filtered := stores.list(t, "tenant-1", customerscope.All(), 50, "standing=PLAN_IN_FORCE")
 	standings, rechecks := counts(filtered.Facets["standing"]), counts(filtered.Facets["recheckOpen"])
-	if filtered.Total != 4 || standings["PLAN_IN_FORCE"] != 4 || standings["NO_CURRENT_ROUTE"] != 2 || standings["CHOICE_PENDING"] != 1 ||
-		standings["NOT_FORMED"] != 1 || standings["REROUTE_PENDING"] != 1 || standings["CONCLUDED"] != 1 {
+	if filtered.Total != 5 || standings["PLAN_IN_FORCE"] != 5 || standings["NO_CURRENT_ROUTE"] != 2 || standings["CHOICE_PENDING"] != 1 ||
+		standings["NOT_FORMED"] != 1 || standings["REROUTE_PENDING"] != 2 || standings["CONCLUDED"] != 1 {
 		t.Errorf("按现状筛：%d 件、分面 %v", filtered.Total, standings)
 	}
-	if rechecks["true"] != 1 || rechecks["false"] != 3 {
+	if rechecks["true"] != 1 || rechecks["false"] != 4 {
 		t.Errorf("复核没判成的分面 = %v，应跟着现状这一维收窄", rechecks)
 	}
 	reasons := counts(filtered.Facets["recheckReason"])
@@ -242,7 +252,7 @@ func TestParcelRouteStandingsFilterCountAndPageAgainstARealDatabase(t *testing.T
 		"parcel=parcel-tie&parcel=parcel-decided":     2,
 		"parcel=parcel":                               0,
 		"q=parcel-re":                                 1,
-		"shipment=request-1":                          10,
+		"shipment=request-1":                          12,
 		"customer=customer-b":                         0,
 		"standing=NOT_FORMED&standing=CHOICE_PENDING": 2,
 	} {
@@ -264,8 +274,8 @@ func TestParcelRouteStandingsFilterCountAndPageAgainstARealDatabase(t *testing.T
 		}
 		page = stores.list(t, "tenant-1", customerscope.All(), 4, "after="+page.Next)
 	}
-	if len(seen) != 10 {
-		t.Errorf("四件一页翻完得 %d 件，应为 10", len(seen))
+	if len(seen) != 12 {
+		t.Errorf("四件一页翻完得 %d 件，应为 12", len(seen))
 	}
 
 	var last time.Time
@@ -283,8 +293,8 @@ func TestParcelRouteStandingsFilterCountAndPageAgainstARealDatabase(t *testing.T
 		}
 		page = stores.list(t, "tenant-1", customerscope.All(), 3, "sort=waitingSince&after="+page.Next)
 	}
-	if waited != 10 {
-		t.Errorf("按等了多久三件一页翻完得 %d 件，应为 10", waited)
+	if waited != 12 {
+		t.Errorf("按等了多久三件一页翻完得 %d 件，应为 12", waited)
 	}
 
 	if page := stores.list(t, "tenant-2", customerscope.All(), 50, ""); page.Total != 1 || page.Rows[0].DeclaredParcelID != "parcel-theirs" {

@@ -399,6 +399,26 @@ func TestConclusionShapeIsPinnedInTheDatabase(t *testing.T) {
 		         'SUGGESTION_ONLY', '{}', '{}', 'NODE_INTAKE_CONTROL', 'node-origin', now(), now())`); err == nil {
 		t.Fatal("一行「阻塞清单是对象不是数组」按 jsonb 类型缝溜进了复核库")
 	}
+
+	// 原先就没有路的那条线：建议与判定同有同无，有建议必是`仅建议`且候选可用。
+	for name, shape := range map[string]string{
+		"有判定没建议":  `'CANDIDATES_AVAILABLE', 'SUGGESTION_ONLY', '["LOWEST_COST_TIED/a"]', NULL`,
+		"有建议没判定":  `'CANDIDATES_AVAILABLE', NULL, NULL, '{}'`,
+		"禁行却挂了建议": `'CANDIDATES_AVAILABLE', 'BARRED', '["LOWEST_COST_TIED/a"]', '{}'`,
+		"未决却挂了建议": `'CANDIDATE_REVIEW_UNDECIDED', 'SUGGESTION_ONLY', '["LOWEST_COST_TIED/a"]', '{}'`,
+	} {
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO network_routing.route_reassessment
+				(tenant_id, correlation_id, customer_account_id, shipment_request_id,
+				 acceptance_baseline, declared_parcel_id, service_purpose,
+				 conclusion, candidate_state, reroute_state, reroute_blockers, suggestion,
+				 trigger_control, trigger_location, trigger_occurred_at, reassessed_at)
+			 VALUES ('tenant-1', 'trigger-14', 'customer-a', 'request-1',
+			         'baseline-v1', 'parcel-1', 'LAST_MILE_DELIVERY',
+			         'PLAN_LAPSED', `+shape+`, 'NODE_INTAKE_CONTROL', 'node-origin', now(), now())`); err == nil {
+			t.Fatalf("没有被复核计划的一行「%s」进了复核库", name)
+		}
+	}
 }
 
 func TestRouteWritesRefuseToRunOutsideATransaction(t *testing.T) {

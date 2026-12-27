@@ -12,10 +12,10 @@ import (
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 )
 
-// ErrUnsupportedRerouteSuggestion 说建议所在的那次复核不在失效线上。今天只有失效线形成建议；仍适用线形成建议时决定要替代
-// 一份当前有效计划，那一格随仍适用线的建议一并定（ADR-0284 越权风险点 7）。走到这里是有了新的建议来处而决定口没跟上，响亮
-// 报错，不折成哪一种业务答案。
-var ErrUnsupportedRerouteSuggestion = errors.New("network routing: the reroute suggestion is not on the lapse line")
+// ErrUnsupportedRerouteSuggestion 说建议所在的那次复核不以无当前有效路由收尾。建议只出自失效线与原先就无路由那条线；仍适用线
+// 形成建议时决定要替代一份当前有效计划，那一格随仍适用线的建议一并定（ADR-0284 越权风险点 7）。走到这里是有了新的建议来处而
+// 决定口没跟上，响亮报错，不折成哪一种业务答案。
+var ErrUnsupportedRerouteSuggestion = errors.New("network routing: the reroute suggestion does not leave the parcel without a route")
 
 // ErrSuggestionBaselineInconsistent 说受理基线那一版读回来与建议的判断键对不上，或读成「不是当前已接受包裹」：建议的判断键
 // 就落在那一条基线上，基线一经固定不再改写，对不上是不变量破了，重发不会变（ADR-0029）。
@@ -182,7 +182,7 @@ func (handler *DecideRerouteHandler) Decide(
 	if !present || !record.HasSuggestion || record.Key.DeclaredParcelID != command.Parcel {
 		return DecideRerouteResult{outcome: RerouteSuggestionNotFound}, nil
 	}
-	if record.Conclusion != ports.ReassessmentPlanLapsed || record.ReviewedPlan.String() == "" {
+	if record.Conclusion != ports.ReassessmentPlanLapsed {
 		return DecideRerouteResult{}, fmt.Errorf("%w: suggestion %s concludes %s",
 			ErrUnsupportedRerouteSuggestion, command.Suggestion, record.Conclusion)
 	}
@@ -220,18 +220,23 @@ func (handler *DecideRerouteHandler) Decide(
 		return DecideRerouteResult{outcome: RerouteCandidateNotSuggested}, nil
 	}
 
-	// 原计划是失效线上被复核的那一份：它在那次复核里已离场。不是已失效，说明路由历史与复核册对不上，凭它决定就是在一份没离场
-	// 的计划旁边再立一份当前有效计划。
-	applicability, registered, err := handler.deps.Applicability.FindByPlan(ctx, record.ReviewedPlan)
+	// 初始路由那一行给重判圈线路用的服务产品，与复核同一条（ReassessRouteHandler.judgeFromHistory）。复核册上有建议，初始路由
+	// 册上就必有那一行；读不到是路由历史与复核册对不上。
+	history, found, err := handler.deps.Routes.FindByKey(ctx, key)
 	if errors.Is(err, ports.ErrStoredRouteRecordUnreadable) {
-		return DecideRerouteResult{}, fmt.Errorf("load lapsed plan applicability: %w", err)
+		return DecideRerouteResult{}, fmt.Errorf("load routing history: %w", err)
 	}
 	if err != nil {
 		return handler.undecided(command, DecisionRoutingHistoryUnavailable), nil
 	}
-	if !registered || applicability.State() != domain.PlanLapsed {
-		return DecideRerouteResult{}, fmt.Errorf("%w: suggestion %s reviews plan %s, which has not lapsed",
-			ErrInconsistentRouteStart, command.Suggestion, record.ReviewedPlan)
+	if !found {
+		return DecideRerouteResult{}, fmt.Errorf("%w: suggestion %s has no initial route on its judgment key",
+			ErrInconsistentRouteStart, command.Suggestion)
+	}
+	if outcome, err := handler.withoutCurrentRoute(ctx, record, history); err != nil {
+		return DecideRerouteResult{}, err
+	} else if outcome != DecideRerouteUndecidedReasonNone {
+		return handler.undecided(command, outcome), nil
 	}
 
 	baseline, accepted, err := handler.deps.Baselines.LoadAcceptanceBaselineGeo(ctx, command.Tenant, command.Parcel)
@@ -244,19 +249,6 @@ func (handler *DecideRerouteHandler) Decide(
 	if !accepted || baseline.CustomerAccountID != key.CustomerAccountID ||
 		baseline.ShipmentRequestID != key.ShipmentRequestID || baseline.AcceptanceBaseline != key.AcceptanceBaseline {
 		return DecideRerouteResult{}, fmt.Errorf("%w: parcel %s", ErrSuggestionBaselineInconsistent, command.Parcel)
-	}
-	// 重判按初始路由当时采用的服务产品圈线路，与复核同一条（ReassessRouteHandler.judgeFromHistory）。复核册上有建议，初始
-	// 路由册上就必有那一行；读不到是路由历史与复核册对不上。
-	history, found, err := handler.deps.Routes.FindByKey(ctx, key)
-	if errors.Is(err, ports.ErrStoredRouteRecordUnreadable) {
-		return DecideRerouteResult{}, fmt.Errorf("load routing history: %w", err)
-	}
-	if err != nil {
-		return handler.undecided(command, DecisionRoutingHistoryUnavailable), nil
-	}
-	if !found {
-		return DecideRerouteResult{}, fmt.Errorf("%w: suggestion %s has no initial route on its judgment key",
-			ErrInconsistentRouteStart, command.Suggestion)
 	}
 	carried := ports.RequestCarriedContent{Geo: baseline.Geo, ServiceProduct: history.ServiceProduct}
 
@@ -353,6 +345,42 @@ func (handler *DecideRerouteHandler) Decide(
 	default:
 		return DecideRerouteResult{}, fmt.Errorf("network routing: unexpected reroute decision save outcome %d", saved)
 	}
+}
+
+// withoutCurrentRoute 核建议落下之后此刻确实没有当前有效计划，否则凭它决定就是在一份没离场的计划旁边再立一份当前有效计划。
+// 失效线上只问被复核的那一份：它在那次复核里已离场。原先就无路由的那条线没有被复核计划，把路由历史里的计划逐份问一遍。两边
+// 对不上都是路由历史与复核册矛盾，响亮报错。
+func (handler *DecideRerouteHandler) withoutCurrentRoute(
+	ctx context.Context,
+	record ports.ReassessmentRecord,
+	history ports.InitialRouteRecord,
+) (DecideRerouteUndecidedReason, error) {
+	if record.ReviewedPlan.String() == "" {
+		start, stalled, err := currentRouteOf(ctx, handler.deps.Reassessments, handler.deps.Applicability, record.Key, history)
+		if err != nil {
+			return DecideRerouteUndecidedReasonNone, err
+		}
+		if stalled != ReassessUndecidedReasonNone {
+			return DecisionRoutingHistoryUnavailable, nil
+		}
+		if start.hasPlan {
+			return DecideRerouteUndecidedReasonNone, fmt.Errorf("%w: suggestion %s found no route, yet plan %s is currently effective",
+				ErrInconsistentRouteStart, record.Correlation, start.plan.Version())
+		}
+		return DecideRerouteUndecidedReasonNone, nil
+	}
+	applicability, registered, err := handler.deps.Applicability.FindByPlan(ctx, record.ReviewedPlan)
+	if errors.Is(err, ports.ErrStoredRouteRecordUnreadable) {
+		return DecideRerouteUndecidedReasonNone, fmt.Errorf("load lapsed plan applicability: %w", err)
+	}
+	if err != nil {
+		return DecisionRoutingHistoryUnavailable, nil
+	}
+	if !registered || applicability.State() != domain.PlanLapsed {
+		return DecideRerouteUndecidedReasonNone, fmt.Errorf("%w: suggestion %s reviews plan %s, which has not lapsed",
+			ErrInconsistentRouteStart, record.Correlation, record.ReviewedPlan)
+	}
+	return DecideRerouteUndecidedReasonNone, nil
 }
 
 // suggestedAndQualified 答所择候选是不是建议里合格的一条：建议形成时就被淘汰或证据未知的，授权角色也不能据这份建议选它。

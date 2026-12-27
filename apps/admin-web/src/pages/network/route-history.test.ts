@@ -28,6 +28,8 @@ test('走不了以后有没有别的路', () => {
   equal(recheckNote(checked('R', 1), names), '');
   equal(recheckPill({ ...lapsed, reviewedPlan: 'V1' }).label, '原来的路走不了');
   equal(recheckPill(lapsed).label, '还是没有路');
+  match(recheckNote({ ...lapsed, candidateState: 'CANDIDATES_AVAILABLE', rerouteState: 'SUGGESTION_ONLY' }, names), /几条一样便宜，等人定/);
+  match(recheckNote({ ...lapsed, reviewedPlan: 'V1', candidateState: 'CANDIDATES_AVAILABLE', rerouteState: 'SUGGESTION_ONLY' }, names), /没有自己改/);
 });
 
 test('人定的那一次说清谁定的、凭什么，不再说一遍系统定了', () => {
@@ -41,15 +43,17 @@ test('人定的那一次说清谁定的、凭什么，不再说一遍系统定�
 
 test('改路、没判成与没有路都按时间排进来', () => {
   const missed: ReassessmentNotJudgedRecord = { ...key, correlationId: 'R9', reason: 'FREEZE_FORM_UNCONFIGURED', triggerOccurredAt: day(2), settledAt: day(2) };
-  const suggestion: RerouteSuggestionRecord = { ...key, correlationId: 'R3', blockers: [], candidates: [], suggestedAt: day(3), recordedAt: day(3), state: 'DECIDED', decision: { candidate: 'C@2', newPlanVersion: 'V2', decidedBy: 'OPERATOR/x#1', basis: '停运', decidedAt: day(4) } };
+  const suggestion: RerouteSuggestionRecord = { ...key, correlationId: 'R3', reviewedPlan: 'V1', blockers: [], candidates: [], suggestedAt: day(3), recordedAt: day(3), state: 'DECIDED', decision: { candidate: 'C@2', newPlanVersion: 'V2', decidedBy: 'OPERATOR/x#1', basis: '停运', decidedAt: day(4) } };
   const line = routeHistoryOf({ ...none, initial: [{ ...formed, conclusion: 'NO_CURRENT_ROUTE', planVersion: undefined }], notJudged: [missed], suggestions: [suggestion, { ...suggestion, correlationId: 'R5', decision: undefined, state: 'PENDING' }] }, names);
   deepEqual(line.map((event) => event.text), ['系统比过，没有一条走得了', '复核没判成', '改走 「C@2」']);
+  // 没有哪份计划被复核的那份建议，定下来的是头一条路。
+  equal(routeHistoryOf({ ...none, suggestions: [{ ...suggestion, reviewedPlan: undefined }] }, names)[0].text, '定了走 「C@2」');
 });
 
 // Covers: 同一次交接的复核、没判成与改路共用一个编号，从哪一册点进来就标哪一条；还没人定的建议标在提出它的那次复核上。
 test('从历次点进来的那一次标在自己那一条上', () => {
   const missed: ReassessmentNotJudgedRecord = { ...key, correlationId: 'R3', reason: 'FREEZE_FORM_UNCONFIGURED', triggerOccurredAt: day(2), settledAt: day(2) };
-  const suggestion: RerouteSuggestionRecord = { ...key, correlationId: 'R3', blockers: [], candidates: [], suggestedAt: day(3), recordedAt: day(3), state: 'DECIDED', decision: { candidate: 'C@2', newPlanVersion: 'V2', decidedBy: 'OPERATOR/x#1', basis: '停运', decidedAt: day(4) } };
+  const suggestion: RerouteSuggestionRecord = { ...key, correlationId: 'R3', reviewedPlan: 'V1', blockers: [], candidates: [], suggestedAt: day(3), recordedAt: day(3), state: 'DECIDED', decision: { candidate: 'C@2', newPlanVersion: 'V2', decidedBy: 'OPERATOR/x#1', basis: '停运', decidedAt: day(4) } };
   const records = { ...none, initial: [formed], reassessments: [checked('R3', 3, 'PLAN_LAPSED', 'SYN-WHY')], notJudged: [missed], suggestions: [suggestion] };
   const line = routeHistoryOf(records, names);
   const said = (record?: string) => line[eventOf(line, record)]?.text;

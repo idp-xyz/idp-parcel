@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"testing"
 	"time"
@@ -754,11 +755,9 @@ func TestAFormerNoRouteFormsItsFirstCurrentPlan(t *testing.T) {
 	}
 }
 
-// Covers: 原先无路由、复核时最低成本并列——不形成首个计划（那等于任选一家），保持无当前有效
-// 路由并把候选评估记为未决，不冒充「没有合格候选」。这条线没有被复核计划，改路三件落不了库
-// （`route_reassessment_reroute_on_reviewed_plan`），所以不挂建议。
-func TestAFormerNoRouteWithATiedLowestCostFormsNoFirstPlan(t *testing.T) {
-	fixture := newReassessFixture(t)
+// priorNoRoute 在路由历史里放一份头一次就没有路的判断：没有任何计划可被复核。
+func priorNoRoute(t *testing.T, fixture *reassessFixture) {
+	t.Helper()
 	noRoute, err := domain.FormNoCurrentRouteJudgment(domain.NoCurrentRouteJudgmentSpec{
 		Key: reassessKey(t),
 		Candidates: []domain.RouteCandidate{
@@ -774,23 +773,31 @@ func TestAFormerNoRouteWithATiedLowestCostFormsNoFirstPlan(t *testing.T) {
 	fixture.routes.records[reassessKey(t)] = ports.InitialRouteRecord{
 		Key: reassessKey(t), NoRoute: noRoute, HasNoRoute: true,
 	}
+}
+
+// Covers: 原先无路由、复核时最低成本并列——不形成首个计划（那等于任选一家），保持无当前有效路由，挂一份逐家点名并列候选的
+// 建议等授权角色择一。这条线没有被复核计划，记录上不编一份出来。
+func TestAFormerNoRouteWithATiedLowestCostAsksForAChoice(t *testing.T) {
+	fixture := newReassessFixture(t)
+	priorNoRoute(t, fixture)
 	fixture.evidence.byParcel["parcel-1"] = tiedEvidence(t)
 
-	result, err := fixture.handler.Handle(context.Background(), reassessCommand(t, "node-origin"))
-	if err != nil {
-		t.Fatalf("handle: %v", err)
-	}
+	result := handleOK(t, fixture, reassessCommand(t, "node-origin"))
 
 	if result.Outcome() != application.ReassessedPlanLapsed {
 		t.Fatalf("outcome = %q, want PLAN_LAPSED——仍无当前有效路由", result.Outcome())
 	}
 	record, _ := result.Record()
-	if record.HasNewPlan || record.HasSuggestion || record.HasDecision {
-		t.Fatalf("new plan = %v, suggestion = %v, decision = %v; 并列不形成首个计划",
-			record.HasNewPlan, record.HasSuggestion, record.HasDecision)
+	if record.HasNewPlan || record.HasDecision || record.ReviewedPlan.String() != "" || record.LapseBasis.String() != "" {
+		t.Fatalf("记录 = %+v; 并列不形成首个计划，也没有被复核的计划", record)
 	}
-	if record.CandidateState != ports.CandidateReviewUndecided {
-		t.Fatalf("candidate state = %q, want CANDIDATE_REVIEW_UNDECIDED", record.CandidateState)
+	if record.CandidateState != ports.CandidatesAvailable || record.RerouteState != domain.SuggestionOnly || !record.HasSuggestion {
+		t.Fatalf("候选评估 = %q、判定 = %q、建议在场 = %v, want CANDIDATES_AVAILABLE、SUGGESTION_ONLY、在场",
+			record.CandidateState, record.RerouteState, record.HasSuggestion)
+	}
+	want := []string{"LOWEST_COST_TIED/candidate-1", "LOWEST_COST_TIED/candidate-2"}
+	if got := record.Suggestion.Blockers(); !slices.Equal(got, want) || !slices.Equal(record.RerouteBlockers, want) {
+		t.Fatalf("阻塞 = %v / %v, want %v", got, record.RerouteBlockers, want)
 	}
 }
 

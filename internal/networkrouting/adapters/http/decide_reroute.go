@@ -173,7 +173,7 @@ type rerouteDecisionBody struct {
 	Suggestion        string `json:"suggestion"`
 	DeclaredParcelID  string `json:"declaredParcelId"`
 	Candidate         string `json:"candidate"`
-	OriginalPlan      string `json:"originalPlan"`
+	OriginalPlan      string `json:"originalPlan,omitempty"`
 	NewPlanVersion    string `json:"newPlanVersion"`
 	EffectiveFromNode string `json:"effectiveFromNode"`
 	EffectiveFrom     string `json:"effectiveFrom"`

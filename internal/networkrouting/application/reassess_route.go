@@ -319,7 +319,18 @@ func (handler *ReassessRouteHandler) startingPoint(
 	key domain.InitialRouteJudgmentKey,
 	history ports.InitialRouteRecord,
 ) (routeStart, ReassessUndecidedReason, error) {
-	formed, err := handler.deps.Store.FormedPlans(ctx, key)
+	return currentRouteOf(ctx, handler.deps.Store, handler.deps.Applicability, key, history)
+}
+
+// currentRouteOf 是 startingPoint 的本体，授权改路决定核「此刻确实没有当前有效计划」时同用。
+func currentRouteOf(
+	ctx context.Context,
+	store ports.ReassessmentStore,
+	applicabilities ports.PlanApplicabilityStore,
+	key domain.InitialRouteJudgmentKey,
+	history ports.InitialRouteRecord,
+) (routeStart, ReassessUndecidedReason, error) {
+	formed, err := store.FormedPlans(ctx, key)
 	if errors.Is(err, ports.ErrStoredRouteRecordUnreadable) {
 		return routeStart{}, ReassessUndecidedReasonNone, fmt.Errorf("load formed plans: %w", err)
 	}
@@ -336,7 +347,7 @@ func (handler *ReassessRouteHandler) startingPoint(
 	}
 	var current []routeStart
 	for _, plan := range plans {
-		applicability, registered, err := handler.deps.Applicability.FindByPlan(ctx, plan.Version())
+		applicability, registered, err := applicabilities.FindByPlan(ctx, plan.Version())
 		if errors.Is(err, ports.ErrStoredRouteRecordUnreadable) {
 			return routeStart{}, ReassessUndecidedReasonNone, fmt.Errorf("load plan applicability: %w", err)
 		}
@@ -603,22 +614,8 @@ func (handler *ReassessRouteHandler) rerouteAfterLapse(
 			}
 		case domain.RankingTied:
 			// 条件都立而选路选不出唯一一条：只形成建议，由授权角色在并列那几家之间裁。
-			blockers := domain.LowestCostTieBlockers(selection.ranking.Tied())
-			suggestion, err := domain.NewRerouteSuggestion(domain.RerouteSuggestionSpec{
-				Key:         trigger.Key(),
-				Trigger:     triggerRef,
-				Candidates:  candidates,
-				Blockers:    blockers,
-				SuggestedAt: now,
-			})
-			if err != nil {
-				return ports.ReassessmentRecord{}, fmt.Errorf("new tie reroute suggestion: %w", err)
-			}
-			record.RerouteState = domain.SuggestionOnly
-			record.RerouteBlockers = blockers
-			record.Suggestion = suggestion
-			record.HasSuggestion = true
-			return record, nil
+			return handler.suggestionOnly(record, trigger.Key(), triggerRef, candidates, now,
+				domain.LowestCostTieBlockers(selection.ranking.Tied()))
 		case domain.RankingNoQualifiedCandidate,
 			domain.RankingFormNotDeclared,
 			domain.RankingCostsPending,
@@ -901,6 +898,7 @@ func (handler *ReassessRouteHandler) formPlanFromEvidence(
 // reassessNoRoute 是原先无当前有效路由的那条线：初始路由本就无路由，或路由历史里的计划都已离场、没有一份当前有效。候选评估完成且
 // 有合格候选时形成首个当前有效计划（CONTEXT 生命周期），未决则继续保持无路由并单独记录评估未决。失效之后来到这里的，
 // 形成的是新的计划版本，不是把原计划恢复回当前有效；也不是改路，不比改善阈值、不要求可控节点（ADR-0249 决定二）。
+// 最低成本并列时系统不任选，挂一份建议由授权角色择一；没有它，这件货要等到下一次复核恰好比出高低才有路。
 func (handler *ReassessRouteHandler) reassessNoRoute(
 	ctx context.Context,
 	trigger domain.ReassessmentTrigger,
@@ -952,13 +950,23 @@ func (handler *ReassessRouteHandler) reassessNoRoute(
 	case domain.RankingNoQualifiedCandidate:
 		stillNoRoute.CandidateState = ports.NoQualifiedCandidates
 		return handler.commit(ctx, trigger, stillNoRoute)
-	case domain.RankingTied,
-		domain.RankingFormNotDeclared,
+	case domain.RankingTied:
+		triggerRef, err := domain.NewRerouteTriggerReference(trigger.Correlation().String())
+		if err != nil {
+			return ReassessRouteResult{}, fmt.Errorf("reroute trigger reference: %w", err)
+		}
+		stillNoRoute.CandidateState = ports.CandidatesAvailable
+		tied, err := handler.suggestionOnly(stillNoRoute, key, triggerRef, candidates, stillNoRoute.ReassessedAt,
+			domain.LowestCostTieBlockers(selection.ranking.Tied()))
+		if err != nil {
+			return ReassessRouteResult{}, err
+		}
+		return handler.commit(ctx, trigger, tied)
+	case domain.RankingFormNotDeclared,
 		domain.RankingCostsPending,
 		domain.RankingCostsUnpriceable,
 		domain.RankingCurrenciesDiffer:
-		// 候选在而排不出唯一一条：不形成首个计划，候选评估记未决。并列在这条线上也不挂建议——
-		// 这里没有被复核计划，改路三件落不了库（route_reassessment_reroute_on_reviewed_plan）。
+		// 候选在而比不出成本：等登记，没有哪几条可让人择。不形成首个计划，候选评估记未决。
 		stillNoRoute.CandidateState = ports.CandidateReviewUndecided
 		return handler.commit(ctx, trigger, stillNoRoute)
 	default:

@@ -41,11 +41,12 @@ func (repository *AuthorizedRerouteDecisions) FindBySuggestion(
 		return ports.AuthorizedRerouteDecision{}, false, fmt.Errorf("find authorized reroute decision: %w", err)
 	}
 	var (
-		columns                      routeKeyColumns
-		candidate, original, version string
-		decidedBy, basis             string
-		planJSON                     []byte
-		decidedAt                    time.Time
+		columns            routeKeyColumns
+		candidate, version string
+		original           *string
+		decidedBy, basis   string
+		planJSON           []byte
+		decidedAt          time.Time
 	)
 	err = querier.QueryRow(ctx,
 		`SELECT customer_account_id, shipment_request_id, acceptance_baseline, declared_parcel_id, service_purpose,
@@ -123,7 +124,7 @@ func (repository *AuthorizedRerouteDecisions) Save(
 		key.DeclaredParcelID.String(),
 		key.ServicePurpose.String(),
 		decision.Candidate.String(),
-		formed.OriginalPlan().String(),
+		optionalColumn(formed.OriginalPlan().String()),
 		plan.Version().String(),
 		planJSON,
 		decidedBy.String(),
@@ -184,7 +185,7 @@ func rebuildAuthorizedRerouteDecision(
 	tenant domain.TenantID,
 	suggestion domain.RequestCorrelationID,
 	columns routeKeyColumns,
-	candidate, original, version string,
+	candidate string, original *string, version string,
 	planJSON []byte,
 	decidedBy, basis string,
 	decidedAt time.Time,
@@ -208,9 +209,11 @@ func rebuildAuthorizedRerouteDecision(
 	if plan.SelectedCandidate() != chosen {
 		return none, fmt.Errorf("plan selects %q, the row records %q", plan.SelectedCandidate(), candidate)
 	}
-	originalPlan, err := domain.NewRoutePlanVersionID(original)
-	if err != nil {
-		return none, err
+	var originalPlan domain.RoutePlanVersionID
+	if original != nil {
+		if originalPlan, err = domain.NewRoutePlanVersionID(*original); err != nil {
+			return none, err
+		}
 	}
 	role, err := domain.NewAuthorizedRoleReference(decidedBy)
 	if err != nil {

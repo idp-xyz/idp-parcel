@@ -306,8 +306,9 @@ type RerouteDecision struct {
 //
 //   - 权限门：`禁行`下自动和人工都立不成决定（人工同样不得绕过硬限制）；自动方式只在
 //     自动条件全部成立时可用（不满足只形成建议）；人工方式必须指名授权角色。
-//   - 替代关系门：新计划版本不得与原版本重号——「与原计划的替代关系」要求两代分得开；
-//     原计划引用必备，没有替代关系的改路是凭空第二计划。
+//   - 替代关系门：新计划版本不得与原版本重号——「与原计划的替代关系」要求两代分得开。
+//     自动方式必有原计划；只有授权角色在原先就无当前有效路由的包裹上择一时没有，那时
+//     没有哪份计划被替代。
 //   - 生效边界门：新计划从当前或下一可控节点生效——生效节点即新计划段链的首节点，由
 //     计划本体的段链连续保证，这里校验决定时刻不缺。
 func FormRerouteDecision(spec RerouteDecisionSpec) (RerouteDecision, error) {
@@ -331,7 +332,7 @@ func FormRerouteDecision(spec RerouteDecisionSpec) (RerouteDecision, error) {
 		return RerouteDecision{}, ErrInvalidReroute
 	}
 	if !spec.Trigger.valid() ||
-		!spec.OriginalPlan.valid() ||
+		(!spec.OriginalPlan.valid() && spec.Mode != AuthorizedRoleReroute) ||
 		spec.DecidedAt.IsZero() {
 		return RerouteDecision{}, ErrInvalidReroute
 	}
@@ -364,6 +365,7 @@ func (decision RerouteDecision) Trigger() RerouteTriggerReference {
 	return decision.trigger
 }
 
+// OriginalPlan 是被替代的那份计划；零值即决定时没有哪份计划被替代。
 func (decision RerouteDecision) OriginalPlan() RoutePlanVersionID {
 	return decision.originalPlan
 }

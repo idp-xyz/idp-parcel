@@ -19,6 +19,8 @@ export interface RouteChoice {
   since: string;
   /** 改路时对着哪一次建议。 */
   suggestion?: string;
+  /** 一直没有路，头一次定：没有哪条路可改。 */
+  first?: boolean;
   /** 几条打平的那个数。 */
   cost?: { amount: string; currency: string };
 }
@@ -41,6 +43,7 @@ export const choiceOfSuggestion = (row: RerouteSuggestionRecord): RouteChoice =>
   candidates: row.candidates.filter((candidate) => candidate.outcome === 'QUALIFIED').map((candidate) => candidate.id),
   since: row.suggestedAt,
   suggestion: row.correlationId,
+  first: !row.reviewedPlan,
 });
 
 const same = (a: readonly string[], b: readonly string[]) => [...a].sort().join() === [...b].sort().join();
@@ -67,7 +70,7 @@ async function decidedAlready(parcel: string, candidate: string, { names, standi
 }
 
 export function routeJob(kind: RouteChoiceKind, choice: RouteChoice, candidate: string, basis: string, context: RouteJobContext): ShipmentJob {
-  const { parcel, suggestion = '' } = choice;
+  const { parcel, suggestion = '', first = false } = choice;
   const { names } = context;
   const request = { declaredParcelId: parcel, candidate, basis: basis.trim() };
   const line = names.line(candidate);
@@ -92,7 +95,7 @@ export function routeJob(kind: RouteChoiceKind, choice: RouteChoice, candidate: 
         return read(
           await decideReroute({ ...request, suggestion }),
           {
-            REROUTE_DECIDED: (body) => good(`改走 ${line}${body.decision ? `，从 ${names.place(body.decision.effectiveFromNode)} 接着走` : ''}。`),
+            REROUTE_DECIDED: (body) => good(`${first ? '定好了，走' : '改走'} ${line}${body.decision ? `，从 ${names.place(body.decision.effectiveFromNode)} 接着走` : ''}。`),
             SUGGESTION_ALREADY_DECIDED: (body) =>
               body.decision?.candidate === candidate ? good(`已经改走 ${line} 了，没有再改一次。`) : over(body.decision ? `已经改过路了，走的是 ${names.line(body.decision.candidate)}，不是你选的这一条。` : '已经改过路了。关掉重新打开，看现在走哪条。'),
             SUGGESTION_NOT_FOUND: over('这一件现在没有等着改的路了。刷新看看现在怎样。'),
