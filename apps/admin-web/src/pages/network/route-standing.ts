@@ -154,9 +154,13 @@ export function standingNote(row: ParcelRouteStanding, names: RouteNames): strin
     case 'PLAN_IN_FORCE':
       return [plan?.rerouted ? '中途改过路' : '', recheckNeedsWork(row) ? '上次复核没判成' : ''].filter(Boolean).join(' · ');
     default:
-      return '';
+      return endedText(row.ended);
   }
 }
+const endedText = (ended: ParcelRouteStanding['ended']) => (ended ? (ended.by === 'CANCELLED' ? '这一件取消了' : '这一件办完了') : '');
+
+/** 路线图上那条路还走不走：原来的走不了、又没有新的，走完了也照样是走不了的那一条。 */
+export const planGone = ({ standing, plan }: Pick<ParcelRouteStanding, 'standing' | 'plan'>): boolean => !!plan && standing !== 'PLAN_IN_FORCE' && (standing !== 'CONCLUDED' || plan.applicability === 'LAPSED');
 
 /** 现在该做的那一步：定、改，或者先看缺什么。没有它的授予时说等谁。 */
 export interface RouteStep {

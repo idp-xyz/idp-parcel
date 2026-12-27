@@ -161,12 +161,26 @@
         "candidateState": "CANDIDATE_REVIEW_UNDECIDED",
         "reviewedAt": "2026-08-20T17:00:00Z"
       }
+    },
+    {
+      "customerAccountId": "SYN-ACC-1",
+      "shipmentRequestId": "SYN-REQ-1",
+      "acceptanceBaseline": "SYN-BASELINE-1",
+      "declaredParcelId": "SYN-PARCEL-7",
+      "servicePurpose": "SYN-PURPOSE-1",
+      "standing": "CONCLUDED",
+      "judgedAt": "2026-08-20T12:00:00Z",
+      "waitingSince": "2026-08-20T12:00:00Z",
+      "ended": {
+        "by": "FINAL",
+        "at": "2026-08-20T18:00:00Z"
+      }
     }
   ],
   "page": {
     "size": 25,
     "next": "SYN-CURSOR",
-    "total": 6
+    "total": 7
   },
   "facets": {
     "recheckOpen": [

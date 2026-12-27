@@ -179,7 +179,7 @@
 | 客户渠道 | `/v1/node-operations/delivery-pre-advices` `/v1/node-operations/delivery-pre-advice-withdrawals` `/v1/node-operations/delivery-handover-conclusions` |
 | 关务协作承接与执行 | `/node-operations/collaboration-acceptances` `/node-operations/collaboration-executions` |
 | 预报有效时窗登记、收口与查阅 | `/node-operations-pre-advice-window-registrations` `/node-operations-pre-advice-window-closures` `/node-operations-pre-advice-windows` |
-| 查阅 | `/node-handling-units`（一件实物一行：各条判断链的当前有效版本、下一步该做什么、现在谁控制、作数的实测；候选只列看得见的客户的） `/node-operations-records`（`registry` 取 `reception` `unidentified-item` `identity-review-unit` `consolidation-unit` `consolidation-member` `physical-control` `measurement`） `/node-operations-delivery-pre-advices` `/node-operations-delivery-handover-notes`（各带按标识取单条） |
+| 查阅 | `/node-handling-units`（一件实物一行：各条判断链的当前有效版本、下一步该做什么（托运答本次服务已经了结的不再等称重，带 `serviceEnded`）、现在谁控制、作数的实测；候选只列看得见的客户的） `/node-operations-records`（`registry` 取 `reception` `unidentified-item` `identity-review-unit` `consolidation-unit` `consolidation-member` `physical-control` `measurement`） `/node-operations-delivery-pre-advices` `/node-operations-delivery-handover-notes`（各带按标识取单条） |
 
 事件消费（`cmd/parcel-dispatch`）：`transport-fulfillment.transport-handover.registered` 推进节点控制；`parcel-shipment.external-identifier-relation.formed`、`parcel-shipment.customer-parcel-number-declaration.retired`、`node-operations.unchecked-pending-identity.recorded`、`node-operations.delivery-scope.established` 触发重核。本上下文发出：`node-operations.node-intake.formed` `node-operations.actual-measurement.changed` `node-operations.sealed-snapshot.recorded` `node-operations.collaboration-acceptance.decided` `node-operations.execution-fact.recorded`。
 

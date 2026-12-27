@@ -66,8 +66,8 @@
 | 可用性调整种类 | `SUSPENSION` `CLOSURE` `RESUMPTION` `SCOPE_ADJUSTMENT` |
 | 调整对象 | `NODE` `CONNECTION` `LINE` |
 | 线路段成本依据 | `SUPPLIER_BUY_PLAN`（引采购价卡「编号/版本」）`INTERNAL_POLICY`（引内部方向的价格政策「编号/版本」，照它绑的那一版价卡取价） |
-| 建议状态（读面） | `PENDING` `DECIDED` `SUPERSEDED` |
-| 并列状态（读面） | `PENDING` `DECIDED` `FORMED_OTHERWISE` |
+| 建议状态（读面） | `PENDING` `DECIDED` `SUPERSEDED` `SERVICE_ENDED` |
+| 并列状态（读面） | `PENDING` `DECIDED` `FORMED_OTHERWISE` `SERVICE_ENDED` |
 
 ## 三种判断各自的结果
 
@@ -173,7 +173,7 @@
 |---|---|
 | 网络目录登记 | `/network-catalog-node-registrations` `/network-catalog-connection-registrations` `/network-catalog-line-registrations` `/network-catalog-service-area-registrations` `/network-catalog-service-calendar-registrations` `/network-catalog-availability-adjustment-registrations` `/network-catalog-route-strategy-registrations`；段计价区域 `/network-catalog-leg-pricing-zone-registrations` |
 | 查目录 | `/network-catalog`（`family` 取 `node` `connection` `line` `service-area` `service-calendar` `availability-adjustment` `route-strategy`；各族可按 `ended` 筛已截止或已解除的）；线路行带这一版的逐段成本依据与段计价区域（`costBases` `legPricingZones`，没登是空数组）；下一版版本号 `/network-catalog/version-numbering`（`family` `code`，日历另带 `targetKind`） |
-| 查路由判断；每件包裹现在走哪条路 | `/route-parcel-standings`（一件一行：`standing` 说等人定路线、没定出、等人改路、没有可走的路、有路在走或已走完，带现行计划的各段与当时比过的线路，改过路的给改后的那份并标 `rerouted`；`waitingSince` 说从何时起没有路，可按它排；没有可走的路时 `review` 带最近一次复核的候选评估；复核没判成的另标，两种原因各可筛）；`/route-plans`（`register` 取 `initial-route` `reassessment`）；成计划行逐段带选路时的成本出处（`cost*`：哪张卡、全精度比较金额、包裹事实依据），是试算不是费用；每行带判断当时委托申报的服务产品（`serviceProduct`，没带即缺席），成计划行另带选中的线路版本与排序所用的策略版本（`selectedLine` `routeStrategy`） |
+| 查路由判断；每件包裹现在走哪条路 | `/route-parcel-standings`（一件一行：`standing` 说等人定路线、没定出、等人改路、没有可走的路、有路在走或已走完——托运答本次服务已经了结的（办完或取消，带 `ended`）不论停在哪一格都算已走完，读它发布的只读视图，本上下文不另记，计划的适用性不因此改，终局失效后回到原来那一格；带现行计划的各段与当时比过的线路，改过路的给改后的那份并标 `rerouted`；`waitingSince` 说从何时起没有路，可按它排；没有可走的路时 `review` 带最近一次复核的候选评估；复核没判成的另标，两种原因各可筛）；`/route-plans`（`register` 取 `initial-route` `reassessment`）；成计划行逐段带选路时的成本出处（`cost*`：哪张卡、全精度比较金额、包裹事实依据），是试算不是费用；每行带判断当时委托申报的服务产品（`serviceProduct`，没带即缺席），成计划行另带选中的线路版本与排序所用的策略版本（`selectedLine` `routeStrategy`） |
 | 改路建议与决定；复核没判成 | `/route-reroute-suggestions` `/route-reroute-decisions`；`/route-reassessments-not-judged`（触发未判、之后也没有不早于它的复核判成的，按 `reason` 筛） |
 | 并列与裁决；没定出路线 | `/route-initial-route-ties` `/route-initial-route-decisions`；`/route-initial-routes-not-formed`（并列之外至今没定出路线的，按 `reason` 筛，成本待判断带缺口） |
 

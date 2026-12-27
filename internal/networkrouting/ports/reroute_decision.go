@@ -74,7 +74,7 @@ type AcceptanceBaselineGeoSource interface {
 	) (AcceptanceBaselineGeo, bool, error)
 }
 
-// RerouteSuggestionState 是改路建议在读面上的三格（ADR-0284 决定六）。读面只答此刻的大概，决定成不成立仍由决定口在锁里判。
+// RerouteSuggestionState 是改路建议在读面上的四格（ADR-0284 决定六）。读面只答此刻的大概，决定成不成立仍由决定口在锁里判。
 type RerouteSuggestionState string
 
 const (
@@ -84,6 +84,8 @@ const (
 	RerouteSuggestionDecided RerouteSuggestionState = "DECIDED"
 	// RerouteSuggestionSuperseded：判断键上另有一次触发业务时间不早于它的复核。
 	RerouteSuggestionSuperseded RerouteSuggestionState = "SUPERSEDED"
+	// RerouteSuggestionServiceEnded：还没决定，包裹的本次服务已经了结，不用再定。
+	RerouteSuggestionServiceEnded RerouteSuggestionState = "SERVICE_ENDED"
 )
 
 // RerouteSuggestionCatalogueRow 是改路建议读面的一行：建议所在那次复核的检索列、建议本体（阻塞与候选）与决定状态。

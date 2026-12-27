@@ -24,7 +24,7 @@ const (
 	ParcelRouteNoCurrentRoute ParcelRouteStanding = "NO_CURRENT_ROUTE"
 	// ParcelRoutePlanInForce：有当前有效计划。
 	ParcelRoutePlanInForce ParcelRouteStanding = "PLAN_IN_FORCE"
-	// ParcelRouteConcluded：计划已结束。
+	// ParcelRouteConcluded：不用再替它安排路线——计划已结束，或者这件包裹的本次服务已经了结（Ended 在场）。
 	ParcelRouteConcluded ParcelRouteStanding = "CONCLUDED"
 )
 
@@ -82,14 +82,22 @@ type ParcelRouteStandingRow struct {
 	// Candidates 是最近一次选线比了哪几条、没选的各为什么不行：有计划的取那份计划的，一份都没形成过的取停住那一刻的。结局是当时的
 	// 评估，不是此刻的；没评估到候选就停住的是空。
 	Candidates []RerouteSuggestionCandidateRow
+	// Ended 是托运答的本次服务已经了结：办完或取消。了结排在其余各格前面，终局失效后回到原来那一格。
+	Ended *ParcelServiceEndedPart
 	// NotFormed 只在 ChoicePending 与 NotFormed 两格在场。
 	NotFormed *ParcelRouteNotFormedPart
 	// Plan 是当前有效的那份计划；没有当前有效的，是最近形成过的那一份，Applicability 说它为什么不再走。一份都没形成过即 nil。
 	Plan *ParcelRoutePlanRow
-	// Recheck 是最近一次没判成、之后也没有补上的复核；没有即 nil。原来的计划不因它变。
+	// Recheck 是最近一次没判成、之后也没有补上的复核；没有即 nil，服务了结的不再提。原来的计划不因它变。
 	Recheck *ParcelRouteRecheckRow
 	// Review 是最近一次判成的复核比出来有没有别的路，只在 NoCurrentRoute 一格在场；还没复核过即 nil。
 	Review *ParcelRouteReviewRow
+}
+
+// ParcelServiceEndedPart 的 By 照托运发布的原词：FINAL 有当前终局，CANCELLED 取消了。
+type ParcelServiceEndedPart struct {
+	By string
+	At time.Time
 }
 
 // ParcelRouteNotFormedPart 说一件包裹停在哪一格。各格与「没定出路线」「并列」两册同一份登记。

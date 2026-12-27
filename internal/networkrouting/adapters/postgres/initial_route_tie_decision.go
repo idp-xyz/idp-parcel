@@ -71,6 +71,7 @@ var initialRouteTieSource = fmt.Sprintf(`WITH ties AS (
 	       d.chosen_candidate, d.plan_version, d.decided_by, d.decision_basis, d.decided_at,
 	       CASE WHEN d.chosen_candidate IS NOT NULL THEN '%s'
 	            WHEN r.declared_parcel_id IS NOT NULL THEN '%s'
+	            WHEN `+serviceEnded("n")+` THEN '%s'
 	            ELSE '%s'
 	       END AS state
 	  FROM network_routing.initial_route_not_formed n
@@ -84,7 +85,7 @@ var initialRouteTieSource = fmt.Sprintf(`WITH ties AS (
 	        AND d.declared_parcel_id = n.declared_parcel_id AND d.service_purpose = n.service_purpose
 	 WHERE n.tenant_id = $1
 	   AND n.reason = 'CANDIDATES_TIED'
-) `, ports.InitialRouteTieDecided, ports.InitialRouteTieFormedOtherwise, ports.InitialRouteTiePending)
+) `, ports.InitialRouteTieDecided, ports.InitialRouteTieFormedOtherwise, ports.InitialRouteTieServiceEnded, ports.InitialRouteTiePending)
 
 var initialRouteTiePages = ports.InitialRouteTiePages.MustBind(cataloguepage.Columns{
 	Sorts: map[string]string{"settledAt": "settled_at"},

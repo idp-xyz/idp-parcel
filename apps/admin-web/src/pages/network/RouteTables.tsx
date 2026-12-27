@@ -23,7 +23,7 @@ import { routeSummaryOf } from './network-rows';
 import { reassessmentNotJudgedReasonLabels } from './reassessment-not-judged';
 import { routePage, type RouteTask } from './route-address';
 import { conclusionPill, notJudgedWord, recheckNote, recheckPill, recordKeys } from './route-history';
-import { blockersText, customersNamed, notFormedWord, registerKeyword, routeStep, standingConditions, standingNote, standingPill, type Pill, type RouteNames, type RouteStep } from './route-standing';
+import { blockersText, customersNamed, notFormedWord, planGone, registerKeyword, routeStep, standingConditions, standingNote, standingPill, type Pill, type RouteNames, type RouteStep } from './route-standing';
 
 // 路线规划页的两张表：每件包裹现在走哪条路，和历次复核、改路、并列。都由服务端翻页；点哪一行开的都是那一件包裹的右栏。
 
@@ -86,9 +86,7 @@ export function ParcelsTable({ search, onSearch, picked, onPick, aside, blind, n
       </span>
     ) : null;
   const keyOf = (row: ParcelRouteStanding) => `${row.declaredParcelId}/${row.acceptanceBaseline}`;
-  const cancelled = (row: ParcelRouteStanding) => numberOf(row.declaredParcelId).cancelled;
-  // 取消了的不用再替它定：定了系统会照着备运输。
-  const stepOf = (row: ParcelRouteStanding) => (cancelled(row) ? null : routeStep(row, may));
+  const stepOf = (row: ParcelRouteStanding) => routeStep(row, may);
   const columns: WorkbenchColumn<ParcelRouteStanding>[] = [
     { key: 'parcel', header: objectNouns.shipmentNumber, render: (row) => <ParcelNumbered parcel={row.declaredParcelId} numberOf={numberOf} /> },
     { key: 'customer', header: objectNouns.customer, minListWidth: 800, render: (row) => <Customer row={row} names={customers} /> },
@@ -98,7 +96,7 @@ export function ParcelsTable({ search, onSearch, picked, onPick, aside, blind, n
       minListWidth: 560,
       render: (row) => {
         const text = routeSummaryOf(row.plan?.legs, names.place);
-        const gone = row.plan && row.standing !== 'PLAN_IN_FORCE' && row.standing !== 'CONCLUDED';
+        const gone = planGone(row);
         return (
           <span className={`line-clamp-2 min-w-[11rem] max-w-[34rem] break-words ${gone ? 'text-idpxyz-breadcrumb' : ''}`} title={text}>
             {text ? (gone ? `原来走 ${text}` : text) : '—'}
@@ -109,9 +107,7 @@ export function ParcelsTable({ search, onSearch, picked, onPick, aside, blind, n
     {
       key: 'standing',
       header: '现在怎样',
-      render: (row) => (
-        <Standing pill={standingPill(row)} note={cancelled(row) ? '这一件取消了' : standingNote(row, names)} />
-      ),
+      render: (row) => <Standing pill={standingPill(row)} note={standingNote(row, names)} />,
     },
     {
       key: 'judged-at',
@@ -216,8 +212,8 @@ const rowsBy =
     const answer = await list(conditions, after);
     return answer.kind === 'outcome' ? { ...answer, body: { rows: rowsOf(answer.body), page: answer.body.page } } : answer;
   };
-const suggestionPills: Readonly<Record<string, Pill>> = { PENDING: { label: '等人改', tone: 'warn' }, DECIDED: { label: '改过了', tone: 'good' }, SUPERSEDED: { label: '后来重新比过', tone: 'muted' } };
-const tiePills: Readonly<Record<string, Pill>> = { PENDING: { label: '等人定', tone: 'warn' }, DECIDED: { label: '定了一条', tone: 'good' }, FORMED_OTHERWISE: { label: '后来分出了高低', tone: 'muted' } };
+const suggestionPills: Readonly<Record<string, Pill>> = { PENDING: { label: '等人改', tone: 'warn' }, DECIDED: { label: '改过了', tone: 'good' }, SUPERSEDED: { label: '后来重新比过', tone: 'muted' }, SERVICE_ENDED: { label: '不用改了', tone: 'muted' } };
+const tiePills: Readonly<Record<string, Pill>> = { PENDING: { label: '等人定', tone: 'warn' }, DECIDED: { label: '定了一条', tone: 'good' }, FORMED_OTHERWISE: { label: '后来分出了高低', tone: 'muted' }, SERVICE_ENDED: { label: '不用定了', tone: 'muted' } };
 const known = (pills: Readonly<Record<string, Pill>>, code: string): Pill => pills[code] ?? { label: code, tone: 'muted' };
 const words = (pills: Readonly<Record<string, Pill>>) => Object.entries(pills).map(([value, { label }]) => ({ value, label }));
 

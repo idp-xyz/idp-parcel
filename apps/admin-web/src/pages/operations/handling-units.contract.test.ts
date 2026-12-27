@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { HandlingUnit, HandlingUnitHead, HandlingUnitListBody } from './handling-units';
-import { headOf, markOf, sizeText, unitPill, weightText, whereText, whyUnknown } from './handling-units';
+import { headOf, markOf, serviceNote, sizeText, unitPill, weightText, whereText, whyUnknown } from './handling-units';
 import type { ActualMeasurementRecord } from './records-api';
 
 // Go 测试把 GET /node-handling-units 真答出的响应体写在这份夹具里并逐字节守着，这里读同一个文件校手写的 TS 类型。键清单与类型在
@@ -15,7 +15,7 @@ type Listed<T> = { required: Record<RequiredKeys<T>, true>; optional: Record<Opt
 
 const unitKeys: Listed<HandlingUnit> = {
   required: { unit: true, nextStep: true, waitingSince: true, receivedAt: true, control: true, measured: true, heads: true },
-  optional: { parcel: true, containedIn: true, measurement: true },
+  optional: { parcel: true, serviceEnded: true, containedIn: true, measurement: true },
 };
 const controlKeys: Listed<HandlingUnit['control']> = { required: { node: true, kind: true, establishedAt: true }, optional: { releasedAt: true, releasedBy: true } };
 const headKeys: Listed<HandlingUnitHead> = {
@@ -65,6 +65,7 @@ test('每件货的读口与 TS 类型逐键对得上', () => {
 test('夹具里的货在页面上各有各的说法', () => {
   const [plain, gone, unknown, clash] = body.units;
   deepEqual([unitPill(plain).label, whyUnknown(plain), whereText(plain)], ['认出来了', '', '在网点']);
+  deepEqual([serviceNote(plain), serviceNote(gone), serviceNote({ ...gone, serviceEnded: 'CANCELLED' })], ['', '这一件已经办完了', '这一件的运单取消了']);
   deepEqual([whereText(gone), weightText(gone.measurement!), sizeText(gone.measurement!)], ['交出去了', '1.250 KG', '20×15×10 CM']);
   deepEqual([markOf(headOf(unknown)), unitPill(unknown).label, whyUnknown(unknown)], ['SYN-MARK-FIXED', '认不出是谁的', '系统里没有用这个号的包裹']);
   deepEqual([unitPill(clash).label, whyUnknown(clash)], ['等人指定', '有 2 件包裹都对得上']);

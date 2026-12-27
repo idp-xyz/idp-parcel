@@ -185,7 +185,7 @@
 | 运营：经办面单交易 | `/label-transactions/establishments` `/label-transactions/selected-establishments` `/label-transactions/channel-submissions` `/label-transactions/result-uncertainties` `/label-transactions/channel-results` `/label-transactions/follow-up-actions` `/label-transactions/label-documents`（上传面单文件，授予同录入渠道结果）；连接器一路 `/label-transactions/channel-dispatches`（发往渠道） `/label-transactions/channel-settlements`（查渠道结果） `/label-transactions/channel-voids`（在渠道上作废） `/label-channel-endpoint-registrations`；择优 `/channel-selection-sourcing-registrations`（登记取数） `/label-transactions/tie-rulings`（裁决并列）；渠道交接清单 `/label-manifests/establishments` `/label-manifests/channel-dispatches`（发往渠道） `/label-manifests/channel-results`（照回执录入，可带清单文件） |
 | 运营：只读 | `/shipment-request-views` `/shipment-parcel-numbers`（照单据上抄来的号找包裹：包裹号、运单号、客户包裹号、渠道包裹号与平台箱标，逐字比、只在已受理的委托里找，一次至多 100 个号；运单号交回整票各件，一个号对上几件全交回，没对上的不在答复里） `/acceptance-review-queue` `/stalled-acceptance-queue`（受理没有跑起来） `/authorized-disposition-queue` `/unlabelled-shipments`（已受理、还有件要出面单的运单：没有算数的面单，也没有建好待提交或在等渠道结果的一笔；取消了、有了终局、受控关闭、定了拦下、退运或终止的件不算，各件带最近一笔面单与最近一次比价。不判产品走不走渠道，由调用方按 `serviceProduct` 收窄，没报产品的一格写 `*`） `/label-transactions` `/channel-selection-decisions`（`parcel` 带一件包裹时答它历次怎么比的） `/label-documents`（按摘要下载面单文件本体） `/label-channel-endpoints`（各渠道账号的当前渠道端点） `/channel-selection-sourcings`（各商业范围的当前择优取数登记） `/label-manifests`（渠道交接清单，清单文件按摘要经 `/label-documents` 下载） |
 
-后台（`cmd/parcel-dispatch`，按节拍消费信封，不监听端口）：推进接受链，采用节点收寄与场外揽收，形成包裹终局，签收撤销时令终局失效，判面单服务终局，承接收寄后处置，续办取消。
+后台（`cmd/parcel-dispatch`，按节拍消费信封，不监听端口）：推进接受链，采用节点收寄与场外揽收，形成包裹终局，签收撤销时令终局失效，判面单服务终局，承接收寄后处置，续办取消。发布给别的上下文读的只读视图两份：`customer_parcel`（包裹归哪个客户账户）、`ended_parcel`（本次服务已经了结的包裹：有当前终局，或没有终局而有有效取消）；别的上下文读视图，不读托运的表。
 
 ## 旧文档写了、代码里还没有的
 

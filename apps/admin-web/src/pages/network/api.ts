@@ -631,6 +631,8 @@ export interface ParcelRouteStanding {
   waitingSince: string;
   /** 最近一次选线比了哪几条；结局是当时的评估，不是此刻的。 */
   candidates?: RerouteSuggestionCandidate[];
+  /** 本次服务已经了结：FINAL 办完了，CANCELLED 取消了。在场时 standing 恒为 CONCLUDED。 */
+  ended?: { by: string; at: string };
   /** 只随 CHOICE_PENDING 与 NOT_FORMED。 */
   notFormed?: ParcelRouteNotFormed;
   /** 一份计划都没形成过时缺席。 */

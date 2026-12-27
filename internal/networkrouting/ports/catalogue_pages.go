@@ -53,7 +53,7 @@ var RerouteSuggestionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	DefaultSort: newestRecordedFirst,
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
 	Filters: []cataloguepage.FilterDimension{{Name: "state", Vocabulary: []string{
-		string(RerouteSuggestionPending), string(RerouteSuggestionDecided), string(RerouteSuggestionSuperseded),
+		string(RerouteSuggestionPending), string(RerouteSuggestionDecided), string(RerouteSuggestionSuperseded), string(RerouteSuggestionServiceEnded),
 	}}},
 })
 
@@ -68,7 +68,7 @@ var InitialRouteTiePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	DefaultSort: cataloguepage.Sort{Field: "settledAt", Descending: true},
 	Identity:    judgmentKeyIdentity,
 	Filters: []cataloguepage.FilterDimension{{Name: "state", Vocabulary: []string{
-		string(InitialRouteTiePending), string(InitialRouteTieDecided), string(InitialRouteTieFormedOtherwise),
+		string(InitialRouteTiePending), string(InitialRouteTieDecided), string(InitialRouteTieFormedOtherwise), string(InitialRouteTieServiceEnded),
 	}}},
 })
 

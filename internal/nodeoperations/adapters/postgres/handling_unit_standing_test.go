@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	adapter "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
@@ -282,4 +284,51 @@ func TestHandlingUnitsShowOnlyVisibleCustomers(t *testing.T) {
 			}
 		}
 	}
+}
+
+// endParcel 直接在托运库里落一件包裹的当前终局或有效取消：本上下文只读托运发布的视图，不经它的写口。
+func endParcel(t *testing.T, ctx context.Context, pool *pgxpool.Pool, tenant, parcel, by string, at time.Time) {
+	t.Helper()
+	statement := `INSERT INTO parcel_shipment.final_outcome
+		(tenant_id, parcel_id, outcome_kind, outcome_version, content_digest, finalized, is_current, final_version, final_kind, rule_version, decision_ref, execution_ref, occurred_at, adopted_at)
+		VALUES ($1, $2, 'EFFECTIVE_DELIVERY', 'SYN-ORV-1', 'SYN-DIGEST', true, true, 'SYN-FIN-' || $2, 'DELIVERED_FINAL', 'SYN-RULE', 'SYN-DECISION', 'SYN-EXECUTION', $3, $3)`
+	if by == "CANCELLED" {
+		statement = `INSERT INTO parcel_shipment.parcel_cancellation
+		(tenant_id, request_key, parcel_id, content_digest, kind, cancellation_id, requester_ref, authority_ref, reason_ref, requested_at, decided_at)
+		VALUES ($1, 'SYN-REQUEST-' || $2, $2, 'SYN-DIGEST', 'PARCEL_CANCELLED', 'SYN-CANCEL-' || $2, 'SYN-REQUESTER', 'SYN-AUTHORITY', 'SYN-REASON', $3, $3)`
+	}
+	if _, err := pool.Exec(ctx, statement, tenant, parcel, at); err != nil {
+		t.Fatalf("落 %s 的了结：%v", parcel, err)
+	}
+}
+
+// Covers: 托运答本次服务已经了结的，不再等称重、答怎么了结的；终局失效以后又回到等称重。认不出是哪件的不受影响。
+func TestAUnitWhoseServiceEndedNoLongerWaitsForWeighing(t *testing.T) {
+	fixture := newControlFixture(t)
+	fixture.save(t,
+		standingVersion(t, "SYN-HU-DONE", "A1", "SYN-PARCEL-A", "", "A1", receivedAt),
+		standingVersion(t, "SYN-HU-DROPPED", "B1", "SYN-PARCEL-B", "", "B1", receivedAt),
+		standingVersion(t, "SYN-HU-LIVE", "C1", "SYN-PARCEL-C", "", "C1", receivedAt),
+		standingVersion(t, "SYN-HU-UNKNOWN", "D1", "", "", "D1", receivedAt),
+	)
+	endParcel(t, t.Context(), fixture.pool, controlTenant, "SYN-PARCEL-A", "FINAL", receivedAt.Add(time.Hour))
+	endParcel(t, t.Context(), fixture.pool, controlTenant, "SYN-PARCEL-B", "CANCELLED", receivedAt.Add(time.Hour))
+	endParcel(t, t.Context(), fixture.pool, "SYN-TENANT-ELSEWHERE", "SYN-PARCEL-C", "FINAL", receivedAt.Add(time.Hour))
+	expect := func(what string, want map[string]string, weighing int64) {
+		t.Helper()
+		rows, counts := fixture.standings(t, "")
+		for _, row := range rows {
+			if got := string(row.NextStep) + "/" + row.ServiceEnded; got != want[row.Unit] {
+				t.Errorf("%s：%s 答 %s，要 %s", what, row.Unit, got, want[row.Unit])
+			}
+		}
+		if len(rows) != len(want) || counts["WEIGH"] != weighing {
+			t.Errorf("%s：%d 件、等称重 %d 件，要 %d、%d", what, len(rows), counts["WEIGH"], len(want), weighing)
+		}
+	}
+	expect("了结以后", map[string]string{"SYN-HU-DONE": "NONE/FINAL", "SYN-HU-DROPPED": "NONE/CANCELLED", "SYN-HU-LIVE": "WEIGH/", "SYN-HU-UNKNOWN": "IDENTIFY/"}, 1)
+	if _, err := fixture.pool.Exec(t.Context(), `UPDATE parcel_shipment.final_outcome SET is_current = false WHERE tenant_id = $1`, controlTenant); err != nil {
+		t.Fatal(err)
+	}
+	expect("终局失效以后", map[string]string{"SYN-HU-DONE": "WEIGH/", "SYN-HU-DROPPED": "NONE/CANCELLED", "SYN-HU-LIVE": "WEIGH/", "SYN-HU-UNKNOWN": "IDENTIFY/"}, 2)
 }

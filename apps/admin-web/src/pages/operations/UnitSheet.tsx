@@ -99,8 +99,7 @@ function Body({ unit, names, may, asked, onAct, onClose }: UnitSheetProps & { un
         <span className="text-idpxyz-breadcrumb">{whereText(unit)}</span>
         {step && !step.act ? <span className="text-idpxyz-breadcrumb">{step.title}</span> : null}
       </p>
-      {serviceNote(unit) ? <Note>{serviceNote(unit)}，先别往下送，问清楚再办。</Note> : null}
-      {cell?.cancelled ? <Note>这一件的运单取消了。</Note> : null}
+      {serviceNote(unit) ? <Note>{serviceNote(unit)}{unit.control.releasedAt ? '' : '，先别往下送，问清楚再办'}。</Note> : null}
       {open ? (
         <Part title="为什么没认出来">
           <p className="break-words">{whyUnknown(said)}。</p>

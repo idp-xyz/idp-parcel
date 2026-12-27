@@ -80,8 +80,10 @@ func TestTheParcelStandingsEndpointTranscribesEachStanding(t *testing.T) {
 	}
 	reviewed := row("SYN-PARCEL-6", ports.ParcelRouteNoCurrentRoute)
 	reviewed.Review = &ports.ParcelRouteReviewRow{CandidateState: "CANDIDATE_REVIEW_UNDECIDED", ReviewedAt: at.Add(5 * time.Hour)}
+	ended := row("SYN-PARCEL-7", ports.ParcelRouteConcluded)
+	ended.Ended = &ports.ParcelServiceEndedPart{By: "FINAL", At: at.Add(6 * time.Hour)}
 	reader := &standingReader{
-		rows: []ports.ParcelRouteStandingRow{inForce, waiting, tied, unformed, row("SYN-PARCEL-5", ports.ParcelRouteNoCurrentRoute), reviewed}, total: 6, next: "SYN-CURSOR",
+		rows: []ports.ParcelRouteStandingRow{inForce, waiting, tied, unformed, row("SYN-PARCEL-5", ports.ParcelRouteNoCurrentRoute), reviewed, ended}, total: 7, next: "SYN-CURSOR",
 		facets: cataloguepage.Facets{"recheckOpen": {{Value: "true", Count: 1}, {Value: "false", Count: 5}}},
 	}
 	recorder := httptest.NewRecorder()
@@ -93,7 +95,7 @@ func TestTheParcelStandingsEndpointTranscribesEachStanding(t *testing.T) {
 	assertContractFixture(t, "route_parcel_standings.json", recorder.Body.Bytes())
 
 	last := routePlanBody(t, recorder)["standings"].([]any)[4].(map[string]any)
-	for _, absent := range []string{"plan", "notFormed", "recheck", "serviceProduct", "candidates", "review"} {
+	for _, absent := range []string{"plan", "notFormed", "recheck", "serviceProduct", "candidates", "review", "ended"} {
 		if _, present := last[absent]; present {
 			t.Errorf("没有的格 %s 出现在答复里：%v", absent, last)
 		}

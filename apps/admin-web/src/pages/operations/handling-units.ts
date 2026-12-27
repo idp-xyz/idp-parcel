@@ -29,6 +29,8 @@ export interface HandlingUnit {
   receivedAt: string;
   parcel?: string;
   control: { node: string; kind: string; establishedAt: string; releasedAt?: string; releasedBy?: string };
+  /** 本次服务此刻了结了没有：FINAL 办完了，CANCELLED 取消了；没了结或认不出是哪件时缺席。 */
+  serviceEnded?: string;
   containedIn?: string;
   measurement?: ActualMeasurementRecord;
   measured: number;
@@ -242,8 +244,9 @@ export const sizeText = ({ length, width, height, dimensionUnit }: Pick<ActualMe
 export const weightPill = ({ voided }: Pick<ActualMeasurementRecord, 'voided'>): Pill => (voided ? { label: '作废了', tone: 'muted' } : { label: '作数', tone: 'good' });
 
 const markerWords: Readonly<Record<string, string>> = { CANCELLED: '收到时运单已经取消' };
-/** 收到时服务已经停了的，和没查成有没有停的。 */
+/** 服务已经停了的：先照此刻说，此刻没停的再说收到时怎样，和收到时没查成有没有停的。 */
 export function serviceNote(unit: HandlingUnit): string {
+  if (unit.serviceEnded) return unit.serviceEnded === 'CANCELLED' ? '这一件的运单取消了' : '这一件已经办完了';
   const head = unit.heads.find((each) => each.association);
   if (!head) return '';
   if (head.serviceMarkers.length) return head.serviceMarkers.map((marker) => markerWords[marker.split('/')[0]] ?? '收到时这一件的服务已经结束').join('；');

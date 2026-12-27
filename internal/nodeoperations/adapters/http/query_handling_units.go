@@ -67,6 +67,7 @@ type handlingUnitBody struct {
 	ReceivedAt   string                 `json:"receivedAt"`
 	Parcel       string                 `json:"parcel,omitempty"`
 	Control      handlingUnitControl    `json:"control"`
+	ServiceEnded string                 `json:"serviceEnded,omitempty"`
 	ContainedIn  string                 `json:"containedIn,omitempty"`
 	Measurement  *actualMeasurementBody `json:"measurement,omitempty"`
 	Measured     int64                  `json:"measured"`
@@ -104,9 +105,10 @@ func handlingUnitBodyOf(row ports.HandlingUnitStandingRow) handlingUnitBody {
 			Node: row.Control.Node, Kind: row.Control.Kind, EstablishedAt: rfc3339(row.Control.EstablishedAt),
 			ReleasedAt: optionalInstant(row.Control.ReleasedAt), ReleasedBy: row.Control.ReleasedBy,
 		},
-		ContainedIn: row.ContainedIn,
-		Measured:    row.Measured,
-		Heads:       make([]handlingUnitHeadBody, 0, len(row.Heads)),
+		ServiceEnded: row.ServiceEnded,
+		ContainedIn:  row.ContainedIn,
+		Measured:     row.Measured,
+		Heads:        make([]handlingUnitHeadBody, 0, len(row.Heads)),
 	}
 	if row.Measurement != nil {
 		measurement := actualMeasurementBodyOf(*row.Measurement)

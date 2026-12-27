@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	adapter "go.idp.xyz/idp-parcel/internal/networkrouting/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/ports"
@@ -305,5 +307,93 @@ func TestParcelRouteStandingsFilterCountAndPageAgainstARealDatabase(t *testing.T
 	}
 	if _, err := stores.plans.ListParcelRouteStandings(t.Context(), scalar(t, domain.NewTenantID, "tenant-1"), customerscope.All(), 0, firstPage(t, ports.ParcelRouteStandingPages)); err == nil {
 		t.Error("limit 0 没被拒")
+	}
+}
+
+// endParcel 直接在托运库里落一件包裹的当前终局或有效取消：本上下文只读托运发布的视图，不经它的写口。
+func endParcel(t *testing.T, ctx context.Context, pool *pgxpool.Pool, tenant, parcel, by string, at time.Time) {
+	t.Helper()
+	statement := `INSERT INTO parcel_shipment.final_outcome
+		(tenant_id, parcel_id, outcome_kind, outcome_version, content_digest, finalized, is_current, final_version, final_kind, rule_version, decision_ref, execution_ref, occurred_at, adopted_at)
+		VALUES ($1, $2, 'EFFECTIVE_DELIVERY', 'SYN-ORV-1', 'SYN-DIGEST', true, true, 'SYN-FIN-' || $2, 'DELIVERED_FINAL', 'SYN-RULE', 'SYN-DECISION', 'SYN-EXECUTION', $3, $3)`
+	if by == "CANCELLED" {
+		statement = `INSERT INTO parcel_shipment.parcel_cancellation
+		(tenant_id, request_key, parcel_id, content_digest, kind, cancellation_id, requester_ref, authority_ref, reason_ref, requested_at, decided_at)
+		VALUES ($1, 'SYN-REQUEST-' || $2, $2, 'SYN-DIGEST', 'PARCEL_CANCELLED', 'SYN-CANCEL-' || $2, 'SYN-REQUESTER', 'SYN-AUTHORITY', 'SYN-REASON', $3, $3)`
+	}
+	if _, err := pool.Exec(ctx, statement, tenant, parcel, at); err != nil {
+		t.Fatalf("落 %s 的了结：%v", parcel, err)
+	}
+}
+
+// Covers: 托运答本次服务已经了结的件，不论路线停在哪一格都答已走完、带怎么了结的，不再算在等人动手的各队里，也不再提没判成的
+// 复核；等人定的两册里它也不再待定。终局失效以后回到原来那一格。
+func TestAParcelWhoseServiceEndedLeavesEveryRouteQueueAgainstARealDatabase(t *testing.T) {
+	stores := newStandingStores(t)
+	layStandings(t, stores)
+	ctx, tenant := t.Context(), scalar(t, domain.NewTenantID, "tenant-1")
+	ties, err := adapter.NewInitialRouteTieDecisions(stores.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := map[string]string{
+		"parcel-tie": "CANCELLED", "parcel-pending": "FINAL", "parcel-in-force": "FINAL", "parcel-suggested": "FINAL",
+		"parcel-no-route": "CANCELLED", "parcel-later-tied": "FINAL",
+	}
+	at := reassessedAtTS.Add(48 * time.Hour)
+	before := map[string]ports.ParcelRouteStanding{}
+	for _, row := range stores.list(t, "tenant-1", customerscope.All(), 50, "").Rows {
+		before[row.DeclaredParcelID] = row.Standing
+	}
+	for parcel, by := range ended {
+		endParcel(t, ctx, stores.pool, "tenant-1", parcel, by, at)
+		endParcel(t, ctx, stores.pool, "tenant-2", parcel, by, at)
+	}
+	endParcel(t, ctx, stores.pool, "tenant-2", "parcel-overtaken", "FINAL", at)
+
+	page := stores.list(t, "tenant-1", customerscope.All(), 50, "")
+	for _, row := range page.Rows {
+		by, over := ended[row.DeclaredParcelID]
+		if !over {
+			if row.Ended != nil || row.Standing != before[row.DeclaredParcelID] {
+				t.Errorf("没了结的 %s 答 %q、了结 %+v", row.DeclaredParcelID, row.Standing, row.Ended)
+			}
+			continue
+		}
+		if row.Standing != ports.ParcelRouteConcluded || row.Ended == nil || row.Ended.By != by || !row.Ended.At.Equal(at) || row.NotFormed != nil || row.Recheck != nil || row.Review != nil {
+			t.Errorf("了结的 %s 答 %q、了结 %+v、没定出 %+v、没判成的复核 %+v", row.DeclaredParcelID, row.Standing, row.Ended, row.NotFormed, row.Recheck)
+		}
+	}
+	for _, facet := range []struct{ dimension, value string }{{"standing", "CHOICE_PENDING"}, {"standing", "NOT_FORMED"}, {"standing", "REROUTE_PENDING"}, {"recheckOpen", "true"}, {"notFormedReason", "CANDIDATE_COSTS_PENDING"}} {
+		for _, count := range page.Facets[facet.dimension] {
+			if count.Value == facet.value && count.Count != 0 {
+				t.Errorf("%s=%s 还数着 %d 件", facet.dimension, facet.value, count.Count)
+			}
+		}
+	}
+
+	suggestions, err := rowsOf(stores.catalogue.ListRerouteSuggestions(ctx, tenant, customerscope.All(), 50, firstPage(t, ports.RerouteSuggestionPages)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	states := map[string]ports.RerouteSuggestionState{}
+	for _, row := range suggestions {
+		states[row.DeclaredParcelID] = row.State
+	}
+	if states["parcel-suggested"] != ports.RerouteSuggestionServiceEnded || states["parcel-later-tied"] != ports.RerouteSuggestionServiceEnded || states["parcel-decided"] != ports.RerouteSuggestionDecided {
+		t.Errorf("建议各在 %v", states)
+	}
+	tied, err := rowsOf(ties.ListInitialRouteTies(ctx, tenant, customerscope.All(), 50, firstPage(t, ports.InitialRouteTiePages)))
+	if err != nil || len(tied) != 1 || tied[0].State != ports.InitialRouteTieServiceEnded {
+		t.Errorf("并列 = %+v，err=%v", tied, err)
+	}
+
+	if _, err := stores.pool.Exec(ctx, `UPDATE parcel_shipment.final_outcome SET is_current = false WHERE tenant_id = 'tenant-1'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range stores.list(t, "tenant-1", customerscope.All(), 50, "").Rows {
+		if want := before[row.DeclaredParcelID]; ended[row.DeclaredParcelID] == "FINAL" && (row.Standing != want || row.Ended != nil) {
+			t.Errorf("终局失效以后 %s 答 %q，要回到 %q", row.DeclaredParcelID, row.Standing, want)
+		}
 	}
 }

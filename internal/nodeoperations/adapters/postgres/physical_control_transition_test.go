@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
@@ -28,6 +29,7 @@ const controlTenant = "SYN-TENANT-61"
 var controlHandedOverAt = receivedAt.Add(5 * time.Hour)
 
 type controlFixture struct {
+	pool        *pgxpool.Pool
 	db          *bentopg.DB
 	transactor  bentoapp.Transactor
 	receptions  *adapter.Receptions
@@ -37,11 +39,12 @@ type controlFixture struct {
 
 func newControlFixture(t *testing.T) *controlFixture {
 	t.Helper()
-	db, err := bentopg.NewDB(pgtest.Pool(t), bentopg.WithSchema(migrate.SchemaBento))
+	pool := pgtest.Pool(t)
+	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
 	if err != nil {
 		t.Fatalf("构造框架 DB：%v", err)
 	}
-	fixture := &controlFixture{db: db, transactor: db.Transactor()}
+	fixture := &controlFixture{pool: pool, db: db, transactor: db.Transactor()}
 	if fixture.receptions, err = adapter.NewReceptions(db); err != nil {
 		t.Fatal(err)
 	}

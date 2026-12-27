@@ -63,7 +63,7 @@ func TestTheHandlingUnitsEndpointTranscribesEachUnit(t *testing.T) {
 	weighed := row(ports.HandlingUnitNone, "SYN-PARCEL-2", head("SYN-HU-2", "INTAKE_FORMED", "SYN-PARCEL-2"))
 	left := at.Add(6 * time.Hour)
 	weighed.Control.ReleasedAt, weighed.Control.ReleasedBy = &left, "TRANSPORT-HANDOVER/SYN-HV-1"
-	weighed.ContainedIn, weighed.Measured = "SYN-BAG-1", 2
+	weighed.ContainedIn, weighed.Measured, weighed.ServiceEnded = "SYN-BAG-1", 2, "FINAL"
 	weighed.Measurement = &ports.ActualMeasurementCatalogueRow{
 		SourceID: "SYN-W-1", ObjectKind: "HANDLING_UNIT", ObjectID: "SYN-HU-2", Weight: weight, Dimensions: outer, OccurredAt: at.Add(time.Hour),
 		RecordedAt: at.Add(time.Hour), Location: "SYN-BENCH-1", Basis: "SYN-SRC-SYN-HU-2", PerformedBy: "SYN-DP-1",

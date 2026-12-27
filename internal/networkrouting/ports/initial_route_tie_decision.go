@@ -54,7 +54,7 @@ type InitialRouteTieDecisions interface {
 	Record(ctx context.Context, decision InitialRouteTieDecision) error
 }
 
-// InitialRouteTieState 是并列在读面上的三格。读面只答此刻的大概，决定成不成立仍由决定口在判断键锁里判。
+// InitialRouteTieState 是并列在读面上的四格。读面只答此刻的大概，决定成不成立仍由决定口在判断键锁里判。
 type InitialRouteTieState string
 
 const (
@@ -64,6 +64,8 @@ const (
 	InitialRouteTieDecided InitialRouteTieState = "DECIDED"
 	// InitialRouteTieFormedOtherwise：判断库已有这件包裹的初始路由，却不是经决定面形成的（并列之后重判、成本变了选出了唯一一条）。
 	InitialRouteTieFormedOtherwise InitialRouteTieState = "FORMED_OTHERWISE"
+	// InitialRouteTieServiceEnded：还没裁，包裹的本次服务已经了结，不用再裁。
+	InitialRouteTieServiceEnded InitialRouteTieState = "SERVICE_ENDED"
 )
 
 // InitialRouteTieCatalogueRow 是并列读面的一行：判断键、全部候选与各自的依据、并列的那几家与打平的金额，以及决定状态。

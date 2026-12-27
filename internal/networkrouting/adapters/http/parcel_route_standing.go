@@ -85,10 +85,16 @@ type parcelRouteStandingBody struct {
 	JudgedAt           string                       `json:"judgedAt"`
 	WaitingSince       string                       `json:"waitingSince"`
 	Candidates         []rerouteSuggestionCandidate `json:"candidates,omitempty"`
+	Ended              *parcelServiceEndedBody      `json:"ended,omitempty"`
 	NotFormed          *parcelRouteNotFormedBody    `json:"notFormed,omitempty"`
 	Plan               *parcelRoutePlanBody         `json:"plan,omitempty"`
 	Recheck            *parcelRouteRecheckBody      `json:"recheck,omitempty"`
 	Review             *parcelRouteReviewBody       `json:"review,omitempty"`
+}
+
+type parcelServiceEndedBody struct {
+	By string `json:"by"`
+	At string `json:"at"`
 }
 
 type parcelRouteNotFormedBody struct {
@@ -136,6 +142,9 @@ func parcelRouteStandingBodyOf(row ports.ParcelRouteStandingRow) parcelRouteStan
 	}
 	for _, candidate := range row.Candidates {
 		body.Candidates = append(body.Candidates, rerouteSuggestionCandidate{ID: candidate.ID, Outcome: candidate.Outcome, Reason: candidate.Reason})
+	}
+	if ended := row.Ended; ended != nil {
+		body.Ended = &parcelServiceEndedBody{By: ended.By, At: utcText(ended.At)}
 	}
 	if part := row.NotFormed; part != nil {
 		body.NotFormed = &parcelRouteNotFormedBody{

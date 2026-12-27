@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal, match } from 'node:assert/strict';
 import type { ParcelRouteStanding } from './api';
-import { blockersText, customersNamed, leftWhy, registerKeyword, reviewText, routeStep, standingConditions, standingNote, standingPill, whyOut, type RouteNames } from './route-standing';
+import { blockersText, customersNamed, leftWhy, planGone, registerKeyword, reviewText, routeStep, standingConditions, standingNote, standingPill, whyOut, type RouteNames } from './route-standing';
 
 const names: RouteNames = { place: (code) => (code === 'SYN-NODE-LAX' ? '洛杉矶枢纽' : code), line: (reference) => reference };
 const row = (over: Partial<ParcelRouteStanding>): ParcelRouteStanding => ({
@@ -41,6 +41,11 @@ test('现在怎样与为什么', () => {
   match(standingNote(row({ standing: 'REROUTE_PENDING' }), names), /几条一样便宜/);
   equal(reviewText('NO_QUALIFIED_CANDIDATES'), '没有一条走得了');
   match(reviewText('CANDIDATES_AVAILABLE'), /不许改/);
+  // 本次服务了结了的不再等人，说清是办完了还是取消了；原来那条路要是走不了的，图上照旧划掉。
+  const over = (by: string, rest: Partial<ParcelRouteStanding> = {}) => row({ standing: 'CONCLUDED', ended: { by, at: '' }, ...rest });
+  deepEqual([standingPill(over('FINAL')).label, standingNote(over('FINAL'), names), standingNote(over('CANCELLED'), names)], ['已走完', '这一件办完了', '这一件取消了']);
+  equal(routeStep(over('FINAL'), () => true), null);
+  deepEqual([planGone(over('FINAL', { plan })), planGone(over('FINAL', { plan: { ...plan, applicability: 'LAPSED' } })), planGone(row({ standing: 'REROUTE_PENDING', plan })), planGone(row({ plan })), planGone(over('FINAL'))], [false, true, true, false, false]);
   // 交接时间早于参照点的不用人做什么，不拿它惊动人。
   equal(standingNote(row({ plan, recheck: { reason: 'TRIGGER_PRECEDES_CURRENT_POSITION', triggerOccurredAt: '', settledAt: '' } }), names), '');
 });

@@ -48,6 +48,7 @@
         "releasedAt": "2026-08-20T08:00:00Z",
         "releasedBy": "TRANSPORT-HANDOVER/SYN-HV-1"
       },
+      "serviceEnded": "FINAL",
       "containedIn": "SYN-BAG-1",
       "measurement": {
         "sourceId": "SYN-W-1",

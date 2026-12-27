@@ -18,7 +18,7 @@ const (
 	HandlingUnitDesignate HandlingUnitNextStep = "DESIGNATE"
 	// HandlingUnitIdentify：一条链都没关联上包裹，也不冲突。
 	HandlingUnitIdentify HandlingUnitNextStep = "IDENTIFY"
-	// HandlingUnitWeigh：认得出、还在网点控制中、一条仍有效的实际测量都没有。到站时已取消或已终局的不在这一格。
+	// HandlingUnitWeigh：认得出、还在网点控制中、一条仍有效的实际测量都没有。到站时已取消或已终局的、后来本次服务了结了的不在这一格。
 	HandlingUnitWeigh HandlingUnitNextStep = "WEIGH"
 	// HandlingUnitNone：上面都不是。
 	HandlingUnitNone HandlingUnitNextStep = "NONE"
@@ -58,6 +58,8 @@ type HandlingUnitStandingRow struct {
 	// Parcel 是各链唯一关联上的那件包裹；没关联上或关联到几件时为空。
 	Parcel  string
 	Control HandlingUnitControlRow
+	// ServiceEnded 是托运此刻答的这件包裹本次服务了结了没有：FINAL 办完了，CANCELLED 取消了，没了结或认不出是哪件即空。
+	ServiceEnded string
 	// ContainedIn 是它此刻直接装在哪个集运单元里，没装着即空。
 	ContainedIn string
 	// Measurement 是仍有效的里头发生时间最近的一条，只供看：计价取哪一条由 domain.SelectCurrentMeasurement 按租户采用的形态定。

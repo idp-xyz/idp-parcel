@@ -19,7 +19,7 @@ var _ ports.HandlingUnitStandingRead = (*ReviewCatalogue)(nil)
 
 // handlingUnitStandingSource 是总数、分面与取页共用的前半句，租户占 $1。每件作业实物一行：身份看各条判断链的当前有效版本，在不在网点
 // 看它有过的各份控制（来处与折叠同 LoadParcelControls），称没称看有没有仍有效的实际测量。三样各先按实物收成一行再联，按 nextStep
-// 筛与数分面要看全部的件。
+// 筛与数分面要看全部的件。本次服务了结了没有读托运发布的 ended_parcel，本上下文不另记。
 var handlingUnitStandingSource = fmt.Sprintf(`WITH judged AS (
 	SELECT r.intake ->> 'unit' AS unit, r.source_id, r.identity_conflict, r.intake ->> 'association' AS association, r.recorded_at,
 	       (r.intake ->> 'receivedAt')::timestamptz AS received_at,
@@ -60,15 +60,16 @@ var handlingUnitStandingSource = fmt.Sprintf(`WITH judged AS (
 	 GROUP BY object_id
 ), stepped AS (
 	SELECT received.*, held.node, held.kind, held.established_at, held.released_at, held.released_by,
-	       COALESCE(weighed.measured, 0) AS measured,
+	       COALESCE(weighed.measured, 0) AS measured, COALESCE(ended.ended_by, '') AS service_ended,
 	       CASE WHEN received.conflicted OR received.parcels > 1 THEN '%[4]s'
 	            WHEN received.parcels = 0 THEN '%[5]s'
-	            WHEN held.released_at IS NULL AND weighed.unit IS NULL AND NOT received.marked THEN '%[6]s'
+	            WHEN held.released_at IS NULL AND weighed.unit IS NULL AND NOT received.marked AND ended.ended_parcel IS NULL THEN '%[6]s'
 	            ELSE '%[7]s'
 	       END AS next_step
 	  FROM received
 	  JOIN held ON held.unit = received.unit
 	  LEFT JOIN weighed ON weighed.unit = received.unit
+	  LEFT JOIN parcel_shipment.ended_parcel ended ON ended.tenant_id = $1 AND received.parcels = 1 AND ended.ended_parcel = received.parcel
 ), standings AS (
 	SELECT stepped.*, (released_at IS NULL)::text AS in_hand,
 	       CASE WHEN parcels = 1 THEN parcel ELSE '' END AS only_parcel,
@@ -134,7 +135,7 @@ func (catalogue *ReviewCatalogue) ListHandlingUnitStandings(
 	}
 
 	rows, err := querier.Query(ctx, handlingUnitStandingSource+plan.PageSQL(
-		`unit, next_step, waiting_since, received_at, only_parcel, node, kind, established_at, released_at, released_by, measured`,
+		`unit, next_step, waiting_since, received_at, only_parcel, node, kind, established_at, released_at, released_by, measured, service_ended`,
 		"standings"), plan.PageArgs...)
 	if err != nil {
 		return fail(err)
@@ -149,7 +150,7 @@ func (catalogue *ReviewCatalogue) ListHandlingUnitStandings(
 		)
 		if err := rows.Scan(&row.Unit, &nextStep, &row.WaitingSince, &row.ReceivedAt, &row.Parcel,
 			&row.Control.Node, &row.Control.Kind, &row.Control.EstablishedAt, &releasedAt, &row.Control.ReleasedBy,
-			&row.Measured); err != nil {
+			&row.Measured, &row.ServiceEnded); err != nil {
 			return fail(err)
 		}
 		row.NextStep = ports.HandlingUnitNextStep(nextStep)

@@ -42,6 +42,12 @@ const suggestionOvertaken = `(r.trigger_occurred_at IS NULL OR EXISTS (
 	   AND o.correlation_id <> r.correlation_id
 	   AND o.trigger_occurred_at >= r.trigger_occurred_at))`
 
+// serviceEnded 判一行的包裹本次服务了结没有，读托运发布的只读视图。
+func serviceEnded(table string) string {
+	return fmt.Sprintf(`EXISTS (SELECT 1 FROM parcel_shipment.ended_parcel ended
+	              WHERE ended.tenant_id = %[1]s.tenant_id AND ended.ended_parcel = %[1]s.declared_parcel_id)`, table)
+}
+
 // rerouteSuggestionSource 是总数与取页共用的前半句。state 在 CTE 里导出：筛选维与本页行读的是同一列，各格的判据只写这一处。
 // 租户条件在 CTE 里，占 $1。
 var rerouteSuggestionSource = fmt.Sprintf(`WITH suggestions AS (
@@ -51,6 +57,7 @@ var rerouteSuggestionSource = fmt.Sprintf(`WITH suggestions AS (
 	       d.chosen_candidate, d.new_plan_version, d.decided_by, d.decision_basis, d.decided_at,
 	       CASE WHEN d.chosen_candidate IS NOT NULL THEN '%s'
 	            WHEN `+suggestionOvertaken+` THEN '%s'
+	            WHEN `+serviceEnded("r")+` THEN '%s'
 	            ELSE '%s'
 	       END AS state
 	  FROM network_routing.route_reassessment r
@@ -59,7 +66,7 @@ var rerouteSuggestionSource = fmt.Sprintf(`WITH suggestions AS (
 	        AND d.suggestion_correlation_id = r.correlation_id
 	 WHERE r.tenant_id = $1
 	   AND r.suggestion IS NOT NULL
-) `, ports.RerouteSuggestionDecided, ports.RerouteSuggestionSuperseded, ports.RerouteSuggestionPending)
+) `, ports.RerouteSuggestionDecided, ports.RerouteSuggestionSuperseded, ports.RerouteSuggestionServiceEnded, ports.RerouteSuggestionPending)
 
 var rerouteSuggestionPages = ports.RerouteSuggestionPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"recordedAt": "recorded_at"},

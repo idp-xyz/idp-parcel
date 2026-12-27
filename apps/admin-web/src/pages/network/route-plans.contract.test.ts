@@ -222,7 +222,7 @@ const standingRequired = [
   'judgedAt',
   'waitingSince',
 ] as const satisfies readonly RequiredKeys<ParcelRouteStanding>[];
-const standingOptional = ['serviceProduct', 'candidates', 'notFormed', 'plan', 'recheck', 'review'] as const satisfies readonly OptionalKeys<ParcelRouteStanding>[];
+const standingOptional = ['serviceProduct', 'ended', 'candidates', 'notFormed', 'plan', 'recheck', 'review'] as const satisfies readonly OptionalKeys<ParcelRouteStanding>[];
 const standingComplete: Exhaustive<ParcelRouteStanding, (typeof standingRequired)[number] | (typeof standingOptional)[number]> = true;
 
 const candidateRequired = ['id', 'outcome'] as const satisfies readonly RequiredKeys<RerouteSuggestionCandidate>[];
@@ -259,6 +259,7 @@ const standingShape: KeyShape = {
         gaps: { required: gapRequired, optional: gapOptional, leaves: { affected: ['strings'] } },
       },
     },
+    ended: { required: ['by', 'at'], optional: [] },
     recheck: { required: ['reason', 'triggerOccurredAt', 'settledAt'], optional: [] },
     review: { required: ['candidateState', 'reviewedAt'], optional: [] },
   },
