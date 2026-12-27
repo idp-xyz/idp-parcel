@@ -90,7 +90,7 @@
 
 - 重核：`INTAKE_FORMED` `IDENTITY_NOW_CHECKED` `STILL_UNIDENTIFIED` `STILL_AMBIGUOUS` `AMBIGUITY_GONE_SCOPE_UNVERIFIED` `IDENTITY_CONFLICT_RECORDED` `IDENTITY_CONFLICT` `NOT_PENDING_IDENTIFICATION` `SOURCE_NOT_PRESERVED` `EXISTING_RESULT`。补录号码：`INTAKE_FORMED` `IDENTITY_CONFLICT` `STILL_PENDING_IDENTIFICATION` `EXISTING_RESULT` `SUPPLEMENT_CONFLICT` `IDENTITY_CONFLICT_RECORDED` `SOURCE_NOT_PRESERVED` `NOT_PENDING_IDENTIFICATION`，号码或所凭依据缺件口上答 `MALFORMED_REQUEST`。
 - 身份冲突处置：`IDENTITY_CONFLICT_DISPOSED` `EXISTING_RESULT` `NO_IDENTITY_CONFLICT` `NOT_A_CANDIDATE` `ASSOCIATED_ELSEWHERE` `VERSION_SUPERSEDED` `ALREADY_DISPOSED`。
-- 集运：`OPENED` `MEMBER_ADDED` `MEMBER_REMOVED` `SEALED` `UNSEALED` `CLOSED` `EXISTING_RESULT` `SOURCE_CONFLICT` `UNIT_NOT_FOUND` `MEMBER_ALREADY_CONTAINED` `MEMBER_ELSEWHERE_CONTAINED` `CONTAINMENT_CYCLE` `NOT_ACCEPTED`。
+- 集运：`OPENED` `EXISTING`（这个单元号开过了，不另开） `MEMBER_ADDED` `MEMBER_REMOVED` `SEALED` `UNSEALED` `CLOSED` `EXISTING_RESULT` `SOURCE_CONFLICT` `UNIT_NOT_FOUND` `MEMBER_ALREADY_CONTAINED` `MEMBER_ELSEWHERE_CONTAINED` `CONTAINMENT_CYCLE` `EARLIER_THAN_PRECEDING_STEP`（带最早能登成的时刻） `NOT_ACCEPTED`；载荷不成形，或填了这一步用不上的格，口上答 `MALFORMED_REQUEST`。
 - 送站交接单：`DELIVERY_HANDOVER_NOTE_OPENED` `UNIT_ASSIGNED` `DELIVERY_HANDOVER_NOTE_CLOSED` `BINDING_CONFIRMED` `BINDING_DENIED` `EXISTING_RESULT` `EXISTING_CONCLUSION` `SOURCE_CONFLICT` `UNIT_NOT_ASSIGNABLE` `HANDOVER_NOTE_STATE_MISMATCH`（`NOTE_CLOSED`／`NOTE_NOT_CLOSED`） `NOT_IN_AUTHORIZED_DELIVERY_RELATIONSHIP` `AUTHORIZED_DELIVERY_NOT_CONFIGURED` `NUMBERING_RULE_COLLISION` `DOCUMENT_NUMBER_TOO_LONG`。
 - 协作承接与执行：`COLLABORATION_DECIDED` `EXECUTION_RECORDED` `EXISTING_DECISION` `EXISTING_FACT` `DECISION_CONFLICT` `FACT_CONFLICT` `SOURCE_NOT_ACCEPTED` `OUTSIDE_ACCEPTED_SCOPE` `ITEM_DECLINED` `ITEM_PENDING_SUPPLEMENT` `PENDING_SUPPLEMENT`。
 - 交接推进控制：`CONTROL_TRANSFERRED_OUT` `CONTROL_ESTABLISHED_IN` `CONTROL_NOT_ADVANCED` `HANDOVER_DOES_NOT_TRANSFER` `NO_RECEIVING_NODE_DECLARED` `TRANSITION_ALREADY_RECORDED` `ALREADY_TRANSFERRED_IN_CHAIN` `ALREADY_ESTABLISHED_IN_CHAIN` `CONTROL_ON_HANDOVER_UNDECIDED`。
@@ -138,9 +138,10 @@
 **集运与封装**
 
 - 成员关系只由实际移入、移出事实形成。同一实物同一时点至多一个直接父级；包含不得成环。
-- 封装冻结成员快照，要有封签引用、作业依据和至少一个成员。封装后改成员必须先开封。历史快照不被覆盖。
+- 封装冻结成员快照，要有封签引用、作业依据和至少一个成员。封装后改成员必须先开封；开封后重新封装要换新封签，用过的不收。历史快照不被覆盖。
 - 关闭前成员须已全部移出，或带明确处置依据。已关闭的实例不得重开或再装；载具再用另起实例。
 - 已发生的移入照记，不因方向依据缺少或读不动而拒；同笔留下方向依据记录，事后不补判、不改记。其中身份一格只读各条判断链的当前有效版本。
+- 网点没有作业终端时，照装袋单手工登记集包是要留名的运营决定（六步同一种，`MANUAL_CONSOLIDATION_ENTRY`，与收寄、称重分开授予）：一次请求一步，录入人取出示的操作者，必带原件，发生时间不得晚于登记时刻，也不得早于排在它前面的那一步：装进取出比单元上一次开启、封装、开封和这件货上一次进出，封装、开封与关闭比这只单元的全部事实，同一刻的照收（成员按发生时间读，倒着登会让一件货同时在两只单元里）；设备上报与批量导入不受后一条约束。录入人与原件成对记在作业事实上，不进内容指纹。封装快照意图没交出去、来源冲突到写时才撞上，都整步退回。
 
 **实际测量**
 
@@ -172,6 +173,7 @@
 |---|---|
 | 收寄（作业端；手工登记同一用例；待识别补录号码同一决定） | `/node-operations/receptions` `/node-operations/manual-receptions` `/node-operations/mark-supplements` |
 | 称重量方（作业端登记与作废；手工录入同一决定） | `/node-operations/measurements` `/node-operations/measurement-invalidations` `/node-operations/manual-measurements` `/node-operations/manual-measurement-invalidations` |
+| 集包六步（手工登记） | `/node-operations/manual-consolidation-work` |
 | 重核、身份冲突处置（运营决定） | `/node-operations/identity-rechecks` `/node-operations/identity-dispositions` |
 | 送站交接单（作业端开立、归入、关闭；运营确认） | `/node-operations/delivery-handover-notes` `/node-operations/delivery-handover-assignments` `/node-operations/delivery-handover-closures` `/node-operations/delivery-handover-confirmations` |
 | 客户渠道 | `/v1/node-operations/delivery-pre-advices` `/v1/node-operations/delivery-pre-advice-withdrawals` `/v1/node-operations/delivery-handover-conclusions` |
@@ -181,7 +183,7 @@
 
 事件消费（`cmd/parcel-dispatch`）：`transport-fulfillment.transport-handover.registered` 推进节点控制；`parcel-shipment.external-identifier-relation.formed`、`parcel-shipment.customer-parcel-number-declaration.retired`、`node-operations.unchecked-pending-identity.recorded`、`node-operations.delivery-scope.established` 触发重核。本上下文发出：`node-operations.node-intake.formed` `node-operations.actual-measurement.changed` `node-operations.sealed-snapshot.recorded` `node-operations.collaboration-acceptance.decided` `node-operations.execution-fact.recorded`。
 
-离线口（数据库网络内手跑，不监听端口）：`cmd/parcel-node-operations-register`（预报有效时窗的登记与收口、当前有效实测形态的采用）、`cmd/parcel-frontline-import`（按 CSV 模板批量灌收寄与集运六个动作）。
+离线口（数据库网络内手跑，不监听端口）：`cmd/parcel-node-operations-register`（预报有效时窗的登记与收口、当前有效实测形态的采用）、`cmd/parcel-frontline-import`（按 CSV 模板批量灌收寄与集运六个动作；源码里写死了拆除期限 `2026-12-31T23:59:59+08:00`，过期启动即拒）。集运六步在线只有手工登记这一口，作业端还没有自己的口。
 
 ## 旧文档写了、代码里还没有的
 
@@ -194,7 +196,3 @@
 - **方向依据随实物下发、每格带有效区间、作业端出区间即暂停方向性作业**：服务端只有落册时的方向依据记录；搜 `有效区间`、`ValidUntil`，下发与区间都没有。
 - **协作事项被取消、替代或缩小范围后停止剩余范围**：在协作的领域与编排文件里搜 `Cancel`、`Supersed`、`取消`、`替代`，没有。
 - **封签连续相符时成员「随单元受控」的派生判断**：代码只有「待单元控制规则」这一格，没有派生。
-
-## 证据限制
-
-集运六个动作没有在线口，目前只经 `cmd/parcel-frontline-import` 进来。这个导入口在源码里写死了拆除期限（`2026-12-31T23:59:59+08:00`），过期启动即拒。在那之前没有别的写入口接上，集运事实就没有来路。

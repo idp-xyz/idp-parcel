@@ -651,6 +651,7 @@ func TestConsolidationMemberRegistryTranscribesRows(t *testing.T) {
 		{
 			SourceID: "scan-add-legacy", Action: "ADD_MEMBER", UnitID: "bag-1", Member: "hu-2",
 			PerformedBy: "packer-1", Evidence: "WORK-EVIDENCE/1", OccurredAt: catalogueBaseAt, RecordedAt: catalogueBaseAt,
+			EnteredBy: "https://id.syn.example#SYN-CLERK", OriginalDocument: "SYN-SLIP-1",
 		},
 		{
 			SourceID: "scan-remove-1", Action: "REMOVE_MEMBER", UnitID: "bag-1", Member: "hu-2",
@@ -686,6 +687,8 @@ func TestConsolidationMemberRegistryTranscribesRows(t *testing.T) {
 					Reasons []string `json:"reasons"`
 				} `json:"routing"`
 			} `json:"directionalBasis"`
+			EnteredBy        *string `json:"enteredBy"`
+			OriginalDocument *string `json:"originalDocument"`
 		} `json:"members"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
@@ -710,6 +713,10 @@ func TestConsolidationMemberRegistryTranscribesRows(t *testing.T) {
 	}
 	if body.Members[1].DirectionalBasis != nil || body.Members[2].DirectionalBasis != nil {
 		t.Fatalf("未记录与移出行应为 null：%s", response.Body.String())
+	}
+	if manual := body.Members[1]; manual.EnteredBy == nil || *manual.EnteredBy != "https://id.syn.example#SYN-CLERK" ||
+		manual.OriginalDocument == nil || *manual.OriginalDocument != "SYN-SLIP-1" || added.EnteredBy != nil || added.OriginalDocument != nil {
+		t.Fatalf("录入人与原件只该在手工登记的行上：%s", response.Body.String())
 	}
 }
 

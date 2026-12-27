@@ -258,3 +258,47 @@ func saveConsolidationFact(
 		return nil
 	})
 }
+
+// Covers: 手工登记的录入人与原件随作业事实往返；设备上报的行两格都空。绕过适配器写半套的一行由成对 CHECK 拦下。
+func TestAConsolidationFactKeepsTheManualEntryAsAPair(t *testing.T) {
+	facts, units, transactor, pool := newConsolidationFacts(t)
+	ctx := t.Context()
+	tenant := ref(t, domain.NewTenantID, "tenant-a")
+	unit := openConsolidation(t, "bag-1", "asset-7")
+	saveConsolidation(t, transactor, ctx, units, tenant, unit)
+
+	entry, err := domain.NewManualWorkEntry("https://id.syn.example#SYN-CLERK", "SYN-SLIP-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manual := consolidationFactRecord(t, tenant, unit, "src-manual")
+	manual.Entry = entry
+	device := consolidationFactRecord(t, tenant, unit, "src-device")
+	for _, record := range []ports.ConsolidationFactRecord{manual, device} {
+		saveConsolidationFact(t, transactor, ctx, facts, record)
+		found, exists, err := facts.FindByKey(ctx, record.Key)
+		if err != nil || !exists || found.Entry != record.Entry {
+			t.Fatalf("%s 往返：entry=%+v exists=%v err=%v", record.Key.SourceID, found.Entry, exists, err)
+		}
+	}
+
+	insert := func(sourceID string, enteredBy, original any) error {
+		_, err := pool.Exec(ctx,
+			`INSERT INTO node_operations.consolidation_fact
+				(tenant_id, source_id, content_digest, action, unit_id, performed_by, evidence,
+				 occurred_at, recorded_at, entered_by, original_document)
+			 VALUES ('tenant-a', $1, 'digest-x', 'OPEN_UNIT', 'bag-1', 'packer-1', 'WORK-EVIDENCE/x', now(), now(), $2, $3)`,
+			sourceID, enteredBy, original)
+		return err
+	}
+	for name, pair := range map[string][2]any{
+		"只有录入人": {"clerk-1", nil}, "只有原件": {nil, "slip-1"}, "录入人空白": {" ", "slip-1"}, "原件空白": {"clerk-1", " "},
+	} {
+		if err := insert("bad-"+name, pair[0], pair[1]); err == nil {
+			t.Errorf("%s 的一行溜进了作业事实登记", name)
+		}
+	}
+	if err := insert("good", "clerk-1", "slip-1"); err != nil {
+		t.Errorf("成对的一行被拒：%v", err)
+	}
+}

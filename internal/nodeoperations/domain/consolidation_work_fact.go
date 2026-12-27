@@ -129,3 +129,30 @@ func (source WorkFactSource) valid() bool {
 		source.evidence.valid() &&
 		!source.occurredAt.IsZero()
 }
+
+// ErrIncompleteManualWorkEntry 是手工登记缺录入人或缺原件的信号：两格成对，只有一格说明装配把出处弄丢了。
+var ErrIncompleteManualWorkEntry = errors.New("node operations: manual work entry needs both the operator and the original document")
+
+// ManualWorkEntry 是一次集运作业由人照单据登进来时的录入人与所凭原件（node-operations「集运与封装」）。零值是设备上报或受控批量导入，
+// 两格都没有。它不进内容指纹：同一件作业换一个人照同一张单重录，报的仍是同一件事。
+type ManualWorkEntry struct {
+	enteredBy        string
+	originalDocument string
+}
+
+// NewManualWorkEntry 收下录入人与原件，缺一即拒。
+func NewManualWorkEntry(enteredBy, originalDocument string) (ManualWorkEntry, error) {
+	enteredBy, originalDocument = strings.TrimSpace(enteredBy), strings.TrimSpace(originalDocument)
+	if enteredBy == "" || originalDocument == "" {
+		return ManualWorkEntry{}, ErrIncompleteManualWorkEntry
+	}
+	return ManualWorkEntry{enteredBy: enteredBy, originalDocument: originalDocument}, nil
+}
+
+// Present 说这次作业是不是由人照单据登的。
+func (entry ManualWorkEntry) Present() bool { return entry.enteredBy != "" }
+
+// EnteredBy 是录入的操作者，与 PerformedBy（现场动手的人）分立。
+func (entry ManualWorkEntry) EnteredBy() string { return entry.enteredBy }
+
+func (entry ManualWorkEntry) OriginalDocument() string { return entry.originalDocument }

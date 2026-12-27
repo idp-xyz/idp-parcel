@@ -11,7 +11,7 @@ import { hashQueryValue, hashWithQueryValue } from '../../templates/address-quer
 import { useAddressArrival, useOwnHash } from '../../templates/use-own-address-change';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { shipmentDetailHash } from '../channel-selection/channel-selection-decisions';
-import { manualReceptionDecision, mayMakeDecision, mayWriteRegistry, seesNoCustomer } from '../operator-grants';
+import { manualConsolidationDecision, manualReceptionDecision, mayMakeDecision, mayWriteRegistry, seesNoCustomer } from '../operator-grants';
 import { usePlaceNames } from '../network/use-place-names';
 import '../party/party-workspace.css';
 import '../party/rule-books.css';
@@ -22,6 +22,8 @@ import { ListBar, TaskBar, useLeaveGuard, useSidePane, WorkspaceBody, WorkspaceH
 import { parcelNoOf } from '../shipment-request/ref-no';
 import { useSheetKeys } from '../shipment-request/use-sheet-keys';
 import { useHeldGrants } from '../use-operator-grants';
+import { bagStepLabels, noLastBag, type BagStep } from './bag-draft';
+import { BagStepForm, PackForm, TakeOutForm } from './BagForms';
 import type { BookMenuRow } from './book';
 import { listDeliveryHandoverNotes, type DeliveryHandoverNoteRecord } from './delivery-scope-api';
 import { headOf, listHandlingUnits, markOf, taskStep, taskText, type AskedNow, type HandlingUnit, type UnitAct } from './handling-units';
@@ -29,8 +31,8 @@ import { advicesShow, nodeOpsPage, nodeOpsShows, nodeOpsTasks, showOfTask, type 
 import { recheckJob, weighTargetOf, type WeighTarget } from './node-ops-draft';
 import { ConfirmNoteForm, DesignateForm, noLastWeighed, SupplementForm, VoidForm, WeighForm } from './NodeOpsForms';
 import { NodePick } from './node-ops-parts';
-import { confirmText } from './node-ops-queues';
-import { AdviceSheet, BagSheet, NoteSheet, WeightSheet } from './NodeOpsSheets';
+import { confirmText, insideOf } from './node-ops-queues';
+import { AdviceSheet, BagSheet, movesOf, NoteSheet, WeightSheet } from './NodeOpsSheets';
 import { AdvicesTable, BagsTable, NotesTable, searchHints, UnitsTable, WeightsTable } from './NodeOpsTables';
 import { listPreAdviceWindows, windowAt, windowText } from './pre-advice-window';
 import { PreAdviceWindowForm } from './PreAdviceWindowForm';
@@ -74,6 +76,8 @@ type OpenForm =
   | { kind: 'weigh'; target: WeighTarget; title: string; before?: ActualMeasurementRecord }
   | { kind: 'void'; measurement: ActualMeasurementRecord; title: string }
   | { kind: 'confirm'; note: DeliveryHandoverNoteRecord }
+  | { kind: 'bag'; step: 'open' }
+  | { kind: 'bag'; step: BagStep; bag: ConsolidationUnitRecord; inside: readonly string[] }
   | { kind: 'window' };
 
 /**
@@ -98,6 +102,7 @@ export function NodeOpsPage() {
   // 上一次填的留在页上：表单一办完就收掉，自己记不住。
   const [lastReceived, setLastReceived] = useState<LastReceived>({ node: '', deliveredBy: '' });
   const [lastWeighed, setLastWeighed] = useState(noLastWeighed);
+  const [lastBag, setLastBag] = useState(noLastBag);
   const [menu, setMenu] = useState<SupplyMenuState | null>(null);
   const [helping, setHelping] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -240,6 +245,13 @@ export function NodeOpsPage() {
         );
       case 'void':
         return <VoidForm key={open.key} {...sheet} measurement={open.measurement} title={open.title} last={lastWeighed} onDone={done('作废了')} />;
+      case 'bag': {
+        const bagged = { ...sheet, last: lastBag, onLast: setLastBag, onDone: (message: string, bag: string) => (done('登好了')(message), setPicked(bag)) };
+        if (open.step === 'open') return <PackForm key={open.key} {...bagged} />;
+        if (open.step === 'pack') return <PackForm key={open.key} {...bagged} bag={open.bag} />;
+        if (open.step === 'takeOut') return <TakeOutForm key={open.key} {...bagged} bag={open.bag} inside={open.inside} />;
+        return <BagStepForm key={open.key} {...bagged} step={open.step} bag={open.bag} />;
+      }
       case 'window':
         return <PreAdviceWindowForm key={open.key} {...sheet} windows={windowsRead ?? []} onDone={done('定好了')} />;
       default:
@@ -248,18 +260,26 @@ export function NodeOpsPage() {
   };
   const confirm = (note: DeliveryHandoverNoteRecord) => openForm({ kind: 'confirm', note }, note.noteId);
   const weighBag = (bag: ConsolidationUnitRecord) => openForm({ kind: 'weigh', target: { kind: 'CONSOLIDATION_UNIT', id: bag.unitId, node: '', basis: bag.openedSourceId, late: bag.phase === 'CLOSED' }, title: `袋子 ${bag.unitId}` }, bag.unitId);
+  /** 取货要先知道里面有哪几件：右栏开着的、右键点的都现读一遍，不拿旧的来勾。 */
+  const stepBag = async (step: BagStep, bag: ConsolidationUnitRecord) => {
+    if (step !== 'takeOut') return openForm({ kind: 'bag', step, bag, inside: [] }, bag.unitId);
+    const moves = await movesOf(bag.unitId);
+    if (moves.kind !== 'outcome') return addToast({ type: 'warning', title: bagStepLabels[step], message: '没有读到里面有哪几件，再按一次。' });
+    openForm({ kind: 'bag', step, bag, inside: insideOf(bag.unitId, moves.body).map((move) => move.member) }, bag.unitId);
+  };
   const voidWeight = (measurement: ActualMeasurementRecord) => openForm({ kind: 'void', measurement, title: measurement.objectId }, measurement.sourceId);
   const look = { names, may, onClose: () => setPicked(null) };
   const sheetOf = (id: string): ReactNode => {
     if (show === 'units') return <UnitSheet key={id} tag={id} {...look} asked={asked?.unit === id ? asked.now : undefined} onAct={act} />;
-    if (show === 'bags') return <BagSheet key={id} id={id} {...look} onWeigh={weighBag} />;
+    if (show === 'bags') return <BagSheet key={id} id={id} {...look} onStep={(step, bag) => void stepBag(step, bag)} onWeigh={weighBag} />;
     if (show === 'weights') return <WeightSheet key={id} id={id} {...look} onVoid={voidWeight} />;
     return paper === 'advices' ? <AdviceSheet key={id} id={id} {...look} /> : <NoteSheet key={id} id={id} {...look} onConfirm={confirm} />;
   };
   const side = form ? formOf(form) : picked ? sheetOf(picked) : null;
   const pane = useSidePane('node-ops.split.layout', { open: !!side, min: 440 });
   const mayReceive = may(manualReceptionDecision);
-  const receive = () => openForm({ kind: 'receive' });
+  // 看着集包时，头上那一枚就是开袋。
+  const starts = show === 'bags' ? { may: may(manualConsolidationDecision), label: '开袋', title: '照装袋单，开一个新袋子，把货装进去', run: () => openForm({ kind: 'bag', step: 'open' }) } : { may: mayReceive, label: '收货登记', title: '没有扫描终端的，照收货单把收到的货登进来', run: () => openForm({ kind: 'receive' }) };
   useSheetKeys({ sheet: !!side, blocked: !!menu || helping || guard.asking, onClose: () => (form ? leave(() => undefined) : setPicked(null)), onHelp: () => setHelping(true) });
 
   const onMenu = (event: Pick<MouseEvent, 'clientX' | 'clientY' | 'preventDefault'>, { id, shipment, copies, steps }: BookMenuRow) => {
@@ -293,7 +313,7 @@ export function NodeOpsPage() {
   const filed = { node, onAllNodes: () => setNode('') };
   const tableOf = (): ReactNode => {
     const key = `${show}/${paper}/${task}/${landing}`;
-    if (show === 'bags') return <BagsTable key={key} {...table} onWeigh={weighBag} head={bar(null)} />;
+    if (show === 'bags') return <BagsTable key={key} {...table} onStep={(step, bag) => void stepBag(step, bag)} onWeigh={weighBag} head={bar(null)} />;
     if (show === 'weights') return <WeightsTable key={key} {...table} onVoid={voidWeight} head={bar(null)} />;
     if (show === 'units') return <UnitsTable key={key} {...table} {...filed} task={task as UnitTask | ''} onAct={act} onAll={() => go({ task: '' })} head={bar(<>{nodePick}{why}</>)} />;
     const segment = (
@@ -336,10 +356,10 @@ export function NodeOpsPage() {
           onHelp={() => setHelping(true)}
           refresh={{ run: () => invalidateAnswers(['operations']), busy: units.fetching || notes.fetching || checking }}
         >
-          {mayReceive ? (
-            <Button type="button" size="sm" className={primaryActionClass} title="没有扫描终端的，照收货单把收到的货登进来" onClick={receive}>
+          {starts.may ? (
+            <Button type="button" size="sm" className={primaryActionClass} title={starts.title} onClick={starts.run}>
               <Plus aria-hidden className="mr-1 h-3.5 w-3.5" />
-              收货登记
+              {starts.label}
             </Button>
           ) : null}
         </WorkspaceHead>
@@ -368,7 +388,7 @@ export function NodeOpsPage() {
                 ['关闭右栏', 'Esc'],
               ]}
             />
-            {mayReceive ? <KeyTable title="收货登记" lines={[['下一件', 'Enter'], ['一次贴一串号', 'Ctrl V']]} /> : null}
+            {mayReceive || may(manualConsolidationDecision) ? <KeyTable title="收货、装袋" lines={[['下一件', 'Enter'], ['一次贴一串号', 'Ctrl V']]} /> : null}
           </div>
         </DialogContent>
       </Dialog>

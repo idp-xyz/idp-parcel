@@ -123,6 +123,9 @@ C 字典序逐个 `source`。步骤文件里直接写 `"$BIN/<CLI>" … "$SEEDS/
 （`POST /transport-fulfillment-segment-self-performance-declarations`，`segment`、`basis`，上一代解除过再填 `afterGeneration`），
 与采用委托二选一；解除走 `POST /transport-fulfillment-segment-self-performance-withdrawals`（`segment`、`generation`）。
 
+配置员另持运营决定「手工登记集包」：授予、对照与权威区间另起 `steps/516-manual-consolidation-entry.sh` 一节，数据是 `data/access/62`、`63` 与
+`data/governance/87`。种子不开任何袋子；开袋、装货、取出、封袋、拆封、关掉都在「网点作业 → 集包」照装袋单登。
+
 配置员另持运营决定「订舱提交」（ADR-0202 决定一、五；`data/access/02` 的授予、`03` 的对照与 `data/governance/30` 那份运营决定
 区间各一行），承运答复口另认合成干线承运商的集成客户端（`data/access/05`、`06` 各一行，`03` 的对照与 `data/governance/31` 那份
 外部事实区间各一行）。种子不登任何订舱或答复：订舱要先有干线委托，订在 `data/transport/04` 物化登记的

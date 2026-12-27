@@ -489,6 +489,8 @@ func serveConsolidationMembers(
 			OccurredAt:       rfc3339(row.OccurredAt),
 			RecordedAt:       rfc3339(row.RecordedAt),
 			DirectionalBasis: directionalBasisBodyOf(row.DirectionalBasis),
+			EnteredBy:        row.EnteredBy,
+			OriginalDocument: row.OriginalDocument,
 		})
 	}
 	writeJSON(response, http.StatusOK, consolidationMemberListResponse{
@@ -510,7 +512,7 @@ type consolidationMemberListResponse struct {
 // directionalBasis 是移入事实落册时同一笔记下的方向依据记录（票 no-directional-basis/01）。它为 null 有两种读法，
 // 按 action 分：移出行本来就不带；移入行为 null 读作`未记录`——那条事实落册时还不记方向依据——**不读作依据齐全**。
 // 记录说的是 judgedAt 那一刻所知，不是装袋那一刻；偏离的判断归 network-routing、异常归 visibility-exception，
-// 本读面只上列，不带任何处置、确认或解除动作。
+// 本读面只上列，不带任何处置、确认或解除动作。enteredBy 与 originalDocument 只在手工登记的行上出现。
 type consolidationMemberBody struct {
 	SourceID         string                `json:"sourceId"`
 	Action           string                `json:"action"`
@@ -521,6 +523,8 @@ type consolidationMemberBody struct {
 	OccurredAt       string                `json:"occurredAt"`
 	RecordedAt       string                `json:"recordedAt"`
 	DirectionalBasis *directionalBasisBody `json:"directionalBasis"`
+	EnteredBy        string                `json:"enteredBy,omitempty"`
+	OriginalDocument string                `json:"originalDocument,omitempty"`
 }
 
 // directionalBasisBody 三格同一个形：answer 是封闭词 ESTABLISHED / MISSING / NOT_CONFIGURED / UNREADABLE /

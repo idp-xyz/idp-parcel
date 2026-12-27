@@ -609,6 +609,8 @@ type ConsolidationFactRecord struct {
 	OccurredAt       time.Time
 	RecordedAt       time.Time
 	DirectionalBasis domain.DirectionalBasisRecord
+	// Entry 只随手工登记在场；设备上报与批量导入的行是零值。
+	Entry domain.ManualWorkEntry
 }
 
 type ConsolidationFactSaveOutcome uint8
@@ -623,6 +625,10 @@ const (
 type ConsolidationFactStore interface {
 	FindByKey(ctx context.Context, key ConsolidationFactKey) (ConsolidationFactRecord, bool, error)
 	Save(ctx context.Context, record ConsolidationFactRecord) (ConsolidationFactSaveOutcome, error)
+	// PrecedingStepAt 答一步作业排在哪一刻之后：要分先后的那几条已有事实里最晚的业务发生时间，一条都没有答假。给了 member 即装进或
+	// 取出一件：要比的是单元上一次开启、封装与开封，和这件实物上一次进出（不论哪只单元，它待过的单元的关闭也算）；同一只单元里
+	// 别的实物先装后装不比。不给 member 即动整只单元：要比的是这只单元的全部事实。
+	PrecedingStepAt(ctx context.Context, tenant domain.TenantID, unit domain.ConsolidationUnitID, member domain.HandlingUnitID) (time.Time, bool, error)
 }
 
 type ConsolidationSaveOutcome uint8

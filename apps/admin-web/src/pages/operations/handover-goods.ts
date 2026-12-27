@@ -31,10 +31,10 @@ export interface ResolvedGoods {
 export type GoodsResolution = { kind: 'resolved'; goods: ResolvedGoods } | { kind: 'unavailable' };
 
 /** 一个号在读口上最长多少字；再长的不可能是单据号，不拿去问（读口会整问拒掉，连累同一问里别的号）。 */
-const longestNumber = 100;
+export const longestNumber = 100;
 
 /** 集运单元逐个号问，一次最多这么多个在途。 */
-const unitReadsAtOnce = 6;
+export const unitReadsAtOnce = 6;
 
 /** 一串号在一句话里的写法：前几个照写，多出来的说共几个。 */
 export function numbersInWords(numbers: readonly string[], shown = 8): string {
@@ -42,7 +42,7 @@ export function numbersInWords(numbers: readonly string[], shown = 8): string {
   return numbers.length > shown ? `${head} 等 ${numbers.length} 个` : head;
 }
 
-function chunksOf<Item>(items: readonly Item[], size: number): Item[][] {
+export function chunksOf<Item>(items: readonly Item[], size: number): Item[][] {
   const chunks: Item[][] = [];
   for (let start = 0; start < items.length; start += size) chunks.push(items.slice(start, start + size));
   return chunks;
@@ -51,7 +51,7 @@ function chunksOf<Item>(items: readonly Item[], size: number): Item[][] {
 const distinct = (values: readonly string[]) => [...new Set(values)];
 
 /** 屏上一个号拿去问哪几个：原样、补回包裹号与委托标识前缀的。 */
-const askedFor = (number: string) =>
+export const askedFor = (number: string): string[] =>
   distinct([...parcelIdsOfDisplay(number), ...shipmentRequestIdsOfDisplay(number)]).filter((candidate) => candidate.length <= longestNumber);
 
 const orderKinds = new Set(['SHIPMENT_REQUEST_ID', 'DOCUMENT_NUMBER']);
@@ -82,7 +82,7 @@ function parcelAnswerOf(matches: readonly ParcelNumberMatch[]): NumberAnswer {
 }
 
 /** 集运单元那一半：单元号逐字对上就是它；写的是箱袋号时，箱袋会反复用，只认此刻还没关闭的那一个，都关了才认关了的。 */
-function unitAnswerOf(number: string, units: readonly ConsolidationUnitRecord[]): NumberAnswer {
+export function unitAnswerOf(number: string, units: readonly ConsolidationUnitRecord[]): NumberAnswer {
   if (units.some((unit) => unit.unitId === number)) return { kind: 'units', unit: number };
   const carried = units.filter((unit) => unit.asset === number);
   const live = carried.filter((unit) => unit.phase !== 'CLOSED');

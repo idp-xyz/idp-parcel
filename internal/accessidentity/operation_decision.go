@@ -380,6 +380,11 @@ const DecisionLabelChannelTieRuling DecisionKind = "LABEL_CHANNEL_TIE_RULING"
 // 照货物把号补上。谁持有是租户取值。
 const DecisionManualReceptionEntry DecisionKind = "MANUAL_RECEPTION_ENTRY"
 
+// DecisionManualConsolidationEntry 是手工登记集包：网点没有作业终端时，操作员照装袋单把开袋、装进、取出、封袋、开封与用完关掉录进来。
+// 六步共用这一种——照单据录现场装了什么是同一种权力；与手工登记收寄、录入称重量方分开授予，封过的袋子交运输时照它展开成包裹，
+// 能收货的人不因此能说袋里装了什么。谁持有是租户取值。
+const DecisionManualConsolidationEntry DecisionKind = "MANUAL_CONSOLIDATION_ENTRY"
+
 // DecisionManualTransportFactEntry 是手工登记运输事实：运输全部外包、没有场外作业设备的租户，操作员照承运方给的交接单与签收单
 // 把交接、派送结果与有效交付录进来，各走设备上报背后的同一个用例。三样共用这一种：照单据录承运方做了什么是同一种权力。它与
 // 手工登记收寄分开授予——替网点认下控制与替承运方认下交付不是同一件事。谁持有是租户取值。
@@ -534,6 +539,7 @@ var decisionKinds = []DecisionKind{
 	DecisionChannelSelectionSourcingRegistration,
 	DecisionLabelChannelTieRuling,
 	DecisionManualReceptionEntry,
+	DecisionManualConsolidationEntry,
 	DecisionManualTransportFactEntry,
 	DecisionExceptionSignalRecord,
 	DecisionClaimRecordOnBehalf, DecisionClaimEligibilityScreening, DecisionClaimEligibilityRuling,

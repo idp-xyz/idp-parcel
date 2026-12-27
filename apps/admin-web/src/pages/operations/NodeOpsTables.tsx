@@ -2,11 +2,12 @@ import type { WorkbenchColumn, WorkbenchSort } from '../../templates';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { objectNouns } from '../../vocabulary/objects';
 import type { CatalogueConditions } from '../catalogue-query';
-import { deliveryHandoverConfirmationDecision, manualMeasurementDecision } from '../operator-grants';
+import { deliveryHandoverConfirmationDecision, manualConsolidationDecision, manualMeasurementDecision } from '../operator-grants';
 import { Numbered } from '../shipment-request/ShipmentTables';
 import { useParcelNumbers } from '../shipment-request/use-parcel-numbers';
 import { useParcelSearch } from '../shipment-request/use-parcel-search';
 import { useSettledKeyword } from '../use-catalogue-cursor';
+import { bagSteps, type BagStep } from './bag-draft';
 import { bookOf, Only, type BookProps } from './book';
 import { listDeliveryHandoverNotes, listDeliveryPreAdvices, type DeliveryHandoverNoteRecord, type DeliveryPreAdviceRecord } from './delivery-scope-api';
 import { headOf, lateWeighing, listHandlingUnits, markOf, serviceNote, sizeText, unitConditions, unitPill, unitStep, weightPill, weightText, whereText, whyUnknown, type HandlingUnit, type UnitAct } from './handling-units';
@@ -209,7 +210,7 @@ export function AdvicesTable({ node, onAllNodes, names, may: _may, ...table }: N
 
 // ── 集包 ──
 
-export function BagsTable({ names: _names, may, onWeigh, ...table }: NodeOpsTableProps & { onWeigh: (bag: ConsolidationUnitRecord) => void }) {
+export function BagsTable({ names: _names, may, onStep, onWeigh, ...table }: NodeOpsTableProps & { onStep: (step: BagStep, bag: ConsolidationUnitRecord) => void; onWeigh: (bag: ConsolidationUnitRecord) => void }) {
   const [phase, setPhase] = useTabViewState('node-ops.bags.phase', '', false);
   const keyword = useSettledKeyword(table.search);
   const conditions = nodeOperationsConditions('consolidation-unit', { ...(keyword ? { q: keyword } : {}), filters: { phase: phase ? [phase] : [] } });
@@ -231,9 +232,9 @@ export function BagsTable({ names: _names, may, onWeigh, ...table }: NodeOpsTabl
       columns={columns}
       onClear={() => setPhase('')}
       noMatch="没有匹配的袋子"
-      empty={{ title: '还没有集过包', text: '作业终端开袋、装货、封好以后，记在这里。' }}
+      empty={{ title: '还没有集过包', text: may(manualConsolidationDecision) ? '按右上角的「开袋」，把要一起走的货装进去；用作业终端的，在终端上开袋、装货、封好，也记在这里。' : '开了袋、装了货、封好以后，记在这里。' }}
       extra={<Only label="只看哪一种" all="全部袋子" options={bagPhases} value={phase} onChange={setPhase} />}
-      menuOf={(row) => ({ steps: mayWeigh ? [{ label: row.phase === 'CLOSED' ? lateWeighing.label : '称重', run: () => onWeigh(row) }] : [], copies: [{ label: '袋子编号', value: row.unitId }] })}
+      menuOf={(row) => ({ steps: [...bagSteps(row, may).map(({ step, label }) => ({ label, run: () => onStep(step, row) })), ...(mayWeigh ? [{ label: row.phase === 'CLOSED' ? lateWeighing.label : '称重', run: () => onWeigh(row) }] : [])], copies: [{ label: '袋子编号', value: row.unitId }] })}
     />
   );
 }

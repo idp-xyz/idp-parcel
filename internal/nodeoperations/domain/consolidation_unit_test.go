@@ -246,3 +246,47 @@ func TestMembershipStaysDisciplined(t *testing.T) {
 		t.Fatalf("err = %v; 未封装开了封", err)
 	}
 }
+
+// Covers: 重新封装要换新封签：沿用前一份快照的封签再封不收，袋子仍开着、前一份原样在列；换一枚新的才封得上。
+func TestResealingNeedsANewSeal(t *testing.T) {
+	unit := openUnit(t)
+	addMember(t, unit, "unit-1")
+	seal := func(sealID, sourceID string) error {
+		return unit.Seal(
+			mustValue(t, domain.NewSealReference, sealID),
+			mustValue(t, domain.NewWorkBasisReference, "PACK-TASK/7"),
+			workSource(t, sourceID, sealedAt),
+		)
+	}
+	if err := seal("seal-1", "src-seal-1"); err != nil {
+		t.Fatalf("seal: %v", err)
+	}
+	if err := unit.Unseal(mustValue(t, domain.NewWorkBasisReference, "UNPACK-TASK/8"), sealedAt.Add(time.Hour)); err != nil {
+		t.Fatalf("unseal: %v", err)
+	}
+	if err := seal("seal-1", "src-seal-2"); !errors.Is(err, domain.ErrInvalidConsolidation) {
+		t.Fatalf("err = %v；沿用旧封签再封应不收", err)
+	}
+	if unit.Sealed() || len(unit.Snapshots()) != 1 {
+		t.Fatalf("没封上的一步改了袋子：sealed=%v snapshots=%d", unit.Sealed(), len(unit.Snapshots()))
+	}
+	if err := seal("seal-2", "src-seal-3"); err != nil || len(unit.Snapshots()) != 2 {
+		t.Fatalf("换新封签：err=%v snapshots=%d", err, len(unit.Snapshots()))
+	}
+}
+
+// Covers: 手工登记的录入人与原件成对，缺一或只有空白都不成形；零值是设备上报或批量导入。
+func TestAManualWorkEntryNeedsBothTheOperatorAndTheOriginal(t *testing.T) {
+	for _, pair := range [][2]string{{"", "slip-1"}, {"clerk-1", ""}, {"  ", "slip-1"}, {"clerk-1", " "}, {"", ""}} {
+		if _, err := domain.NewManualWorkEntry(pair[0], pair[1]); !errors.Is(err, domain.ErrIncompleteManualWorkEntry) {
+			t.Errorf("%q：err = %v，要 ErrIncompleteManualWorkEntry", pair, err)
+		}
+	}
+	entry, err := domain.NewManualWorkEntry(" clerk-1 ", "slip-1")
+	if err != nil || !entry.Present() || entry.EnteredBy() != "clerk-1" || entry.OriginalDocument() != "slip-1" {
+		t.Fatalf("entry = %+v err = %v", entry, err)
+	}
+	if (domain.ManualWorkEntry{}).Present() {
+		t.Fatal("零值不该是手工登记")
+	}
+}

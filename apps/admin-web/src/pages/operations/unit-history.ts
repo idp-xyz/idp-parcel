@@ -60,7 +60,7 @@ export function unitHistoryOf({ receptions, measurements, moves, transitions }: 
       { key: row.sourceId, at: row.occurredAt, text: `称重 ${weightText(row)}，${sizeText(row)}`, note: [names.place(row.location), `${row.performedBy} 称的`, row.voided && !row.voiding ? '后来作废了' : ''].filter(Boolean).join(' · ') },
       ...(row.voiding ? [{ key: `${row.sourceId}/voided`, at: row.voiding.recordedAt, text: `作废了 ${weightText(row)} 这一次称重`, note: [row.voiding.reason, `${row.voiding.performedBy} 作废的`].join(' · ') }] : []),
     ]),
-    ...moves.map((row): UnitEvent => ({ key: row.sourceId, at: row.occurredAt, text: row.action === 'ADD_MEMBER' ? `装进 ${row.unitId}` : `从 ${row.unitId} 取出来`, note: row.performedBy ? `${row.performedBy} 办的` : '' })),
+    ...moves.map((row): UnitEvent => ({ key: row.sourceId, at: row.occurredAt, text: row.action === 'ADD_MEMBER' ? `装进 ${row.unitId}` : `从 ${row.unitId} 取出来`, note: row.performedBy ? `${row.performedBy} 办的` : '', by: row.enteredBy })),
     // 没推进的那几版交接没有动到这件货在网点的状态，去查处在运输班次那边。
     ...transitions
       .filter(({ outcome }) => outcome === 'ADVANCED')

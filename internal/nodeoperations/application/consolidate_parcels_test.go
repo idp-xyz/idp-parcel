@@ -165,6 +165,8 @@ type consolidationFactStoreDouble struct {
 	saveErr    error
 	raceOnSave bool
 	raceWinner *ports.ConsolidationFactRecord
+	// precedingErr 让「排在哪一刻之后」那一问交回错误。
+	precedingErr error
 }
 
 func newConsolidationFactStore() *consolidationFactStoreDouble {
@@ -201,6 +203,26 @@ func (double *consolidationFactStoreDouble) Save(
 	double.byKey[record.Key] = record
 	double.saved++
 	return ports.ConsolidationFactSaved, nil
+}
+
+// PrecedingStepAt 与真实仓储同一口径：给了成员只比这只单元的开封装与这件实物的进出，不给比整只单元。
+func (double *consolidationFactStoreDouble) PrecedingStepAt(
+	_ context.Context,
+	_ domain.TenantID,
+	unit domain.ConsolidationUnitID,
+	member domain.HandlingUnitID,
+) (time.Time, bool, error) {
+	if double.precedingErr != nil {
+		return time.Time{}, false, double.precedingErr
+	}
+	var latest time.Time
+	for _, record := range double.byKey {
+		whole := member.String() == "" || record.Member.String() == ""
+		if (record.Unit == unit && whole || member.String() != "" && record.Member == member) && record.OccurredAt.After(latest) {
+			latest = record.OccurredAt
+		}
+	}
+	return latest, !latest.IsZero(), nil
 }
 
 type consolidateFixture struct {
@@ -850,5 +872,103 @@ func TestUnitChangingStepsReadTheUnitForUpdateAndAddingQueuesOnTheTenantFirst(t 
 				t.Fatalf("单元的各读依次为 %q，要 %q", got, step.reads)
 			}
 		})
+	}
+}
+
+// Covers: 手工登记的一步把录入人与原件随作业事实落册；发生时间晚于登记时刻不受理、不落事实也不开袋；同一步换一个人照同一张单重录是
+// 重放，答已有结果，先到的录入人不改。设备与批量导入那条路不受发生时间上界约束。
+func TestAManualConsolidationStepKeepsWhoEnteredItAndNeverTheFuture(t *testing.T) {
+	fixture := newConsolidateFixture(t)
+	entry := func(clerk string) domain.ManualWorkEntry {
+		made, err := domain.NewManualWorkEntry(clerk, "SYN-SLIP-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return made
+	}
+	open := func(sourceID, unit string, at time.Time, by domain.ManualWorkEntry) application.ConsolidationResult {
+		t.Helper()
+		result, err := fixture.handler.Open(t.Context(), application.OpenUnitCommand{
+			TenantID: consolidationTenant(t), Unit: unitID(t, unit),
+			Asset:  mustValue(t, domain.NewCarrierAssetReference, "asset-1"),
+			Source: workSource(t, sourceID, at), Entry: by,
+		})
+		if err != nil {
+			t.Fatalf("open %s: %v", unit, err)
+		}
+		return result
+	}
+
+	if got := open("src-future", "bag-future", consolidationAt.Add(time.Second), entry("clerk-1")).Outcome(); got != application.ConsolidationNotAccepted {
+		t.Fatalf("还没发生的一步答 %s，要 NOT_ACCEPTED", got)
+	}
+	if len(fixture.store.byID) != 0 || fixture.facts.saved != 0 {
+		t.Fatalf("没受理的一步落了东西：袋子 %d 只、事实 %d 条", len(fixture.store.byID), fixture.facts.saved)
+	}
+	if got := open("src-device", "bag-device", consolidationAt.Add(time.Second), domain.ManualWorkEntry{}).Outcome(); got != application.UnitOpened {
+		t.Fatalf("设备上报答 %s，要 OPENED", got)
+	}
+	if got := open("src-1", "bag-1", consolidationAt, entry("clerk-1")).Outcome(); got != application.UnitOpened {
+		t.Fatalf("登记时刻当刻的一步答 %s，要 OPENED", got)
+	}
+	if got := open("src-1", "bag-1", consolidationAt, entry("clerk-2")).Outcome(); got != application.ConsolidationExistingResult {
+		t.Fatalf("换人重录同一步答 %s，要 EXISTING_RESULT", got)
+	}
+	record := fixture.facts.byKey[ports.ConsolidationFactKey{TenantID: consolidationTenant(t), SourceID: "src-1"}]
+	if record.Entry.EnteredBy() != "clerk-1" || record.Entry.OriginalDocument() != "SYN-SLIP-1" {
+		t.Fatalf("录入人与原件 = %+v", record.Entry)
+	}
+}
+
+// Covers: 手工登记的一步不得登得比排在它前面的那一步还早——取出早于装进、封袋早于最后一件装进、装进早于开袋都不收，答最早能登成的
+// 时刻，袋子与作业事实都不动；同一刻的照收，袋里别的货先装后装不比；设备与批量导入不受此约束。前一步读不动即没形成答案。
+func TestAManualConsolidationStepIsNeverEarlierThanTheOneBeforeIt(t *testing.T) {
+	fixture := newConsolidateFixture(t)
+	ctx, tenant, bag := t.Context(), consolidationTenant(t), unitID(t, "bag-1")
+	entry, err := domain.NewManualWorkEntry("clerk-1", "SYN-SLIP-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(minutes int) time.Time { return consolidationAt.Add(time.Duration(minutes-60) * time.Minute) }
+	open := func(source string, minutes int, by domain.ManualWorkEntry) (application.ConsolidationResult, error) {
+		return fixture.handler.Open(ctx, application.OpenUnitCommand{TenantID: tenant, Unit: bag, Asset: mustValue(t, domain.NewCarrierAssetReference, "asset-1"), Source: workSource(t, source, at(minutes)), Entry: by})
+	}
+	add := func(source, member string, minutes int, by domain.ManualWorkEntry) (application.ConsolidationResult, error) {
+		return fixture.handler.AddMember(ctx, application.AddMemberCommand{TenantID: tenant, Unit: bag, Member: handlingUnit(t, member), Source: workSource(t, source, at(minutes)), Entry: by}, judgedBasis(t))
+	}
+	remove := func(source, member string, minutes int, by domain.ManualWorkEntry) (application.ConsolidationResult, error) {
+		return fixture.handler.RemoveMember(ctx, application.RemoveMemberCommand{TenantID: tenant, Unit: bag, Member: handlingUnit(t, member), Source: workSource(t, source, at(minutes)), Entry: by})
+	}
+	seal := func(source string, minutes int, by domain.ManualWorkEntry) (application.ConsolidationResult, error) {
+		return fixture.handler.Seal(ctx, application.SealUnitCommand{TenantID: tenant, Unit: bag, Seal: mustValue(t, domain.NewSealReference, "seal-1"), Basis: mustValue(t, domain.NewWorkBasisReference, "SYN-SLIP-1"), Source: workSource(t, source, at(minutes)), Entry: by})
+	}
+	expect := func(what string, want application.ConsolidationOutcome, notBefore int) func(application.ConsolidationResult, error) {
+		return func(result application.ConsolidationResult, err error) {
+			t.Helper()
+			if err != nil || result.Outcome() != want {
+				t.Fatalf("%s答 %s（%v），要 %s", what, result.Outcome(), err, want)
+			}
+			if want == application.ConsolidationEarlierThanPreceding && !result.NotBefore().Equal(at(notBefore)) {
+				t.Fatalf("%s说最早能登 %v，要 %v", what, result.NotBefore(), at(notBefore))
+			}
+		}
+	}
+
+	expect("开袋", application.UnitOpened, 0)(open("s-open", 10, entry))
+	expect("开袋前装进", application.ConsolidationEarlierThanPreceding, 10)(add("s-early", "hu-early", 9, entry))
+	expect("开袋那一刻装进", application.MemberAdded, 0)(add("s-1", "hu-1", 10, entry))
+	expect("后一件", application.MemberAdded, 0)(add("s-2", "hu-2", 30, entry))
+	expect("先前漏登的一件", application.MemberAdded, 0)(add("s-3", "hu-3", 20, entry))
+	expect("设备上报的取出早于装进", application.MemberRemoved, 0)(remove("s-device", "hu-3", 15, domain.ManualWorkEntry{}))
+	saved := fixture.facts.saved
+	fixture.facts.precedingErr = errors.New("SYN 作业事实登记读不动")
+	if result, err := add("s-unread", "hu-4", 40, entry); err == nil {
+		t.Fatalf("前一步读不动却答了 %s", result.Outcome())
+	}
+	fixture.facts.precedingErr = nil
+	expect("取出早于装进", application.ConsolidationEarlierThanPreceding, 30)(remove("s-4", "hu-2", 29, entry))
+	expect("封袋早于最后一件", application.ConsolidationEarlierThanPreceding, 30)(seal("s-5", 25, entry))
+	if fixture.facts.saved != saved || len(fixture.downstream.intents) != 0 {
+		t.Fatalf("没收的几步落了东西：事实 %d 条（原 %d）、快照意图 %d 份", fixture.facts.saved, saved, len(fixture.downstream.intents))
 	}
 }

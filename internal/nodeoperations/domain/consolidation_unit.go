@@ -199,7 +199,7 @@ func (unit *ConsolidationUnit) RemoveMember(member HandlingUnitID) error {
 }
 
 // Seal 封装：冻结当时成员快照并记封签。空单元封不了——没有成员的封装冻结不出任何
-// 关系；已封装再封必须先开封。
+// 关系；已封装再封必须先开封，封签要用新的。
 //
 // 封装时刻取自 source 自带的业务时间，不再由调用方另给一个 at：两处时间并存时，快照会
 // 记下与来源事实不一致的那一个，而现场只报了一个时间。
@@ -219,6 +219,12 @@ func (unit *ConsolidationUnit) Seal(
 	}
 	if !seal.valid() || !basis.valid() || len(unit.members) == 0 {
 		return ErrInvalidConsolidation
+	}
+	// 重新封装要换新封签（node-operations「集运与封装」）。沿用旧封签还会让这一份快照的意图与前一份同号、被当成重投吞掉，下游读不到新成员。
+	for _, snapshot := range unit.snapshots {
+		if snapshot.seal == seal {
+			return ErrInvalidConsolidation
+		}
 	}
 	unit.snapshots = append(unit.snapshots, SealedSnapshot{
 		members:  unit.Members(),

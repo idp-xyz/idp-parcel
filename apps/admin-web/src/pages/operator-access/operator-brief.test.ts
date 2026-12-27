@@ -28,7 +28,7 @@ test('各组互不重叠，组外的种类还能找回来', () => {
       seen.add(kind);
     }
   }
-  equal(decisionBundles.reduce((sum, bundle) => sum + bundle.kinds.length, 0), 101);
+  equal(decisionBundles.reduce((sum, bundle) => sum + bundle.kinds.length, 0), 102);
   deepEqual(unbundledDecisionKinds(['MANUAL_REVIEW_COMPLETION', 'CANCELLATION_ORDER_CONFLICT_RESOLUTION']), ['CANCELLATION_ORDER_CONFLICT_RESOLUTION']);
 });
 
@@ -98,7 +98,7 @@ test('数据查看、用户及权限管理、客服受理和看得见的范围�
     ]),
     now,
   );
-  equal(partial.duty, '客服受理 2/17');
+  equal(partial.duty, '客服受理 2/18');
   const viewer = operatorBrief(
     person([
       read,

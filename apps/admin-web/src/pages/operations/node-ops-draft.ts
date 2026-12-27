@@ -9,12 +9,13 @@ import { recheckPendingIdentity, type IdentityRecheckResponseBody } from './iden
 import { supplementMark, type MarkSupplementResponseBody } from './mark-supplement-api';
 
 const over = (text: string): Reading => ({ done: false, over: true, text });
-const again = '这次没记上，系统暂时查不到要用的资料。再按一次。';
+export const againText = '这次没记上，系统暂时查不到要用的资料。再按一次。';
+export const notOpenedYet = '公司还没放开这一步，没有登上。请管上线的同事放开。';
 const problems = {
-  OUTSIDE_ADMISSION_SCOPE: '公司还没放开这一步，没有登上。请管上线的同事放开。',
+  OUTSIDE_ADMISSION_SCOPE: notOpenedYet,
   MALFORMED_REQUEST: '有格子没填对，没有登上。核对一遍再登。',
   JUDGMENT_NOT_VISIBLE: '这件货的记录变过了。关掉重新打开，照新的来。',
-  NO_ANSWER_FORMED: again,
+  NO_ANSWER_FORMED: againText,
 };
 /** 一件包裹怎么叫：运单号，没读到就是包裹号。 */
 export type NameOf = (parcel: string) => string;

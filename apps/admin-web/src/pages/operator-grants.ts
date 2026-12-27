@@ -280,6 +280,8 @@ export const identityDispositionDecision = 'IDENTITY_CONFLICT_DISPOSITION';
 export const manualReceptionDecision = 'MANUAL_RECEPTION_ENTRY';
 /** 录入称重量方，原词取自 accessidentity.DecisionManualMeasurementEntry。 */
 export const manualMeasurementDecision = 'MANUAL_MEASUREMENT_ENTRY';
+/** 手工登记集包，原词取自 accessidentity.DecisionManualConsolidationEntry。 */
+export const manualConsolidationDecision = 'MANUAL_CONSOLIDATION_ENTRY';
 
 /** 运输页各写口：照单据登交接、派送结果与签收，建派送任务、定对不上的结果、叫系统再建一次。 */
 export const manualTransportFactDecision = 'MANUAL_TRANSPORT_FACT_ENTRY';

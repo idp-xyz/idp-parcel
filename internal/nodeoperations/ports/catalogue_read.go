@@ -201,6 +201,9 @@ type ConsolidationMemberCatalogueRow struct {
 	OccurredAt       time.Time
 	RecordedAt       time.Time
 	DirectionalBasis domain.DirectionalBasisRecord
+	// EnteredBy 与 OriginalDocument 只在手工登记的行上在场，成对。
+	EnteredBy        string
+	OriginalDocument string
 }
 
 // ReviewCatalogueRead 是节点作业查阅页的伴生列表读端口。各方法的查询对象由同名册的声明解出（ListReceptions 对 ReceptionPages，

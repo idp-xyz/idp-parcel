@@ -202,6 +202,9 @@ export interface ConsolidationMemberRecord {
   performedBy: string;
   occurredAt: string;
   recordedAt: string;
+  /** 录入人与原件只在手工登记的行上出现，成对。 */
+  enteredBy?: string;
+  originalDocument?: string;
 }
 
 /** 一版交接在一个方向上推进了网点控制没有：direction 是 OUT / IN，outcome 是 ADVANCED / NOT_ADVANCED，没推进的带原因。 */

@@ -47,17 +47,20 @@ func (repository *ConsolidationFacts) FindByKey(
 		performedBy, evidence      string
 		occurredAt, recordedAt     time.Time
 		directionalBasis           []byte
+		enteredBy, original        *string
 	)
 	err = querier.QueryRow(ctx,
 		`SELECT content_digest, action, unit_id, member_id, seal_ref,
-		        performed_by, evidence, occurred_at, recorded_at, directional_basis
+		        performed_by, evidence, occurred_at, recorded_at, directional_basis,
+		        entered_by, original_document
 		   FROM node_operations.consolidation_fact
 		  WHERE tenant_id = $1
 		    AND source_id = $2`,
 		key.TenantID.String(),
 		key.SourceID,
 	).Scan(&digest, &actionName, &unitID, &memberID, &sealRef,
-		&performedBy, &evidence, &occurredAt, &recordedAt, &directionalBasis)
+		&performedBy, &evidence, &occurredAt, &recordedAt, &directionalBasis,
+		&enteredBy, &original)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.ConsolidationFactRecord{}, false, nil
 	}
@@ -114,6 +117,13 @@ func (repository *ConsolidationFacts) FindByKey(
 		}
 		record.DirectionalBasis = basis
 	}
+	if enteredBy != nil || original != nil {
+		entry, err := domain.NewManualWorkEntry(textOf(enteredBy), textOf(original))
+		if err != nil {
+			return ports.ConsolidationFactRecord{}, false, fmt.Errorf("find consolidation fact: %w", err)
+		}
+		record.Entry = entry
+	}
 	return record, true, nil
 }
 
@@ -139,8 +149,9 @@ func (repository *ConsolidationFacts) Save(
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO node_operations.consolidation_fact
 			(tenant_id, source_id, content_digest, action, unit_id, member_id, seal_ref,
-			 performed_by, evidence, occurred_at, recorded_at, directional_basis)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+			 performed_by, evidence, occurred_at, recorded_at, directional_basis,
+			 entered_by, original_document)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		 ON CONFLICT DO NOTHING`,
 		record.Key.TenantID.String(),
 		record.Key.SourceID,
@@ -154,6 +165,8 @@ func (repository *ConsolidationFacts) Save(
 		record.OccurredAt.UTC(),
 		record.RecordedAt.UTC(),
 		basis,
+		optionalReference(record.Entry.EnteredBy()),
+		optionalReference(record.Entry.OriginalDocument()),
 	)
 	if err != nil {
 		return ports.ConsolidationFactSaveOutcomeInvalid, fmt.Errorf("save consolidation fact: %w", err)
@@ -166,6 +179,37 @@ func (repository *ConsolidationFacts) Save(
 
 // optionalReference 把「这一格不适用」写成 NULL 而不是空串：迁移的在场 CHECK 按
 // IS NULL 判格，空串会被当成「在场却空白」而拒。
+// PrecedingStepAt 在单元行锁里问：锁之前刚提交的那一步读得到。
+func (repository *ConsolidationFacts) PrecedingStepAt(
+	ctx context.Context,
+	tenant domain.TenantID,
+	unit domain.ConsolidationUnitID,
+	member domain.HandlingUnitID,
+) (time.Time, bool, error) {
+	querier, err := repository.db.ReadExecutor(ctx)
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("preceding consolidation step: %w", err)
+	}
+	var at *time.Time
+	if err := querier.QueryRow(ctx,
+		`SELECT max(fact.occurred_at)
+		   FROM node_operations.consolidation_fact AS fact
+		  WHERE fact.tenant_id = $1
+		    AND ((fact.unit_id = $2 AND ($3::text IS NULL OR fact.member_id IS NULL))
+		         OR fact.member_id = $3
+		         OR (fact.action = $4 AND fact.unit_id IN (
+		                 SELECT held.unit_id FROM node_operations.consolidation_fact AS held
+		                  WHERE held.tenant_id = $1 AND held.member_id = $3)))`,
+		tenant.String(), unit.String(), optionalReference(member.String()), domain.CloseUnitAction.String(),
+	).Scan(&at); err != nil {
+		return time.Time{}, false, fmt.Errorf("preceding consolidation step: %w", err)
+	}
+	if at == nil {
+		return time.Time{}, false, nil
+	}
+	return at.UTC(), true, nil
+}
+
 func optionalReference(value string) *string {
 	if value == "" {
 		return nil

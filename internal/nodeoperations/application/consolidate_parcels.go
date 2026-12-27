@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/domain"
 	"go.idp.xyz/idp-parcel/internal/nodeoperations/ports"
@@ -38,6 +39,7 @@ const (
 	ConsolidationNotAccepted
 	ConsolidationExistingResult
 	ConsolidationSourceConflict
+	ConsolidationEarlierThanPreceding
 )
 
 func (outcome ConsolidationOutcome) String() string {
@@ -70,6 +72,8 @@ func (outcome ConsolidationOutcome) String() string {
 		return "EXISTING_RESULT"
 	case ConsolidationSourceConflict:
 		return "SOURCE_CONFLICT"
+	case ConsolidationEarlierThanPreceding:
+		return "EARLIER_THAN_PRECEDING_STEP"
 	default:
 		return ""
 	}
@@ -88,6 +92,7 @@ type OpenUnitCommand struct {
 	Unit     domain.ConsolidationUnitID
 	Asset    domain.CarrierAssetReference
 	Source   domain.WorkFactSource
+	Entry    domain.ManualWorkEntry
 }
 
 type AddMemberCommand struct {
@@ -95,6 +100,7 @@ type AddMemberCommand struct {
 	Unit     domain.ConsolidationUnitID
 	Member   domain.HandlingUnitID
 	Source   domain.WorkFactSource
+	Entry    domain.ManualWorkEntry
 }
 
 type RemoveMemberCommand struct {
@@ -102,6 +108,7 @@ type RemoveMemberCommand struct {
 	Unit     domain.ConsolidationUnitID
 	Member   domain.HandlingUnitID
 	Source   domain.WorkFactSource
+	Entry    domain.ManualWorkEntry
 }
 
 type SealUnitCommand struct {
@@ -110,6 +117,7 @@ type SealUnitCommand struct {
 	Seal     domain.SealReference
 	Basis    domain.WorkBasisReference
 	Source   domain.WorkFactSource
+	Entry    domain.ManualWorkEntry
 }
 
 type UnsealUnitCommand struct {
@@ -117,6 +125,7 @@ type UnsealUnitCommand struct {
 	Unit     domain.ConsolidationUnitID
 	Basis    domain.WorkBasisReference
 	Source   domain.WorkFactSource
+	Entry    domain.ManualWorkEntry
 }
 
 type CloseUnitCommand struct {
@@ -124,6 +133,7 @@ type CloseUnitCommand struct {
 	Unit        domain.ConsolidationUnitID
 	Disposition domain.WorkBasisReference
 	Source      domain.WorkFactSource
+	Entry       domain.ManualWorkEntry
 }
 
 type ConsolidationResult struct {
@@ -133,6 +143,7 @@ type ConsolidationResult struct {
 	lineage    domain.ContainmentLineage
 	handoffRef string
 	basis      domain.DirectionalBasisRecord
+	notBefore  time.Time
 }
 
 func (result ConsolidationResult) Outcome() ConsolidationOutcome {
@@ -153,6 +164,11 @@ func (result ConsolidationResult) Elsewhere() domain.ConsolidationUnitID {
 // 道理：拒绝要带着能据以行动的那件东西（ADR-0029）。
 func (result ConsolidationResult) Lineage() domain.ContainmentLineage {
 	return result.lineage
+}
+
+// NotBefore 只在答`早于前一步`时给出：这一步最早能登成的时刻，即排在它前面那一步的业务发生时间。
+func (result ConsolidationResult) NotBefore() time.Time {
+	return result.notBefore
 }
 
 // HandoffReference 非空说明封装快照已入册但意图还没交出去，重放会重发同一份。
@@ -214,7 +230,7 @@ func (handler *ConsolidateParcelsHandler) Open(
 	if err != nil {
 		return ConsolidationResult{}, err
 	}
-	gate, proceed, err := handler.admit(ctx, command.TenantID, command.Unit, command.Source, digest,
+	gate, proceed, err := handler.admit(ctx, command.TenantID, command.Unit, command.Source, command.Entry, digest,
 		unversionedConsolidationDigest(domain.OpenUnitAction, command.Source, command.Unit.String(), command.Asset.String()))
 	if err != nil {
 		return ConsolidationResult{}, err
@@ -283,7 +299,7 @@ func (handler *ConsolidateParcelsHandler) AddMember(
 	if err != nil {
 		return ConsolidationResult{}, err
 	}
-	gate, proceed, err := handler.admit(ctx, command.TenantID, command.Unit, command.Source, digest,
+	gate, proceed, err := handler.admit(ctx, command.TenantID, command.Unit, command.Source, command.Entry, digest,
 		unversionedConsolidationDigest(domain.AddMemberAction, command.Source, command.Unit.String(), command.Member.String()))
 	if err != nil {
 		return ConsolidationResult{}, err
@@ -322,6 +338,9 @@ func (handler *ConsolidateParcelsHandler) AddMember(
 	if err := unit.AddMember(command.Member); err != nil {
 		return handler.rejected(ctx, gate)
 	}
+	if result, early, err := handler.earlierThanPreceding(ctx, gate, command.Unit, command.Member); err != nil || early {
+		return result, err
+	}
 	if err := handler.deps.Store.Update(ctx, command.TenantID, unit); err != nil {
 		return ConsolidationResult{}, fmt.Errorf("update consolidation unit: %w", err)
 	}
@@ -342,7 +361,7 @@ func (handler *ConsolidateParcelsHandler) RemoveMember(
 	if err != nil {
 		return ConsolidationResult{}, err
 	}
-	gate, proceed, err := handler.admit(ctx, command.TenantID, command.Unit, command.Source, digest,
+	gate, proceed, err := handler.admit(ctx, command.TenantID, command.Unit, command.Source, command.Entry, digest,
 		unversionedConsolidationDigest(domain.RemoveMemberAction, command.Source, command.Unit.String(), command.Member.String()))
 	if err != nil {
 		return ConsolidationResult{}, err
@@ -360,6 +379,9 @@ func (handler *ConsolidateParcelsHandler) RemoveMember(
 	}
 	if err := unit.RemoveMember(command.Member); err != nil {
 		return handler.rejected(ctx, gate)
+	}
+	if result, early, err := handler.earlierThanPreceding(ctx, gate, command.Unit, command.Member); err != nil || early {
+		return result, err
 	}
 	if err := handler.deps.Store.Update(ctx, command.TenantID, unit); err != nil {
 		return ConsolidationResult{}, fmt.Errorf("update consolidation unit: %w", err)
@@ -382,7 +404,7 @@ func (handler *ConsolidateParcelsHandler) Seal(
 	if err != nil {
 		return ConsolidationResult{}, err
 	}
-	gate, proceed, err := handler.admit(ctx, command.TenantID, command.Unit, command.Source, digest,
+	gate, proceed, err := handler.admit(ctx, command.TenantID, command.Unit, command.Source, command.Entry, digest,
 		unversionedConsolidationDigest(domain.SealUnitAction, command.Source, command.Unit.String(), command.Seal.String(), command.Basis.String()))
 	if err != nil {
 		return ConsolidationResult{}, err
@@ -400,6 +422,9 @@ func (handler *ConsolidateParcelsHandler) Seal(
 	}
 	if err := unit.Seal(command.Seal, command.Basis, command.Source); err != nil {
 		return handler.rejected(ctx, gate)
+	}
+	if result, early, err := handler.earlierThanPreceding(ctx, gate, command.Unit, domain.HandlingUnitID{}); err != nil || early {
+		return result, err
 	}
 	if err := handler.deps.Store.Update(ctx, command.TenantID, unit); err != nil {
 		return ConsolidationResult{}, fmt.Errorf("update consolidation unit: %w", err)
@@ -424,7 +449,7 @@ func (handler *ConsolidateParcelsHandler) Unseal(
 	if err != nil {
 		return ConsolidationResult{}, err
 	}
-	gate, proceed, err := handler.admit(ctx, command.TenantID, command.Unit, command.Source, digest,
+	gate, proceed, err := handler.admit(ctx, command.TenantID, command.Unit, command.Source, command.Entry, digest,
 		unversionedConsolidationDigest(domain.UnsealUnitAction, command.Source, command.Unit.String(), command.Basis.String()))
 	if err != nil {
 		return ConsolidationResult{}, err
@@ -442,6 +467,9 @@ func (handler *ConsolidateParcelsHandler) Unseal(
 	}
 	if err := unit.Unseal(command.Basis, command.Source.OccurredAt()); err != nil {
 		return handler.rejected(ctx, gate)
+	}
+	if result, early, err := handler.earlierThanPreceding(ctx, gate, command.Unit, domain.HandlingUnitID{}); err != nil || early {
+		return result, err
 	}
 	if err := handler.deps.Store.Update(ctx, command.TenantID, unit); err != nil {
 		return ConsolidationResult{}, fmt.Errorf("update consolidation unit: %w", err)
@@ -462,7 +490,7 @@ func (handler *ConsolidateParcelsHandler) Close(
 	if err != nil {
 		return ConsolidationResult{}, err
 	}
-	gate, proceed, err := handler.admit(ctx, command.TenantID, command.Unit, command.Source, digest,
+	gate, proceed, err := handler.admit(ctx, command.TenantID, command.Unit, command.Source, command.Entry, digest,
 		unversionedConsolidationDigest(domain.CloseUnitAction, command.Source, command.Unit.String(), command.Disposition.String()))
 	if err != nil {
 		return ConsolidationResult{}, err
@@ -481,6 +509,9 @@ func (handler *ConsolidateParcelsHandler) Close(
 	if err := unit.Close(command.Disposition, command.Source.OccurredAt()); err != nil {
 		return handler.rejected(ctx, gate)
 	}
+	if result, early, err := handler.earlierThanPreceding(ctx, gate, command.Unit, domain.HandlingUnitID{}); err != nil || early {
+		return result, err
+	}
 	if err := handler.deps.Store.Update(ctx, command.TenantID, unit); err != nil {
 		return ConsolidationResult{}, fmt.Errorf("update consolidation unit: %w", err)
 	}
@@ -498,6 +529,7 @@ type admissionGate struct {
 	digest      string
 	unversioned string
 	source      domain.WorkFactSource
+	entry       domain.ManualWorkEntry
 	result      ConsolidationResult
 }
 
@@ -505,7 +537,7 @@ type admissionGate struct {
 //
 // 三条出口对应 AT-NO-043 的两向加一条不受理：同一来源身份携带同一内容是重放，答已有
 // 结果；同一身份携带不同内容是冲突，两份都保留、什么都不改；来源身份缺席即不受理——
-// 不给业务时间兜底填系统时钟，那正是 ADR-0023 禁止的服务端代铸。
+// 不给业务时间兜底填系统时钟，那正是 ADR-0023 禁止的服务端代铸。手工登记的发生时间还不得晚于此刻：照单据录的是已经做完的事。
 //
 // 登记读不动与已存摘要形状认不出交回 error，不答一格：本方册坏了就是没形成答案（ADR-0022），答 2xx 的格设备会
 // 出队，这一次作业在服务端从此没有记录（ADR-0186 决定三的同形）。下面几处本方册读写同此。
@@ -514,13 +546,15 @@ func (handler *ConsolidateParcelsHandler) admit(
 	tenant domain.TenantID,
 	unit domain.ConsolidationUnitID,
 	source domain.WorkFactSource,
+	entry domain.ManualWorkEntry,
 	digest string,
 	unversioned string,
 ) (admissionGate, bool, error) {
-	gate := admissionGate{tenant: tenant, digest: digest, unversioned: unversioned, source: source}
+	gate := admissionGate{tenant: tenant, digest: digest, unversioned: unversioned, source: source, entry: entry}
 	if strings.TrimSpace(tenant.String()) == "" ||
 		strings.TrimSpace(unit.String()) == "" ||
-		!isSourceExpressed(source) {
+		!isSourceExpressed(source) ||
+		entry.Present() && source.OccurredAt().After(handler.deps.Clock.Now()) {
 		gate.result = ConsolidationResult{outcome: ConsolidationNotAccepted}
 		return gate, false, nil
 	}
@@ -545,9 +579,31 @@ func (handler *ConsolidateParcelsHandler) admit(
 	}
 }
 
+// earlierThanPreceding 判手工登记的一步是不是登得比排在它前面的那一步还早。成员在哪只单元里是按业务发生时间读的
+// （ports.ConsolidationMembershipAtView）：取出登得比装进早，那件货按时点读就一直留在原来那只单元里，再装进别处便同时在两只里。
+// 照单据录的人可以改对时间再登，所以不收；设备上报与批量导入传来的是现场已经发生的事，时钟略有快慢，不据此拒掉。
+func (handler *ConsolidateParcelsHandler) earlierThanPreceding(
+	ctx context.Context,
+	gate admissionGate,
+	unit domain.ConsolidationUnitID,
+	member domain.HandlingUnitID,
+) (ConsolidationResult, bool, error) {
+	if !gate.entry.Present() {
+		return ConsolidationResult{}, false, nil
+	}
+	at, found, err := handler.deps.Facts.PrecedingStepAt(ctx, gate.tenant, unit, member)
+	if err != nil {
+		return ConsolidationResult{}, false, fmt.Errorf("look up the preceding consolidation step: %w", err)
+	}
+	if !found || !gate.source.OccurredAt().Before(at) {
+		return ConsolidationResult{}, false, nil
+	}
+	return ConsolidationResult{outcome: ConsolidationEarlierThanPreceding, notBefore: at}, true, nil
+}
+
 // recorded 在作业真的发生之后留下来源事实。并发下同一来源身份的另一半先提交时，读回它：同一内容按已有结果作答，
-// 另一份内容答来源冲突。本次单元那一步（Store.Update）已在同一事务里写下，并发两份异内容时它不被撤回（票
-// no-consolidation-fact-provenance/02）：单元行锁让输家那一步落在赢家之后、不盖掉赢家，但输家那一步仍随提交落册。
+// 另一份内容答来源冲突。答来源冲突时本次单元那一步（Store.Update）已在同一事务里写下，要不要撤由开事务的一方定：在线手工登记
+// 整笔退回，批量导入照旧提交（票 no-consolidation-fact-provenance/02）——单元行锁让输家那一步落在赢家之后、不盖掉赢家。
 func (handler *ConsolidateParcelsHandler) recorded(
 	ctx context.Context,
 	gate admissionGate,
@@ -559,6 +615,7 @@ func (handler *ConsolidateParcelsHandler) recorded(
 	record.PerformedBy = gate.source.PerformedBy()
 	record.Evidence = gate.source.Evidence()
 	record.OccurredAt = gate.source.OccurredAt()
+	record.Entry = gate.entry
 	record.RecordedAt = handler.deps.Clock.Now()
 
 	saved, err := handler.deps.Facts.Save(ctx, record)

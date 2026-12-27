@@ -16,6 +16,7 @@ import { technicalRows } from '../settlement/ops-ui';
 import { lookUpParcelNumbers, parcelNumbersPerRequest } from '../shipment-request/api';
 import { Note } from '../shipment-request/shipment-fields';
 import { useParcelNumbers } from '../shipment-request/use-parcel-numbers';
+import { bagSteps, type BagStep } from './bag-draft';
 import { readDeliveryHandoverNote, readDeliveryPreAdvice, type DeliveryHandoverNoteRecord, type DeliveryPreAdviceRecord } from './delivery-scope-api';
 import { lateWeighing, listHandlingUnits, sizeText, unitPill, weightPill, weightText, type HandlingUnit } from './handling-units';
 import { nodeOpsHash, nodeOpsPage } from './node-ops-address';
@@ -249,14 +250,17 @@ interface BagRecords {
   moves: ConsolidationMemberRecord[];
   weights: ActualMeasurementRecord[];
 }
+/** 装进、取出这个袋子的每一笔。 */
+export const movesOf = (id: string): Promise<ApiResult<ConsolidationMemberRecord[]>> =>
+  everyPage(
+    (after) => listNodeOperationsRecords(nodeOperationsConditions('consolidation-member', { q: id, pageSize: 200 }), after),
+    (body) => body.members,
+  );
 async function bagOf(id: string): Promise<ApiResult<BagRecords>> {
   const ask = { q: id, pageSize: 200 };
   const [bags, moves, weights] = await Promise.all([
     listNodeOperationsRecords(nodeOperationsConditions('consolidation-unit', ask)),
-    everyPage(
-      (after) => listNodeOperationsRecords(nodeOperationsConditions('consolidation-member', ask), after),
-      (body) => body.members,
-    ),
+    movesOf(id),
     listNodeOperationsRecords(nodeOperationsConditions('measurement', ask)),
   ]);
   if (bags.kind !== 'outcome') return bags;
@@ -264,7 +268,7 @@ async function bagOf(id: string): Promise<ApiResult<BagRecords>> {
   if (weights.kind !== 'outcome') return weights;
   return { ...bags, body: { bag: bags.body.units.find((bag) => bag.unitId === id), moves: moves.body, weights: weights.body.measurements.filter((row) => row.objectKind === 'CONSOLIDATION_UNIT' && row.objectId === id) } };
 }
-export function BagSheet({ id, may, onWeigh, onClose }: SheetProps & { onWeigh: (bag: ConsolidationUnitRecord) => void }) {
+export function BagSheet({ id, may, onStep, onWeigh, onClose }: SheetProps & { onStep: (step: BagStep, bag: ConsolidationUnitRecord) => void; onWeigh: (bag: ConsolidationUnitRecord) => void }) {
   const { answer, retry } = useAnswer(['operations', 'bag', id], () => bagOf(id));
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const inside = body ? insideOf(id, body.moves) : [];
@@ -276,8 +280,15 @@ export function BagSheet({ id, may, onWeigh, onClose }: SheetProps & { onWeigh: 
   const late = bag.phase === 'CLOSED';
   const weighed = body.weights.filter((row) => !row.voided).sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
   const out = body.moves.filter((move) => move.unitId === id && move.action === 'REMOVE_MEMBER').length;
+  const slips = [...new Set(body.moves.filter((move) => move.unitId === id).flatMap((move) => move.originalDocument ?? []))];
+  const steps = bagSteps(bag, may);
+  const takeOut = steps.find(({ step }) => step === 'takeOut');
+  // 还在装的先装、先封；封好了没称过的，轮到称重。
+  const weighFirst = !late && !weighed.length && (bag.phase === 'SEALED' || !steps.length);
+  const weigh: SheetAction[] = mayWeigh ? [{ label: late ? lateWeighing.label : weighed.length ? '再称一次' : '称重', title: late ? lateWeighing.title : '登这一袋的毛重和长宽高', main: weighFirst, run: () => onWeigh(bag) }] : [];
+  const others = steps.filter((each) => each !== takeOut).map(({ step, label, title }, at): SheetAction => ({ label, title, main: bag.phase === 'OPEN' && at === 0, run: () => onStep(step, bag) }));
   return (
-    <Frame icon={PackageOpen} title={bag.unitId} intro={bag.asset ? `用的 ${bag.asset}` : ''} actions={mayWeigh ? [{ label: late ? lateWeighing.label : weighed.length ? '再称一次' : '称重', title: late ? lateWeighing.title : '登这一袋的毛重和长宽高', main: !late && !weighed.length, run: () => onWeigh(bag) }] : []} onClose={onClose}>
+    <Frame icon={PackageOpen} title={bag.unitId} intro={bag.asset && bag.asset !== bag.unitId ? `用的 ${bag.asset}` : ''} actions={weighFirst ? [...weigh, ...others] : [...others, ...weigh]} onClose={onClose}>
       <p className="flex flex-wrap items-center gap-2">
         <StatusPill label={pill.label} tone={pill.tone} />
         <span className="text-idpxyz-breadcrumb">里面 {bag.memberCount} 件</span>
@@ -285,12 +296,18 @@ export function BagSheet({ id, may, onWeigh, onClose }: SheetProps & { onWeigh: 
       <Part title="里面的货">
         <UnitList tags={inside.map((move) => move.member)} units={units} label="袋子里的货" empty={bag.phase === 'CLOSED' ? '拆完了，里面没有货了。' : '还没有装进货。'} />
         {out ? <p className="text-idpxyz-breadcrumb">取出来过 {out} 次。</p> : null}
+        {takeOut ? (
+          <button type="button" className={linkClass} title={takeOut.title} onClick={() => onStep('takeOut', bag)}>
+            取几件出来
+          </button>
+        ) : null}
       </Part>
       <Part title="袋子">
         <dl className="space-y-1.5 type-body">
           <DetailRow label="谁开的">{bag.openedBy}</DetailRow>
           <DetailRow label="封条">{bag.latestSeal ? <span className="font-mono">{bag.latestSeal}</span> : '没封过'}</DetailRow>
           {bag.latestSealedAt ? <DetailRow label="封好的时间">{[formatInstant(bag.latestSealedAt), bag.latestSealPerformedBy ? `${bag.latestSealPerformedBy} 封的` : '', bag.sealCount > 1 ? `封过 ${bag.sealCount} 次` : ''].filter(Boolean).join(' · ')}</DetailRow> : null}
+          {slips.length ? <DetailRow label="装袋单">{slips.slice(0, 3).join('、') + (slips.length > 3 ? ` 等 ${slips.length} 张` : '')}</DetailRow> : null}
           {bag.closedAt ? <DetailRow label="拆完的时间">{formatInstant(bag.closedAt)}</DetailRow> : null}
           <DetailRow label="重量尺寸">
             {weighed.length ? (

@@ -469,7 +469,7 @@ func (catalogue *ReviewCatalogue) ListConsolidationMembers(
 
 	rows, err := querier.Query(ctx, plan.PageSQL(
 		`source_id, action, unit_id, member_id, performed_by, evidence,
-		 occurred_at, recorded_at, directional_basis`,
+		 occurred_at, recorded_at, directional_basis, COALESCE(entered_by, ''), COALESCE(original_document, '')`,
 		consolidationFactRegister), plan.PageArgs...)
 	if err != nil {
 		return fail(err)
@@ -484,7 +484,7 @@ func (catalogue *ReviewCatalogue) ListConsolidationMembers(
 		)
 		if err := rows.Scan(
 			&row.SourceID, &row.Action, &row.UnitID, &row.Member, &row.PerformedBy, &row.Evidence,
-			&row.OccurredAt, &row.RecordedAt, &basis,
+			&row.OccurredAt, &row.RecordedAt, &basis, &row.EnteredBy, &row.OriginalDocument,
 		); err != nil {
 			return fail(err)
 		}
