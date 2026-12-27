@@ -4,7 +4,7 @@ import type { CustomerContractRecord, SettlementPolicyRecord, SupplierAgreementR
 import type { SettlementParameterRow } from '../settlement/parameters';
 import { auditorOptionsOf, auditorText, isOperatorAuditor } from './auditors';
 import { parameterPlaceHash, parameterPlaceOf, parametersHash, settlementStallsHash } from './settlement-parameters-address';
-import { accountEntry, ceilingEntry, customerDraft, customerIssues, cutoffEntry, firstClosing, habitsOf, keptAlone, lineIssues, linkEntry, minuteOf, momentChoices, partEntry, payableEntry, rowsFor, supplierDraft } from './settlement-parameters-draft';
+import { accountEntry, auditorChanged, auditorEntry, auditorIssues, ceilingChanged, ceilingEntry, ceilingIssue, ceilingText, customerDraft, customerIssues, cutoffEntry, firstClosing, habitsOf, keptAlone, lineIssues, linkEntry, minuteOf, momentChoices, partEntry, payableEntry, rowsFor, supplierDraft, supplierSettled } from './settlement-parameters-draft';
 import { causeChoices, companyRowsOf, conversionsOf, customerRowsOf, customerStallNote, momentsText, openingFor, resumeNote, stallCause, stallsOf, suggestAccount, supplierRowsOf, unsettledContracts } from './settlement-parameters-words';
 
 const now = new Date('2026-12-26T08:00:00Z');
@@ -173,7 +173,7 @@ test('钟点几种写法都认；头一张账单截到哪天与后端数得一�
 
 test('供应商：没开应付、审核人不是操作者、有账户的币种没定上限都要补；协议不在用的不催；协议没读到的说不准', () => {
   const pair = { supplier_id: 'S1', legal_entity_id: 'SYN-LE-1' };
-  const rows = [row('supplier-payable-account', { ...pair, currency: 'CNY', account_id: 'SYN-SA-S1' }), row('supplier-payable-account', { ...pair, currency: 'USD', account_id: 'SYN-SA-S1U' }), row('supplier-audit-authority', { ...pair, auditor_id: 'SYN-ROLE-AP' }), row('audit-escalation-ceiling', { ...pair, currency: 'CNY', ceiling_minor: '500000' })];
+  const rows = [row('supplier-payable-account', { ...pair, currency: 'CNY', account_id: 'SYN-SA-S1' }), row('supplier-payable-account', { ...pair, currency: 'USD', account_id: 'SYN-SA-S1U' }), row('supplier-audit-authority', { ...pair, auditor_id: 'SYN-ROLE-AP', revision: '1' }), row('audit-escalation-ceiling', { ...pair, currency: 'CNY', ceiling_minor: '500000', revision: '3' })];
   const [one, two] = supplierRowsOf(rows, [agreement('S1'), agreement('S2')], now);
   deepEqual([one.gaps, one.open, one.auditorVoid], [['auditor', 'ceiling'], ['USD'], true]);
   deepEqual(two.gaps, ['payable', 'auditor', 'ceiling']);
@@ -181,7 +181,35 @@ test('供应商：没开应付、审核人不是操作者、有账户的币种�
   equal(supplierRowsOf(rows, null, now)[0].idle, false);
   const [late] = supplierRowsOf([], [], now, 'S9|SYN-LE-1');
   deepEqual([late.supplier, late.entity, late.idle], ['S9', 'SYN-LE-1', true]);
-  deepEqual(supplierDraft(one).lines, [{ currency: 'USD', account: 'SYN-SA-S1U', opened: true, ceiling: '' }]);
+  deepEqual(supplierDraft(one).lines, [
+    { currency: 'CNY', account: 'SYN-SA-S1', opened: true, ceiling: null },
+    { currency: 'USD', account: 'SYN-SA-S1U', opened: true, ceiling: null },
+  ]);
+});
+
+test('供应商：审核人、再批的人、升级金额照现在的那一版改，没动的不交；再批的人不能是审核人自己', () => {
+  const pair = { supplier_id: 'S1', legal_entity_id: 'SYN-LE-1' };
+  const rows = [
+    row('supplier-payable-account', { ...pair, currency: 'CNY', account_id: 'SYN-SA-S1' }),
+    row('supplier-audit-authority', { ...pair, auditor_id: 'SYN#a', escalation_approver_id: 'SYN#b', revision: '2' }),
+    row('audit-escalation-ceiling', { ...pair, currency: 'CNY', ceiling_minor: '500000', revision: '3' }),
+  ];
+  const [one] = supplierRowsOf(rows, [agreement('S1')], now);
+  equal(supplierSettled(one), true);
+  const draft = supplierDraft(one);
+  deepEqual([draft.auditor, draft.approver, auditorChanged(one, draft)], ['SYN#a', 'SYN#b', false]);
+  equal(auditorChanged(one, { ...draft, approver: '' }), true);
+  deepEqual(auditorEntry(one, { auditor: 'SYN#c', approver: 'SYN#b' }).document, { supplierId: 'S1', legalEntityId: 'SYN-LE-1', auditorId: 'SYN#c', escalationApproverId: 'SYN#b', seenRevision: 2 });
+  deepEqual(auditorEntry(one, { auditor: 'SYN#a', approver: '' }).document, { supplierId: 'S1', legalEntityId: 'SYN-LE-1', auditorId: 'SYN#a', seenRevision: 2 });
+  deepEqual(Object.keys(auditorIssues(one, { ...draft, approver: 'SYN#a' })), ['approver']);
+  deepEqual(Object.keys(auditorIssues(one, { ...draft, auditor: '' })), ['auditor']);
+  deepEqual(auditorIssues(one, draft), {});
+  const [line] = draft.lines;
+  deepEqual([ceilingText(line, one, 2), ceilingText(line, one, undefined), ceilingChanged(line, one, 2)], ['5000.00', '', false]);
+  deepEqual([ceilingChanged({ ...line, ceiling: '5,000' }, one, 2), ceilingChanged({ ...line, ceiling: '8000' }, one, 2)], [false, true]);
+  ok(ceilingIssue('', 2, true));
+  equal(ceilingIssue('', 2), undefined);
+  deepEqual(ceilingEntry(one, { ...line, ceiling: '8000' }, 2).document, { supplierId: 'S1', legalEntityId: 'SYN-LE-1', currency: 'CNY', ceilingMinor: 800000, seenRevision: 3 });
 });
 
 test('供应商：册上早有这种币的应付账户就用它；金额按币种的小数位换算，0 也算数', () => {

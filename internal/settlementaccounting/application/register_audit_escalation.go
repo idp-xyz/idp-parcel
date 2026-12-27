@@ -44,8 +44,11 @@ func (handler *RegisterAuditEscalationCeilingHandler) RegisterAuditEscalationCei
 	if err != nil {
 		return 0, err
 	}
-	// 新落的一行才过启用范围的门；重放与冲突不问。被拒时交回 *CurrencyNotEnabledError，环境事务回滚。
-	if effect == ports.CatalogueRegistered {
+	if effect == ports.CatalogueConflict {
+		return 0, staleAuditParameter(fmt.Sprintf("%s 超过多少要升级", registration.Currency()), registration.Seen())
+	}
+	// 头一回登才过启用范围的门：重放不问，改已有的上限也不问——币种停用以后，在途的账单照样要审。被拒时交回 *CurrencyNotEnabledError，环境事务回滚。
+	if effect == ports.CatalogueRegistered && !registration.Seen().Changes() {
 		if err := refuseNewRegistrationInCurrency(ctx, handler.enabled, tenant, registration.Currency()); err != nil {
 			return 0, err
 		}

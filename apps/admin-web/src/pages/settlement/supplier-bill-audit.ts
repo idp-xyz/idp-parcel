@@ -157,6 +157,8 @@ export interface RangedAuditAnswer {
   undecidedReason?: string;
   /** 只在 ACTOR_NOT_AUDITOR 时有：审核授权上登的那位操作者「发行方#sub」。 */
   registeredAuditor?: string;
+  /** 只在 AUDIT_MUST_ESCALATE 时有：超过升级金额的行由谁再批；还没登时缺席。 */
+  escalationApprover?: string;
   /** 只在 SOURCE_NOT_ACCEPTED 时有：后端说的哪一格不成立、为什么，原样示出。 */
   cause?: string;
   field?: string;
@@ -168,7 +170,7 @@ export const rangedAuditSettled = new Set(['PAYABLE_FORMED', 'EXISTING_PAYABLE',
 const undecidedWords: Record<string, string> = {
   AUDIT_AUTHORITY_UNCONFIGURED: '这家的账单由谁审还没登',
   PAYABLE_ACCOUNT_UNCONFIGURED: '付给这家的应付账户还没登',
-  AUDIT_ESCALATION_UNCONFIGURED: '公司的审核上限还没登',
+  AUDIT_ESCALATION_UNCONFIGURED: '这家的升级金额还没定',
   // 早先登成角色名或工号的那一行：后端比不了点下提交的是不是他。重登一条会换掉旧行。
   AUDIT_AUTHORITY_NOT_OPERATOR: '审核人登的不是系统里的操作者，要照操作者重登',
 };
@@ -211,9 +213,9 @@ export function rangedAuditAnswerText(
       return `没有通过：${bound}，再付就超了。多半是同一笔钱开了两次账单，记争议或拒绝；真是另一笔钱，先登一笔成本，再登更正版来审`;
     }
     case 'ACTOR_NOT_AUDITOR':
-      return `没有定上：付还是不付，只由登记的审核人${body.registeredAuditor ? `（${operatorName(body.registeredAuditor)}）` : ''}定；挂争议不限`;
+      return `没有定上：付还是不付，只由登记的审核人${body.registeredAuditor ? `（${operatorName(body.registeredAuditor)}）` : ''}定，超过升级金额的由再批的人定；挂争议不限`;
     case 'AUDIT_MUST_ESCALATE':
-      return '没有形成应付：金额超过公司登记的审核上限，要升级审批；升级以后由谁终审还没有定，先停着';
+      return `没有形成应付：这一行超过了升级金额，要付得由${body.escalationApprover ? ` ${operatorName(body.escalationApprover)} 再批` : '再批的人定，还没定是谁。到「结算参数 › 供应商」里定'}`;
     case 'SOURCE_NOT_ACCEPTED':
       return withNotAcceptedTail('没有定上：没有找到这一行，或者这一段不在这一行里。关掉再打开这张账单审。', body, auditFieldLabels);
     case 'AUDIT_UNDECIDED': {

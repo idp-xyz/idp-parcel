@@ -11,6 +11,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/accessidentity"
 	aipg "go.idp.xyz/idp-parcel/internal/accessidentity/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/platform/docnumber"
+	settlementhttp "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/http"
 	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/registrationjson"
 	sadomain "go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
@@ -227,7 +228,7 @@ func TestAnUnconfiguredAuditAuthorityIsAnAnswer(t *testing.T) {
 }
 
 // Covers: 审核授权给的是人（生产装配半边）——册上那一行是早先登的角色名：审核答 200 未决、原因是授权登的不是操作者，不形成应付；
-// 按操作者重登一条之后换掉那一行，同一位再审就形成应付。
+// 按操作者重登一条之后照新的那一版，同一位再审就形成应付。
 func TestANonOperatorAuditAuthorityAsksToRegisterAnOperator(t *testing.T) {
 	fixture := newSupplierBillFixture(t)
 	seedSupplierBillRegisters(t, fixture, billAuditor)
@@ -256,6 +257,56 @@ func TestANonOperatorAuditAuthorityAsksToRegisterAnOperator(t *testing.T) {
 	if status, answer := fixture.post(t, supplierBillAuditFace, billAuditor, supplierBillAuditBody); status != http.StatusCreated ||
 		answer["outcome"] != "PAYABLE_FORMED" {
 		t.Fatalf("按操作者重登之后审核 = %d %v", status, answer)
+	}
+}
+
+// Covers: 超过越权升级上限的行由升级审批人定付（生产装配半边）——上限改低以后审核人点通过答要升级、没登升级审批人就不带人；登上以后答复
+// 点名他，他来通过就形成应付、决定上记的是他。审核人与上限都是照现在的那一版改的，照着旧版来的不收。
+func TestTheRegisteredApproverPassesABillAboveTheCeiling(t *testing.T) {
+	fixture := newSupplierBillFixture(t)
+	seedSupplierBillRegisters(t, fixture, billAuditor)
+	if status, answer := fixture.post(t, supplierBillReceptionFace, billClerk, supplierBillBody); status != http.StatusCreated {
+		t.Fatalf("先接收 = %d %v", status, answer)
+	}
+	registrar, err := buildSettlementParameterRegistrar(fixture.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	register := func(kind, document string) settlementhttp.ParameterOutcome {
+		t.Helper()
+		answer, err := registrar.RegisterParameter(t.Context(), settlementhttp.ParameterRegistration{Kind: kind, Document: []byte(document)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return answer.Outcome
+	}
+	pair := `{"tenantId":"` + decisionsTenant + `","supplierId":"SYN-PARTY-CARRIER-TRUNK-01","legalEntityId":"SYN-LE-01",`
+	lower := func(seen string) string {
+		return pair + `"currency":"CNY","ceilingMinor":8000,"seenRevision":` + seen + `}`
+	}
+	if got := register("audit-escalation-ceiling", lower("0")); got != settlementhttp.ParameterConflict {
+		t.Fatalf("以为还没登上限的改 = %q", got)
+	}
+	if got := register("audit-escalation-ceiling", lower("1")); got != settlementhttp.ParameterRegistered {
+		t.Fatalf("照现在那一版改上限 = %q", got)
+	}
+	status, answer := fixture.post(t, supplierBillAuditFace, billAuditor, supplierBillAuditBody)
+	if _, named := answer["escalationApprover"]; status != http.StatusOK || answer["outcome"] != "AUDIT_MUST_ESCALATE" || named {
+		t.Fatalf("没登升级审批人 = %d %v", status, answer)
+	}
+	authority := pair + `"auditorId":"` + auditorOperator(billAuditor) + `","escalationApproverId":"` + auditorOperator(billArbiter) + `","seenRevision":1}`
+	if got := register("supplier-audit-authority", authority); got != settlementhttp.ParameterRegistered {
+		t.Fatalf("登升级审批人 = %q", got)
+	}
+	if status, answer = fixture.post(t, supplierBillAuditFace, billAuditor, supplierBillAuditBody); status != http.StatusOK ||
+		answer["outcome"] != "AUDIT_MUST_ESCALATE" || answer["escalationApprover"] != auditorOperator(billArbiter) {
+		t.Fatalf("登了升级审批人之后审核人通过 = %d %v", status, answer)
+	}
+	if status, answer = fixture.post(t, supplierBillAuditFace, billArbiter, supplierBillAuditBody); status != http.StatusCreated || answer["outcome"] != "PAYABLE_FORMED" {
+		t.Fatalf("升级审批人通过 = %d %v", status, answer)
+	}
+	if auditor := fixture.text(t, `SELECT auditor_ref FROM settlement_accounting.audited_payable WHERE tenant_id = $1`, decisionsTenant); auditor != auditorOperator(billArbiter) {
+		t.Fatalf("应付上记的审核人 = %s", auditor)
 	}
 }
 

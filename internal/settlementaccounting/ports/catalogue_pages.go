@@ -117,7 +117,7 @@ func customerStatementSpec(name string, selectors ...string) cataloguepage.Spec 
 // 账期 period。q 覆盖主张身份、账单号、供应商、账期与法人。claim、supplier、supplierBillNumber 是登记表单精确检索页外账单的
 // 参数，登为选择器（见文件头注）。
 //
-// progress 是这一版走到哪（SupplierBillProgress）；auditor 是此刻审核授权册上登的那一位，要审的人据它只看自己的。parcel 是各行所对成本
+// progress 是这一版走到哪（SupplierBillProgress）；waitsFor 是这一版此刻等谁定（SupplierBillReceptionCatalogueRow.WaitsFor），要审的人据它只看自己的。parcel 是各行所对成本
 // 落在哪几件上，与 q 取或：手里拿着运单号问「这一票的账单收到没有」。suppliers 是按名称认到的几家，任一家的都算；supplier 只收一家。
 var SupplierBillReceptionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "supplier-bill-receptions",
@@ -129,7 +129,7 @@ var SupplierBillReceptionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text, cataloguepage.Text},
 	Filters: []cataloguepage.FilterDimension{
 		{Name: "progress", Vocabulary: SupplierBillProgressWords(), Facet: true},
-		{Name: "auditor"},
+		{Name: "waitsFor"},
 		{Name: "suppliers"},
 		{Name: "parcel"},
 	},

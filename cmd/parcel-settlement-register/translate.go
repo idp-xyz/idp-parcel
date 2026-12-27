@@ -259,7 +259,7 @@ func commandFor(command string, raw []byte) (dispatchFunc, error) {
 			if err != nil {
 				return "", 0, err
 			}
-			message, code := catalogueAnswer(commandSupplierAuditAuthority, effect, registration.Auditor().String())
+			message, code := catalogueAnswer(commandSupplierAuditAuthority, effect, registration.Authority().Auditor().String())
 			return message, code, nil
 		}, nil
 	case commandSupplierPayableAccount:

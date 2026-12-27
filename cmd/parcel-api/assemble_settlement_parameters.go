@@ -547,7 +547,7 @@ func parameterStepFor(kind string, raw []byte) (parameterStep, error) {
 			if err != nil {
 				return settlementhttp.ParameterAnswer{}, err
 			}
-			return catalogueOutcome(effect, registration.Auditor().String())
+			return catalogueOutcome(effect, registration.Authority().Auditor().String())
 		}, nil
 	case "supplier-payable-account":
 		tenant, registration, err := registrationjson.SupplierPayableAccountFromJSON(raw)

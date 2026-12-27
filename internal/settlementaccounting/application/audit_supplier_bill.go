@@ -54,8 +54,8 @@ const (
 	// AuditExpectedCostExceeded：这一段通过之后，各张账单凭同一版预期成本通过的金额之和会超过那一版的金额。这一行自己没超，
 	// 超的是那一版成本——它已经被别的账单行通过过。不形成应付；超出的只能争议或拒绝。
 	AuditExpectedCostExceeded
-	// AuditActorNotAuditor：要通过或拒绝的操作者不是审核授权册上这家供应商在这个法人下的审核人。不记决定、不形成应付；答复带
-	// 登记的审核人，由他来审，或改登审核授权。
+	// AuditActorNotAuditor：要通过或拒绝的操作者不是审核授权册上这家供应商在这个法人下的审核人，也不是这一行该由他批的升级审批人。
+	// 不记决定、不形成应付；答复带登记的审核人，由他来审，或改登审核授权。
 	AuditActorNotAuditor
 )
 
@@ -159,7 +159,8 @@ func (reason AuditUndecidedReason) String() string {
 
 // AuditBillLineCommand 指名要审核哪份接收里的哪一行、哪一段，给哪种结果。刻意没有金额与账户：金额是那一段的长度、上限是册上的
 // 已匹配金额，账户从已登记实例取——命令带得了它们，「供应商不能直接写入审核结果」就只剩一句话。Actor 是点下提交的那位操作者，
-// 由接入身份认出、不由载荷给；它要等于审核授权册上登的审核人才审得了，决定上记的审核人就是它。
+// 由接入身份认出、不由载荷给；它要等于审核授权册上登的审核人才审得了，超过越权升级上限的行要等于登的升级审批人才通过得了，决定上
+// 记的审核人就是它。
 //
 // 两种形状（ADR-0357 决定五）：
 //   - 新形给 Decision、Verdict、Range，可带 Basis 与 Resolves。Decision 是调用方生成的幂等键，通过时它就是所形成审核应付的
@@ -221,6 +222,8 @@ type AuditResult struct {
 	handoff             string
 	// registeredAuditor 只在 AuditActorNotAuditor 时有值：册上登的那位审核人。
 	registeredAuditor domain.AuditorReference
+	// escalationApprover 只在 AuditMustEscalate 且登了升级审批人时有值。
+	escalationApprover domain.AuditorReference
 	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给提交的人改单用。管理台原样示出，不据此分支。
 	cause string
 	field string
@@ -237,6 +240,11 @@ func auditNotAccepted(cause, field string) AuditResult {
 // RegisteredAuditor 只在 AuditActorNotAuditor 时有意义：审核授权册上登的那位审核人。
 func (result AuditResult) RegisteredAuditor() domain.AuditorReference {
 	return result.registeredAuditor
+}
+
+// EscalationApprover 只在 AuditMustEscalate 时有意义：这一行该由谁批；还没登是 false。
+func (result AuditResult) EscalationApprover() (domain.AuditorReference, bool) {
+	return result.escalationApprover, result.escalationApprover.String() != ""
 }
 
 func (result AuditResult) Outcome() AuditOutcome {
@@ -355,7 +363,7 @@ func (handler *ReceiveSupplierBillHandler) Audit(
 		prior = append(prior, record.Decision)
 	}
 
-	auditor, configured, err := handler.deps.Authority.LoadSupplierAuditAuthority(
+	authority, configured, err := handler.deps.Authority.LoadSupplierAuditAuthority(
 		ctx, command.TenantID, reception.Claim.Supplier(), reception.Claim.LegalEntity())
 	if err != nil {
 		return auditUndecided(AuditAuthorityUnavailable, command.Claim.String()), nil
@@ -363,13 +371,25 @@ func (handler *ReceiveSupplierBillHandler) Audit(
 	if !configured {
 		return auditUndecided(AuditAuthorityUnconfigured, command.Claim.String()), nil
 	}
-	if !auditor.IsOperator() {
+	if !authority.Auditor().IsOperator() {
 		return auditUndecided(AuditAuthorityNotOperator, command.Claim.String()), nil
 	}
-	// 授权是给人的：通过与拒绝（含再审给的那两种）只由册上那位审核人给，点下提交的不是他就不审。持审核授予只说他能用这一口，
-	// 不说他能审这家供应商。挂争议不是接受或拒绝，持争议决定授予的人照旧挂得了，决定上记的是挂的那个人。
-	if command.verdict() != domain.AuditDisputed && command.Actor.String() != auditor.String() {
-		return AuditResult{outcome: AuditActorNotAuditor, registeredAuditor: auditor}, nil
+	// 授权是给人的：通过与拒绝（含再审给的那两种）只由册上那位审核人给，超过越权升级上限的行另由升级审批人给，点下提交的不是他们就
+	// 不审。持审核授予只说他能用这一口，不说他能审这家供应商。挂争议不是接受或拒绝，持争议决定授予的人照旧挂得了，决定上记的是
+	// 挂的那个人。
+	if command.verdict() != domain.AuditDisputed && command.Actor.String() != authority.Auditor().String() {
+		approver, registered := authority.EscalationApprover()
+		if !registered || command.Actor.String() != approver.String() {
+			return AuditResult{outcome: AuditActorNotAuditor, registeredAuditor: authority.Auditor()}, nil
+		}
+		// 升级审批人只管超过上限的行：上限以内的归审核人，没超过、判不出超没超过都不归他。
+		stopped, stop := handler.escalationStop(ctx, command, reception.Claim, match)
+		if !stop || (stopped.outcome == AuditUndecided && stopped.reason == AuditEscalationUnconfigured) {
+			return AuditResult{outcome: AuditActorNotAuditor, registeredAuditor: authority.Auditor()}, nil
+		}
+		if stopped.outcome != AuditMustEscalate {
+			return stopped, nil
+		}
 	}
 
 	if command.verdict() == domain.AuditPassed {
@@ -415,7 +435,7 @@ func (handler *ReceiveSupplierBillHandler) Audit(
 	if stopped, stop := handler.expectedCostOverrun(ctx, command, match, decision.Span()); stop {
 		return stopped, nil
 	}
-	return handler.formPayable(ctx, command, reception, match, record)
+	return handler.formPayable(ctx, command, reception, match, authority, record)
 }
 
 // sameRequest 说一份已有决定是不是正是这次请求要的那一段、那一种结果（domain.BillLineAuditDecision.Repeats）。
@@ -457,6 +477,7 @@ func (handler *ReceiveSupplierBillHandler) formPayable(
 	command AuditBillLineCommand,
 	reception ports.BillReceptionRecord,
 	match domain.BillLineMatch,
+	authority domain.SupplierAuditAuthority,
 	decisionRecord ports.AuditDecisionRecord,
 ) (AuditResult, error) {
 	account, registered, err := handler.deps.Accounts.LoadSupplierPayableAccount(
@@ -472,10 +493,14 @@ func (handler *ReceiveSupplierBillHandler) formPayable(
 		return auditNotAccepted("这一行形成不了应付：通过的那一段与这一行匹配上的预期成本或应付归集账户对不上", ""), nil
 	}
 	// 上限比这一行的已匹配金额，不比这一段：按段比，拆成几段小的就绕过了上限（ADR-0357 决定三、ADR-0163 决定一）。
-	if stopped, ok := handler.escalationStop(
-		ctx, command.TenantID, reception.Claim.Supplier(), reception.Claim.LegalEntity(),
-		match.Currency(), match.MatchedMinor(), command.Claim.String()); ok {
-		return stopped, nil
+	if stopped, stop := handler.escalationStop(ctx, command, reception.Claim, match); stop {
+		if stopped.outcome != AuditMustEscalate {
+			return stopped, nil
+		}
+		if approver, registered := authority.EscalationApprover(); !registered || command.Actor.String() != approver.String() {
+			stopped.escalationApprover = approver
+			return stopped, nil
+		}
 	}
 
 	payableKey := ports.AuditedPayableKey{TenantID: command.TenantID, Payable: payable.Payable()}
@@ -569,27 +594,30 @@ func matchForLine(record ports.BillReceptionRecord, line domain.BillLineReferenc
 	return domain.BillLineMatch{}, false
 }
 
+// escalationStop 答这一行超没超过越权升级上限：超过、上限没登或读不动时布尔为真，审核人到此为止。一分都没匹配上的行没有可通过的
+// 金额，不算超过。
 func (handler *ReceiveSupplierBillHandler) escalationStop(
 	ctx context.Context,
-	tenant domain.TenantID,
-	supplier domain.SupplierPartyReference,
-	legalEntity domain.LegalEntityReference,
-	currency domain.CurrencyCode,
-	amountMinor int64,
-	subject string,
+	command AuditBillLineCommand,
+	claim domain.SupplierBillClaim,
+	match domain.BillLineMatch,
 ) (AuditResult, bool) {
+	subject := command.Claim.String()
 	if handler.deps.Escalation == nil {
 		return auditUndecided(AuditEscalationViewUnavailable, subject), true
 	}
 	ceiling, found, err := handler.deps.Escalation.LoadAuditEscalationCeiling(
-		ctx, tenant, supplier, legalEntity, currency)
+		ctx, command.TenantID, claim.Supplier(), claim.LegalEntity(), match.Currency())
 	if err != nil {
 		return auditUndecided(AuditEscalationViewUnavailable, subject), true
 	}
 	if !found {
 		return auditUndecided(AuditEscalationUnconfigured, subject), true
 	}
-	judgment, err := ceiling.Judge(amountMinor)
+	if match.MatchedMinor() <= 0 {
+		return AuditResult{}, false
+	}
+	judgment, err := ceiling.Judge(match.MatchedMinor())
 	if err != nil {
 		return auditNotAccepted("要判越权升级的金额不是正数", ""), true
 	}

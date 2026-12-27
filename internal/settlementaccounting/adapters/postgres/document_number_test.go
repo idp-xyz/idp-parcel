@@ -82,9 +82,13 @@ const stackAuditor = "issuer-1#auditor-1"
 
 func (registeredPayableInstances) LoadSupplierAuditAuthority(
 	context.Context, domain.TenantID, domain.SupplierPartyReference, domain.LegalEntityReference,
-) (domain.AuditorReference, bool, error) {
+) (domain.SupplierAuditAuthority, bool, error) {
 	auditor, err := domain.NewAuditorReference(stackAuditor)
-	return auditor, true, err
+	if err != nil {
+		return domain.SupplierAuditAuthority{}, false, err
+	}
+	authority, err := domain.NewSupplierAuditAuthority(auditor, domain.AuditorReference{})
+	return authority, true, err
 }
 
 func (registeredPayableInstances) LoadSupplierPayableAccount(

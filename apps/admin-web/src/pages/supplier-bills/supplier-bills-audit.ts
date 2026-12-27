@@ -19,10 +19,18 @@ export interface AuditItem {
   /** 其中最多能付多少。 */
   room: bigint;
 }
-/** 点下去的人能定什么：付与不付要是登记的审核人，挂争议不限。 */
+/** 点下去的人在这一行上能定什么：付与不付要是登记的审核人；超过升级金额的行，付要是再批的人；挂争议不限。 */
 export interface Powers {
-  judge: boolean;
+  pass: boolean;
+  reject: boolean;
   dispute: boolean;
+}
+/** 登录的是审核人、是再批的人，还是都不是。一家的审核人与再批的人不会是同一位。 */
+export type Judge = 'auditor' | 'approver' | null;
+export const judgeOf = ({ auditor, escalationApprover }: { auditor?: string; escalationApprover?: string }, me: string | null): Judge => (!me ? null : me === auditor ? 'auditor' : me === escalationApprover ? 'approver' : null);
+export function powersOn({ mustEscalate }: Pick<SupplierBillLineRecord, 'mustEscalate'>, judge: Judge, dispute: boolean): Powers {
+  if (judge === 'approver') return { pass: mustEscalate, reject: mustEscalate, dispute };
+  return { pass: judge === 'auditor' && !mustEscalate, reject: judge === 'auditor', dispute };
 }
 
 const least = (...values: readonly bigint[]) => values.reduce((low, each) => (each < low ? each : low));
@@ -64,16 +72,16 @@ export interface AuditParts {
 }
 const nothing: AuditParts = { pass: 0n, dispute: 0n, reject: 0n };
 
-export function choicesFor({ open, room, dispute: resolving }: Pick<AuditItem, 'open' | 'room' | 'dispute'>, { judge, dispute }: Powers, currency: string): AuditOption[] {
+export function choicesFor({ open, room, dispute: resolving }: Pick<AuditItem, 'open' | 'room' | 'dispute'>, { pass, reject, dispute }: Powers, currency: string): AuditOption[] {
   const show = (minor: bigint) => formatMoney(minor.toString(), currency);
   const rest = open - room;
   const options: (AuditOption | false)[] = [
-    judge && room > 0n && rest === 0n && { value: 'pass', first: `付 ${show(open)}`, second: resolving ? '供应商说得对，争议解除，形成应付' : '形成应付' },
-    judge && room > 0n && rest > 0n && !resolving && dispute && { value: 'passDispute', first: `付 ${show(room)}，其余 ${show(rest)} 争议`, second: '该付的先付，多收的挂起来和供应商核实' },
-    judge && room > 0n && rest > 0n && { value: 'passReject', first: `付 ${show(room)}，其余 ${show(rest)} 拒绝`, second: '多收的不付；供应商还要收，得另开追加账单' },
+    pass && room > 0n && rest === 0n && { value: 'pass', first: `付 ${show(open)}`, second: resolving ? '供应商说得对，争议解除，形成应付' : '形成应付' },
+    pass && room > 0n && rest > 0n && !resolving && dispute && { value: 'passDispute', first: `付 ${show(room)}，其余 ${show(rest)} 争议`, second: '该付的先付，多收的挂起来和供应商核实' },
+    pass && reject && room > 0n && rest > 0n && { value: 'passReject', first: `付 ${show(room)}，其余 ${show(rest)} 拒绝`, second: '多收的不付；供应商还要收，得另开追加账单' },
     !resolving && dispute && { value: 'dispute', first: `${room > 0n ? '整笔' : ''}争议 ${show(open)}`, second: '先不付，等和供应商核实' },
-    judge && { value: 'reject', first: `${room > 0n ? '整笔' : ''}拒绝 ${show(open)}`, second: '不付，定了不能改；供应商还要收，得另开追加账单' },
-    judge && open > 1n && room > 0n && { value: 'split', first: '自己分', second: '付多少、争多少、拒多少，分开填' },
+    reject && { value: 'reject', first: `${room > 0n ? '整笔' : ''}拒绝 ${show(open)}`, second: '不付，定了不能改；供应商还要收，得另开追加账单' },
+    pass && reject && open > 1n && room > 0n && { value: 'split', first: '自己分', second: '付多少、争多少、拒多少，分开填' },
   ];
   return options.filter((each): each is AuditOption => !!each);
 }

@@ -53,7 +53,18 @@ func (handler *RegisterSettlementCatalogueHandler) RegisterSupplierAuditAuthorit
 	if err != nil {
 		return 0, fmt.Errorf("register supplier audit authority: %w", err)
 	}
+	if effect == ports.CatalogueConflict {
+		return 0, staleAuditParameter("这家的账单由谁审", registration.Seen())
+	}
 	return effect, nil
+}
+
+// staleAuditParameter 说登记的人照着的那一版已经不是最新。
+func staleAuditParameter(what string, seen domain.SeenRevision) *StaleRegistrationError {
+	if seen.Unregistered() {
+		return &StaleRegistrationError{cause: what + "刚有人定了；没有动它，关上再打开看看"}
+	}
+	return &StaleRegistrationError{cause: what + "刚有人改过；没有动它，关上再打开，照现在的改"}
 }
 
 func (handler *RegisterSettlementCatalogueHandler) RegisterSupplierPayableAccount(

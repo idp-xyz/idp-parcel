@@ -12,6 +12,9 @@ type supplierAuditAuthorityDocument struct {
 	SupplierID    string `json:"supplierId"`
 	LegalEntityID string `json:"legalEntityId"`
 	AuditorID     string `json:"auditorId"`
+	// EscalationApproverID 不写即不登升级审批人；册上原来登着的，这一次不写就是撤掉。
+	EscalationApproverID string `json:"escalationApproverId,omitempty"`
+	SeenRevision         *int   `json:"seenRevision,omitempty"`
 }
 
 type supplierPayableAccountDocument struct {
@@ -34,7 +37,8 @@ type chargeConfirmationFactDocument struct {
 	SourceFactRef        string `json:"sourceFactRef"`
 }
 
-// SupplierAuditAuthorityFromJSON 译装一条审核授权。册上没有这一组时读口答未配置，这里不填默认授权人。
+// SupplierAuditAuthorityFromJSON 译装一条审核授权。册上没有这一组时读口答未配置，这里不填默认授权人。seenRevision 是照着哪一版
+// 登的，见 domain.SeenRevision。
 func SupplierAuditAuthorityFromJSON(raw []byte) (domain.TenantID, domain.SupplierAuditAuthorityRegistration, error) {
 	var document supplierAuditAuthorityDocument
 	if err := decodeStrict(raw, &document); err != nil {
@@ -48,11 +52,16 @@ func SupplierAuditAuthorityFromJSON(raw []byte) (domain.TenantID, domain.Supplie
 		catalogueRef(domain.NewSupplierPartyReference, document.SupplierID),
 		catalogueRef(domain.NewLegalEntityReference, document.LegalEntityID),
 		catalogueRef(domain.NewAuditorReference, document.AuditorID),
+		catalogueRef(domain.NewAuditorReference, document.EscalationApproverID),
 	)
 	if err != nil {
 		return domain.TenantID{}, domain.SupplierAuditAuthorityRegistration{}, err
 	}
-	return tenant, registration, nil
+	seen, err := seenRevision(document.SeenRevision)
+	if err != nil {
+		return domain.TenantID{}, domain.SupplierAuditAuthorityRegistration{}, err
+	}
+	return tenant, registration.Seeing(seen), nil
 }
 
 // SupplierPayableAccountFromJSON 译装一条供应商应付账户查问。账户标识必须是已登记的结算账户，本函数不建账户。

@@ -27,23 +27,8 @@ func NewSettlementCatalogues(db *bentopg.DB) (*SettlementCatalogues, error) {
 	return &SettlementCatalogues{db: db}, nil
 }
 
-// SaveSupplierAuditAuthority 同本册其余各本只增不改，例外只有一种：这一组早先登的审核人不是操作者（角色名或工号，审核读到就
-// 停下要人重登），这一次登的是操作者，就换掉那一行——旧行比不了任何人，留着只会让这一组永远审不了。已形成的审核决定与应付各自
-// 记着当时的审核人，不随这一行变。册上已是操作者的，再登别人照旧答冲突。
+// SaveSupplierAuditAuthority 见 ports.SupplierAuditAuthorityRegister。已形成的审核决定与应付各自记着当时的审核人，不随新的一版变。
 func (repository *SettlementCatalogues) SaveSupplierAuditAuthority(
-	ctx context.Context,
-	tenant domain.TenantID,
-	registration domain.SupplierAuditAuthorityRegistration,
-	at time.Time,
-) (ports.CatalogueRegistrationEffect, error) {
-	effect, err := repository.saveSupplierAuditAuthority(ctx, tenant, registration, at)
-	if err != nil || effect != ports.CatalogueConflict {
-		return effect, err
-	}
-	return repository.supersedeNonOperatorAuditor(ctx, tenant, registration, at)
-}
-
-func (repository *SettlementCatalogues) supersedeNonOperatorAuditor(
 	ctx context.Context,
 	tenant domain.TenantID,
 	registration domain.SupplierAuditAuthorityRegistration,
@@ -51,67 +36,73 @@ func (repository *SettlementCatalogues) supersedeNonOperatorAuditor(
 ) (ports.CatalogueRegistrationEffect, error) {
 	executor, err := repository.db.RequireExecutor(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("save supplier_audit_authority: %w", err)
+		return 0, fmt.Errorf("save supplier audit authority: %w", err)
 	}
-	var registered string
-	if err := executor.QueryRow(ctx, `
-		SELECT auditor_id
-		  FROM settlement_accounting.supplier_audit_authority
-		 WHERE tenant_id = $1 AND supplier_id = $2 AND legal_entity_id = $3
-		   FOR UPDATE`,
-		tenant.String(), registration.Supplier().String(), registration.LegalEntity().String(),
-	).Scan(&registered); err != nil {
-		return 0, fmt.Errorf("save supplier_audit_authority: %w", err)
-	}
-	if existing, err := domain.NewAuditorReference(registered); err == nil && existing.IsOperator() {
-		return ports.CatalogueConflict, nil
-	}
-	tag, err := executor.Exec(ctx, `
-		UPDATE settlement_accounting.supplier_audit_authority
-		   SET auditor_id = $4, registered_at = $5
-		 WHERE tenant_id = $1 AND supplier_id = $2 AND legal_entity_id = $3 AND auditor_id = $6`,
-		tenant.String(), registration.Supplier().String(), registration.LegalEntity().String(),
-		registration.Auditor().String(), at.UTC(), registered)
-	if err != nil {
-		return 0, fmt.Errorf("save supplier_audit_authority: %w", err)
-	}
-	if tag.RowsAffected() != 1 {
-		return ports.CatalogueConflict, nil
-	}
-	return ports.CatalogueRegistered, nil
+	scope := []any{tenant.String(), registration.Supplier().String(), registration.LegalEntity().String()}
+	auditor := registration.Authority().Auditor().String()
+	approver, _ := registration.Authority().EscalationApprover()
+	return appendRevision(ctx, executor, "supplier audit authority", registration.Seen(),
+		func() (int, bool, error) {
+			var (
+				revision               int
+				registered, approvedBy string
+			)
+			err := executor.QueryRow(ctx, `
+				SELECT revision, auditor_id, COALESCE(escalation_approver_id, '')
+				  FROM settlement_accounting.supplier_audit_authority_current
+				 WHERE tenant_id = $1 AND supplier_id = $2 AND legal_entity_id = $3`, scope...,
+			).Scan(&revision, &registered, &approvedBy)
+			return revision, registered == auditor && approvedBy == approver.String(), err
+		},
+		func(revision int) error {
+			_, err := executor.Exec(ctx, `
+				INSERT INTO settlement_accounting.supplier_audit_authority (
+					tenant_id, supplier_id, legal_entity_id, revision, auditor_id, escalation_approver_id, registered_at
+				) VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7)`,
+				append(append([]any{}, scope...), revision, auditor, approver.String(), at.UTC())...)
+			return err
+		})
 }
 
-func (repository *SettlementCatalogues) saveSupplierAuditAuthority(
+// appendRevision 给一本按版次追加的册追加一版。latest 交回最新一版的版次与它是不是正是这一份内容，还没有时交 pgx.ErrNoRows；
+// 两个人同时追加撞上同一版次的，后来的重读一次再判。
+func appendRevision(
 	ctx context.Context,
-	tenant domain.TenantID,
-	registration domain.SupplierAuditAuthorityRegistration,
-	at time.Time,
+	executor bentopg.Executor,
+	what string,
+	seen domain.SeenRevision,
+	latest func() (revision int, same bool, err error),
+	insert func(revision int) error,
 ) (ports.CatalogueRegistrationEffect, error) {
-	return repository.save(ctx, "supplier_audit_authority", `
-		INSERT INTO settlement_accounting.supplier_audit_authority (
-			tenant_id, supplier_id, legal_entity_id, auditor_id, registered_at
-		) VALUES ($1, $2, $3, $4, $5)`,
-		[]any{
-			tenant.String(), registration.Supplier().String(), registration.LegalEntity().String(),
-			registration.Auditor().String(), at.UTC(),
-		},
-		func(ctx context.Context, querier catalogueQuerier) (bool, error) {
-			var auditor string
-			err := querier.QueryRow(ctx, `
-				SELECT auditor_id
-				  FROM settlement_accounting.supplier_audit_authority
-				 WHERE tenant_id = $1 AND supplier_id = $2 AND legal_entity_id = $3`,
-				tenant.String(), registration.Supplier().String(), registration.LegalEntity().String(),
-			).Scan(&auditor)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return false, nil
-			}
-			if err != nil {
-				return false, err
-			}
-			return auditor == registration.Auditor().String(), nil
-		},
-	)
+	fail := func(err error) (ports.CatalogueRegistrationEffect, error) {
+		return 0, fmt.Errorf("save %s: %w", what, err)
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		revision, same, err := latest()
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fail(err)
+		}
+		if err == nil && same {
+			return ports.CatalogueReplay, nil
+		}
+		if !seen.Allows(revision) {
+			return ports.CatalogueConflict, nil
+		}
+		if _, err := executor.Exec(ctx, "SAVEPOINT append_revision"); err != nil {
+			return fail(err)
+		}
+		err = insert(revision + 1)
+		if err == nil {
+			return ports.CatalogueRegistered, nil
+		}
+		if !uniqueViolation(err) {
+			return fail(err)
+		}
+		if _, err := executor.Exec(ctx, "ROLLBACK TO SAVEPOINT append_revision"); err != nil {
+			return fail(err)
+		}
+	}
+	return fail(errors.New("concurrent revisions kept colliding"))
 }
 
 func (repository *SettlementCatalogues) LoadSupplierAuditAuthority(
@@ -119,21 +110,32 @@ func (repository *SettlementCatalogues) LoadSupplierAuditAuthority(
 	tenant domain.TenantID,
 	supplier domain.SupplierPartyReference,
 	legalEntity domain.LegalEntityReference,
-) (domain.AuditorReference, bool, error) {
-	var auditor string
+) (domain.SupplierAuditAuthority, bool, error) {
+	none := domain.SupplierAuditAuthority{}
+	var auditorID, approverID string
 	found, err := repository.load(ctx, `
-		SELECT auditor_id
-		  FROM settlement_accounting.supplier_audit_authority
+		SELECT auditor_id, COALESCE(escalation_approver_id, '')
+		  FROM settlement_accounting.supplier_audit_authority_current
 		 WHERE tenant_id = $1 AND supplier_id = $2 AND legal_entity_id = $3`,
-		[]any{tenant.String(), supplier.String(), legalEntity.String()}, &auditor)
+		[]any{tenant.String(), supplier.String(), legalEntity.String()}, &auditorID, &approverID)
 	if err != nil || !found {
-		return domain.AuditorReference{}, found, err
+		return none, found, err
 	}
-	parsed, err := domain.NewAuditorReference(auditor)
+	auditor, err := domain.NewAuditorReference(auditorID)
 	if err != nil {
-		return domain.AuditorReference{}, false, fmt.Errorf("load supplier audit authority: %w", err)
+		return none, false, fmt.Errorf("load supplier audit authority: %w", err)
 	}
-	return parsed, true, nil
+	var approver domain.AuditorReference
+	if approverID != "" {
+		if approver, err = domain.NewAuditorReference(approverID); err != nil {
+			return none, false, fmt.Errorf("load supplier audit authority: %w", err)
+		}
+	}
+	authority, err := domain.NewSupplierAuditAuthority(auditor, approver)
+	if err != nil {
+		return none, false, fmt.Errorf("load supplier audit authority: %w", err)
+	}
+	return authority, true, nil
 }
 
 func (repository *SettlementCatalogues) SaveSupplierPayableAccount(
@@ -296,13 +298,13 @@ func (repository *SettlementCatalogues) load(
 	ctx context.Context,
 	statement string,
 	args []any,
-	dest *string,
+	dest ...any,
 ) (bool, error) {
 	querier, err := repository.db.ReadExecutor(ctx)
 	if err != nil {
 		return false, err
 	}
-	err = querier.QueryRow(ctx, statement, args...).Scan(dest)
+	err = querier.QueryRow(ctx, statement, args...).Scan(dest...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

@@ -72,5 +72,7 @@ test('审核答复各说各的：形成应付、争议、拒绝、超出、定�
   match(said({ outcome: 'AUDIT_UNDECIDED' }), /过一会儿再按一次/);
   match(said({ outcome: 'NUMBERING_RULE_COLLISION', documentType: 'AUDITED_PAYABLE' }), /应付单号/);
   match(said({ outcome: 'DOCUMENT_NUMBER_TOO_LONG', documentType: 'AUDITED_PAYABLE' }), /法人代码太长.*应付单号/);
-  equal(said({ outcome: 'ACTOR_NOT_AUDITOR', registeredAuditor: 'iss#auditor' }), '没有定上：付还是不付，只由登记的审核人（审核员乙）定；挂争议不限');
+  equal(said({ outcome: 'ACTOR_NOT_AUDITOR', registeredAuditor: 'iss#auditor' }), '没有定上：付还是不付，只由登记的审核人（审核员乙）定，超过升级金额的由再批的人定；挂争议不限');
+  match(said({ outcome: 'AUDIT_MUST_ESCALATE', escalationApprover: 'iss#auditor' }), /超过了升级金额，要付得由 审核员乙 再批$/);
+  match(said({ outcome: 'AUDIT_MUST_ESCALATE' }), /还没定是谁。到「结算参数 › 供应商」里定/);
 });

@@ -92,8 +92,8 @@ func (fixture *catalogueFixture) seedPassed(t *testing.T, decision, claim, line,
 
 func (fixture *catalogueFixture) seedAuditor(t *testing.T, supplier, auditor string) {
 	t.Helper()
-	fixture.seed(t, `INSERT INTO settlement_accounting.supplier_audit_authority (tenant_id, supplier_id, legal_entity_id, auditor_id, registered_at)
-		VALUES ($1, $2, 'SYN-LE-01', $3, $4)`, catalogueTenant, supplier, auditor, catalogueBaseAt)
+	fixture.seed(t, `INSERT INTO settlement_accounting.supplier_audit_authority (tenant_id, supplier_id, legal_entity_id, revision, auditor_id, registered_at)
+		VALUES ($1, $2, 'SYN-LE-01', 1, $3, $4)`, catalogueTenant, supplier, auditor, catalogueBaseAt)
 }
 
 // Covers: 该付给供应商的成本——算出来的只列链头那一版，与人工登记的合成一份；账单对着被纠正掉的那一版也算这条链上过账单；整行都拒绝了
@@ -266,7 +266,7 @@ func TestSupplierBillsSayWhereTheyStandAndWhetherTheirCostsChanged(t *testing.T)
 		t.Fatalf("各步各几张：得 %v，应为 %v", counts, want)
 	}
 	catalogueWalkCases(t, ports.SupplierBillReceptionPages, map[string]catalogueWalkCase{
-		"等这一位审的":   {values: url.Values{"progress": {"AWAITING_AUDIT"}, "auditor": {auditor}}, want: [][]string{{"SYN-OPEN/2"}}, total: 1},
+		"等这一位审的":   {values: url.Values{"progress": {"AWAITING_AUDIT"}, "waitsFor": {auditor}}, want: [][]string{{"SYN-OPEN/2"}}, total: 1},
 		"算出来的那一件":  {values: url.Values{"parcel": {"SYN-PARCEL-01"}, "progress": {"DISPUTED", "AUDITED"}}, want: [][]string{{"SYN-DONE/1", "SYN-ARGUED/1"}}, total: 2},
 		"人工登记的那一件": {values: url.Values{"parcel": {"SYN-PARCEL-09"}, "progress": {"AWAITING_AUDIT"}}, want: [][]string{{"SYN-OPEN/2"}}, total: 1},
 		"包裹与 q 取或": {values: url.Values{"parcel": {"SYN-PARCEL-09"}, "q": {"SYN-NONE"}, "progress": {"AWAITING_AUDIT", "NO_AUDITOR"}}, want: [][]string{{"SYN-OPEN/2", "SYN-NONE/1"}}, total: 2},

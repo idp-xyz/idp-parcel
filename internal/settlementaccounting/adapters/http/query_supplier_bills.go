@@ -41,6 +41,8 @@ type supplierBillLinesResponse struct {
 	SupplementsClaim         string                 `json:"supplementsClaim,omitempty"`
 	AuditAuthorityConfigured *bool                  `json:"auditAuthorityConfigured,omitempty"`
 	Auditor                  string                 `json:"auditor,omitempty"`
+	EscalationApprover       string                 `json:"escalationApprover,omitempty"`
+	EscalationCeiling        string                 `json:"escalationCeiling,omitempty"`
 	ReplacedBy               string                 `json:"replacedBy,omitempty"`
 	OperationEvidence        string                 `json:"operationEvidence,omitempty"`
 	RecordedAt               string                 `json:"recordedAt,omitempty"`
@@ -54,7 +56,7 @@ type supplierBillLinesResponse struct {
 //
 // matchedAmount 是这一行能通过的上限（已匹配金额，ADR-0357 决定二）；decisions 是这一行上的各份审核决定；passedAmount、
 // rejectedAmount、openDisputeAmount、undecidedAmount 是它们按结果分开的四个和。这一行还能不能审、审哪一段由审核口答，读面不代填
-// 「待审核」。
+// 「待审核」。mustEscalate 说这一行超过了此刻登的越权升级上限（escalationCeiling），通过它要由升级审批人来。
 type supplierBillLineBody struct {
 	Line              string                     `json:"line"`
 	FeeItem           string                     `json:"feeItem"`
@@ -70,6 +72,7 @@ type supplierBillLineBody struct {
 	RejectedAmount    string                     `json:"rejectedAmount"`
 	OpenDisputeAmount string                     `json:"openDisputeAmount"`
 	UndecidedAmount   string                     `json:"undecidedAmount"`
+	MustEscalate      bool                       `json:"mustEscalate"`
 	Decisions         []supplierBillDecisionBody `json:"decisions"`
 	Cost              *supplierBillLineCostBody  `json:"cost,omitempty"`
 }
@@ -148,9 +151,12 @@ func NewQuerySupplierBillLinesEndpoint(intake CatalogueQueryIntake, reader Suppl
 			Outcome: outcomeSupplierBillLinesListed, Claim: found.Claim, ClaimVersion: found.ClaimVersion,
 			Supplier: found.Supplier, SupplierBillNumber: found.SupplierBillNumber, LegalEntity: found.LegalEntity, Period: found.Period, Currency: found.Currency,
 			ReceivedAt: rfc3339(found.ReceivedAt), SupplementsClaim: found.Supplements, AuditAuthorityConfigured: &configured,
-			Auditor: found.Auditor, ReplacedBy: found.ReplacedBy,
+			Auditor: found.Auditor, EscalationApprover: found.EscalationApprover, ReplacedBy: found.ReplacedBy,
 			OperationEvidence: found.OperationEvidence, RecordedAt: rfc3339(found.RecordedAt),
 			Lines: make([]supplierBillLineBody, 0, len(found.Lines)),
+		}
+		if found.EscalationCeilingMinor != nil {
+			body.EscalationCeiling = minorAmount(*found.EscalationCeilingMinor)
 		}
 		for _, line := range found.Lines {
 			body.Lines = append(body.Lines, supplierBillLineBodyOf(line))
@@ -165,7 +171,7 @@ func supplierBillLineBodyOf(line ports.SupplierBillLineEntry) supplierBillLineBo
 		Classification: line.Classification, ExpectedVersion: line.ExpectedVersion, Basis: line.Basis,
 		MatchedAt: optionalInstant(line.MatchedAt), MatchedAmount: minorAmount(line.MatchedMinor),
 		PassedAmount: minorAmount(line.PassedMinor), RejectedAmount: minorAmount(line.RejectedMinor),
-		OpenDisputeAmount: minorAmount(line.OpenDisputeMinor), UndecidedAmount: minorAmount(line.UndecidedMinor),
+		OpenDisputeAmount: minorAmount(line.OpenDisputeMinor), UndecidedAmount: minorAmount(line.UndecidedMinor), MustEscalate: line.MustEscalate,
 		Decisions: make([]supplierBillDecisionBody, 0, len(line.Decisions)),
 	}
 	if line.ExpectedVersion != "" {

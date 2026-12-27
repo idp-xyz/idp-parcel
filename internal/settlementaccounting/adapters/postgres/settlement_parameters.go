@@ -27,8 +27,8 @@ func NewSettlementParameters(db *bentopg.DB) (*SettlementParameters, error) {
 
 var _ ports.SettlementParameterRead = (*SettlementParameters)(nil)
 
-// settlementParameterRegisters 是开在线登记口的那几本册与它们的表。表名写死在这里，不从请求来。费用项目目录、会计科目与
-// 费用代码的科目读的是每个键最新一版的视图：改过的只列一行。
+// settlementParameterRegisters 是开在线登记口的那几本册与它们的表。表名写死在这里，不从请求来。费用项目目录、审核授权、越权升级上限、
+// 会计科目与费用代码的科目读的是每个键最新一版的视图：改过的只列一行。
 var settlementParameterRegisters = []struct{ register, table, order string }{
 	{"settlement-account", "settlement_account", "direction, account_id"},
 	{"supplier-payable-account", "supplier_payable_account", "supplier_id, legal_entity_id, currency"},
@@ -45,8 +45,8 @@ var settlementParameterRegisters = []struct{ register, table, order string }{
 	{"settlement-moment", "settlement_moment", "moment"},
 	{"statement-arrangement", "statement_arrangement", "account_id, revision"},
 	{"statement-cycle", "statement_cycle", "account_id, since_date"},
-	{"supplier-audit-authority", "supplier_audit_authority", "supplier_id, legal_entity_id"},
-	{"audit-escalation-ceiling", "audit_escalation_ceiling", "supplier_id, legal_entity_id, currency"},
+	{"supplier-audit-authority", "supplier_audit_authority_current", "supplier_id, legal_entity_id"},
+	{"audit-escalation-ceiling", "audit_escalation_ceiling_current", "supplier_id, legal_entity_id, currency"},
 	{"operating-basis-adoption", "operating_basis_adoption", "recorded_at"},
 	{"operating-conversion", "operating_conversion", "from_currency"},
 	{"allocation-fee-item-rule", "allocation_fee_item_rule", "fee_item"},

@@ -1,6 +1,6 @@
 // 结算参数页各张表单的草稿：能定哪几样、照现有的先填什么、哪里没填对、登上去的是什么（纯逻辑，node:test 直接跑）。
 
-import { minorOfMajor } from '../settlement/money';
+import { majorOfMinor, minorOfMajor } from '../settlement/money';
 import { billingMomentOf, billingMoments, type Bases, type CustomerRow, type SupplierRow } from './settlement-parameters-words';
 
 // ── 客户账户 ──
@@ -158,19 +158,21 @@ export const cutoffEntry = (account: string, { clock, zone }: Pick<CustomerDraft
 export interface PayableLine {
   currency: string;
   account: string;
-  /** 早开了应付账户，这一行只定上限。 */
+  /** 早开了应付账户，这一行只定升级金额。 */
   opened: boolean;
-  /** 按元填；空着先不定。 */
-  ceiling: string;
+  /** 按元填；空着先不定。`null` 是没动过：显示现在定着的那个数。 */
+  ceiling: string | null;
 }
 export interface SupplierDraft {
   auditor: string;
+  approver: string;
   lines: PayableLine[];
 }
-const blankLine: PayableLine = { currency: '', account: '', opened: false, ceiling: '' };
+const blankLine: PayableLine = { currency: '', account: '', opened: false, ceiling: null };
 export const supplierDraft = (row: SupplierRow): SupplierDraft => ({
-  auditor: '',
-  lines: row.payables.length ? row.open.map((currency) => ({ currency, account: row.payables.find((each) => each.currency === currency)?.account ?? '', opened: true, ceiling: '' })) : row.spare.length ? row.spare.map(({ currency, account }) => ({ ...blankLine, currency, account })) : [blankLine],
+  auditor: row.auditorVoid ? '' : (row.auditor ?? ''),
+  approver: row.approver ?? '',
+  lines: row.payables.length ? row.payables.map(({ currency, account }) => ({ currency, account, opened: true, ceiling: null })) : row.spare.length ? row.spare.map(({ currency, account }) => ({ ...blankLine, currency, account })) : [blankLine],
 });
 export const addedLine = (row: SupplierRow, lines: readonly PayableLine[]): PayableLine => {
   const spare = row.spare.find(({ currency }) => !lines.some((line) => line.currency === currency));
@@ -178,9 +180,30 @@ export const addedLine = (row: SupplierRow, lines: readonly PayableLine[]): Paya
 };
 /** 审核人要不要定：没定过，或早先登的不是一位操作者。 */
 export const needsAuditor = ({ auditor, auditorVoid }: SupplierRow): boolean => auditor === undefined || auditorVoid;
+/** 该定的都定了，再打开就是改。 */
+export const supplierSettled = (row: SupplierRow): boolean => !row.gaps.length && !needsAuditor(row) && !row.open.length;
+/** 换了审核人，或换了、添了、撤了再批的人。 */
+export const auditorChanged = (row: SupplierRow, { auditor, approver }: SupplierDraft): boolean => !!auditor && (auditor !== row.auditor || approver !== (row.approver ?? ''));
+export function auditorIssues(row: SupplierRow, { auditor, approver }: SupplierDraft): Partial<Record<'auditor' | 'approver', string>> {
+  if (!auditor) return approver ? { auditor: '先定审核人' } : row.auditor && !row.auditorVoid ? { auditor: '定了审核人就不能空着，可以换一位' } : {};
+  return auditor === approver ? { approver: '不能还是审核人自己，选另一位' } : {};
+}
+/** 这一格显示的数：没动过就是现在定着的，没定、小数位没读到是空的。 */
+export const ceilingText = ({ currency, ceiling }: PayableLine, row: SupplierRow, scale: number | undefined): string => {
+  const now = row.ceilings.get(currency);
+  return ceiling ?? (now !== undefined && scale !== undefined ? majorOfMinor(BigInt(now), scale) : '');
+};
+/** 填了一个和现在不一样的数。 */
+export const ceilingChanged = ({ currency, ceiling }: PayableLine, row: SupplierRow, scale: number | undefined): boolean => {
+  if (!ceiling?.trim()) return false;
+  const minor = scale === undefined ? null : minorOfMajor(ceiling, scale);
+  return minor === null || minor.toString() !== row.ceilings.get(currency);
+};
 
-export function ceilingIssue(raw: string, scale: number | undefined): string | undefined {
-  if (!raw.trim()) return undefined;
+/** `set` 是这种币现在定着升级金额：可以改，不能空着。 */
+export function ceilingIssue(raw: string | null, scale: number | undefined, set = false): string | undefined {
+  if (raw === null) return undefined;
+  if (!raw.trim()) return set ? '定了就不能空着；想都让审核人放行，写大一些' : undefined;
   if (scale === undefined) return '这种币的小数位还没读到，稍后再填';
   const minor = minorOfMajor(raw, scale);
   if (minor === null) return scale === 0 ? '写成数字，这种币没有小数' : `写成数字，如 1000.00；小数至多 ${scale} 位`;
@@ -195,18 +218,19 @@ export function lineIssues(line: PayableLine, lines: readonly PayableLine[], row
   const spare = row.spare.some((each) => each.currency === line.currency && each.account === account);
   if (!account) issues.account = '写一个账户编号';
   else if (!line.opened && !spare && (taken.includes(account) || lines.filter((each) => each.account.trim() === account).length > 1)) issues.account = '这个编号有人用了，换一个';
-  const wrong = line.currency ? ceilingIssue(line.ceiling, scale(line.currency)) : undefined;
+  const wrong = line.currency ? ceilingIssue(line.ceiling, scale(line.currency), row.ceilings.has(line.currency)) : undefined;
   if (wrong) issues.ceiling = wrong;
   return issues;
 }
-export const auditorEntry = (row: SupplierRow, auditor: string): Entry => ({ kind: 'supplier-audit-authority', document: { supplierId: row.supplier, legalEntityId: row.entity, auditorId: auditor } });
+/** 审核人与再批的人一起登成一版：不带再批的人就是撤掉。`seenRevision` 是照着哪一版改的，别人先改过就不收。 */
+export const auditorEntry = (row: SupplierRow, { auditor, approver }: Pick<SupplierDraft, 'auditor' | 'approver'>): Entry => ({ kind: 'supplier-audit-authority', document: { supplierId: row.supplier, legalEntityId: row.entity, auditorId: auditor, ...(approver ? { escalationApproverId: approver } : {}), seenRevision: row.auditorRevision } });
 /** 应付账户的依据是协议；协议没读到、已不用的，记供应商。 */
 export const payableEntry = (row: SupplierRow, line: PayableLine): Entry => {
   const basis = row.agreements[0]?.objectId ?? row.supplier;
   return { kind: 'settlement-account', document: { accountId: line.account.trim(), direction: 'PAYABLE', legalEntityId: row.entity, counterpartyId: row.supplier, currency: line.currency, settlementPolicyId: basis, responsibilityBasis: basis } };
 };
 export const linkEntry = (row: SupplierRow, line: PayableLine): Entry => ({ kind: 'supplier-payable-account', document: { supplierId: row.supplier, legalEntityId: row.entity, currency: line.currency, accountId: line.account.trim() } });
-export const ceilingEntry = (row: SupplierRow, line: PayableLine, scale: number): Entry => ({ kind: 'audit-escalation-ceiling', document: { supplierId: row.supplier, legalEntityId: row.entity, currency: line.currency, ceilingMinor: Number(minorOfMajor(line.ceiling, scale)) } });
+export const ceilingEntry = (row: SupplierRow, line: PayableLine, scale: number): Entry => ({ kind: 'audit-escalation-ceiling', document: { supplierId: row.supplier, legalEntityId: row.entity, currency: line.currency, ceilingMinor: Number(minorOfMajor(line.ceiling ?? '', scale)), seenRevision: row.ceilingRevisions.get(line.currency) ?? 0 } });
 
 // ── 全公司 ──
 

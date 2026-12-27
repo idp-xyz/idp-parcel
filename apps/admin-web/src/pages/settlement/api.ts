@@ -391,6 +391,10 @@ export interface SupplierBillReceptionRecord {
   progress?: string;
   /** 此刻审核授权册上登的那一位「发行方#sub」；早先登成角色名的照册上的字。 */
   auditor?: string;
+  /** 此刻登的再批的人：超过升级金额的行由他定付。 */
+  escalationApprover?: string;
+  /** 这一版此刻等谁定：没审完的看没审的各行，审完了还争着的看争着的各行；没有要定的时缺席。 */
+  waitsFor?: string[];
   /** 同一份主张更新的那一版；只在 REPLACED 时有。 */
   replacedBy?: string;
   /** 账单到达的业务时刻（录入的人照来件写），不是落库时刻。 */
@@ -1113,6 +1117,8 @@ export interface SupplierBillLineRecord {
   rejectedAmount: string;
   openDisputeAmount: string;
   undecidedAmount: string;
+  /** 这一行超过了此刻登的升级金额，付要由再批的人定。 */
+  mustEscalate: boolean;
   decisions: SupplierBillLineDecisionRecord[];
   cost?: SupplierBillLineCostRecord;
 }
@@ -1147,6 +1153,9 @@ export interface SupplierBillLinesResponseBody {
   supplementsClaim?: string;
   auditAuthorityConfigured?: boolean;
   auditor?: string;
+  escalationApprover?: string;
+  /** 此刻登的升级金额，最小币单位；没登时缺席。 */
+  escalationCeiling?: string;
   replacedBy?: string;
   operationEvidence?: string;
   recordedAt?: string;

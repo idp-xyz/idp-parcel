@@ -391,7 +391,7 @@ type ExpectedCostRegistry interface {
 }
 
 // SupplierAuditAuthorityView 取该供应商/责任法人范围的审核授权配置。found=false 表示
-// 授权册上没有这一组——审核停在未决，不默认放行也不虚构授权人（UC-SA-004
+// 授权册上没有这一组——审核停在未决，不默认放行也不虚构授权人。交回的是此刻最新一版（UC-SA-004
 // 「无授权不得人工接受或拒绝」）。
 type SupplierAuditAuthorityView interface {
 	LoadSupplierAuditAuthority(
@@ -399,7 +399,7 @@ type SupplierAuditAuthorityView interface {
 		tenant domain.TenantID,
 		supplier domain.SupplierPartyReference,
 		legalEntity domain.LegalEntityReference,
-	) (domain.AuditorReference, bool, error)
+	) (domain.SupplierAuditAuthority, bool, error)
 }
 
 // SupplierPayableAccountView 取该供应商/责任法人/币种的供应商审核应付所归集的结算账户

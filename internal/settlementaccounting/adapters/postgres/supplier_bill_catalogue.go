@@ -66,14 +66,18 @@ func (catalogue *StatementCatalogue) FindSupplierBillLines(
 		decisionsJSON []byte
 		evidence      *string
 		auditor       *string
+		approver      *string
+		ceilingMinor  *int64
 		latest        string
 		recordedAt    time.Time
 	)
 	err = querier.QueryRow(ctx,
 		`SELECT r.supplier_ref, n.bill_number, r.legal_entity, r.period_ref, r.currency, r.claim, r.matches,
 		        r.audit_authority_configured, r.operation_evidence, r.recorded_at,
-		        (SELECT a.auditor_id FROM settlement_accounting.supplier_audit_authority AS a
-		          WHERE a.tenant_id = r.tenant_id AND a.supplier_id = r.supplier_ref AND a.legal_entity_id = r.legal_entity),
+		        a.auditor_id, a.escalation_approver_id,
+		        (SELECT e.ceiling_minor FROM settlement_accounting.audit_escalation_ceiling_current AS e
+		          WHERE e.tenant_id = r.tenant_id AND e.supplier_id = r.supplier_ref AND e.legal_entity_id = r.legal_entity
+		            AND e.currency = r.currency),
 		        (SELECT latest.claim_version FROM settlement_accounting.supplier_bill_reception AS latest
 		          WHERE latest.tenant_id = r.tenant_id AND latest.claim_id = r.claim_id
 		          ORDER BY latest.recorded_at DESC, latest.claim_version DESC LIMIT 1),
@@ -109,10 +113,12 @@ func (catalogue *StatementCatalogue) FindSupplierBillLines(
 		   FROM settlement_accounting.supplier_bill_reception AS r
 		   LEFT JOIN settlement_accounting.supplier_bill_number AS n
 		     ON n.tenant_id = r.tenant_id AND n.claim_id = r.claim_id
+		   LEFT JOIN settlement_accounting.supplier_audit_authority_current AS a
+		     ON a.tenant_id = r.tenant_id AND a.supplier_id = r.supplier_ref AND a.legal_entity_id = r.legal_entity
 		  WHERE r.tenant_id = $1 AND r.claim_id = $2 AND r.claim_version = $3`,
 		tenant.String(), claim, version,
 	).Scan(&found.Supplier, &billNumber, &found.LegalEntity, &found.Period, &found.Currency, &claimJSON, &matchesJSON,
-		&found.AuditAuthorityConfigured, &evidence, &recordedAt, &auditor, &latest, &decisionsJSON)
+		&found.AuditAuthorityConfigured, &evidence, &recordedAt, &auditor, &approver, &ceilingMinor, &latest, &decisionsJSON)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.SupplierBillLines{}, false, nil
 	}
@@ -123,7 +129,7 @@ func (catalogue *StatementCatalogue) FindSupplierBillLines(
 	found.SupplierBillNumber = catalogueText(billNumber)
 	found.OperationEvidence = catalogueText(evidence)
 	found.RecordedAt = recordedAt.UTC()
-	found.Auditor = catalogueText(auditor)
+	found.Auditor, found.EscalationApprover, found.EscalationCeilingMinor = catalogueText(auditor), catalogueText(approver), ceilingMinor
 	if latest != version {
 		found.ReplacedBy = latest
 	}
@@ -184,6 +190,17 @@ func (catalogue *StatementCatalogue) FindSupplierBillLines(
 			entry.Classification, entry.ExpectedVersion, entry.ExpectedMinor = match.Classification, match.Expected, match.ExpectedMinor
 			entry.Basis, entry.MatchedAt = match.Basis, &matchedAt
 			entry.MatchedMinor = domain.MatchedAmountFor(classification, line.ClaimedMinor, match.ExpectedMinor)
+			if ceilingMinor != nil && entry.MatchedMinor > 0 {
+				ceiling, err := domain.NewAuditEscalationCeiling(*ceilingMinor)
+				if err != nil {
+					return ports.SupplierBillLines{}, false, fmt.Errorf("find supplier bill lines: 越权升级上限：%w", err)
+				}
+				judgment, err := ceiling.Judge(entry.MatchedMinor)
+				if err != nil {
+					return ports.SupplierBillLines{}, false, fmt.Errorf("find supplier bill lines: 第 %s 行：%w", line.Line, err)
+				}
+				entry.MustEscalate = judgment == domain.AuditMustEscalate
+			}
 			if cost, read := costs[match.Expected]; read {
 				entry.Cost = &cost
 			}

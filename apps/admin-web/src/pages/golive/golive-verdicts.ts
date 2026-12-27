@@ -672,7 +672,7 @@ export interface SupplierPair {
 
 /**
  * 每家有协议的供应商（按与之签约的本公司主体分）都登了应付账户、审核授权与升级上限：缺应付账户成本落不到账上，缺审核授权
- * 账单审不了，缺上限每一行都判不出要不要升级。审核授权登的是有权审核的一方（组织引用也可以），不必是某位操作者。
+ * 账单审不了，缺上限每一行都判不出要不要升级。这里只看登没登；超过上限以后谁再批没登不算缺，那几行停着时供应商账单上会说。
  */
 export function supplierPayableVerdict(rows: readonly SettlementParameterRow[], agreements: readonly SupplierPair[]): CheckVerdict {
   const pairKey = (fields: Record<string, string>) => `${fields.supplier_id}|${fields.legal_entity_id}`;

@@ -232,6 +232,8 @@ func serveSupplierBillReceptions(
 			AuditAuthorityConfigured:    row.AuditAuthorityConfigured,
 			AuditAuthorityConfiguredNow: row.AuditAuthorityConfiguredNow,
 			Auditor:                     row.Auditor,
+			EscalationApprover:          row.EscalationApprover,
+			WaitsFor:                    row.WaitsFor,
 			Progress:                    string(row.Progress),
 			ReplacedBy:                  row.ReplacedBy,
 			ReceivedAt:                  rfc3339(row.ReceivedAt),
@@ -373,6 +375,8 @@ type supplierBillReceptionBody struct {
 	AuditAuthorityConfigured    bool             `json:"auditAuthorityConfigured"`
 	AuditAuthorityConfiguredNow bool             `json:"auditAuthorityConfiguredNow"`
 	Auditor                     string           `json:"auditor,omitempty"`
+	EscalationApprover          string           `json:"escalationApprover,omitempty"`
+	WaitsFor                    []string         `json:"waitsFor,omitempty"`
 	Progress                    string           `json:"progress"`
 	ReplacedBy                  string           `json:"replacedBy,omitempty"`
 	ReceivedAt                  string           `json:"receivedAt"`

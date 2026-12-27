@@ -189,6 +189,8 @@ type authorityViewDouble struct {
 	err        error
 	// auditor 为空时答 testAuditor；给了就答它，用来看早先登的非操作者那一行。
 	auditor string
+	// approver 为空即没登升级审批人。
+	approver string
 }
 
 func (double *authorityViewDouble) LoadSupplierAuditAuthority(
@@ -196,19 +198,29 @@ func (double *authorityViewDouble) LoadSupplierAuditAuthority(
 	_ domain.TenantID,
 	_ domain.SupplierPartyReference,
 	_ domain.LegalEntityReference,
-) (domain.AuditorReference, bool, error) {
+) (domain.SupplierAuditAuthority, bool, error) {
 	if double.err != nil {
-		return domain.AuditorReference{}, false, double.err
+		return domain.SupplierAuditAuthority{}, false, double.err
 	}
 	if !double.configured {
-		return domain.AuditorReference{}, false, nil
+		return domain.SupplierAuditAuthority{}, false, nil
 	}
 	value := double.auditor
 	if value == "" {
 		value = testAuditor
 	}
 	auditor, err := domain.NewAuditorReference(value)
-	return auditor, true, err
+	if err != nil {
+		return domain.SupplierAuditAuthority{}, false, err
+	}
+	var approver domain.AuditorReference
+	if double.approver != "" {
+		if approver, err = domain.NewAuditorReference(double.approver); err != nil {
+			return domain.SupplierAuditAuthority{}, false, err
+		}
+	}
+	authority, err := domain.NewSupplierAuditAuthority(auditor, approver)
+	return authority, true, err
 }
 
 // escalationCeilingDouble 在夹具里登记上限 12000，等于已匹配行的金额。等于上限仍在权限内。

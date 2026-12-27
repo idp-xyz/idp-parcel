@@ -12,9 +12,10 @@ type auditEscalationCeilingDocument struct {
 	LegalEntityID string `json:"legalEntityId"`
 	Currency      string `json:"currency"`
 	CeilingMinor  int64  `json:"ceilingMinor"`
+	SeenRevision  *int   `json:"seenRevision,omitempty"`
 }
 
-// AuditEscalationCeilingFromJSON 译装一条金额上限。不判断这笔审核越不越权。
+// AuditEscalationCeilingFromJSON 译装一条金额上限。不判断这笔审核越不越权。seenRevision 见 domain.SeenRevision。
 func AuditEscalationCeilingFromJSON(raw []byte) (domain.TenantID, domain.AuditEscalationCeilingRegistration, error) {
 	var document auditEscalationCeilingDocument
 	if err := decodeStrict(raw, &document); err != nil {
@@ -40,5 +41,9 @@ func AuditEscalationCeilingFromJSON(raw []byte) (domain.TenantID, domain.AuditEs
 	if err != nil {
 		return domain.TenantID{}, domain.AuditEscalationCeilingRegistration{}, err
 	}
-	return tenant, registration, nil
+	seen, err := seenRevision(document.SeenRevision)
+	if err != nil {
+		return domain.TenantID{}, domain.AuditEscalationCeilingRegistration{}, err
+	}
+	return tenant, registration.Seeing(seen), nil
 }

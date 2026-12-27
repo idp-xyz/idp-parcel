@@ -16,7 +16,7 @@ import { ReadAgain, useOnce } from '../shipment-request/label-fields';
 import { card, Loading, Reading, useTouched } from '../shipment-request/sheet-parts';
 import { Note, Pick, Results, useShipmentWrite, type SheetForm } from '../shipment-request/shipment-fields';
 import { useParcelNumbers } from '../shipment-request/use-parcel-numbers';
-import { auditPayloads, choicesFor, itemsToAudit, itemsToResolve, needsWhy, noParts, partsOf, plain, splitIssue, whyNot, type AuditChoice, type AuditItem, type AuditParts, type Powers, type TypedParts } from './supplier-bills-audit';
+import { auditPayloads, choicesFor, itemsToAudit, itemsToResolve, judgeOf, needsWhy, noParts, partsOf, plain, powersOn, splitIssue, whyNot, type AuditChoice, type AuditItem, type AuditParts, type TypedParts } from './supplier-bills-audit';
 import type { Hands } from './supplier-bills-acts';
 import { loadBill, type BillInHand } from './supplier-bills-books';
 import { auditJob, auditSummary } from './supplier-bills-run';
@@ -56,12 +56,16 @@ interface Draft {
   parts: Readonly<Record<string, TypedParts>>;
   whys: Readonly<Record<string, string>>;
 }
-function AuditBody({ inHand: { bill, lines }, mode, hands, names, ...sheet }: Omit<AuditProps, 'bill'> & { inHand: BillInHand }) {
+function AuditBody({ inHand: { bill, sheet: { escalationCeiling }, lines }, mode, hands, names, ...sheet }: Omit<AuditProps, 'bill'> & { inHand: BillInHand }) {
   const { currency } = bill;
   const { icon, title, intro, none } = looks[mode];
   // 登录的是谁打开以后才认出来：能定什么跟着变，要审的是哪几行按打开时的账单定下。
-  const powers: Powers = { judge: mode !== 'dispute' && !!bill.auditor && bill.auditor === hands.me && hands.may(supplierBillAuditDecision), dispute: hands.may(supplierBillDisputeDecision) };
-  const [items] = useState(() => (mode === 'resolve' ? itemsToResolve(lines) : itemsToAudit(lines)));
+  const judge = mode !== 'dispute' && hands.may(supplierBillAuditDecision) ? judgeOf(bill, hands.me) : null;
+  const disputes = hands.may(supplierBillDisputeDecision);
+  const powersFor = ({ line }: AuditItem) => powersOn(line, judge, disputes);
+  const [every] = useState(() => (mode === 'resolve' ? itemsToResolve(lines) : itemsToAudit(lines)));
+  // 再批的人只管超过升级金额的那几行，没超过的由审核人定，不摆出来。
+  const items = judge === 'approver' ? every.filter(({ line }) => line.mustEscalate) : every;
   const { draft, touched, put } = useTouched<Draft>(() => ({ apart: new Set(), together: true, choices: {}, parts: {}, whys: {} }));
   const [word, setWord] = useState('');
   const [shownRows, setShownRows] = useState(rowsAtOnce);
@@ -75,7 +79,7 @@ function AuditBody({ inHand: { bill, lines }, mode, hands, names, ...sheet }: Om
   const edit = (next: Partial<Draft>) => (write.edited(), put(next));
   const show = (minor: bigint) => formatMoney(minor.toString(), currency);
 
-  const even = powers.judge && mode === 'audit' ? items.filter((item) => plain(item, currency) && !draft.apart.has(item.key)) : [];
+  const even = mode === 'audit' ? items.filter((item) => powersFor(item).pass && plain(item, currency) && !draft.apart.has(item.key)) : [];
   const grouped = new Set(even.map(({ key }) => key));
   // 对不上的在前，拎出来的跟在后面。
   const others = [...items.filter((item) => !grouped.has(item.key) && !plain(item, currency)), ...items.filter((item) => !grouped.has(item.key) && plain(item, currency))];
@@ -83,7 +87,7 @@ function AuditBody({ inHand: { bill, lines }, mode, hands, names, ...sheet }: Om
   const matching = term ? others.filter(({ line }) => lineName(line, nameOf).toLowerCase().includes(term)) : others;
   const scale = currencyMinorScale(currency);
   const read = (item: AuditItem) => {
-    const options = choicesFor(item, powers, currency);
+    const options = choicesFor(item, powersFor(item), currency);
     const typed = draft.choices[item.key];
     // 能定的跟着认出是谁而变：选过的那一样现在没有了，就当没选。
     const choice = options.some(({ value }) => value === typed) ? typed : undefined;
@@ -129,11 +133,13 @@ function AuditBody({ inHand: { bill, lines }, mode, hands, names, ...sheet }: Om
   const summary = [totals.pass ? `付 ${show(totals.pass)}` : '', totals.dispute ? `争议 ${show(totals.dispute)}` : '', totals.reject ? `拒绝 ${show(totals.reject)}` : ''].filter(Boolean).join('，');
   const left = items.length - decided.length - passing.length;
   const visible = matching.filter(({ key }, index) => index < shownRows || (write.tried && bad.some((item) => item.key === key)));
-  const may = powers.judge || powers.dispute;
+  const may = !!judge || disputes;
+  // 审核人定不了付的那几行，说清楚归谁。
+  const above = judge === 'auditor' && escalationCeiling !== undefined ? `超过了升级金额 ${formatMoney(escalationCeiling, currency)}，要付得由${bill.escalationApprover ? ` ${hands.nameOf(bill.escalationApprover)} 再批` : '再批的人定，还没定是谁，到「结算参数 › 供应商」里定'}` : '';
   return (
     <FormFrame icon={icon} title={title} intro={`${billName(bill)}，${supplierName(bill.supplier, names)}；${intro}`} write={write} submit={!items.length || !may ? null : summary || '定下来'} onSubmit={send} onClose={sheet.onClose}>
-      {!items.length ? <p className="type-body text-idpxyz-text">{none}</p> : null}
-      {items.length && !may ? <Note>{mode === 'dispute' ? '你没有挂争议的授予。' : `这家供应商的账单只由登记的审核人定${bill.auditor ? `，现在登记的是 ${hands.nameOf(bill.auditor)}` : ''}。`}</Note> : null}
+      {!items.length ? <p className="type-body text-idpxyz-text">{every.length ? '没有超过升级金额的行要你定，剩下的由审核人定。' : none}</p> : null}
+      {items.length && !may ? <Note>{mode === 'dispute' ? '你没有挂争议的授予。' : `这家供应商的账单只由登记的审核人定${bill.auditor ? `，现在登记的是 ${hands.nameOf(bill.auditor)}` : ''}${bill.escalationApprover ? `；超过升级金额的由 ${hands.nameOf(bill.escalationApprover)} 再批` : ''}。`}</Note> : null}
       {items.length && may ? (
         <>
           {even.length ? (
@@ -171,7 +177,8 @@ function AuditBody({ inHand: { bill, lines }, mode, hands, names, ...sheet }: Om
               {...reads.get(item.key)!}
               typed={draft.parts[item.key] ?? noParts}
               tried={write.tried}
-              split={powers.dispute && !item.dispute}
+              split={disputes && !item.dispute}
+              above={item.line.mustEscalate ? above : ''}
               onChoice={(choice) => edit({ choices: { ...draft.choices, [item.key]: choice } })}
               onParts={(parts) => edit({ parts: { ...draft.parts, [item.key]: parts } })}
               onWhy={(why) => edit({ whys: { ...draft.whys, [item.key]: why } })}
@@ -210,12 +217,14 @@ interface ItemProps {
   tried: boolean;
   /** 分的时候给不给「争议」一格：再审的、没有争议授予的没有。 */
   split: boolean;
+  /** 这一行付不付不归登录的人定时，归谁。 */
+  above: string;
   onChoice: (choice: AuditChoice) => void;
   onParts: (parts: TypedParts) => void;
   onWhy: (why: string) => void;
   onClear: () => void;
 }
-function Item({ item, currency, name, options, choice, parts, typed, why, wrongParts, wrongWhy, tried, split, onChoice, onParts, onWhy, onClear }: ItemProps) {
+function Item({ item, currency, name, options, choice, parts, typed, why, wrongParts, wrongWhy, tried, split, above, onChoice, onParts, onWhy, onClear }: ItemProps) {
   const { line, dispute, open } = item;
   const show = (minor: bigint) => formatMoney(minor.toString(), currency);
   const change = costChange(line, currency);
@@ -225,6 +234,7 @@ function Item({ item, currency, name, options, choice, parts, typed, why, wrongP
     // 没有对应成本的一行，名称里就是账单上写的那一句，不再说一遍。
     line.cost && line.basis && line.classification === 'DUPLICATE_BILLING' ? line.basis : '',
     change,
+    above,
     dispute ? `争着的 ${show(open)}${dispute.basis && dispute.basis !== whyNot(item, currency) ? `，当时说：${dispute.basis}` : ''}` : open < claimed ? `其中 ${show(claimed - open)} 定过了，还剩 ${show(open)}` : '',
   ].filter(Boolean);
   return (

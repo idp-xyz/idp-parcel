@@ -19,5 +19,8 @@ func NewSeenRevision(revision int) (SeenRevision, error) {
 // Allows 答照着这一版来登，此刻最新是 latest 版时还作不作数。
 func (seen SeenRevision) Allows(latest int) bool { return !seen.stated || seen.revision == latest }
 
+// Changes 答他照着的是册上已有的一版：这一次是改，不是头一回登。
+func (seen SeenRevision) Changes() bool { return seen.stated && seen.revision > 0 }
+
 // Unregistered 答他看到的是册上还没有。
 func (seen SeenRevision) Unregistered() bool { return seen.stated && seen.revision == 0 }

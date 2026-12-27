@@ -1,6 +1,7 @@
 package postgres_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -281,10 +282,10 @@ func TestSupplierBillReceptionCatalogueReadsTheAuditAuthorityAsItIsNow(t *testin
 	seedReceptionReceivedAt(t, fixture, "SYN-SUP-01/LATER-REGISTERED", "SYN-SUP-01", catalogueBaseAt, false)
 	seedReceptionReceivedAt(t, fixture, "SYN-SUP-02/STILL-MISSING", "SYN-SUP-02", catalogueBaseAt.Add(-time.Hour), false)
 	fixture.seed(t,
-		`INSERT INTO settlement_accounting.supplier_audit_authority (tenant_id, supplier_id, legal_entity_id, auditor_id, registered_at)
-		 VALUES ($1, 'SYN-SUP-01', 'SYN-LE-01', 'SYN-AUDITOR-ROLE', $2),
-		        ('tenant-b', 'SYN-SUP-02', 'SYN-LE-01', 'SYN-AUDITOR-ROLE', $2),
-		        ($1, 'SYN-SUP-02', 'SYN-LE-OTHER', 'SYN-AUDITOR-ROLE', $2)`,
+		`INSERT INTO settlement_accounting.supplier_audit_authority (tenant_id, supplier_id, legal_entity_id, revision, auditor_id, registered_at)
+		 VALUES ($1, 'SYN-SUP-01', 'SYN-LE-01', 1, 'SYN-AUDITOR-ROLE', $2),
+		        ('tenant-b', 'SYN-SUP-02', 'SYN-LE-01', 1, 'SYN-AUDITOR-ROLE', $2),
+		        ($1, 'SYN-SUP-02', 'SYN-LE-OTHER', 1, 'SYN-AUDITOR-ROLE', $2)`,
 		catalogueTenant, catalogueBaseAt.Add(time.Hour))
 
 	rows, err := rowsOf(fixture.statement.ListSupplierBillReceptions(t.Context(), catalogueTenantID(t, catalogueTenant), ports.SupplierBillReceptionFilter{}, 10,
@@ -300,6 +301,57 @@ func TestSupplierBillReceptionCatalogueReadsTheAuditAuthorityAsItIsNow(t *testin
 	if missing.AuditAuthorityConfigured || missing.AuditAuthorityConfiguredNow {
 		t.Fatalf("这一组一直没登，两格都要是 false：%+v", missing)
 	}
+}
+
+// Covers: 账单此刻等谁定——读的是最新一版审核授权与上限：还没有结果的行里没超过上限的等审核人、超过的等升级审批人，两种都有就两位都等；
+// 各行都有了结果、只剩争议没解的，看争议那几行；没登升级审批人的仍等审核人；各行都定了的不等谁。账单各行答每一行超没超过。
+func TestSupplierBillsSayWhomTheyWaitFor(t *testing.T) {
+	fixture := newCatalogueFixture(t)
+	const claim = "SYN-BILL-WAITS"
+	seedSupplierBill(t, fixture, catalogueTenant, claim, "1", "SYN-SUP-01", "", catalogueBaseAt)
+	tenant := catalogueTenantID(t, catalogueTenant)
+	at := catalogueBaseAt.Add(time.Hour)
+	authority := func(revision int, auditor string, approver any) {
+		fixture.seed(t, `INSERT INTO settlement_accounting.supplier_audit_authority
+			(tenant_id, supplier_id, legal_entity_id, revision, auditor_id, escalation_approver_id, registered_at)
+			VALUES ($1, 'SYN-SUP-01', 'SYN-LE-01', $2, $3, $4, $5)`, catalogueTenant, revision, auditor, approver, at)
+	}
+	expect := func(t *testing.T, when string, want ...string) {
+		t.Helper()
+		rows, err := rowsOf(fixture.statement.ListSupplierBillReceptions(t.Context(), tenant, ports.SupplierBillReceptionFilter{Claim: claim}, 10,
+			firstPage(t, ports.SupplierBillReceptionPages)))
+		if err != nil || len(rows) != 1 || !slices.Equal(rows[0].WaitsFor, want) {
+			t.Fatalf("%s：err=%v 等 %v，想要 %v", when, err, rows, want)
+		}
+	}
+
+	expect(t, "没登审核人")
+	authority(1, "syn#old", nil)
+	authority(2, "syn#auditor", nil)
+	fixture.seed(t, `INSERT INTO settlement_accounting.audit_escalation_ceiling
+		(tenant_id, supplier_id, legal_entity_id, currency, revision, ceiling_minor, registered_at)
+		VALUES ($1, 'SYN-SUP-01', 'SYN-LE-01', 'CNY', 1, 5000, $2), ($1, 'SYN-SUP-01', 'SYN-LE-01', 'CNY', 2, 1500, $2)`, catalogueTenant, at)
+	expect(t, "没登升级审批人", "syn#auditor")
+	authority(3, "syn#auditor", "syn#chief")
+	expect(t, "各行都没审", "syn#auditor", "syn#chief")
+
+	found, has, err := fixture.statement.FindSupplierBillLines(t.Context(), tenant, claim, "1")
+	if err != nil || !has || found.Auditor != "syn#auditor" || found.EscalationApprover != "syn#chief" ||
+		found.EscalationCeilingMinor == nil || *found.EscalationCeilingMinor != 1500 || len(found.Lines) != 3 {
+		t.Fatalf("账单面：has=%v err=%v %+v", has, err, found)
+	}
+	// L1 匹配 1000、L2 价差到 1800、L3 一分都没匹配上。
+	if found.Lines[0].MustEscalate || !found.Lines[1].MustEscalate || found.Lines[2].MustEscalate {
+		t.Fatalf("超没超过上限 = %+v", found.Lines)
+	}
+
+	seedAuditDecision(t, fixture, catalogueTenant, "D-L1", claim, "L1", "REJECTED", 0, 1000, "SYN-NOT-ORDERED", nil, at)
+	seedAuditDecision(t, fixture, catalogueTenant, "D-L3", claim, "L3", "DISPUTED", 0, 300, "SYN-PROOF", nil, at)
+	expect(t, "只剩超过上限的那一行没审", "syn#chief")
+	seedAuditDecision(t, fixture, catalogueTenant, "D-L2", claim, "L2", "REJECTED", 0, 2000, "SYN-TOO-MUCH", nil, at)
+	expect(t, "都有了结果、只剩争议", "syn#auditor")
+	seedAuditDecision(t, fixture, catalogueTenant, "D-L3-AGAIN", claim, "L3", "REJECTED", 0, 300, "SYN-NO", "D-L3", at.Add(time.Hour))
+	expect(t, "各行都定了")
 }
 
 // Covers: AT-SA-233、AT-SA-234、AT-SA-235（读面半边）——账单册、账单各行与应付册带出供应商账单号（取账单号册，不从主张标识拆）与

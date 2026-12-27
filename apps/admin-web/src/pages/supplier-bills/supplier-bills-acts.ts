@@ -1,5 +1,5 @@
-// 一张账单、一笔应付、一家等账单的供应商这会儿轮到谁、点哪一枚键（纯函数，node:test 直接跑）。通过与拒绝只由审核授权册上登的那位
-// 操作者提交，持审核授予的别人也不行；挂争议不限。没有授予的看得到等谁，不给键。
+// 一张账单、一笔应付、一家等账单的供应商这会儿轮到谁、点哪一枚键（纯函数，node:test 直接跑）。通过与拒绝只由审核授权册上登的审核人
+// 提交，超过升级金额的行由登的再批的人定付，持审核授予的别人也不行；挂争议不限。没有授予的看得到等谁，不给键。
 
 import { gated, waits, type May, type NextAct, type Turn } from '../exceptions/exception-acts';
 import { manualSupplierCostDecision, supplierBillAuditDecision, supplierBillDisputeDecision, supplierBillReceptionDecision } from '../operator-grants';
@@ -21,21 +21,28 @@ export interface Hands {
   registers: boolean;
 }
 
-type Bill = Pick<SupplierBillReceptionRecord, 'supplierBillNumber' | 'progress' | 'auditor' | 'replacedBy' | 'undecidedAmount' | 'openDisputeAmount' | 'auditAuthorityConfiguredNow'>;
+type Bill = Pick<SupplierBillReceptionRecord, 'supplierBillNumber' | 'progress' | 'auditor' | 'escalationApprover' | 'waitsFor' | 'replacedBy' | 'undecidedAmount' | 'openDisputeAmount' | 'auditAuthorityConfiguredNow'>;
 const audit: NextAct<BillAct> = { act: 'audit', label: '审核', title: '逐行核：对上的一次通过，对不上的定付多少' };
+const approve: NextAct<BillAct> = { act: 'audit', label: '再批', title: '超过升级金额的几行由你定付还是不付' };
 const resolve: NextAct<BillAct> = { act: 'resolve', label: '再审争议', title: '和供应商核实完了，定争着的钱付还是不付' };
-const mayJudge = ({ auditor }: Bill, { me }: Hands) => !!auditor && auditor === me;
+const mayJudge = ({ auditor, escalationApprover }: Bill, { me }: Hands) => !!me && (auditor === me || escalationApprover === me);
+const myTurn = ({ waitsFor = [] }: Bill, { me }: Hands) => !!me && waitsFor.includes(me);
 const mayResolve = (row: Bill, hands: Hands) => mayJudge(row, hands) && hands.may(supplierBillAuditDecision) && hands.may(supplierBillDisputeDecision);
-const others = ({ auditor = '' }: Bill, { nameOf }: Hands, what: string) => ({ waits: `等 ${nameOf(auditor)} ${what}`, title: `这家供应商的账单登记给 ${nameOf(auditor)} 审，付不付只由这个人定` });
+function others({ auditor = '', escalationApprover, waitsFor = [] }: Bill, { nameOf }: Hands, what: string) {
+  const people = waitsFor.length ? waitsFor : [auditor];
+  const names = people.map(nameOf).join('、');
+  if (people.length === 1 && people[0] === escalationApprover) return { waits: `等 ${names} 再批`, title: `剩下的几行超过了升级金额，付不付由 ${names} 定` };
+  return { waits: `等 ${names} ${what}`, title: people.length > 1 ? `这家供应商的账单登记给 ${nameOf(auditor)} 审，超过升级金额的几行由 ${nameOf(escalationApprover ?? '')} 再批` : `这家供应商的账单登记给 ${names} 审，付不付只由这个人定` };
+}
 
 export function billTurn(row: Bill, hands: Hands): Turn<BillAct> {
   switch (progressOf(row)) {
     case 'AWAITING_AUDIT':
-      return mayJudge(row, hands) ? gated(hands.may, supplierBillAuditDecision, audit) : others(row, hands, '审');
+      return myTurn(row, hands) ? gated(hands.may, supplierBillAuditDecision, row.auditor === hands.me ? audit : approve) : others(row, hands, '审');
     case 'NO_AUDITOR':
       return hands.registers ? { act: 'auditor', label: '登审核人', title: '去「结算参数 › 供应商」定这家的账单由谁审' } : { waits: '等登审核人', title: '这家供应商的账单由谁审还没登；要由能登结算参数的同事办' };
     case 'DISPUTED':
-      if (!mayJudge(row, hands)) return others(row, hands, '再审');
+      if (!myTurn(row, hands)) return others(row, hands, '再审');
       return mayResolve(row, hands) ? resolve : waits(hands.may(supplierBillAuditDecision) ? supplierBillDisputeDecision : supplierBillAuditDecision);
     default:
       return null;

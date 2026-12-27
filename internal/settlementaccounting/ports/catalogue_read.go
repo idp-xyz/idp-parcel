@@ -311,8 +311,12 @@ type SupplierBillReceptionCatalogueRow struct {
 	AuditAuthorityConfigured    bool
 	AuditAuthorityConfiguredNow bool
 	// Auditor 是此刻审核授权册上登的那一位，没登为空；登的不是操作者时照册上原样。Progress 与它读的是同一刻。
-	Auditor  string
-	Progress SupplierBillProgress
+	Auditor string
+	// EscalationApprover 是此刻登的升级审批人，没登为空。WaitsFor 是这一版此刻等谁定：要审的看还没有结果的各行，要再审的看还有
+	// 争议没解的各行；超过越权升级上限的行等升级审批人，没登就仍等审核人。没有要定的为空。
+	EscalationApprover string
+	WaitsFor           []string
+	Progress           SupplierBillProgress
 	// ReplacedBy 是同一份主张最新的那一版，这一版就是最新的时为空。
 	ReplacedBy        string
 	ReceivedAt        time.Time

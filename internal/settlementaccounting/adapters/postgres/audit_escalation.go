@@ -25,6 +25,7 @@ func NewAuditEscalationCeilings(db *bentopg.DB) (*AuditEscalationCeilings, error
 	return &AuditEscalationCeilings{db: db}, nil
 }
 
+// SaveAuditEscalationCeiling 见 ports.AuditEscalationCeilingRegister。
 func (repository *AuditEscalationCeilings) SaveAuditEscalationCeiling(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -35,46 +36,28 @@ func (repository *AuditEscalationCeilings) SaveAuditEscalationCeiling(
 	if err != nil {
 		return 0, fmt.Errorf("save audit escalation ceiling: %w", err)
 	}
-	if _, err := executor.Exec(ctx, "SAVEPOINT audit_escalation_ceiling"); err != nil {
-		return 0, fmt.Errorf("save audit escalation ceiling: %w", err)
-	}
-	_, err = executor.Exec(ctx, `
-		INSERT INTO settlement_accounting.audit_escalation_ceiling (
-			tenant_id, supplier_id, legal_entity_id, currency, ceiling_minor, registered_at
-		) VALUES ($1, $2, $3, $4, $5, $6)`,
-		tenant.String(),
-		registration.Supplier().String(),
-		registration.LegalEntity().String(),
-		registration.Currency().String(),
-		registration.Ceiling().LimitMinor(),
-		at.UTC(),
-	)
-	if err == nil {
-		return ports.CatalogueRegistered, nil
-	}
-	if !uniqueViolation(err) {
-		return 0, fmt.Errorf("save audit escalation ceiling: %w", err)
-	}
-	if _, err := executor.Exec(ctx, "ROLLBACK TO SAVEPOINT audit_escalation_ceiling"); err != nil {
-		return 0, fmt.Errorf("save audit escalation ceiling: %w", err)
-	}
-	var limit int64
-	err = executor.QueryRow(ctx, `
-		SELECT ceiling_minor
-		  FROM settlement_accounting.audit_escalation_ceiling
-		 WHERE tenant_id = $1 AND supplier_id = $2 AND legal_entity_id = $3 AND currency = $4`,
-		tenant.String(), registration.Supplier().String(), registration.LegalEntity().String(), registration.Currency().String(),
-	).Scan(&limit)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ports.CatalogueConflict, nil
-	}
-	if err != nil {
-		return 0, fmt.Errorf("save audit escalation ceiling: %w", err)
-	}
-	if limit != registration.Ceiling().LimitMinor() {
-		return ports.CatalogueConflict, nil
-	}
-	return ports.CatalogueReplay, nil
+	scope := []any{tenant.String(), registration.Supplier().String(), registration.LegalEntity().String(), registration.Currency().String()}
+	ceiling := registration.Ceiling().LimitMinor()
+	return appendRevision(ctx, executor, "audit escalation ceiling", registration.Seen(),
+		func() (int, bool, error) {
+			var (
+				revision int
+				limit    int64
+			)
+			err := executor.QueryRow(ctx, `
+				SELECT revision, ceiling_minor
+				  FROM settlement_accounting.audit_escalation_ceiling_current
+				 WHERE tenant_id = $1 AND supplier_id = $2 AND legal_entity_id = $3 AND currency = $4`, scope...,
+			).Scan(&revision, &limit)
+			return revision, limit == ceiling, err
+		},
+		func(revision int) error {
+			_, err := executor.Exec(ctx, `
+				INSERT INTO settlement_accounting.audit_escalation_ceiling (
+					tenant_id, supplier_id, legal_entity_id, currency, revision, ceiling_minor, registered_at
+				) VALUES ($1, $2, $3, $4, $5, $6, $7)`, append(append([]any{}, scope...), revision, ceiling, at.UTC())...)
+			return err
+		})
 }
 
 func (repository *AuditEscalationCeilings) LoadAuditEscalationCeiling(
@@ -91,7 +74,7 @@ func (repository *AuditEscalationCeilings) LoadAuditEscalationCeiling(
 	var limit int64
 	err = querier.QueryRow(ctx, `
 		SELECT ceiling_minor
-		  FROM settlement_accounting.audit_escalation_ceiling
+		  FROM settlement_accounting.audit_escalation_ceiling_current
 		 WHERE tenant_id = $1 AND supplier_id = $2 AND legal_entity_id = $3 AND currency = $4`,
 		tenant.String(), supplier.String(), legalEntity.String(), currency.String(),
 	).Scan(&limit)

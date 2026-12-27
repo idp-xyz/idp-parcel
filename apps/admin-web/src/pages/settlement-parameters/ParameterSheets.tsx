@@ -92,7 +92,7 @@ export function CustomerSheet({ row, names, actions, onStalls, onClose }: SheetB
 // ── 供应商 ──
 
 export function SupplierSheet({ row, names, actions, onClose }: SheetBase & { row: SupplierRow }) {
-  const { supplier, entity, agreements, payables, auditor, auditorVoid, ceilings, idle, gaps } = row;
+  const { supplier, entity, agreements, payables, auditor, auditorVoid, approver, ceilings, idle, gaps } = row;
   return (
     <Frame icon={Truck} title={names.party(supplier)} intro={<span className="font-mono">{supplier}</span>} actions={actions} onClose={onClose}>
       {gaps.length ? <Note>{gaps.map((gap) => (gap === 'auditor' && auditorVoid ? '早先登的审核人不是一位操作者，谁都审不了这家的账单，要重定。' : `${supplierGapWords[gap].short}：${supplierGapWords[gap].why}。`)).join('')}</Note> : null}
@@ -113,6 +113,7 @@ export function SupplierSheet({ row, names, actions, onClose }: SheetBase & { ro
           rows={[
             ['审核人', auditor ? names.auditor(auditor) : none],
             ...[...ceilings].map(([currency, minor]) => [`${currency} 升级`, /^0+$/.test(minor) ? '每一行都要升级' : `一行超过 ${formatMoney(minor, currency)} 要升级`] as const),
+            ...(ceilings.size || approver ? [['升级以后', approver ? `由${names.auditor(approver)}再批` : '没定谁再批，超过的那几行谁都通过不了'] as const] : []),
           ]}
         />
       </Part>

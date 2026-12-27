@@ -114,10 +114,11 @@ export function SuppliersTable({ rows, names, answer, retry, queued, unsure, ext
       key: 'ceiling',
       header: '多少以上要升级',
       minListWidth: 780,
-      render: ({ ceilings, open, gaps }) => {
+      render: ({ ceilings, open, gaps, approver }) => {
         const set = [...ceilings].map(([currency, minor]) => formatMoney(minor, currency)).join('、');
         const left = gaps.includes('ceiling') ? <Lacks>{open.length && ceilings.size ? `${open.join('、')} 没定` : '没定'}</Lacks> : null;
-        return set ? left ? <TwoLines first={set} second={left} /> : set : (left ?? <Quiet>没定</Quiet>);
+        const next = approver ? `${names.auditor(approver)}再批` : <Quiet title="超过的那几行谁都通过不了">没定谁再批</Quiet>;
+        return set ? <TwoLines first={set} second={left ?? next} /> : (left ?? <Quiet>没定</Quiet>);
       },
     },
     ...(rows.some(({ gaps, idle }) => gaps.length || idle)

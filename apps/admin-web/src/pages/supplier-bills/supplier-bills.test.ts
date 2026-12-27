@@ -7,7 +7,7 @@ import type { AuditedPayableRecord, SupplierBillLineDecisionRecord, SupplierBill
 import { fundsApplicationDecision } from '../settlement/funds-decisions';
 import { billAlso, billTurn, manualAlso, payableTurn, waitingTurn, type Hands } from './supplier-bills-acts';
 import { billKey, billOfKey, billPlaceHash, billPlaceOf, billProgressCodes, billShows, billsHash, billTasks, customsFeeHash, declarationOf, leftViewHash, manualProgressCodes, waitingKey, waitingOfKey } from './supplier-bills-address';
-import { auditPayloads, choicesFor, itemsToAudit, itemsToResolve, needsWhy, noParts, partsOf, plain, segmentsOf, splitIssue, whyNot } from './supplier-bills-audit';
+import { auditPayloads, choicesFor, itemsToAudit, itemsToResolve, judgeOf, needsWhy, noParts, partsOf, plain, powersOn, segmentsOf, splitIssue, whyNot, type Judge, type Powers } from './supplier-bills-audit';
 import { basisOf, billedBefore, contentOf, costRow, entityOf, kindOf, looseRow, matchPasted, mergePasted, offBy, offText, pastedLines, pastLinesOf, periodOf, rowFor, rowIssues, rowsFromBill, type EntryBill, type EntryRow, type Ground, type Numbered } from './supplier-bills-entry';
 import { auditJob, auditSummary, entryJob, readEntry, readManual, readWithdrawal, segmentName } from './supplier-bills-run';
 import { companyOptions, costChange, costNote, costWhere, lineDiff, lineName, linePill, lineTally, manualOptions, matchNote, payableNote, payablePill, progressNote, progressOf, progressOptions, versionNote, waitingNote } from './supplier-bills-words';
@@ -40,13 +40,13 @@ function answers(...replies: (object | 'lost')[]) {
 const said = (outcome: string, more: object = {}) => ({ kind: 'outcome', status: 200, body: { outcome, ...more } }) as never;
 
 const bill = (over: Partial<SupplierBillReceptionRecord> = {}): SupplierBillReceptionRecord =>
-  ({ claim: 'BILL-1', claimVersion: '1', supplier: 'SYN-SUP', supplierBillNumber: 'INV-1', legalEntity: 'SYN-LE', period: '2026-12', currency: 'CNY', lineCount: 3, matchCount: 3, totalClaimedAmount: '3300', classificationCounts: { MATCHED: 3 }, payableLineCount: 0, payableAmount: '0', matchedWithoutPayableCount: 3, rejectedAmount: '0', openDisputeAmount: '0', undecidedAmount: '3300', auditAuthorityConfigured: true, auditAuthorityConfiguredNow: true, auditor: me, receivedAt: '2026-12-01T00:00:00Z', recordedAt: '2026-12-01T00:00:00Z', ...over }) as SupplierBillReceptionRecord;
+  ({ claim: 'BILL-1', claimVersion: '1', supplier: 'SYN-SUP', supplierBillNumber: 'INV-1', legalEntity: 'SYN-LE', period: '2026-12', currency: 'CNY', lineCount: 3, matchCount: 3, totalClaimedAmount: '3300', classificationCounts: { MATCHED: 3 }, payableLineCount: 0, payableAmount: '0', matchedWithoutPayableCount: 3, rejectedAmount: '0', openDisputeAmount: '0', undecidedAmount: '3300', auditAuthorityConfigured: true, auditAuthorityConfiguredNow: true, auditor: me, waitsFor: [over.auditor ?? me], receivedAt: '2026-12-01T00:00:00Z', recordedAt: '2026-12-01T00:00:00Z', ...over }) as SupplierBillReceptionRecord;
 const cost = (over: Partial<SupplierCostRecord> = {}): SupplierCostRecord =>
   ({ version: 'V1', manual: false, reason: 'ACTUAL_FULFILLMENT', supplier: 'SYN-SUP', legalEntity: 'SYN-LE', feeItem: 'SYN-FEE', currency: 'CNY', amount: '1000', occurredAt: '2026-12-01T02:00:00Z', recordedAt: '2026-12-01T02:00:00Z', parcels: ['SYN-P1'], progress: 'AWAITING_BILL', bills: [], ...over }) as SupplierCostRecord;
 const decision = (verdict: string, from: number, to: number, resolvesDispute?: string): SupplierBillLineDecisionRecord =>
   ({ decision: `${verdict}-${from}`, verdict, rangeFrom: String(from), rangeTo: String(to), ...(resolvesDispute ? { resolvesDispute } : {}) }) as SupplierBillLineDecisionRecord;
 const line = (over: Partial<SupplierBillLineRecord> = {}): SupplierBillLineRecord =>
-  ({ line: '1', feeItem: 'SYN-FEE', claimedAmount: '1000', classification: 'MATCHED', expectedVersion: 'V1', expectedAmount: '1000', matchedAmount: '1000', varianceAmount: '0', passedAmount: '0', rejectedAmount: '0', openDisputeAmount: '0', undecidedAmount: '1000', decisions: [], payables: [], cost: { amount: '1000', passedAmount: '0', parcels: ['SYN-P1'], manual: false, withdrawn: false }, ...over }) as unknown as SupplierBillLineRecord;
+  ({ line: '1', feeItem: 'SYN-FEE', claimedAmount: '1000', classification: 'MATCHED', expectedVersion: 'V1', expectedAmount: '1000', matchedAmount: '1000', varianceAmount: '0', passedAmount: '0', rejectedAmount: '0', openDisputeAmount: '0', undecidedAmount: '1000', mustEscalate: false, decisions: [], payables: [], cost: { amount: '1000', passedAmount: '0', parcels: ['SYN-P1'], manual: false, withdrawn: false }, ...over }) as unknown as SupplierBillLineRecord;
 const over12 = line({ claimedAmount: '1200', classification: 'PRICE_VARIANCE', varianceAmount: '200', undecidedAmount: '1200', basis: '单价不一样' });
 
 // ── 地址 ──
@@ -98,7 +98,24 @@ test('再审一段争议要审核与争议裁决两样授予，还得是登记�
   equal(turnOf(disputed, hands(all)), 'resolve');
   equal(turnOf(disputed, hands(holds(supplierBillAuditDecision, supplierBillDisputeDecision))), 'resolve');
   ok(String(turnOf(disputed, hands(holds(supplierBillAuditDecision)))).startsWith('等'));
-  equal(turnOf({ ...disputed, auditor: 'https://syn.example/dex#other' }, hands(all)), '等 别人 再审');
+  equal(turnOf(bill({ undecidedAmount: '0', openDisputeAmount: '300', auditor: 'https://syn.example/dex#other' }), hands(all)), '等 别人 再审');
+});
+test('超过升级金额的行等再批的人：轮到我再批就给键；审核人审完自己的，说等谁再批；两位都要等的都说出来', () => {
+  const chief = 'https://syn.example/dex#syn-chief';
+  const names = (operator: string) => ({ [me]: '审核甲', [chief]: '经理乙' })[operator] ?? '别人';
+  const label = (row: SupplierBillReceptionRecord, by: Hands) => {
+    const turn = billTurn(row, by);
+    return turn && ('act' in turn ? turn.label : turn.waits);
+  };
+  const both = bill({ escalationApprover: chief, waitsFor: [me, chief] });
+  equal(label(both, hands(all)), '审核');
+  equal(label(both, hands(all, { me: chief })), '再批');
+  equal(label(both, hands(all, { me: 'x#y', nameOf: names })), '等 审核甲、经理乙 审');
+  const rest = bill({ escalationApprover: chief, waitsFor: [chief] });
+  equal(label(rest, hands(all, { nameOf: names })), '等 经理乙 再批');
+  equal(label({ ...rest, undecidedAmount: '0', openDisputeAmount: '300' }, hands(all, { me: chief })), '再审争议');
+  // 再批的人也能再审争议，哪怕这会儿先轮到审核人。
+  deepEqual(billAlso(bill({ escalationApprover: chief, openDisputeAmount: '1' }), hands(all, { me: chief })).map(({ act }) => act), ['more', 'again', 'resolve', 'dispute']);
 });
 test('还能办的：有新版的只留着看；没记下账单号的登不了更正版；不是审核人也能挂争议', () => {
   const also = (row: SupplierBillReceptionRecord, by: Hands) => billAlso(row, by, 'audit').map(({ act }) => act);
@@ -367,15 +384,27 @@ test('一行最多能付多少：对上的金额与那笔成本没用掉的，�
   equal(plain(itemsToAudit([line({ cost: { ...line().cost!, replacedBy: 'V2' } })])[0], 'CNY'), false);
 });
 test('能选的办法照各人能定什么给：不是审核人只能争议；再审只能定付还是不付', () => {
-  const values = (each: SupplierBillLineRecord, powers: { judge: boolean; dispute: boolean }) => choicesFor(itemsToAudit([each])[0], powers, 'CNY').map(({ value }) => value);
-  deepEqual(values(line(), { judge: true, dispute: true }), ['pass', 'dispute', 'reject', 'split']);
-  deepEqual(values(over12, { judge: true, dispute: true }), ['passDispute', 'passReject', 'dispute', 'reject', 'split']);
-  deepEqual(values(over12, { judge: true, dispute: false }), ['passReject', 'reject', 'split']);
-  deepEqual(values(over12, { judge: false, dispute: true }), ['dispute']);
-  deepEqual(values(line({ matchedAmount: '0', classification: 'NO_MATCHING_OCCURRENCE', cost: undefined }), { judge: true, dispute: true }), ['dispute', 'reject']);
+  const values = (each: SupplierBillLineRecord, powers: Powers) => choicesFor(itemsToAudit([each])[0], powers, 'CNY').map(({ value }) => value);
+  const auditor = { pass: true, reject: true, dispute: true };
+  deepEqual(values(line(), auditor), ['pass', 'dispute', 'reject', 'split']);
+  deepEqual(values(over12, auditor), ['passDispute', 'passReject', 'dispute', 'reject', 'split']);
+  deepEqual(values(over12, { ...auditor, dispute: false }), ['passReject', 'reject', 'split']);
+  deepEqual(values(over12, { pass: false, reject: false, dispute: true }), ['dispute']);
+  deepEqual(values(line({ matchedAmount: '0', classification: 'NO_MATCHING_OCCURRENCE', cost: undefined }), auditor), ['dispute', 'reject']);
   const [open] = itemsToResolve([line({ claimedAmount: '1200', openDisputeAmount: '200', passedAmount: '900', decisions: [decision('PASSED', 0, 900), decision('DISPUTED', 900, 1200), decision('REJECTED', 900, 1000, 'DISPUTED-900')] })]);
   deepEqual([open.open, open.room, open.free], [200n, 100n, [{ from: 1000n, to: 1200n }]]);
-  deepEqual(choicesFor(open, { judge: true, dispute: true }, 'CNY').map(({ value }) => value), ['passReject', 'reject', 'split']);
+  deepEqual(choicesFor(open, auditor, 'CNY').map(({ value }) => value), ['passReject', 'reject', 'split']);
+});
+test('一行谁能定付：审核人只付没超过升级金额的，超过的只能拒绝、争议；再批的人只管超过的', () => {
+  const chief = 'https://syn.example/dex#syn-chief';
+  const row = { auditor: me, escalationApprover: chief };
+  deepEqual([judgeOf(row, me), judgeOf(row, chief), judgeOf(row, 'x#y'), judgeOf({}, null)], ['auditor', 'approver', null, null]);
+  const above = line({ mustEscalate: true });
+  const values = (each: SupplierBillLineRecord, judge: Judge) => choicesFor(itemsToAudit([each])[0], powersOn(each, judge, true), 'CNY').map(({ value }) => value);
+  deepEqual(values(above, 'auditor'), ['dispute', 'reject']);
+  deepEqual(values(above, 'approver'), ['pass', 'dispute', 'reject', 'split']);
+  deepEqual(values(line(), 'approver'), ['dispute']);
+  deepEqual(values(line(), null), ['dispute']);
 });
 test('自己分：不超过还没定的，付的不超过上限；没分到的留着；再审里不能再争', () => {
   const [item] = itemsToAudit([over12]);

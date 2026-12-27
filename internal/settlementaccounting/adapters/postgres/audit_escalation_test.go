@@ -32,7 +32,8 @@ func TestEmptyAuditEscalationCeilingsStayUnconfigured(t *testing.T) {
 	}
 }
 
-func TestAnAuditEscalationCeilingRegistersReplaysAndConflicts(t *testing.T) {
+// Covers: 越权升级上限按版次改——照着最新一版改的追加一版、读回新的那个数；照着旧的一版（或以为还没登）来的答冲突、不落行。
+func TestAnAuditEscalationCeilingIsChangedByAppendingARevision(t *testing.T) {
 	db := catalogueDB(t)
 	ceilings := mustEscalationCeilings(t, db)
 	tenant := registerTenant(t)
@@ -49,9 +50,13 @@ func TestAnAuditEscalationCeilingRegistersReplaysAndConflicts(t *testing.T) {
 			return errOrEffect(err, effect, ports.CatalogueReplay)
 		}
 		other := escalationRegistration(t, 11_999)
-		effect, err = ceilings.SaveAuditEscalationCeiling(ctx, tenant, other, at)
+		effect, err = ceilings.SaveAuditEscalationCeiling(ctx, tenant, other.Seeing(seenRevision(t, 0)), at)
 		if err != nil || effect != ports.CatalogueConflict {
 			return errOrEffect(err, effect, ports.CatalogueConflict)
+		}
+		effect, err = ceilings.SaveAuditEscalationCeiling(ctx, tenant, other.Seeing(seenRevision(t, 1)), at)
+		if err != nil || effect != ports.CatalogueRegistered {
+			return errOrEffect(err, effect, ports.CatalogueRegistered)
 		}
 		return nil
 	})
@@ -61,7 +66,7 @@ func TestAnAuditEscalationCeilingRegistersReplaysAndConflicts(t *testing.T) {
 
 	loaded, found, err := ceilings.LoadAuditEscalationCeiling(
 		t.Context(), tenant, catalogueSupplier(t), catalogueEntity(t), catalogueCurrency(t))
-	if err != nil || !found || loaded.LimitMinor() != 12_000 {
+	if err != nil || !found || loaded.LimitMinor() != 11_999 {
 		t.Fatalf("ceiling found=%v err=%v limit=%d", found, err, loaded.LimitMinor())
 	}
 }

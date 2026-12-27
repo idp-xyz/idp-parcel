@@ -194,6 +194,7 @@ export function BillSheet({ id, names, hands, onAct, onClose }: SheetProps & { o
             ['供应商', supplierName(bill.supplier, names)],
             ['开给', names.who(bill.legalEntity)],
             ['谁来审', bill.auditor ? hands.nameOf(bill.auditor) : ''],
+            ['升级以后', bill.escalationApprover ? `一行超过 ${sheet.escalationCeiling === undefined ? '升级金额' : formatMoney(sheet.escalationCeiling, currency)} 的由 ${hands.nameOf(bill.escalationApprover)} 再批` : ''],
             ['几时收到的', minute(bill.receivedAt)],
             ['谁登的', bill.operationEvidence ? `${who(bill.operationEvidence)}，${minute(bill.recordedAt)}` : minute(bill.recordedAt)],
           ]}

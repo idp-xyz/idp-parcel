@@ -131,11 +131,11 @@ const chargesIn = async (task: ChargeTask) => {
   const api = await import('../settlement/api');
   return readingOf(await api.listSettlementCharges(api.registryConditions('customer-charge', { sort: 'formedAt', filters: { progress: [progressOfTask[task]] } })), chargeTally);
 };
-/** 供应商账单里的一队；付不付只由登记的审核人定，`auditor` 给了就只数归这个人审的，点进去看的也是这几张。 */
-const billsIn = async (task: keyof typeof progressOfBillTask, auditor?: string | null) => {
-  if (auditor === null) return { kind: 'count', total: 0, since: [] } as const;
+/** 供应商账单里的一队；付不付只由登记的审核人与再批的人定，`judge` 给了就只数轮到这个人定的，点进去看的也是这几张。 */
+const billsIn = async (task: keyof typeof progressOfBillTask, judge?: string | null) => {
+  if (judge === null) return { kind: 'count', total: 0, since: [] } as const;
   const api = await import('../settlement/api');
-  const filters = { progress: [progressOfBillTask[task]], ...(auditor ? { auditor: [auditor] } : {}) };
+  const filters = { progress: [progressOfBillTask[task]], ...(judge ? { waitsFor: [judge] } : {}) };
   return readingOf(await api.listSettlementStatements(api.registryConditions('supplier-bill-reception', { sort: 'receivedAt', filters })), supplierBillTally);
 };
 const pendingBy = (sort: string) => ({ sort, filters: { state: ['PENDING'] } }) as const;
@@ -495,7 +495,7 @@ export const workQueues: readonly WorkQueueSpec[] = [
     page: supplierBillsPage,
     part: '要审',
     hash: billsHash({ task: 'audit', only: mineOnly }),
-    waiting: '登记给你审的供应商账单，逐行核完才形成应付',
+    waiting: '轮到你审的供应商账单，逐行核完才形成应付',
     decisions: ['SUPPLIER_BILL_AUDIT'],
     load: (me) => billsIn('audit', me),
   },

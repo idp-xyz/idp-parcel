@@ -235,3 +235,55 @@ func TestOnlyTheRegisteredAuditorPassesOrRejects(t *testing.T) {
 		t.Fatalf("别人挂争议 = %q %+v", disputed.Outcome(), decision)
 	}
 }
+
+// Covers: 超过越权升级上限的行由升级审批人通过——登了升级审批人，审核人点通过照旧停下、答复带出该由谁批；升级审批人来通过就形成应付，
+// 决定与应付上记的是他；上限以内的行不归他，点通过与拒绝都答「不是审核人」；上限没登时判不出超没超过，也不归他。
+func TestTheEscalationApproverPassesOnlyTheLinesAboveTheCeiling(t *testing.T) {
+	chief := billValue(t, domain.NewAuditorReference, "issuer-1#chief-1")
+	setUp := func(t *testing.T, limit int64) *billFixture {
+		t.Helper()
+		fixture := receivedFixture(t)
+		ceiling, err := domain.NewAuditEscalationCeiling(limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixture.escalation.ceiling, fixture.authority.approver = ceiling, chief.String()
+		return fixture
+	}
+	asChief := func(t *testing.T, id string, verdict domain.AuditVerdict, basis string) application.AuditBillLineCommand {
+		t.Helper()
+		command := rangeCommand(t, "line-1", id, verdict, 0, 12_000, basis, "")
+		command.Actor = chief
+		return command
+	}
+
+	above := setUp(t, 11_999)
+	stopped := auditOnce(t, above, rangeCommand(t, "line-1", "by-auditor", domain.AuditPassed, 0, 12_000, "", ""))
+	if approver, registered := stopped.EscalationApprover(); stopped.Outcome() != application.AuditMustEscalate || !registered ||
+		approver.String() != chief.String() || len(above.payables.records) != 0 {
+		t.Fatalf("审核人通过超过上限的行 = %q，该由 %q 批", stopped.Outcome(), approver)
+	}
+	passed := auditOnce(t, above, asChief(t, "by-chief", domain.AuditPassed, ""))
+	decision, has := passed.Decision()
+	if passed.Outcome() != application.PayableFormed || !has || decision.Decision.Auditor().String() != chief.String() || len(above.payables.records) != 1 {
+		t.Fatalf("升级审批人通过 = %q %+v", passed.Outcome(), decision)
+	}
+	if rejected := auditOnce(t, setUp(t, 11_999), asChief(t, "chief-rejects", domain.AuditRejected, "too-much")); rejected.Outcome() != application.AuditRejectionRecorded {
+		t.Fatalf("升级审批人拒绝超过上限的行 = %q", rejected.Outcome())
+	}
+	if rejected := auditOnce(t, setUp(t, 11_999), rangeCommand(t, "line-1", "auditor-rejects", domain.AuditRejected, 0, 12_000, "too-much", "")); rejected.Outcome() != application.AuditRejectionRecorded {
+		t.Fatalf("审核人拒绝超过上限的行 = %q", rejected.Outcome())
+	}
+
+	within := setUp(t, 12_000)
+	unknown := setUp(t, 11_999)
+	unknown.escalation.configured = false
+	for name, fixture := range map[string]*billFixture{"上限以内": within, "上限没登": unknown} {
+		for _, command := range []application.AuditBillLineCommand{asChief(t, "chief-pass", domain.AuditPassed, ""), asChief(t, "chief-reject", domain.AuditRejected, "x")} {
+			result := auditOnce(t, fixture, command)
+			if result.Outcome() != application.AuditActorNotAuditor || result.RegisteredAuditor().String() != testAuditor || len(fixture.payables.records) != 0 {
+				t.Fatalf("%s：升级审批人 = %q %q", name, result.Outcome(), result.RegisteredAuditor())
+			}
+		}
+	}
+}

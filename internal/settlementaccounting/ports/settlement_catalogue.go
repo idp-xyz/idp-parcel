@@ -17,7 +17,8 @@ const (
 	CatalogueConflict
 )
 
-// SupplierAuditAuthorityRegister 是审核授权册的写口。读口是 SupplierAuditAuthorityView。
+// SupplierAuditAuthorityRegister 是审核授权册的写口，读口是 SupplierAuditAuthorityView。同内容答重放；登记的人照着的已不是
+// 最新一版答冲突；不然追加一版。
 type SupplierAuditAuthorityRegister interface {
 	SaveSupplierAuditAuthority(
 		ctx context.Context,

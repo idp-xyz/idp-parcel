@@ -65,7 +65,7 @@ func TestRegisteredCataloguesAnswerAndADifferentBodyConflicts(t *testing.T) {
 		if effect, err := catalogues.SaveSupplierAuditAuthority(ctx, tenant, catalogueAuthority(t), at); err != nil || effect != ports.CatalogueReplay {
 			return errOrEffect(err, effect, ports.CatalogueReplay)
 		}
-		other := catalogueAuthorityAuditor(t, "issuer-1#AUDITOR-2")
+		other := catalogueAuthorityOf(t, "issuer-1#AUDITOR-2", "").Seeing(seenRevision(t, 0))
 		if effect, err := catalogues.SaveSupplierAuditAuthority(ctx, tenant, other, at); err != nil || effect != ports.CatalogueConflict {
 			return errOrEffect(err, effect, ports.CatalogueConflict)
 		}
@@ -82,8 +82,8 @@ func TestRegisteredCataloguesAnswerAndADifferentBodyConflicts(t *testing.T) {
 	}
 
 	auditor, found, err := catalogues.LoadSupplierAuditAuthority(t.Context(), tenant, catalogueSupplier(t), catalogueEntity(t))
-	if err != nil || !found || auditor.String() != "issuer-1#AUDITOR-1" {
-		t.Fatalf("auditor=%s found=%v err=%v", auditor, found, err)
+	if err != nil || !found || auditor.Auditor().String() != "issuer-1#AUDITOR-1" {
+		t.Fatalf("auditor=%s found=%v err=%v", auditor.Auditor(), found, err)
 	}
 	account, found, err := catalogues.LoadSupplierPayableAccount(t.Context(), tenant, catalogueSupplier(t), catalogueEntity(t), catalogueCurrency(t))
 	if err != nil || !found || account.String() != "ACCT-1" {
@@ -95,42 +95,73 @@ func TestRegisteredCataloguesAnswerAndADifferentBodyConflicts(t *testing.T) {
 	}
 }
 
-// Covers: 审核授权登的是操作者——早先登成角色名或工号的那一行，按操作者重登一条就换掉它（答已登记，读回新的那位）；册上已是操作者
-// 的，再登别人照旧答冲突。
-func TestALegacyNonOperatorAuditorIsReplacedByAnOperator(t *testing.T) {
+// Covers: 审核授权按版次改——早先登成角色名的那一行、换审核人、添升级审批人都是追加一版，读回最新那一版，早先的各版留着；登的时候照着的
+// 已不是最新一版的答冲突、不落行；没说照着哪一版的照登（离线命令）。
+func TestAnAuditAuthorityIsChangedByAppendingARevision(t *testing.T) {
 	db := catalogueDB(t)
 	catalogues := mustCatalogues(t, db)
 	tenant := registerTenant(t)
 	at := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
+	register := func(ctx context.Context, registration domain.SupplierAuditAuthorityRegistration, want ports.CatalogueRegistrationEffect) error {
+		at = at.Add(time.Hour)
+		if effect, err := catalogues.SaveSupplierAuditAuthority(ctx, tenant, registration, at); err != nil || effect != want {
+			return errOrEffect(err, effect, want)
+		}
+		return nil
+	}
+	first := catalogueAuthority(t)
+	second := catalogueAuthorityOf(t, "issuer-1#AUDITOR-2", "issuer-1#CHIEF-1")
 	err := db.Transactor().WithinTransaction(t.Context(), func(ctx context.Context) error {
 		executor, err := db.RequireExecutor(ctx)
 		if err != nil {
 			return err
 		}
 		if _, err := executor.Exec(ctx, `INSERT INTO settlement_accounting.supplier_audit_authority
-			(tenant_id, supplier_id, legal_entity_id, auditor_id, registered_at) VALUES ($1, 'SUP-1', 'LE-1', 'SYN-AUDITOR-ROLE', $2)`,
+			(tenant_id, supplier_id, legal_entity_id, revision, auditor_id, registered_at) VALUES ($1, 'SUP-1', 'LE-1', 1, 'SYN-AUDITOR-ROLE', $2)`,
 			tenant.String(), at); err != nil {
 			return err
 		}
-		if effect, err := catalogues.SaveSupplierAuditAuthority(ctx, tenant, catalogueAuthority(t), at.Add(time.Hour)); err != nil || effect != ports.CatalogueRegistered {
-			return errOrEffect(err, effect, ports.CatalogueRegistered)
-		}
-		if effect, err := catalogues.SaveSupplierAuditAuthority(ctx, tenant, catalogueAuthority(t), at.Add(time.Hour)); err != nil || effect != ports.CatalogueReplay {
-			return errOrEffect(err, effect, ports.CatalogueReplay)
-		}
-		other := catalogueAuthorityAuditor(t, "issuer-1#AUDITOR-2")
-		if effect, err := catalogues.SaveSupplierAuditAuthority(ctx, tenant, other, at.Add(2*time.Hour)); err != nil || effect != ports.CatalogueConflict {
-			return errOrEffect(err, effect, ports.CatalogueConflict)
-		}
-		return nil
+		return errors.Join(
+			register(ctx, first.Seeing(seenRevision(t, 0)), ports.CatalogueConflict),
+			register(ctx, first.Seeing(seenRevision(t, 1)), ports.CatalogueRegistered),
+			register(ctx, first.Seeing(seenRevision(t, 1)), ports.CatalogueReplay),
+			register(ctx, second.Seeing(seenRevision(t, 1)), ports.CatalogueConflict),
+			register(ctx, second.Seeing(seenRevision(t, 2)), ports.CatalogueRegistered),
+			register(ctx, catalogueAuthorityOf(t, "issuer-1#AUDITOR-3", ""), ports.CatalogueRegistered),
+			register(ctx, second, ports.CatalogueRegistered),
+		)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	auditor, found, err := catalogues.LoadSupplierAuditAuthority(t.Context(), tenant, catalogueSupplier(t), catalogueEntity(t))
-	if err != nil || !found || auditor.String() != "issuer-1#AUDITOR-1" || !auditor.IsOperator() {
-		t.Fatalf("重登之后 auditor=%s found=%v err=%v", auditor, found, err)
+	authority, found, err := catalogues.LoadSupplierAuditAuthority(t.Context(), tenant, catalogueSupplier(t), catalogueEntity(t))
+	if err != nil || !found || authority.Auditor().String() != "issuer-1#AUDITOR-2" {
+		t.Fatalf("读回的审核人 = %s found=%v err=%v", authority.Auditor(), found, err)
 	}
+	if approver, registered := authority.EscalationApprover(); !registered || approver.String() != "issuer-1#CHIEF-1" {
+		t.Fatalf("读回的升级审批人 = %s %v", approver, registered)
+	}
+	querier, err := db.ReadExecutor(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept string
+	if err := querier.QueryRow(t.Context(), `SELECT string_agg(auditor_id || '/' || COALESCE(escalation_approver_id, '-'), ' ' ORDER BY revision)
+		FROM settlement_accounting.supplier_audit_authority WHERE tenant_id = $1`, tenant.String()).Scan(&kept); err != nil {
+		t.Fatal(err)
+	}
+	if want := "SYN-AUDITOR-ROLE/- issuer-1#AUDITOR-1/- issuer-1#AUDITOR-2/issuer-1#CHIEF-1 issuer-1#AUDITOR-3/- issuer-1#AUDITOR-2/issuer-1#CHIEF-1"; kept != want {
+		t.Fatalf("各版 = %s\n想要 %s", kept, want)
+	}
+}
+
+func seenRevision(t *testing.T, revision int) domain.SeenRevision {
+	t.Helper()
+	seen, err := domain.NewSeenRevision(revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return seen
 }
 
 func TestAPayableMappingDoesNotInventAnAccount(t *testing.T) {
@@ -241,13 +272,17 @@ func catalogueCharge(t *testing.T, id string) domain.CustomerChargeID {
 
 func catalogueAuthority(t *testing.T) domain.SupplierAuditAuthorityRegistration {
 	t.Helper()
-	return catalogueAuthorityAuditor(t, "issuer-1#AUDITOR-1")
+	return catalogueAuthorityOf(t, "issuer-1#AUDITOR-1", "")
 }
 
-func catalogueAuthorityAuditor(t *testing.T, auditor string) domain.SupplierAuditAuthorityRegistration {
+func catalogueAuthorityOf(t *testing.T, auditor, approver string) domain.SupplierAuditAuthorityRegistration {
 	t.Helper()
+	var chief domain.AuditorReference
+	if approver != "" {
+		chief = catalogueRef(t, domain.NewAuditorReference, approver)
+	}
 	registration, err := domain.NewSupplierAuditAuthorityRegistration(
-		catalogueSupplier(t), catalogueEntity(t), catalogueRef(t, domain.NewAuditorReference, auditor))
+		catalogueSupplier(t), catalogueEntity(t), catalogueRef(t, domain.NewAuditorReference, auditor), chief)
 	if err != nil {
 		t.Fatal(err)
 	}

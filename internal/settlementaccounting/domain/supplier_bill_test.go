@@ -401,17 +401,36 @@ func TestACreditNoteSupplementsWithoutRewriting(t *testing.T) {
 func TestAnAuditAuthorityNamesAnOperator(t *testing.T) {
 	supplier := settlementValue(t, domain.NewSupplierPartyReference, "SUP-1")
 	entity := settlementValue(t, domain.NewLegalEntityReference, "LE-1")
-	if _, err := domain.NewSupplierAuditAuthorityRegistration(supplier, entity,
-		settlementValue(t, domain.NewAuditorReference, "https://issuer.example#subject-1")); err != nil {
+	operator := settlementValue(t, domain.NewAuditorReference, "https://issuer.example#subject-1")
+	registration, err := domain.NewSupplierAuditAuthorityRegistration(supplier, entity, operator, domain.AuditorReference{})
+	if err != nil {
 		t.Fatalf("操作者登不上：%v", err)
+	}
+	if _, registered := registration.Authority().EscalationApprover(); registered {
+		t.Fatal("没登升级审批人却答登了")
 	}
 	for _, value := range []string{"SYN-AUDITOR-ROLE", "#subject-1", "https://issuer.example#"} {
 		auditor := settlementValue(t, domain.NewAuditorReference, value)
 		if auditor.IsOperator() {
 			t.Fatalf("%q 被认成操作者", value)
 		}
-		if _, err := domain.NewSupplierAuditAuthorityRegistration(supplier, entity, auditor); !errors.Is(err, domain.ErrAuditorNotOperator) {
+		if _, err := domain.NewSupplierAuditAuthorityRegistration(supplier, entity, auditor, domain.AuditorReference{}); !errors.Is(err, domain.ErrAuditorNotOperator) {
 			t.Fatalf("%q 登上了审核授权：%v", value, err)
 		}
+		if _, err := domain.NewSupplierAuditAuthorityRegistration(supplier, entity, operator, auditor); !errors.Is(err, domain.ErrInvalidEscalationApprover) {
+			t.Fatalf("%q 登成了升级审批人：%v", value, err)
+		}
+	}
+	// 审核人不能批自己审不了的那几行。
+	if _, err := domain.NewSupplierAuditAuthorityRegistration(supplier, entity, operator, operator); !errors.Is(err, domain.ErrInvalidEscalationApprover) {
+		t.Fatalf("审核人登成了自己的升级审批人：%v", err)
+	}
+	approver := settlementValue(t, domain.NewAuditorReference, "https://issuer.example#subject-2")
+	registration, err = domain.NewSupplierAuditAuthorityRegistration(supplier, entity, operator, approver)
+	if err != nil {
+		t.Fatalf("另一位操作者登不成升级审批人：%v", err)
+	}
+	if got, registered := registration.Authority().EscalationApprover(); !registered || got.String() != approver.String() {
+		t.Fatalf("升级审批人 = %q %v", got, registered)
 	}
 }

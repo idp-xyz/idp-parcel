@@ -106,7 +106,8 @@ func TestANewSettlementAccountNeedsItsCurrencyEnabled(t *testing.T) {
 	}
 }
 
-// Covers: 供应商应付账户与越权升级上限同一道门——新登记的币种没启用即交回 *CurrencyNotEnabledError，重放与冲突不问，启用之后登得上。
+// Covers: 供应商应付账户与越权升级上限同一道门——新登记的币种没启用即交回 *CurrencyNotEnabledError，重放与冲突不问，启用之后登得上；
+// 改一条已有的上限不问门。上限冲突交回 *StaleRegistrationError。
 func TestNewPayableAccountsAndEscalationCeilingsNeedTheirCurrencyEnabled(t *testing.T) {
 	tenant := mustAccountValue(t, domain.NewTenantID, "tenant-a")
 	supplier := mustAccountValue(t, domain.NewSupplierPartyReference, "SUP-1")
@@ -154,7 +155,15 @@ func TestNewPayableAccountsAndEscalationCeilingsNeedTheirCurrencyEnabled(t *test
 
 			enabled.asked = nil
 			for _, effect := range []ports.CatalogueRegistrationEffect{ports.CatalogueReplay, ports.CatalogueConflict} {
-				if got, err := register(effect); err != nil || got != effect {
+				got, err := register(effect)
+				var stale *application.StaleRegistrationError
+				if name == "越权升级上限" && effect == ports.CatalogueConflict {
+					if !errors.As(err, &stale) {
+						t.Fatalf("上限冲突 = (%d, %v)，要 *StaleRegistrationError", got, err)
+					}
+					continue
+				}
+				if err != nil || got != effect {
 					t.Fatalf("落点 %d = (%d, %v)，要原样交回", effect, got, err)
 				}
 			}
@@ -167,5 +176,15 @@ func TestNewPayableAccountsAndEscalationCeilingsNeedTheirCurrencyEnabled(t *test
 				t.Fatalf("启用之后 = (%d, %v)，要已登记", got, err)
 			}
 		})
+	}
+
+	seen, err := domain.NewSeenRevision(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ceiling = ceiling.Seeing(seen)
+	enabled.enabled, enabled.asked = map[string]bool{}, nil
+	if got, err := registrations["越权升级上限"](ports.CatalogueRegistered); err != nil || got != ports.CatalogueRegistered || len(enabled.asked) != 0 {
+		t.Fatalf("改停用币种的上限 = (%d, %v)，问了门 %v", got, err, enabled.asked)
 	}
 }

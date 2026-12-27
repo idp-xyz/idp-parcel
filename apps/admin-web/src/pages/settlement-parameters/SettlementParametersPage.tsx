@@ -38,7 +38,7 @@ import { CustomerForm, CutoffForm } from './CustomerForms';
 import { CompanySheet, CustomerSheet, elsewhere, StallSheet, SupplierSheet } from './ParameterSheets';
 import { companyText, CompanyTable, CustomersTable, hints, StallsTable, stallSide, stallTitle, SuppliersTable, type Names } from './ParameterTables';
 import { everyCustomer, parameterPlaceHash, parameterPlaceOf, parametersPage, parameterTasks, showOfTask, type ParameterPlace, type ParameterShow, type ParameterTask } from './settlement-parameters-address';
-import { customerParts, needsAuditor, rowsFor, type CustomerPart } from './settlement-parameters-draft';
+import { customerParts, supplierSettled, rowsFor, type CustomerPart } from './settlement-parameters-draft';
 import { loadAgreements, loadContracts, loadPolicies } from './settlement-parameters-run';
 import { accountIds, basesOf, causeChoices, companyRowsOf, conversionsOf, customerRowsOf, openingFor, sameCause, stallCause, stallsOf, supplierRowsOf, unsettledContracts, type CompanyRow, type CustomerRow, type Stall, type SupplierRow } from './settlement-parameters-words';
 import { SupplierForm } from './SupplierForm';
@@ -46,7 +46,7 @@ import { SupplierForm } from './SupplierForm';
 const info = moduleInfoById[parametersPage];
 const views: readonly WorkspaceView<ParameterShow>[] = [
   { id: 'customers', label: '客户', icon: UserRound, title: '每家客户记到哪个账户、几时计费、几点截单、多久出一张对账单' },
-  { id: 'suppliers', label: '供应商', icon: Truck, title: '每家供应商的应付记到哪、谁审账单、多少钱以上要升级' },
+  { id: 'suppliers', label: '供应商', icon: Truck, title: '每家供应商的应付记到哪、谁审账单、多少钱以上要升级、谁再批' },
   { id: 'company', label: '全公司', icon: Building2, title: '费用确认、截单出账放不放行，成本记哪项费用，毛利怎么算' },
 ];
 const taskWords: Readonly<Record<ParameterTask, { text: (count: number) => string; idle: string; why: string }>> = {
@@ -234,8 +234,8 @@ export function SettlementParametersPage() {
   };
   const supplierActs = (row: SupplierRow): Action[] => {
     if (!mayWrite) return [];
-    const whole = !row.gaps.length && !needsAuditor(row) && !row.open.length;
-    return [{ icon: PencilLine, label: whole ? '加一种币的账户' : '定应付与审核', title: whole ? '这家另有别的币种的账单' : '应付账户、谁审账单、多少钱以上要升级', main: !whole, run: () => openForm({ kind: 'supplier', row }) }];
+    const whole = supplierSettled(row);
+    return [{ icon: PencilLine, label: whole ? '改审核与升级' : '定应付与审核', title: whole ? '换审核人、谁再批、升级金额，或加一种币的账户' : '应付账户、谁审账单、多少钱以上要升级、谁再批', main: !whole, run: () => openForm({ kind: 'supplier', row }) }];
   };
   const fixCompany = (row: CompanyRow) => openForm({ kind: 'company', row, rows: row.kind === 'trigger' ? [row, ...company.filter((each) => each.kind === 'trigger' && each.state === 'missing' && each.key !== row.key)] : [row] });
   const companyActs = (row: CompanyRow): Action[] => (!mayWrite || (row.state === 'set' && row.kind !== 'conversion') ? [] : [{ icon: PencilLine, label: row.kind === 'confirm' || row.kind === 'cut' ? '放行' : row.state === 'set' ? '再加一种外币' : '去定', title: row.title, main: row.state === 'missing', run: () => fixCompany(row) }]);

@@ -64,6 +64,8 @@ type SupplierBillLineEntry struct {
 	RejectedMinor    int64
 	OpenDisputeMinor int64
 	UndecidedMinor   int64
+	// MustEscalate 说这一行的已匹配金额超过了此刻登的越权升级上限：通过它要由升级审批人来。
+	MustEscalate bool
 	// Cost 是这一行所对的那笔成本此刻的样子；没有点名成本，或那一版读不到时为 nil。
 	Cost *SupplierBillLineCost
 }
@@ -103,7 +105,10 @@ type SupplierBillLines struct {
 	// Auditor 与 ReplacedBy 同 SupplierBillReceptionCatalogueRow 的那两格。
 	Auditor    string
 	ReplacedBy string
-	Lines      []SupplierBillLineEntry
+	// EscalationApprover 与 EscalationCeilingMinor 是此刻登的升级审批人与这种币的越权升级上限；没登为空、为 nil。
+	EscalationApprover     string
+	EscalationCeilingMinor *int64
+	Lines                  []SupplierBillLineEntry
 }
 
 // SupplierBillLineRead 按租户、主张身份与版本读一份账单的各行；不在本租户的册上答 false。

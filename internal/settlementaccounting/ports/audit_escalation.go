@@ -7,8 +7,8 @@ import (
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
 )
 
-// AuditEscalationCeilingRegister 写下越权升级的金额上限。读口是 AuditEscalationCeilingView。
-// 审核授权册只交审核人，上限不写回去。
+// AuditEscalationCeilingRegister 写下越权升级的金额上限，追加的规矩同 SupplierAuditAuthorityRegister。读口是
+// AuditEscalationCeilingView。上限不写进审核授权册。
 type AuditEscalationCeilingRegister interface {
 	SaveAuditEscalationCeiling(
 		ctx context.Context,

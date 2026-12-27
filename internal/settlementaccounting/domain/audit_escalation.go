@@ -62,12 +62,13 @@ func (ceiling AuditEscalationCeiling) Judge(amountMinor int64) (AuditEscalationJ
 }
 
 // AuditEscalationCeilingRegistration 把金额上限挂到供应商、责任法人和币种上。
-// 审核人仍在审核授权册，不写进这一行。
+// 审核人与超过以后由谁批都在审核授权册，不写进这一行。
 type AuditEscalationCeilingRegistration struct {
 	supplier    SupplierPartyReference
 	legalEntity LegalEntityReference
 	currency    CurrencyCode
 	ceiling     AuditEscalationCeiling
+	seen        SeenRevision
 }
 
 func NewAuditEscalationCeilingRegistration(
@@ -84,6 +85,14 @@ func NewAuditEscalationCeilingRegistration(
 	}, nil
 }
 
+// Seeing 记下登记的人照着哪一版来登。
+func (registration AuditEscalationCeilingRegistration) Seeing(seen SeenRevision) AuditEscalationCeilingRegistration {
+	registration.seen = seen
+	return registration
+}
+
+func (registration AuditEscalationCeilingRegistration) Seen() SeenRevision { return registration.seen }
+
 func (registration AuditEscalationCeilingRegistration) Supplier() SupplierPartyReference {
 	return registration.supplier
 }
@@ -98,11 +107,4 @@ func (registration AuditEscalationCeilingRegistration) Currency() CurrencyCode {
 
 func (registration AuditEscalationCeilingRegistration) Ceiling() AuditEscalationCeiling {
 	return registration.ceiling
-}
-
-func (registration AuditEscalationCeilingRegistration) SameRegistration(other AuditEscalationCeilingRegistration) bool {
-	return registration.supplier.String() == other.supplier.String() &&
-		registration.legalEntity.String() == other.legalEntity.String() &&
-		registration.currency.String() == other.currency.String() &&
-		registration.ceiling.Same(other.ceiling)
 }

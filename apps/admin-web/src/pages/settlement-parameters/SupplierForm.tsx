@@ -14,11 +14,11 @@ import { useRefdataNames } from '../use-refdata-names';
 import { auditorOptionsOfNames } from './auditors';
 import { Optional, useParameterWrite } from './form-parts';
 import type { Names } from './ParameterTables';
-import { addedLine, auditorEntry, ceilingEntry, ceilingIssue, lineIssues, linkEntry, needsAuditor, payableEntry, supplierDraft, type PayableLine, type SupplierDraft } from './settlement-parameters-draft';
+import { addedLine, auditorChanged, auditorEntry, auditorIssues, ceilingChanged, ceilingEntry, ceilingIssue, ceilingText, lineIssues, linkEntry, needsAuditor, payableEntry, supplierDraft, supplierSettled, type PayableLine, type SupplierDraft } from './settlement-parameters-draft';
 import { entryJob, jobKeys, loadAuditors } from './settlement-parameters-run';
 import { suggestAccount, type SupplierRow } from './settlement-parameters-words';
 
-// 一家供应商的应付账户、谁审账单、多少钱以上要升级，一张表单定完。`row` 是打开那一刻的那一行。
+// 一家供应商的应付账户、谁审账单、多少钱以上要升级、升级以后谁再批，一张表单定完、改完。`row` 是打开那一刻的那一行。
 
 export function SupplierForm({ row, all, accounts, operators, names, ...sheet }: SheetForm & { row: SupplierRow; all: readonly SupplierRow[]; /** 用掉的账户编号。 */ accounts: readonly string[]; operators: OperatorNames; names: Names }) {
   const { draft, touched, put } = useTouched<SupplierDraft>(() => supplierDraft(row));
@@ -37,32 +37,51 @@ export function SupplierForm({ row, all, accounts, operators, names, ...sheet }:
   // 换了币种，编号跟着重起：这家在册上有这种币的账户就用它。
   const pickCurrency = (at: number, currency: string) => change(at, { currency, account: spareOf(currency) ?? (currency ? suggestAccount([...accounts, ...lines.flatMap(({ account }, index) => (index !== at && account ? [account] : []))], { party: row.supplier, entity: row.entity, currency, sibling: row.payables[0] ?? row.spare[0] }, known) : '') });
   // 只剩一行空着、又不是非开不可的，当没写。
-  const blank = (line: PayableLine) => !line.currency && !line.account.trim() && !line.ceiling.trim();
+  const blank = (line: PayableLine) => !line.currency && !line.account.trim() && !line.ceiling?.trim();
   const written = lines.filter((line) => !blank(line));
   const sentOf = ({ currency }: PayableLine) => ({ payable: currency ? write.sent(jobKeys.payable(currency)) : undefined, link: currency ? write.sent(jobKeys.link(currency)) : undefined, ceiling: currency ? write.sent(jobKeys.ceiling(currency)) : undefined });
   const issuesOf = (line: PayableLine) => {
     const { payable, link } = sentOf(line);
     // 开好了的，册上那一个就是它自己。
-    if (payable || link) return { ceiling: ceilingIssue(line.ceiling, scale(line.currency)) };
+    if (payable || link) return { ceiling: ceilingIssue(line.ceiling, scale(line.currency), row.ceilings.has(line.currency)) };
     return lineIssues(line, written, row, { taken: accounts, scale });
   };
-  const auditorIssue = asks && !draft.auditor && !written.length ? '定一位审核人，或在下面开一个应付账户' : undefined;
-  const wrong = !!auditorIssue || written.some((line) => Object.values(issuesOf(line)).some(Boolean)) || (!asks && !written.some((line) => !line.opened || line.ceiling.trim()));
-  const chosen = auditors.find(({ value }) => value === draft.auditor);
+  const people = auditorIssues(row, draft);
+  const newAuditor = auditorChanged(row, draft);
+  // 什么都没动过：一张表单要么定了审核，要么开了账户，要么改了升级金额。
+  const still = !newAuditor && !written.some((line) => !line.opened || ceilingChanged(line, row, scale(line.currency)));
+  const wrong = Object.values(people).some(Boolean) || written.some((line) => Object.values(issuesOf(line)).some(Boolean)) || still;
+  const holder = (value: string) => auditors.find((each) => each.value === value);
+  // 册上现在登着的那位不在名册里（停用了、名册没读全），也要列出来：不然一打开就成了没定。
+  const optionsOf = (now: string | undefined, not = '') => [...(now && !holder(now) ? [{ value: now, label: names.auditor(now) }] : []), ...auditors.filter(({ value }) => value !== not).map(({ value, label, granted }) => ({ value, label: granted === false ? `${label}（还没有审核账单的权限）` : label }))];
+  const powerless = (value: string, usual: string) =>
+    holder(value)?.granted === false ? (
+      <>
+        还没有审核账单的权限，到
+        <a className={`${linkClass} mx-1`} href="#/operator-access">
+          操作者与授予
+        </a>
+        里补上才审得了
+      </>
+    ) : (
+      usual
+    );
+  const nameOf = (value: string) => holder(value)?.label ?? names.auditor(value);
   const auditorSent = write.sent(jobKeys.auditor);
   const submit = () =>
     write.write(wrong, [
-      ...(asks && draft.auditor ? [entryJob(jobKeys.auditor, '审核人', auditorEntry(row, draft.auditor), '定好了')] : []),
+      ...(newAuditor || auditorSent ? [entryJob(jobKeys.auditor, '谁来审', auditorEntry(row, draft), asks ? '定好了' : '改好了')] : []),
       ...written.flatMap((line) => [
         ...(line.opened || spareOf(line.currency) === line.account.trim() ? [] : [first(entryJob(jobKeys.payable(line.currency), `${line.currency} 账户`, payableEntry(row, line), '开好了'))]),
         ...(line.opened ? [] : [first(entryJob(jobKeys.link(line.currency), `${line.currency} 应付账户`, linkEntry(row, line), '定好了'))]),
-        ...(line.ceiling.trim() ? [entryJob(jobKeys.ceiling(line.currency), `${line.currency} 升级`, ceilingEntry(row, line, scale(line.currency)!), '定好了')] : []),
+        ...(ceilingChanged(line, row, scale(line.currency)) ? [entryJob(jobKeys.ceiling(line.currency), `${line.currency} 升级金额`, ceilingEntry(row, line, scale(line.currency)!), row.ceilings.has(line.currency) ? '改好了' : '定好了')] : []),
       ]),
     ]);
+  const settled = supplierSettled(row);
   return (
-    <FormFrame icon={Truck} title="定应付与审核" intro={`${names.party(row.supplier)} · ${names.entity(row.entity)}`} write={write} submit="定好了" onSubmit={() => void submit()} onClose={sheet.onClose}>
-      {!asks ? null : auditorSent ? (
-        <Sent label="谁审这家的账单" value={chosen?.label ?? names.auditor(draft.auditor)} by={auditorSent} />
+    <FormFrame icon={Truck} title={settled ? '改审核与升级' : '定应付与审核'} intro={`${names.party(row.supplier)} · ${names.entity(row.entity)}`} write={write} submit={settled ? '改过来' : '定好了'} onSubmit={() => void submit()} onClose={sheet.onClose}>
+      {auditorSent ? (
+        <Sent label="谁审这家的账单" value={`${nameOf(draft.auditor)}${draft.approver ? `；超过升级金额的由${nameOf(draft.approver)}再批` : ''}`} by={auditorSent} />
       ) : (
         <>
           {roster.failed && !auditors.length ? <ReadAgain what="操作者" retry={roster.retry} /> : null}
@@ -70,25 +89,21 @@ export function SupplierForm({ row, all, accounts, operators, names, ...sheet }:
             label="谁审这家的账单"
             must={false}
             empty="先不定"
-            options={auditors.map(({ value, label, granted }) => ({ value, label: granted === false ? `${label}（还没有审核账单的权限）` : label }))}
+            options={optionsOf(row.auditorVoid ? undefined : row.auditor)}
             value={draft.auditor}
-            issue={write.tried ? auditorIssue : undefined}
-            hint={
-              chosen?.granted === false ? (
-                <>
-                  还没有审核账单的权限，到
-                  <a className={`${linkClass} mx-1`} href="#/operator-access">
-                    操作者与授予
-                  </a>
-                  里补上才审得了
-                </>
-              ) : row.auditorVoid ? (
-                `早先登的是「${row.auditor}」，不是一位操作者，换成操作者`
-              ) : (
-                `只有这一位点得了通过、拒绝；定了就不能换人${roster.failed ? '。你看不到各人的授予，先问清这一位有没有审核账单的权限' : ''}`
-              )
-            }
+            issue={write.tried ? people.auditor : undefined}
+            hint={row.auditorVoid && !draft.auditor ? `早先登的是「${row.auditor}」，不是一位操作者，换成操作者` : powerless(draft.auditor, `只有这一位点得了通过、拒绝；换了人，以后的账单由新的这位审，审过的不变${roster.failed ? '。你看不到各人的授予，先问清这一位有没有审核账单的权限' : ''}`)}
             onChange={(auditor) => edit({ auditor })}
+          />
+          <PickOne
+            label="超过升级金额的谁再批"
+            must={false}
+            empty="先不定"
+            options={optionsOf(row.approver, draft.auditor)}
+            value={draft.approver}
+            issue={write.tried || (draft.approver && draft.approver === draft.auditor) ? people.approver : undefined}
+            hint={powerless(draft.approver, '超过升级金额的行审核人通过不了，由这一位定付；没定，那几行就停着')}
+            onChange={(approver) => edit({ approver })}
           />
         </>
       )}
@@ -111,9 +126,9 @@ export function SupplierForm({ row, all, accounts, operators, names, ...sheet }:
               </>
             )}
             {!line.currency ? null : sent.ceiling ? (
-              <Sent label="一行超过多少要升级" value={`${line.ceiling.trim()} ${line.currency}`} by={sent.ceiling} />
+              <Sent label="一行超过多少要升级" value={`${ceilingText(line, row, scale(line.currency)).trim()} ${line.currency}`} by={sent.ceiling} />
             ) : (
-              <Optional label="一行超过多少要升级" value={line.ceiling} issue={issues.ceiling} placeholder={`如 1000.00，单位 ${line.currency}`} hint="账单一行对上的金额超过它，审核人点不了通过，先停在那里。升级以后由谁再批，系统还没有这一步，先定宽一些；空着先不定" onChange={(ceiling) => change(at, { ceiling })} />
+              <Optional label="一行超过多少要升级" value={ceilingText(line, row, scale(line.currency))} issue={issues.ceiling} placeholder={`如 1000.00，单位 ${line.currency}`} hint={`账单一行对上的金额超过它，审核人通过不了，由再批的人来定${row.ceilings.has(line.currency) ? '。改了只管以后审的' : '；空着先不定'}`} onChange={(ceiling) => change(at, { ceiling })} />
             )}
             {!line.opened && !fixed && lines.length > 1 ? (
               <button type="button" className={linkClass} aria-label={`去掉${title}`} onClick={() => edit({ lines: lines.filter((_, index) => index !== at) })}>
@@ -126,8 +141,8 @@ export function SupplierForm({ row, all, accounts, operators, names, ...sheet }:
       <button type="button" className={linkClass} onClick={() => edit({ lines: [...lines, addedLine(row, lines)] })}>
         加一种币
       </button>
-      {write.tried && wrong && !auditorIssue && !written.some((line) => Object.values(issuesOf(line)).some(Boolean)) ? <Note>还没有改动。</Note> : null}
-      <Hint>这几样登了就不能改，看准了再登。</Hint>
+      {write.tried && still && !Object.values(people).some(Boolean) && !written.some((line) => Object.values(issuesOf(line)).some(Boolean)) ? <Note>{settled ? '还没有改动。' : '一样都还没定。'}</Note> : null}
+      {lines.some(({ opened }) => !opened) ? <Hint>应付账户登了就不能改，看准了再登。</Hint> : null}
       <Results results={write.results} />
     </FormFrame>
   );

@@ -11,18 +11,49 @@ var ErrCatalogueTargetMissing = errors.New("settlement accounting: catalogue tar
 // ErrAuditorNotOperator 表示审核授权要登的审核人不是一位操作者（`<发行方>#<主体标识>`）。
 var ErrAuditorNotOperator = errors.New("settlement accounting: auditor is not an operator")
 
+// ErrInvalidEscalationApprover 表示要登的升级审批人不是一位操作者，或就是审核人自己：自己批自己，上限就形同没有。
+var ErrInvalidEscalationApprover = errors.New("settlement accounting: escalation approver must be another operator")
+
+// SupplierAuditAuthority 是一组供应商/责任法人此刻由谁审：审核人审上限以内的各行；超过越权升级上限的行由升级审批人批，没登就
+// 谁都通过不了。早先登的审核人可能不是操作者，读回来照原样交，由审核判。
+type SupplierAuditAuthority struct {
+	auditor  AuditorReference
+	approver AuditorReference
+}
+
+// NewSupplierAuditAuthority 照册上那一行重建；approver 是零值即没登。
+func NewSupplierAuditAuthority(auditor, approver AuditorReference) (SupplierAuditAuthority, error) {
+	if !auditor.valid() {
+		return SupplierAuditAuthority{}, fmt.Errorf("%w: supplier audit authority", ErrBlankValue)
+	}
+	if approver.valid() && (!approver.IsOperator() || approver.String() == auditor.String()) {
+		return SupplierAuditAuthority{}, fmt.Errorf("%w: %s", ErrInvalidEscalationApprover, approver)
+	}
+	return SupplierAuditAuthority{auditor: auditor, approver: approver}, nil
+}
+
+func (authority SupplierAuditAuthority) Auditor() AuditorReference { return authority.auditor }
+
+// EscalationApprover 答超过升级上限的行由谁批；没登是 false。
+func (authority SupplierAuditAuthority) EscalationApprover() (AuditorReference, bool) {
+	return authority.approver, authority.approver.valid()
+}
+
 // SupplierAuditAuthorityRegistration 是一组供应商/责任法人的审核授权。册上没有这一组，审核停在未决。审核人是一位操作者：
 // 审核时比的是点下提交的那个人，登一个角色名或工号就没有人比得上。
 type SupplierAuditAuthorityRegistration struct {
 	supplier    SupplierPartyReference
 	legalEntity LegalEntityReference
-	auditor     AuditorReference
+	authority   SupplierAuditAuthority
+	seen        SeenRevision
 }
 
+// NewSupplierAuditAuthorityRegistration 的 approver 是零值即不登升级审批人。
 func NewSupplierAuditAuthorityRegistration(
 	supplier SupplierPartyReference,
 	legalEntity LegalEntityReference,
 	auditor AuditorReference,
+	approver AuditorReference,
 ) (SupplierAuditAuthorityRegistration, error) {
 	if !supplier.valid() || !legalEntity.valid() || !auditor.valid() {
 		return SupplierAuditAuthorityRegistration{}, fmt.Errorf("%w: supplier audit authority", ErrBlankValue)
@@ -30,8 +61,20 @@ func NewSupplierAuditAuthorityRegistration(
 	if !auditor.IsOperator() {
 		return SupplierAuditAuthorityRegistration{}, fmt.Errorf("%w: %s", ErrAuditorNotOperator, auditor)
 	}
-	return SupplierAuditAuthorityRegistration{supplier: supplier, legalEntity: legalEntity, auditor: auditor}, nil
+	authority, err := NewSupplierAuditAuthority(auditor, approver)
+	if err != nil {
+		return SupplierAuditAuthorityRegistration{}, err
+	}
+	return SupplierAuditAuthorityRegistration{supplier: supplier, legalEntity: legalEntity, authority: authority}, nil
 }
+
+// Seeing 记下登记的人照着哪一版来登。
+func (registration SupplierAuditAuthorityRegistration) Seeing(seen SeenRevision) SupplierAuditAuthorityRegistration {
+	registration.seen = seen
+	return registration
+}
+
+func (registration SupplierAuditAuthorityRegistration) Seen() SeenRevision { return registration.seen }
 
 func (registration SupplierAuditAuthorityRegistration) Supplier() SupplierPartyReference {
 	return registration.supplier
@@ -39,14 +82,8 @@ func (registration SupplierAuditAuthorityRegistration) Supplier() SupplierPartyR
 func (registration SupplierAuditAuthorityRegistration) LegalEntity() LegalEntityReference {
 	return registration.legalEntity
 }
-func (registration SupplierAuditAuthorityRegistration) Auditor() AuditorReference {
-	return registration.auditor
-}
-
-func (registration SupplierAuditAuthorityRegistration) SameRegistration(other SupplierAuditAuthorityRegistration) bool {
-	return registration.supplier.String() == other.supplier.String() &&
-		registration.legalEntity.String() == other.legalEntity.String() &&
-		registration.auditor.String() == other.auditor.String()
+func (registration SupplierAuditAuthorityRegistration) Authority() SupplierAuditAuthority {
+	return registration.authority
 }
 
 // SupplierPayableAccountRegistration 是「供应商/责任法人/币种 → 已有结算账户」的一问。

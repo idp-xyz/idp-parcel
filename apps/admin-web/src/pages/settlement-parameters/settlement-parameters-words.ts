@@ -341,7 +341,12 @@ export interface SupplierRow {
   auditor?: string;
   /** 登的不是一位操作者：谁都点不了审核。 */
   auditorVoid: boolean;
+  /** 超过升级金额的行由谁再批。 */
+  approver?: string;
+  /** 谁来审登到第几版，没登是 0；各币种的升级金额也各有各的版次。改的时候照着它来，别人先改过就不收。 */
+  auditorRevision: number;
   ceilings: ReadonlyMap<string, string>;
+  ceilingRevisions: ReadonlyMap<string, number>;
   /** 没有在用的协议。协议没读到时说不准，是 false。 */
   idle: boolean;
   gaps: SupplierGap[];
@@ -364,13 +369,16 @@ export function supplierRowsOf(parameters: readonly SettlementParameterRow[], ag
     const spare = accounts
       .filter((f) => f.counterparty_id === supplier && f.legal_entity_id === entity && !payables.some(({ currency }) => currency === f.currency))
       .map((f) => ({ currency: f.currency ?? '', account: f.account_id ?? '' }));
-    const auditor = auditors.find((f) => keyOf(f) === key)?.auditor_id;
-    const ceilings = new Map(limits.filter((f) => keyOf(f) === key).map((f) => [f.currency ?? '', f.ceiling_minor ?? '']));
+    const authority = auditors.find((f) => keyOf(f) === key);
+    const auditor = authority?.auditor_id;
+    const limited = limits.filter((f) => keyOf(f) === key);
+    const ceilings = new Map(limited.map((f) => [f.currency ?? '', f.ceiling_minor ?? '']));
+    const ceilingRevisions = new Map(limited.map((f) => [f.currency ?? '', Number(f.revision ?? 0)]));
     const idle = agreements !== null && !own.length;
     const open = payables.map(({ currency }) => currency).filter((currency) => !ceilings.has(currency));
     const auditorVoid = auditor !== undefined && !isOperatorAuditor(auditor);
     const gaps: SupplierGap[] = idle ? [] : [...(payables.length ? [] : (['payable'] as const)), ...(auditor === undefined || auditorVoid ? (['auditor'] as const) : []), ...(open.length || (!payables.length && !ceilings.size) ? (['ceiling'] as const) : [])];
-    return { key, supplier, entity, agreements: own, payables, spare, auditor, auditorVoid, ceilings, idle, gaps, open };
+    return { key, supplier, entity, agreements: own, payables, spare, auditor, auditorVoid, approver: authority?.escalation_approver_id || undefined, auditorRevision: Number(authority?.revision ?? 0), ceilings, ceilingRevisions, idle, gaps, open };
   });
 }
 

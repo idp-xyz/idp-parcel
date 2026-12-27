@@ -366,7 +366,7 @@ func TestSupplierBillReceptionQueryCarriesTheBillSummary(t *testing.T) {
 				RejectedMinor: 300, OpenDisputeMinor: 200, UndecidedMinor: 1800, SupplierBillNumber: "INV-1",
 				AuditAuthorityConfigured: false, AuditAuthorityConfiguredNow: true,
 				ReceivedAt: catalogueBaseAt.Add(-time.Hour), Supplements: "SYN-SUP-01/INV-0", OperationEvidence: "OPERATOR/syn#clerk",
-				RecordedAt: catalogueBaseAt, Progress: ports.SupplierBillReplaced, Auditor: "syn#auditor", ReplacedBy: "2",
+				RecordedAt: catalogueBaseAt, Progress: ports.SupplierBillReplaced, Auditor: "syn#auditor", EscalationApprover: "syn#chief", WaitsFor: []string{"syn#chief"}, ReplacedBy: "2",
 			},
 			{Claim: "SYN-SUP-01/INV-2", ClaimVersion: "1", Supplier: "SYN-SUP-01", LegalEntity: "SYN-LE-01", Period: "2026-08",
 				Currency: "CNY", ReceivedAt: catalogueBaseAt, RecordedAt: catalogueBaseAt},
@@ -394,6 +394,8 @@ func TestSupplierBillReceptionQueryCarriesTheBillSummary(t *testing.T) {
 		"supplierBillNumber":         `"INV-1"`,
 		"progress":                   `"REPLACED"`,
 		"auditor":                    `"syn#auditor"`,
+		"escalationApprover":         `"syn#chief"`,
+		"waitsFor":                   `["syn#chief"]`,
 		"replacedBy":                 `"2"`,
 		"receivedAt":                 `"` + catalogueBaseAt.Add(-time.Hour).Format(time.RFC3339Nano) + `"`,
 		"supplementsClaim":           `"SYN-SUP-01/INV-0"`,
@@ -409,7 +411,7 @@ func TestSupplierBillReceptionQueryCarriesTheBillSummary(t *testing.T) {
 	if got := string(bare["classificationCounts"]); got != `{}` {
 		t.Fatalf("没有匹配的分类计数要答 {}：%s", got)
 	}
-	for _, absent := range []string{"supplementsClaim", "operationEvidence", "supplierBillNumber", "auditor", "replacedBy"} {
+	for _, absent := range []string{"supplementsClaim", "operationEvidence", "supplierBillNumber", "auditor", "escalationApprover", "waitsFor", "replacedBy"} {
 		if _, present := bare[absent]; present {
 			t.Fatalf("缺席的 %q 不该出键：%s", absent, response.Body.String())
 		}

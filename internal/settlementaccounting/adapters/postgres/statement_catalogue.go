@@ -408,26 +408,29 @@ func scanCustomerStatement(scan func(dest ...any) error) (ports.CustomerStatemen
 var supplierBillReceptionPages = ports.SupplierBillReceptionPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"receivedAt": "r.received_at", "period": "r.period_ref"},
 	Identity: []string{"r.claim_id", "r.claim_version"},
-	Filters:  map[string]string{"progress": supplierBillProgress, "auditor": "r.auditor", "suppliers": "r.supplier_ref", "parcel": supplierBillParcels},
+	Filters:  map[string]string{"progress": supplierBillProgress, "waitsFor": supplierBillWaitsFor, "suppliers": "r.supplier_ref", "parcel": supplierBillParcels},
 	// 按行上那一笔成本逐笔取包裹，理由同 customerStatementParcels。
-	MultiValued: []string{"parcel"},
+	MultiValued: []string{"parcel", "waitsFor"},
 	KeywordOr:   "parcel",
 	Keyword:     []string{"r.claim_id", "r.bill_number", "r.supplier_ref", "r.period_ref", "r.legal_entity"},
 })
 
 // supplierBillReceptionTable 是账单接收册的取数来源：接收行连同账单号册上的号与分配方，收到时刻经迁移 0056 的取值函数导出成
-// 一列，再带上此刻审核授权册上登的那一位。读面调的必须就是那个函数而不是展开写的同义表达式：函数标了 IMMUTABLE、体内的文本转时刻却
+// 一列，再带上此刻审核授权册上登的审核人、升级审批人与这种币的越权升级上限。读面调的必须就是那个函数而不是展开写的同义表达式：函数标了 IMMUTABLE、体内的文本转时刻却
 // 不是，规划器因此不内联它，只有调同一个函数，那条表达式索引才认得出来。
 const supplierBillReceptionTable = `(
 		SELECT b.tenant_id, b.claim_id, b.claim_version, b.supplier_ref, b.legal_entity, b.period_ref, b.currency,
 		       b.claim, b.matches, b.audit_authority_configured, b.operation_evidence, b.recorded_at,
 		       settlement_accounting.supplier_bill_received_at(b.claim) AS received_at,
-		       n.bill_number, n.supplier_ref AS bill_supplier_ref, a.auditor_id AS auditor
+		       n.bill_number, n.supplier_ref AS bill_supplier_ref, a.auditor_id AS auditor, a.escalation_approver_id AS approver,
+		       e.ceiling_minor
 		  FROM settlement_accounting.supplier_bill_reception AS b
 		  LEFT JOIN settlement_accounting.supplier_bill_number AS n
 		    ON n.tenant_id = b.tenant_id AND n.claim_id = b.claim_id
-		  LEFT JOIN settlement_accounting.supplier_audit_authority AS a
+		  LEFT JOIN settlement_accounting.supplier_audit_authority_current AS a
 		    ON a.tenant_id = b.tenant_id AND a.supplier_id = b.supplier_ref AND a.legal_entity_id = b.legal_entity
+		  LEFT JOIN settlement_accounting.audit_escalation_ceiling_current AS e
+		    ON e.tenant_id = b.tenant_id AND e.supplier_id = b.supplier_ref AND e.legal_entity_id = b.legal_entity AND e.currency = b.currency
 	) AS r`
 
 // supplierBillReceptionCondition 是读面的固定条件：租户与 ports.SupplierBillReceptionFilter 的三维（$2 主张身份、$3 供应商、
@@ -473,6 +476,32 @@ var supplierBillProgress = `(CASE
 	WHEN ` + supplierBillOpenDispute + ` > 0 THEN 'DISPUTED'
 	ELSE 'AUDITED' END)`
 
+// supplierBillWaitsFor 答一版账单此刻等谁定（ports.SupplierBillReceptionCatalogueRow.WaitsFor）：要审的看还没有结果的各行，要再审的看还有
+// 争议没解的各行，超过越权升级上限的归升级审批人、没登就仍归审核人，其余归审核人。一行的已匹配金额同 domain.MatchedAmountFor。
+var supplierBillWaitsFor = `(CASE WHEN ` + supplierBillProgress + ` IN ('AWAITING_AUDIT', 'DISPUTED') AND r.auditor IS NOT NULL THEN ARRAY(
+	SELECT DISTINCT CASE WHEN waiting.matched_minor > r.ceiling_minor THEN COALESCE(r.approver, r.auditor) ELSE r.auditor END
+	  FROM (SELECT line.claimed_minor - COALESCE(decided.direct_minor, 0) AS undecided_minor,
+	               COALESCE(decided.disputed_minor, 0) - COALESCE(decided.resolved_minor, 0) AS disputed_minor,
+	               max(line.claimed_minor - COALESCE(decided.direct_minor, 0)) OVER () AS most_undecided_minor,
+	               CASE match ->> 'classification'
+	                    WHEN '` + domain.LineMatched.String() + `' THEN line.claimed_minor
+	                    WHEN '` + domain.QuantityVariance.String() + `' THEN LEAST(line.claimed_minor, (match ->> 'expected_minor')::bigint)
+	                    WHEN '` + domain.PriceVariance.String() + `' THEN LEAST(line.claimed_minor, (match ->> 'expected_minor')::bigint)
+	                    ELSE 0 END AS matched_minor
+	          FROM (SELECT l ->> 'line' AS line, (l ->> 'claimed_minor')::bigint AS claimed_minor
+	                  FROM jsonb_array_elements(r.claim -> 'lines') AS l) AS line
+	          LEFT JOIN jsonb_array_elements(r.matches) AS match ON match ->> 'line' = line.line
+	          LEFT JOIN (SELECT d.line_ref,
+	                            sum(d.range_to_minor - d.range_from_minor) FILTER (WHERE d.resolves_decision IS NULL) AS direct_minor,
+	                            sum(d.range_to_minor - d.range_from_minor)
+	                                FILTER (WHERE d.resolves_decision IS NULL AND d.verdict = '` + domain.AuditDisputed.String() + `') AS disputed_minor,
+	                            sum(d.range_to_minor - d.range_from_minor) FILTER (WHERE d.resolves_decision IS NOT NULL) AS resolved_minor
+	                       FROM settlement_accounting.supplier_bill_audit_decision AS d
+	                      WHERE d.tenant_id = r.tenant_id AND d.claim_id = r.claim_id
+	                      GROUP BY d.line_ref) AS decided ON decided.line_ref = line.line) AS waiting
+	 WHERE CASE WHEN waiting.most_undecided_minor > 0 THEN waiting.undecided_minor > 0 ELSE waiting.disputed_minor > 0 END
+	 ORDER BY 1) ELSE ARRAY[]::text[] END)`
+
 var supplierBillParcels = `ARRAY(SELECT unnest(` + costParcels("r.tenant_id", "match->>'expected'") + `)
 	  FROM jsonb_array_elements(r.matches) AS match)`
 
@@ -500,7 +529,7 @@ var (
 		                   AND p.claim_id = r.claim_id
 		                   AND p.line_ref = m ->> 'line')),
 		        r.audit_authority_configured,
-		        r.auditor,
+		        r.auditor, r.approver, ` + supplierBillWaitsFor + `,
 		        ` + supplierBillProgress + `,
 		        (SELECT latest.claim_version
 		           FROM settlement_accounting.supplier_bill_reception AS latest
@@ -551,7 +580,7 @@ func (catalogue *StatementCatalogue) ListSupplierBillReceptions(
 	// 缺省按到达的业务时刻倒序（同刻按主张身份与版本，同向）：最新收到的账单总在第一页上。按主张身份排，超过一页之后排在
 	// 后面的是主张身份靠后的账单，最新收到的那一份可能根本不在第一页上。
 	//
-	// 审核授权有两样：audit_authority_configured 是接收时写下的快照，auditor 是这一刻审核授权册上登的那一位——审核步骤在
+	// 审核授权有两样：audit_authority_configured 是接收时写下的快照，auditor 与 approver 是这一刻审核授权册上登的——审核步骤在
 	// 审核那一刻读的正是这本册（理由见 ports.SupplierBillReceptionCatalogueRow）。
 	//
 	// 汇总都在库内一条语句里求（同一快照）：行金额之和与分类计数各展开一次 jsonb；应付只数落在这一版各行上的那几笔——
@@ -573,7 +602,7 @@ func (catalogue *StatementCatalogue) ListSupplierBillReceptions(
 			supplements       *string
 			evidence          *string
 			billNumber        *string
-			auditor           *string
+			auditor, approver *string
 			latest            string
 			recordedAt        time.Time
 		)
@@ -585,7 +614,7 @@ func (catalogue *StatementCatalogue) ListSupplierBillReceptions(
 			&row.PayableLineCount, &row.PayableMinor,
 			&row.RejectedMinor, &row.OpenDisputeMinor, &row.UndecidedMinor, &billNumber,
 			&row.MatchedWithoutPayableCount,
-			&row.AuditAuthorityConfigured, &auditor, &row.Progress, &latest, &receivedAt, &supplements, &evidence, &recordedAt,
+			&row.AuditAuthorityConfigured, &auditor, &approver, &row.WaitsFor, &row.Progress, &latest, &receivedAt, &supplements, &evidence, &recordedAt,
 		); err != nil {
 			return fail(err)
 		}
@@ -593,7 +622,7 @@ func (catalogue *StatementCatalogue) ListSupplierBillReceptions(
 			return fail(fmt.Errorf("分类计数解码：%w", err))
 		}
 		row.ReceivedAt = receivedAt.UTC()
-		row.Auditor, row.AuditAuthorityConfiguredNow = catalogueText(auditor), auditor != nil
+		row.Auditor, row.EscalationApprover, row.AuditAuthorityConfiguredNow = catalogueText(auditor), catalogueText(approver), auditor != nil
 		if latest != row.ClaimVersion {
 			row.ReplacedBy = latest
 		}

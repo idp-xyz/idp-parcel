@@ -59,7 +59,7 @@ export function BillsTable({ onAct, ...table }: BillTableProps & { onAct: (act: 
   const { found, q, filters } = useSearched(table, 'suppliers');
   const mine = queued && only === mineOnly;
   // 只看该自己审的，要先认出登录的是谁；没认出来就照看全部的说，不拿一个空名字去筛。
-  const step = queued ? { progress: [progressOfTask[queued]], ...(mine && hands.me ? { auditor: [hands.me] } : {}) } : only ? { progress: [only] } : {};
+  const step = queued ? { progress: [progressOfTask[queued]], ...(mine && hands.me ? { waitsFor: [hands.me] } : {}) } : only ? { progress: [only] } : {};
   const page = usePage(queued || 'all', { ...q, sort: `${sort.dir === 1 ? '' : '-'}receivedAt`, filters: { ...step, ...filters } }, loadBillRows, (body) => body.receptions, 'settlement');
   const turnFor = (row: SupplierBillReceptionRecord) => billTurn(row, hands);
   const act = (row: SupplierBillReceptionRecord) => {
@@ -88,7 +88,7 @@ export function BillsTable({ onAct, ...table }: BillTableProps & { onAct: (act: 
       onClear={() => onOnly('')}
       narrowed={!!only}
       queue={!!queued}
-      noMatch={unfound(found, queued ? (mine ? '这一队里没有登记给你审的' : '这一队里没有匹配的') : '没有匹配的账单')}
+      noMatch={unfound(found, queued ? (mine ? '这一队里没有轮到你审的' : '这一队里没有匹配的') : '没有匹配的账单')}
       empty={
         queued
           ? { title: taskWords[queued].none, text: '这一队都办完了。', action: { label: '看全部账单', onClick: onAll } }

@@ -61,13 +61,14 @@ func (stub *stubAuditedPayables) ListAuditedPayables(
 // 发生项的行不出预期与差额，没有决定的行 decisions 是空数组；供应商账单号照实透出；租户只取自接入面。
 func TestSupplierBillLinesQueryTranscribesMatchAndPayable(t *testing.T) {
 	matchedAt := catalogueBaseAt.Add(time.Minute)
+	ceiling := int64(900)
 	stub := &stubSupplierBillLines{has: true, found: ports.SupplierBillLines{
 		Claim: "SYN-SUP-01/INV-1", ClaimVersion: "1", Supplier: "SYN-SUP-01", SupplierBillNumber: "INV-1", LegalEntity: "SYN-LE-01", Period: "2026-08",
 		Currency: "CNY", ReceivedAt: catalogueBaseAt, AuditAuthorityConfigured: false, RecordedAt: catalogueBaseAt,
-		Auditor: "syn#auditor", ReplacedBy: "2",
+		Auditor: "syn#auditor", EscalationApprover: "syn#chief", EscalationCeilingMinor: &ceiling, ReplacedBy: "2",
 		Lines: []ports.SupplierBillLineEntry{
 			{
-				Line: "1", FeeItem: "SYN-FEE-01", ClaimedMinor: 1000, Classification: "MATCHED", ExpectedVersion: "SYN-EXP-1",
+				MustEscalate: true, Line: "1", FeeItem: "SYN-FEE-01", ClaimedMinor: 1000, Classification: "MATCHED", ExpectedVersion: "SYN-EXP-1",
 				ExpectedMinor: 1000, MatchedAt: &matchedAt, MatchedMinor: 1000, PassedMinor: 600, OpenDisputeMinor: 400,
 				Cost: &ports.SupplierBillLineCost{Reason: "LAST_MILE", Scope: "SYN-SCOPE-01", OccurredAt: catalogueBaseAt, Parcels: []string{"SYN-PARCEL-01"},
 					AmountMinor: 1000, ReplacedBy: "SYN-EXP-9", CurrentMinor: 900, PassedMinor: 600},
@@ -100,6 +101,8 @@ func TestSupplierBillLinesQueryTranscribesMatchAndPayable(t *testing.T) {
 		SupplierBillNumber       string `json:"supplierBillNumber"`
 		AuditAuthorityConfigured *bool  `json:"auditAuthorityConfigured"`
 		Auditor                  string `json:"auditor"`
+		EscalationApprover       string `json:"escalationApprover"`
+		EscalationCeiling        string `json:"escalationCeiling"`
 		ReplacedBy               string `json:"replacedBy"`
 		Lines                    []map[string]json.RawMessage
 	}
@@ -109,6 +112,10 @@ func TestSupplierBillLinesQueryTranscribesMatchAndPayable(t *testing.T) {
 	if body.Outcome != "SUPPLIER_BILL_LINES_LISTED" || body.SupplierBillNumber != "INV-1" || body.AuditAuthorityConfigured == nil ||
 		*body.AuditAuthorityConfigured || len(body.Lines) != 3 || body.Auditor != "syn#auditor" || body.ReplacedBy != "2" {
 		t.Fatalf("账单面走样（审核授权没配也要说出 false）：%s", response.Body.String())
+	}
+	if body.EscalationApprover != "syn#chief" || body.EscalationCeiling != "900" ||
+		string(body.Lines[0]["mustEscalate"]) != "true" || string(body.Lines[1]["mustEscalate"]) != "false" {
+		t.Fatalf("谁再批、升级上限或超没超过走样：%s", response.Body.String())
 	}
 	text := func(line map[string]json.RawMessage, key string) string {
 		var value string

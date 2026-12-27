@@ -315,6 +315,8 @@ type auditResponse struct {
 	ContinuationReference string `json:"continuationReference,omitempty"`
 	// RegisteredAuditor 只在 ACTOR_NOT_AUDITOR 时出现：审核授权册上这家供应商在这个法人下登的那位审核人。
 	RegisteredAuditor string `json:"registeredAuditor,omitempty"`
+	// EscalationApprover 只在 AUDIT_MUST_ESCALATE 时出现：这一行该由谁批；缺席即还没登升级审批人。
+	EscalationApprover string `json:"escalationApprover,omitempty"`
 	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
 	Cause string `json:"cause,omitempty"`
 	Field string `json:"field,omitempty"`
@@ -366,6 +368,9 @@ func writeAuditAnswer(response http.ResponseWriter, result application.AuditResu
 	}
 	if result.Outcome() == application.AuditActorNotAuditor {
 		body.RegisteredAuditor = result.RegisteredAuditor().String()
+	}
+	if approver, registered := result.EscalationApprover(); registered {
+		body.EscalationApprover = approver.String()
 	}
 	status := http.StatusOK
 	switch result.Outcome() {
