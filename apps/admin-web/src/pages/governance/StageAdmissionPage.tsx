@@ -345,7 +345,7 @@ export function StageAdmissionPage() {
     <div className="flex flex-1 flex-col overflow-hidden bg-idpxyz-sidebar">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderTitle>试点治理</PageHeaderTitle>
+          <PageHeaderTitle className="shrink-0">试点治理</PageHeaderTitle>
           <PageHeaderDescription>管理本产品的阶段评审、暂停与生产写入的放行</PageHeaderDescription>
         </PageHeaderContent>
         <PageHeaderActions>

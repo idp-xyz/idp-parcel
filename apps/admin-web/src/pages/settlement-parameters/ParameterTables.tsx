@@ -161,7 +161,7 @@ export function CompanyTable({ rows, names, answer, retry, queued, unsure, extra
       render: (row) => {
         const text = companyText(row, bases, conversions);
         if (text) return text;
-        return row.state === 'missing' ? <Lacks>{row.kind === 'confirm' || row.kind === 'cut' ? '没放行' : '没定'}</Lacks> : row.state === 'unknown' ? <Quiet title="供应商协议没有读到">没定，不知道用不用得到</Quiet> : <Quiet title={spare[row.kind]}>不用定</Quiet>;
+        return row.state === 'missing' ? <span className="whitespace-nowrap"><Lacks>{row.kind === 'confirm' || row.kind === 'cut' ? '没放行' : '没定'}</Lacks></span> : row.state === 'unknown' ? <Quiet title="供应商协议没有读到">没定，不知道用不用得到</Quiet> : <span className="whitespace-nowrap"><Quiet title={spare[row.kind]}>不用定</Quiet></span>;
       },
     },
     { key: 'used', header: '用在哪几家', minListWidth: 760, render: ({ suppliers }) => (suppliers.length ? <span className="line-clamp-2" title={suppliers.map(names.party).join('、')}>{suppliers.map(names.party).join('、')}</span> : null) },

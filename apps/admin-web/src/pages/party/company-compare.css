@@ -176,7 +176,7 @@ body:not(.sw-dragging) .co-block[data-lifts]:hover {
   text-align: left;
 }
 .co-copy:hover {
-  color: var(--idpxyz-accent);
+  color: var(--idpxyz-accentText);
 }
 .co-copy-mark {
   display: inline;
@@ -231,7 +231,7 @@ body:not(.sw-dragging) .co-block[data-lifts]:hover {
   gap: 4px;
   border-radius: 4px;
   padding: 0 6px;
-  color: var(--idpxyz-accent);
+  color: var(--idpxyz-accentText);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -246,7 +246,7 @@ body:not(.sw-dragging) .co-block[data-lifts]:hover {
   display: none;
   align-items: center;
   gap: 3px;
-  color: var(--idpxyz-accent);
+  color: var(--idpxyz-accentText);
 }
 .co-cell[data-fill] {
   cursor: pointer;
@@ -279,7 +279,7 @@ body:not(.sw-dragging) .co-cell[data-fill]:hover .co-fill,
 }
 .co-tool:hover {
   background: var(--idpxyz-hover);
-  color: var(--idpxyz-accent);
+  color: var(--idpxyz-accentText);
 }
 @media (hover: hover) {
   .co-tools,

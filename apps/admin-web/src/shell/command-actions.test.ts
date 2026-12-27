@@ -185,7 +185,7 @@ const pageTitlesWithWarehouse: Record<string, string> = {
 function buildWithWarehouse(recentObjects: RecentEntry[], warehouseOffered?: boolean, administer?: boolean) {
   return buildCommandActions({
     pageTitleById: pageTitlesWithWarehouse,
-    standing: { read: true, administer },
+    standing: { read: true, administer, record: true },
     recentObjects,
     recentObjectHash: stubHash,
     shellToggles: {

@@ -483,10 +483,10 @@ function StockFrame<Row>({
       search={{ value: frame.keyword, onChange: frame.setKeyword, placeholder: '搜商品、条码、库位或箱号' }}
       extraFilters={
         <>
-          <label className="inline-flex items-center gap-1.5 type-body text-idpxyz-textMuted">
+          <label className="inline-flex max-w-full items-center gap-1.5 type-body text-idpxyz-textMuted">
             <span className="whitespace-nowrap">货主</span>
             <select
-              className="h-7 max-w-[24rem] rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 type-body text-idpxyz-text focus:border-idpxyz-accent focus:outline-none"
+              className="h-7 min-w-0 max-w-[24rem] rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 type-body text-idpxyz-text focus:border-idpxyz-accent focus:outline-none"
               value={frame.lookups.owners.some((account) => account.accountId === frame.owner) ? frame.owner : ''}
               onChange={(event) => {
                 if (event.target.value) frame.setOwner(event.target.value);

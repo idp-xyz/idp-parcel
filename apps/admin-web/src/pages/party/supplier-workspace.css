@@ -199,7 +199,7 @@
   min-width: 0;
   align-items: center;
   gap: 6px;
-  color: var(--idpxyz-accent);
+  color: var(--idpxyz-accentText);
 }
 .sw-link:hover {
   text-decoration: underline;
@@ -388,7 +388,7 @@
 }
 .sw-pool-add:hover {
   border-color: var(--idpxyz-accent);
-  color: var(--idpxyz-accent);
+  color: var(--idpxyz-accentText);
 }
 
 .sw-matrix-scroll {
@@ -459,7 +459,7 @@
 }
 .sw-segment[data-covered] > .sw-segment-mark {
   border-color: var(--idpxyz-accent);
-  color: var(--idpxyz-accent);
+  color: var(--idpxyz-accentText);
 }
 /* 一票货从头走到尾，用一条线把各环节串起来。 */
 .sw-segment[data-line]::before {
@@ -542,7 +542,7 @@ body:not(.sw-dragging) .sw-cell:not([data-idle]):hover {
 }
 .sw-cell:hover > .sw-cell-able,
 .sw-cell[aria-selected='true'] > .sw-cell-able {
-  color: var(--idpxyz-accent);
+  color: var(--idpxyz-accentText);
 }
 .sw-cards {
   display: flex;
@@ -589,7 +589,7 @@ body:not(.sw-dragging) .sw-cell:not([data-idle]):hover {
   border-radius: 6px;
   padding: 0 10px;
   font-size: 12px;
-  color: var(--idpxyz-accent);
+  color: var(--idpxyz-accentText);
 }
 .sw-cell-rest:hover {
   text-decoration: underline;
@@ -613,7 +613,7 @@ body:not(.sw-dragging) .sw-cell:not([data-idle]):hover {
 }
 .sw-cell-more:hover {
   background: var(--idpxyz-hover);
-  color: var(--idpxyz-accent);
+  color: var(--idpxyz-accentText);
 }
 @media (hover: hover) {
   .sw-card-menu {
@@ -838,7 +838,7 @@ button.sw-bar:hover {
 }
 .sw-bar[data-preview] {
   z-index: 1;
-  color: var(--idpxyz-accent);
+  color: var(--idpxyz-accentText);
   pointer-events: none;
 }
 .sw-bar-text {
@@ -1053,7 +1053,7 @@ button.sw-bar:hover {
   background: none;
 }
 .sw-node[data-kind='todo']:not([data-idle]) {
-  color: var(--idpxyz-accent);
+  color: var(--idpxyz-accentText);
 }
 .sw-node[data-kind='todo'] .sw-node-note {
   color: var(--idpxyz-breadcrumb);
@@ -1182,7 +1182,7 @@ button.sw-bar:hover {
   margin-top: 40px;
   background: var(--idpxyz-bg);
   padding: 5px 12px;
-  color: var(--idpxyz-accent);
+  color: var(--idpxyz-accentText);
   font-size: 12px;
   line-height: 18px;
 }

@@ -34,6 +34,7 @@ input[type='checkbox']:focus-visible {
 :root,
 .light {
   color-scheme: light;
+  --idpxyz-accentText: var(--idpxyz-accent);
   --idpxyz-native-color-scheme: light;
   --idpxyz-bg: #ffffff;
   --idpxyz-sidebar: #f3f3f3;
@@ -121,9 +122,14 @@ input[type='checkbox']:focus-visible {
   --idpxyz-activeLine: #282828;
 }
 
-/* 选中底在深色主题中保持深色，避免上游通用高亮色削弱正文可读性。 */
+/*
+ * 深色主题里上游的灰字与强调色压在几种深底上都不到 4.5:1，这里提亮；选中底压深到灰字、强调字、危险色都还够 4.5:1。
+ * 强调色分成两个：实底按钮、选中边线用 accent（白字压在上面要够），写成文字与图标用 accentText。
+ */
 .dark {
-  --idpxyz-activeItem: #263b50 !important;
+  --idpxyz-textMuted: #a0a0a0 !important;
+  --idpxyz-accentText: #4daafc;
+  --idpxyz-activeItem: #203549 !important;
 }
 
 /*

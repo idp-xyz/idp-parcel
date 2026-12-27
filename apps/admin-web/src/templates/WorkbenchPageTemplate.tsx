@@ -15,7 +15,7 @@ import { clearSelection, rowsToCsv, selectedOnPage, toggleAllOnPage, toggleSelec
 import { skeletonOf } from './loading-shape';
 import { PageSelectAllCheckbox, stopRowEvent } from './selection-checkbox';
 import { StateSlot, type StateSlotProps, type TemplateViewState } from './state-slot';
-import { listRatioCap, stepSelection, workbenchDetailMinWidth, workbenchKeyAction, type WorkbenchFocus, type WorkbenchSort } from './workbench';
+import { actionColumnKey, listRatioCap, stepSelection, workbenchDetailMinWidth, workbenchKeyAction, type WorkbenchFocus, type WorkbenchSort } from './workbench';
 import { useTabViewRef } from './workspace-view-state';
 
 /** 命令头里的一格指标。可点即筛选，active 表示它正是当前筛选。custom 替换数值位（如进度条）。 */
@@ -168,6 +168,9 @@ export interface WorkbenchPageTemplateProps<Row> {
 // 自己收 Esc 与方向键的部件（菜单上下选、弹层里 Esc 关弹层、下拉选项）；页签条单列，见 workbenchKeyAction。
 const OVERLAY_SELECTOR = '[role="menu"],[role="dialog"],[role="listbox"],[role="combobox"]';
 
+/** 与关注行的 bg-orange-500/5 同一个颜色，给不透底的那一格叠上去用。 */
+const attentionTint = 'rgb(249 115 22 / 0.05)';
+
 function focusOf(target: EventTarget | null): WorkbenchFocus {
   if (!(target instanceof HTMLElement)) return 'free';
   const tag = target.tagName;
@@ -274,6 +277,8 @@ export function WorkbenchPageTemplate<Row>({
   // 拖动条只把列表限在两成到八成。宽屏上八成仍会把右边压得很窄，这里再按详情栏的最小宽度封一次。
   const listRatio = Math.min(split.ratio, listRatioCap(splitWidth, workbenchDetailMinWidth));
   const ready = viewState.kind === 'ready';
+  // 两栏并排摆不下时，详情占满、列表先让开；收起详情就回到列表。
+  const crowded = splitWidth > 0 && splitWidth < workbenchDetailMinWidth + 160;
   const detailOpen = ready && !aside && selectedKey !== null && rows.some((row) => rowKey(row) === selectedKey);
   // 详情栏开合与分栏比例一变，列表宽就变，在绘制前重量一次。只靠 ResizeObserver 时，它回调里的 setState 排到下一帧，
   // 这一帧先按旧宽画出全部列、下一帧再收起窄列——带着详情切回本标签时，列表先按全宽的列挤出来再收窄，看着是一闪
@@ -338,7 +343,7 @@ export function WorkbenchPageTemplate<Row>({
   const catalogue = columns.filter(column => !column.detailOnly);
   const grid = useEnterpriseTable({
     name: 'workbench.' + (viewStateKey ?? title), columns: catalogue, rows, rowKey, sort, selection, scrollRef: listRef,
-    policy: virtualRows,
+    policy: virtualRows, stay: actionColumnKey,
     collapsed: new Set(catalogue.filter(c => ((detailOpen || aside) && c.hideWhenDetailOpen) ||
       (c.minListWidth !== undefined && listWidth !== null && listWidth < c.minListWidth)).map(c => c.key)),
   });
@@ -508,7 +513,7 @@ export function WorkbenchPageTemplate<Row>({
                   {visibleColumns.map((column, index) => (
                     <td
                       key={column.key}
-                      style={grid.cell(column.key, false, selected)}
+                      style={grid.cell(column.key, false, selected, attention ? attentionTint : undefined)}
                       className={`px-3 py-2.5 ${cellAlign} ${index === 0 && !selection ? 'pl-6' : ''} ${column.right ? 'text-right' : ''} ${
                         index === visibleColumns.length - 1 ? 'pr-6' : ''
                       }`}
@@ -575,7 +580,7 @@ export function WorkbenchPageTemplate<Row>({
           </div>
           {subtitle && <p className="truncate type-body text-idpxyz-breadcrumb">{subtitle}</p>}
         </div>
-        {titleAside != null && <div className="flex shrink-0 items-center">{titleAside}</div>}
+        {titleAside != null && <div className="flex max-w-full shrink-0 items-center overflow-x-auto overflow-y-hidden">{titleAside}</div>}
         {kpis && kpis.length > 0 && (
           <>
             <div className="hidden h-7 w-px shrink-0 bg-idpxyz-border 2xl:block" />
@@ -622,7 +627,7 @@ export function WorkbenchPageTemplate<Row>({
             </div>
           </>
         )}
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
           {viewState.kind !== 'notGranted' && grid.settings}
           {refresh}
           {saved}
@@ -701,7 +706,7 @@ export function WorkbenchPageTemplate<Row>({
         <div
           data-pane="list"
           className="flex min-h-0 min-w-0 flex-col bg-idpxyz-panelBg"
-          style={detailOpen ? { flex: `0 0 ${listRatio}%`, minWidth: 0 } : { flex: '1 1 100%' }}
+          style={detailOpen ? (crowded ? { display: 'none' } : { flex: `0 0 ${listRatio}%`, minWidth: 0 }) : { flex: '1 1 100%' }}
         >
           {!listed ? board : (
           <div
@@ -737,14 +742,16 @@ export function WorkbenchPageTemplate<Row>({
         </div>
         {detailOpen && selectedKey !== null && (
           <>
-            <div
-              className="resize-handle-h"
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="拖动调整列表与详情的宽度"
-              onMouseDown={split.handleMouseDown}
-            />
-            <div data-pane="detail" className="h-full min-h-0 overflow-hidden" style={{ flex: '1 1 0%', minWidth: workbenchDetailMinWidth }}>
+            {crowded ? null : (
+              <div
+                className="resize-handle-h"
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="拖动调整列表与详情的宽度"
+                onMouseDown={split.handleMouseDown}
+              />
+            )}
+            <div data-pane="detail" className="h-full min-h-0 overflow-hidden" style={{ flex: '1 1 0%', minWidth: crowded ? 0 : workbenchDetailMinWidth }}>
               {renderDetail(selectedKey)}
             </div>
           </>

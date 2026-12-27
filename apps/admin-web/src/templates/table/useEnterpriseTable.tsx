@@ -45,6 +45,8 @@ interface Options<Row, Column> {
   selection?: { selected: ReadonlySet<string>; disabledKeys?: ReadonlySet<string> };
   policy?: VirtualRows;
   surface?: 'sidebar' | 'panelBg' | 'editor';
+  /** 排在最后时横着滚也留在右边的那一列；人自己固定过右边的列就照人的。 */
+  stay?: string;
 }
 
 // 同一模板切换子页时按键读取，不把上一次渲染的偏好写进下一张表。
@@ -70,7 +72,7 @@ function usePreferences(name: string, columns: Definition[]) {
 }
 
 export function useEnterpriseTable<Row, Column extends Definition>({
-  name, columns, rows, rowKey, collapsed = new Set(), selection, sort, scrollRef, policy, surface = 'panelBg',
+  name, columns, rows, rowKey, collapsed = new Set(), selection, sort, scrollRef, policy, surface = 'panelBg', stay,
 }: Options<Row, Column>) {
   const prefs = usePreferences(name, columns);
   const { current } = prefs;
@@ -101,15 +103,18 @@ export function useEnterpriseTable<Row, Column extends Definition>({
   const fixed = virtual || layout.offsets.size > 0 || visible.some(c => state.columnSizing[c.id] !== undefined);
   const [available, setAvailable] = useState(0);
   const pinned = layout.offsets.size > 0;
+  const staying = stay !== undefined && visible[visible.length - 1]?.id === stay && !layout.offsets.has(stay) ? stay : null;
+  const watched = pinned || staying !== null;
   useLayoutEffect(() => {
     const container = scrollRef.current;
-    if (!container || !pinned) return;
+    if (!container || !watched) return;
     // 只有被横向滚动遮住的边界需要分隔线，滚动时不重绘所有行。
     const edges = () => {
       const x = container.scrollLeft;
       const end = container.scrollWidth - container.clientWidth;
       container.style.setProperty('--table-start-edge', x > 0 ? 'inset -1px 0 var(--idpxyz-border)' : 'none');
       container.style.setProperty('--table-end-edge', x > 0 && x < end - 1 ? 'inset 1px 0 var(--idpxyz-border)' : 'none');
+      container.style.setProperty('--table-stay-edge', x < end - 1 ? 'inset 1px 0 var(--idpxyz-border)' : 'none');
     };
     const measure = () => {
       if (container.clientWidth) setAvailable(container.clientWidth);
@@ -126,9 +131,12 @@ export function useEnterpriseTable<Row, Column extends Definition>({
       container.removeEventListener('scroll', edges);
       container.style.removeProperty('--table-start-edge');
       container.style.removeProperty('--table-end-edge');
+      container.style.removeProperty('--table-stay-edge');
     };
-  }, [scrollRef, pinned, rows.length, layout.total]);
+  }, [scrollRef, watched, rows.length, layout.total]);
   const freeze = pinned && available >= layout.pinnedWidth + 96;
+  // 列表窄到只剩一两列、或人自己固定的几列已经占满时不留：留着的那一列会盖住正要看的那一列。
+  const stays = staying !== null && available >= (freeze ? Math.max(320, layout.pinnedWidth + (layout.widths.get(staying) ?? 0) + 96) : 320);
   const tableStyle: CSSProperties | undefined = fixed ? {
     tableLayout: 'fixed', width: layout.stretch ? '100%' : layout.total, minWidth: layout.total,
   } : undefined;
@@ -141,13 +149,20 @@ export function useEnterpriseTable<Row, Column extends Definition>({
   const left = table.getStartVisibleLeafColumns();
   const leftEdge = left[left.length - 1]?.id ?? null;
   const rightEdge = table.getEndVisibleLeafColumns()[0]?.id;
-  function cell(id: string | null, header = false, active = false): CSSProperties | undefined {
+  function cell(id: string | null, header = false, active = false, tint?: string): CSSProperties | undefined {
     const pin = id === null ? { side: 'left', offset: 0 } : layout.offsets.get(id);
     const base: CSSProperties = header ? {
       position: surface === 'sidebar' ? 'sticky' : 'relative',
       ...(fixed ? { whiteSpace: 'normal', overflowWrap: 'anywhere' } : {}),
     } : fixed ? { overflowWrap: 'anywhere', overflow: 'hidden' } : {};
     if (id === null) Object.assign(base, selectionCell);
+    if (id !== null && id === staying && stays) return {
+      ...base, position: 'sticky', right: 0, zIndex: header ? 12 : 1,
+      backgroundColor: 'var(--idpxyz-' + (active ? 'activeItem' : surface) + ')',
+      // 行上自己的底色是半透明的，照样叠在不透的底上，这一格才和同一行别的格一个颜色。
+      backgroundImage: tint && !active ? `linear-gradient(${tint}, ${tint})` : undefined,
+      boxShadow: 'var(--table-stay-edge, none)',
+    };
     if (!pin || !freeze) return id === null || header || fixed ? base : undefined;
     const color = active ? 'activeItem' : surface;
     return {

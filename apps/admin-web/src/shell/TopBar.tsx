@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Building2, ChevronDown, CircleUser, Moon, Package, Rows3, Rows4, Search, Sun, Warehouse } from 'lucide-react';
+import { Building2, ChevronDown, CircleUser, Menu, Moon, Package, Rows3, Rows4, Search, Sun, Warehouse } from 'lucide-react';
 import { Button, DropdownMenu, MenuItem, MenuLabel, MenuSeparator, Tag, Tooltip } from '@idpxyz/ui-primitives';
 import { useDensity, useTheme } from '@idpxyz/ui-theme-runtime';
 import { workspaceModeLabels, type WorkspaceMode } from './workspace-mode';
@@ -56,6 +56,8 @@ export interface TopBarProps {
   /** 业务工作区切换：国际小包 | 仓配系统。两个工作区各自使用独立的左侧菜单。 */
   workspaceMode?: WorkspaceMode;
   onWorkspaceModeChange?: (mode: WorkspaceMode) => void;
+  /** 窄屏给：左栏收在这枚钮后面。给了它，顶栏只留菜单、页名、搜索、主题与用户，工作区切换随左栏走，密度在底栏。 */
+  menu?: { open: boolean; toggle: () => void };
 }
 
 export function TopBar({
@@ -66,7 +68,27 @@ export function TopBar({
   onOpenCommandPalette,
   workspaceMode = 'parcel',
   onWorkspaceModeChange,
+  menu,
 }: TopBarProps) {
+  if (menu) {
+    return (
+      <header className="h-12 flex items-center gap-2 px-2 border-b border-idpxyz-border bg-idpxyz-titleBar shrink-0">
+        <Button type="button" variant="ghost" size="icon" aria-label={menu.open ? '收起菜单' : '打开菜单'} aria-expanded={menu.open} aria-controls="navigation-drawer" onClick={menu.toggle}>
+          <Menu className="h-5 w-5" aria-hidden="true" />
+        </Button>
+        <span className="min-w-0 truncate type-section font-bold text-idpxyz-textBright">{moduleTitle}</span>
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {onOpenCommandPalette ? (
+            <IconButton label={COMMAND_PALETTE_TRIGGER_LABEL} onClick={onOpenCommandPalette}>
+              <Search className="h-4 w-4" aria-hidden="true" />
+            </IconButton>
+          ) : null}
+          <ThemeToggle />
+          <UserMenu principal={principal} tenantName={tenantName} onSignOut={onSignOut} narrow />
+        </div>
+      </header>
+    );
+  }
   return (
     <header className="h-12 flex items-center gap-2 px-4 border-b border-idpxyz-border bg-idpxyz-titleBar shrink-0">
       {workspaceMode === 'warehouse' ? (
@@ -84,29 +106,8 @@ export function TopBar({
       </div>
 
       {onWorkspaceModeChange ? (
-        <div
-          role="group"
-          aria-label="切换业务工作区"
-          className="ml-3 inline-flex items-center rounded-md border border-idpxyz-border bg-idpxyz-bg p-0.5 shrink-0"
-        >
-          {(['parcel', 'warehouse'] as const).map((mode) => {
-            const active = workspaceMode === mode;
-            return (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={active}
-                onClick={() => onWorkspaceModeChange(mode)}
-                className={
-                  active
-                    ? 'rounded px-2.5 py-0.5 type-body font-medium bg-idpxyz-accent text-white transition-colors'
-                    : 'rounded px-2.5 py-0.5 type-body text-idpxyz-textMuted hover:text-idpxyz-text transition-colors'
-                }
-              >
-                {workspaceModeLabels[mode]}
-              </button>
-            );
-          })}
+        <div className="ml-3 shrink-0">
+          <WorkspaceModeSwitch mode={workspaceMode} onChange={onWorkspaceModeChange} />
         </div>
       ) : null}
 
@@ -118,6 +119,31 @@ export function TopBar({
         <UserMenu principal={principal} onSignOut={onSignOut} />
       </div>
     </header>
+  );
+}
+
+export function WorkspaceModeSwitch({ mode: current, onChange }: { mode: WorkspaceMode; onChange: (mode: WorkspaceMode) => void }) {
+  return (
+    <div role="group" aria-label="切换业务工作区" className="inline-flex items-center rounded-md border border-idpxyz-border bg-idpxyz-bg p-0.5">
+      {(['parcel', 'warehouse'] as const).map((mode) => {
+        const active = current === mode;
+        return (
+          <button
+            key={mode}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(mode)}
+            className={
+              active
+                ? 'rounded px-2.5 py-0.5 type-body font-medium bg-idpxyz-accent text-white transition-colors'
+                : 'rounded px-2.5 py-0.5 type-body text-idpxyz-textMuted hover:text-idpxyz-text transition-colors'
+            }
+          >
+            {workspaceModeLabels[mode]}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -218,14 +244,14 @@ function DensityToggle() {
  * 「图标 + Tooltip」，走上游 TitleBar 用户按钮的形：图标 + 名字 + 下拉箭头，名字本身就是说明。
  * 主体名未到（读口异步）的那一拍只有图标，aria-label 仍是「用户菜单」。
  */
-function UserMenu({ principal, onSignOut }: { principal?: string; onSignOut: () => void }) {
+function UserMenu({ principal, tenantName, onSignOut, narrow = false }: { principal?: string; /** 顶栏上没地方摆公司时给，写在菜单里。 */ tenantName?: string; onSignOut: () => void; narrow?: boolean }) {
   return (
     <DropdownMenu
       align="right"
       trigger={
         <Button type="button" variant="ghost" aria-label={userMenuLabel(principal)} className="gap-1.5 px-2">
           <CircleUser className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {principal ? <span className="max-w-[160px] truncate type-caption">{principal}</span> : null}
+          {principal && !narrow ? <span className="max-w-[160px] truncate type-caption">{principal}</span> : null}
           <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
         </Button>
       }
@@ -234,6 +260,7 @@ function UserMenu({ principal, onSignOut }: { principal?: string; onSignOut: () 
         <>
           {/* MenuLabel 缺省把字转成大写、拉开字距，那是给分组小标题用的；这里摆的是登录的账号，照原样显。 */}
           <MenuLabel className="max-w-[280px] truncate normal-case tracking-normal">{principal}</MenuLabel>
+          {narrow ? <MenuLabel className="max-w-[280px] truncate normal-case tracking-normal">{scopeChipLabel(tenantName)}</MenuLabel> : null}
           <MenuSeparator />
         </>
       ) : null}

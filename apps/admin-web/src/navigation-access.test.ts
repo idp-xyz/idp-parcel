@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
-import { businessAccessNote, navigationStandingOf, nothingOpenTo, sectionsOpenTo } from './navigation-access';
+import { businessAccessNote, navigationStandingOf, nothingOpenTo, sectionsOpenTo, refusedPage } from './navigation-access';
 import { parcelNavigationSections, pageTitleById, warehouseNavigationSections } from './navigation';
 import type { HeldGrants } from './pages/operator-grants';
 
-const held = (faces: string[]): HeldGrants => ({ faces: new Set(faces), decisions: new Set() });
+const held = (faces: string[], decisions: string[] = []): HeldGrants => ({ faces: new Set(faces), decisions: new Set(decisions) });
 const ids = (sections: readonly { items: readonly { id: string }[] }[]) => sections.flatMap((section) => section.items.map((item) => item.id));
 
 test('还不知道授予时左栏照摆全部，不先收起再摆回', () => {
@@ -44,18 +44,32 @@ test('自查被挡、操作者册那一问还没答：查阅页收起，管理�
   equal(nothingOpenTo(parcelNavigationSections, standing), false);
 });
 
-test('只有查阅面：收起操作者与授予和审批规则', () => {
+test('只有查阅面：收起操作者与授予、审批规则和新建运单', () => {
   const standing = navigationStandingOf(held(['MASTER_DATA_AND_OPERATIONS_READ']), 'unknown');
   const shown = ids(sectionsOpenTo(parcelNavigationSections, standing));
   equal(shown.includes('operator-access'), false);
   equal(shown.includes('approval-rules'), false);
   equal(ids(sectionsOpenTo(warehouseNavigationSections, standing)).includes('approval-rules'), false);
   equal(shown.includes('golive-guide'), true);
-  deepEqual(shown, ids(parcelNavigationSections).filter((id) => id !== 'operator-access' && id !== 'approval-rules'));
+  deepEqual(shown, ids(parcelNavigationSections).filter((id) => !['operator-access', 'approval-rules', 'shipment-request'].includes(id)));
   equal(ids(sectionsOpenTo(warehouseNavigationSections, standing)).includes('operator-access'), false);
 });
 
-test('查阅与管理都在：全部照摆', () => {
-  const standing = navigationStandingOf(held(['MASTER_DATA_AND_OPERATIONS_READ', 'OPERATOR_ACCESS_ADMINISTRATION']), 'unknown');
+test('能替客户录单的才摆新建运单；读不了册的有那一格也不摆', () => {
+  const shows = (faces: string[], decisions: string[]) => ids(sectionsOpenTo(parcelNavigationSections, navigationStandingOf(held(faces, decisions), 'unknown'))).includes('shipment-request');
+  equal(shows(['MASTER_DATA_AND_OPERATIONS_READ'], ['SHIPMENT_REQUEST_RECORD_ON_BEHALF']), true);
+  equal(shows(['MASTER_DATA_AND_OPERATIONS_READ'], ['CHARGE_CONFIRMATION']), false);
+  equal(shows([], ['SHIPMENT_REQUEST_RECORD_ON_BEHALF']), false);
+});
+
+test('查阅、管理与录单都在：全部照摆', () => {
+  const standing = navigationStandingOf(held(['MASTER_DATA_AND_OPERATIONS_READ', 'OPERATOR_ACCESS_ADMINISTRATION'], ['SHIPMENT_REQUEST_RECORD_ON_BEHALF']), 'unknown');
   deepEqual(ids(sectionsOpenTo(parcelNavigationSections, standing)), ids(parcelNavigationSections));
+});
+
+test('几本册拼成的页：确知没有查阅授予才由外壳说一句；还不知道的、别的页照进', () => {
+  const none = navigationStandingOf({ ...held([]), readProbeRefused: true }, 'unknown');
+  equal(refusedPage('warehouse-monitor', none), true);
+  equal(refusedPage('pending-publications', none), false);
+  equal(refusedPage('warehouse-monitor', navigationStandingOf(undefined, 'unknown')), false);
 });

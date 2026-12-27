@@ -29,7 +29,9 @@ import { WorkspaceViewStateProvider } from './templates/workspace-view-state';
 import { PageChunkBoundary, PageLoading } from './shell/PageChunkBoundary';
 import { Workbench } from './pages/Workbench';
 import { UnwiredModule } from './pages/UnwiredModule';
-import { TopBar } from './shell/TopBar';
+import { NavigationDrawer, useDrawerKeys } from './shell/NavigationDrawer';
+import { TopBar, WorkspaceModeSwitch } from './shell/TopBar';
+import { useNarrowShell } from './shell/use-narrow-shell';
 import { subscribeObjectTabNames } from './shell/object-tab-names';
 import { closeTabsQuestion, unsavedTabsClosedBy } from './shell/close-tabs';
 import { CommandPaletteHost } from './shell/CommandPaletteHost';
@@ -50,7 +52,8 @@ import { migrateTrackingHash } from './pages/tracking/tracking-address';
 import { migrateLabelHash } from './pages/shipment-request/label-address';
 import { migrateShipmentHash } from './pages/shipment-request/shipment-address';
 import { useNavigationStanding } from './pages/use-navigation-standing';
-import { sectionsOpenTo } from './navigation-access';
+import { refusedPage, sectionsOpenTo } from './navigation-access';
+import { StateSlot } from './templates/state-slot';
 import { refreshWorkQueuesOfPage, useWorkQueueBadges } from './pages/my-work/work-queue-store';
 import { RefdataNamesContext, useRefdataCatalogue } from './pages/use-refdata-names';
 import { answerFreshForMs } from './query/freshness';
@@ -337,6 +340,16 @@ function Workspace({ scope }: { scope: string | null }) {
     setWorkspace((state) => (state.sidebarWidth === sidebarResize.size ? state : setSidebarWidth(state, sidebarResize.size)));
   }, [sidebarResize.size]);
 
+  // 窄屏的左栏收在顶栏那枚钮后面。窗口拉宽时一并当收起了，免得再缩窄时自己弹出来。
+  const narrow = useNarrowShell();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  // 命令面板换得了页，开面板时也收起，免得换过去以后还盖着。
+  useEffect(() => {
+    if (!narrow || commandPaletteOpen) setMenuOpen(false);
+  }, [narrow, commandPaletteOpen]);
+  useDrawerKeys(menuOpen, closeMenu);
+
   const { density } = useDensity();
   const principal = useSessionPrincipal();
   // 作用域 chip 显本会话绑定的集团（票 group-legal-entities-uiux/11）；答不出时 TopBar 照旧显兜底句。
@@ -500,7 +513,11 @@ function Workspace({ scope }: { scope: string | null }) {
     const Page = isWarehouseWithdrawn(moduleId, warehouseOffered) ? WarehouseNotEnabled : pageById[moduleId];
     return (
       <CurrentTabContext.Provider key={`${tabId}\u0000${mountGenerations.get(tabId) ?? 0}`} value={tabId}>
-        {Page ? (
+        {refusedPage(moduleId, navigationStanding) ? (
+          <div className="flex flex-1 items-center justify-center overflow-auto">
+            <StateSlot state={{ kind: 'notGranted' }} />
+          </div>
+        ) : Page ? (
           <PageChunkBoundary>
             <Suspense fallback={<PageLoading />}>
               <Page />
@@ -513,6 +530,19 @@ function Workspace({ scope }: { scope: string | null }) {
     );
   };
 
+  const sidebar = (width: number) => (
+    <Sidebar
+      width={width}
+      onFileClick={(id) => {
+        closeMenu();
+        setActive(id);
+      }}
+      activeFile={parentPageById[activeModuleId] ?? activeModuleId}
+      navigationSections={activeNavigationSections}
+      iconMap={sidebarIconMap}
+    />
+  );
+
   return (
     <div className="h-screen w-screen flex flex-col bg-idpxyz-bg text-idpxyz-text overflow-hidden">
       <TopBar
@@ -523,6 +553,7 @@ function Workspace({ scope }: { scope: string | null }) {
         onOpenCommandPalette={openCommandPalette}
         workspaceMode={workspaceMode}
         onWorkspaceModeChange={warehouseOffered ? handleWorkspaceModeChange : undefined}
+        menu={narrow ? { open: menuOpen, toggle: () => setMenuOpen((open) => !open) } : undefined}
       />
       <CommandPaletteHost
         open={commandPaletteOpen}
@@ -535,17 +566,23 @@ function Workspace({ scope }: { scope: string | null }) {
       />
 
       <div className="flex flex-1 overflow-hidden">
-        {/* 只在审批规则标签处于前台时收起窄屏侧栏，切回其他标签立即恢复。 */}
-        <div className={activeModuleId === 'approval-rules' ? 'hidden sm:contents' : 'contents'}>
-          <Sidebar
-            width={sidebarResize.size}
-            onFileClick={setActive}
-            activeFile={parentPageById[activeModuleId] ?? activeModuleId}
-            navigationSections={activeNavigationSections}
-            iconMap={sidebarIconMap}
-          />
-          <div className="resize-handle-h" onMouseDown={sidebarResize.handleMouseDown} />
-        </div>
+        {narrow ? (
+          menuOpen ? (
+            <NavigationDrawer onClose={closeMenu}>
+              {warehouseOffered ? (
+                <div className="shrink-0 px-3 py-2.5">
+                  <WorkspaceModeSwitch mode={workspaceMode} onChange={handleWorkspaceModeChange} />
+                </div>
+              ) : null}
+              <div className="flex min-h-0 flex-1">{sidebar(260)}</div>
+            </NavigationDrawer>
+          ) : null
+        ) : (
+          <>
+            {sidebar(sidebarResize.size)}
+            <div className="resize-handle-h" onMouseDown={sidebarResize.handleMouseDown} />
+          </>
+        )}
         {/* main 地标：读屏用户跳过导航直达页面内容的锚点。data-density 是密度两档在 DOM 上的落点（第一轮 01 第 4 条），
             给只能从 DOM 读档的消费者（样式选择器、探针）用；ListPageTemplate 走的是 useDensity，不读它。
             Provider 只包主区：检查器的内容只能来自主区里的页面。 */}

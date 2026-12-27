@@ -88,3 +88,6 @@ export function stepSelection(
   const next = action === 'select-next' ? Math.min(index + 1, keys.length - 1) : Math.max(index - 1, 0);
   return keys[next];
 }
+
+/** 各张表「怎么办」那一列都用这个键：它排在最后时，窄屏横着滚也留在右边，行上要点的钮一直看得到。 */
+export const actionColumnKey = 'next';

@@ -181,7 +181,7 @@ export function AdmissionCoveragePanel({
         </div>
       ) : null}
 
-      <div className="mt-3 overflow-hidden rounded-md border border-idpxyz-border">
+      <div className="mt-3 overflow-x-auto rounded-md border border-idpxyz-border [&>section]:min-w-[600px]">
         {summary.tallies.map((tally, index) => {
           const code = tally.family.code;
           const familyRows = shown.filter((row) => row.familyCode === code);

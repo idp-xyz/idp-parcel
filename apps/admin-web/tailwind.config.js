@@ -36,8 +36,12 @@ export default {
           // 外壳令牌里没有这两个：危险色取语义状态色（主题运行时按当前主题写进根元素），链接就是强调色。类名写了而这里没有，Tailwind
           // 不生成任何样式也不报错，报错文字会一直显成普通黑字。守卫在 src/theme-colors.test.ts。
           danger: 'var(--ds-status-danger-fg)',
-          link: 'var(--idpxyz-accent)',
+          link: 'var(--idpxyz-accentText)',
         },
+      },
+      // 强调色写成字与图标时另取一格：深色主题里实底用的那个蓝压在深底上不够看（见 src/index.css）。
+      textColor: {
+        idpxyz: { accent: 'var(--idpxyz-accentText)' },
       },
       ringColor: {
         'ds-focus': 'var(--ds-focus-ring)',

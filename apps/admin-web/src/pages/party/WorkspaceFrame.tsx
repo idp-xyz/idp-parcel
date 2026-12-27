@@ -172,7 +172,7 @@ export function WorkspaceHead<View extends string = string>({
       </h1>
       {note}
       {views ? (
-        <div role="group" aria-label="视图" className="flex gap-0.5 rounded-md border border-idpxyz-border p-0.5 type-body">
+        <div role="group" aria-label="视图" className="flex max-w-full gap-0.5 overflow-x-auto rounded-md border border-idpxyz-border p-0.5 type-body [&>button]:shrink-0">
           {views.map(({ id, label, icon: Icon, title: why }) => (
             <button key={id} type="button" className="sw-view" aria-pressed={view === id} title={why} onClick={() => onView?.(id)}>
               <Icon aria-hidden className="h-3.5 w-3.5" />

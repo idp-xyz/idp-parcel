@@ -282,7 +282,7 @@ function PreAdviceList() {
                 ))}
               </select>
             </label>
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex flex-wrap items-center gap-1.5">
               <span className="whitespace-nowrap type-body text-idpxyz-textMuted">预计到达</span>
               <DateTimePicker
                 size="sm"

@@ -64,7 +64,7 @@
   padding: 0 7px;
   font-size: 12px;
   white-space: nowrap;
-  color: var(--idpxyz-accent);
+  color: var(--idpxyz-accentText);
 }
 a.bp-next {
   display: inline-flex;
@@ -103,7 +103,7 @@ a.bp-next {
   opacity: 0;
 }
 .bp-copy:hover {
-  color: var(--idpxyz-accent);
+  color: var(--idpxyz-accentText);
 }
 .bp-copy:hover > svg,
 .bp-copy:focus-visible > svg {
@@ -333,7 +333,7 @@ a.bp-next {
   color: var(--idpxyz-breadcrumb);
 }
 .bp-quick:hover {
-  color: var(--idpxyz-accent);
+  color: var(--idpxyz-accentText);
 }
 @media (hover: hover) {
   .bp-quicks {
@@ -352,7 +352,7 @@ a.bp-next {
   color: var(--idpxyz-breadcrumb);
 }
 .bp-add:hover {
-  color: var(--idpxyz-accent);
+  color: var(--idpxyz-accentText);
 }
 .bp-add-wide {
   grid-column: span 4;
