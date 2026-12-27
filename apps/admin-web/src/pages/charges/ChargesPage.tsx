@@ -21,7 +21,8 @@ import { KeyTable, linkClass, useCopy } from '../party/party-workspace-parts';
 import { SupplyMenu, type SupplyMenuEntry, type SupplyMenuState } from '../party/SupplyMenu';
 import { ListBar, TaskBar, useLeaveGuard, useSidePane, WorkspaceBody, WorkspaceHead, type WorkspaceView } from '../party/WorkspaceFrame';
 import { listSettlementCharges, listSettlementParameters, registryConditions, type CustomerChargeRecord } from '../settlement/api';
-import { customerChargeStallNote, customerChargeStallsOf, settlementStallsHash } from '../settlement/charge-stalls';
+import { settlementStallsHash } from '../settlement-parameters/settlement-parameters-address';
+import { customerStallNote, stallsOf } from '../settlement-parameters/settlement-parameters-words';
 import { feeItemLabel } from '../settlement/fee-item-names';
 import { useFeeItemNames } from '../settlement/use-fee-item-names';
 import { useSheetKeys } from '../shipment-request/use-sheet-keys';
@@ -80,8 +81,8 @@ export function ChargesPage() {
   const facets = standing.answer?.kind === 'outcome' ? standing.answer.body.facets?.progress : undefined;
   const countOf = (each: ChargeTask) => facets?.find(({ value }) => value === progressOfTask[each])?.count ?? 0;
   const unread = standing.answer && standing.answer.kind !== 'outcome' && standing.answer.kind !== 'notGranted';
-  const stalls = parameters.answer?.kind === 'outcome' ? customerChargeStallsOf(parameters.answer.body.rows) : [];
-  const stalled = customerChargeStallNote(stalls);
+  const stalls = parameters.answer?.kind === 'outcome' ? stallsOf(parameters.answer.body.rows).filter(({ buy }) => !buy) : [];
+  const stalled = customerStallNote(stalls);
 
   // ── 地址 ──
   const write = (next: ChargePlace) => {

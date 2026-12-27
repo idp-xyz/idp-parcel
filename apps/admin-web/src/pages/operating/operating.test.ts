@@ -4,7 +4,7 @@ import { formatInstant } from '../moment';
 import { segmentHash } from '../operations/segment-records';
 import type { DirectOperatingDispositionRecord, OperatingResultRecord } from '../settlement/api';
 import { setCurrentFeeItemNames } from '../settlement/fee-item-names';
-import { settlementStallsHash } from '../settlement/parameters-address';
+import { settlementStallsHash } from '../settlement-parameters/settlement-parameters-address';
 import { operatingHash, operatingPlaceHash, operatingPlaceOf, reasonCodes } from './operating-address';
 import { loadParcels, type ParcelInHand } from './operating-books';
 import {
@@ -88,7 +88,7 @@ test('只采用已确认的分不出是没算出来还是没确认：两样都�
 test('采用了却一点数都没有的口径：说出是哪一口还没有，不说成都算出来了；要人补的先说要补的', () => {
   equal(standingOf(parcel('WAITING', [], [result('ESTIMATED')], both.adopted)).note, '已确认的还没有');
   equal(standingOf(parcel('ANSWERED', [], [result('ESTIMATED')], ['ESTIMATED'])).note, '');
-  equal(standingOf(parcel('TO_FIX', [missing('ESTIMATED', 'CURRENCY_MIXED')], [], both.adopted)).note, '没登本位币换算');
+  equal(standingOf(parcel('TO_FIX', [missing('ESTIMATED', 'CURRENCY_MIXED')], [], both.adopted)).note, '没定折成哪种币');
 });
 
 test('货走完了还写着在段上，是漏登了离段：要人补，去处是那一段', () => {
@@ -100,7 +100,7 @@ test('货走完了还写着在段上，是漏登了离段：要人补，去处�
 
 test('补的去处：头一样没有去处就看后一样；等着的、登了不分摊的没有去处', () => {
   equal(fixOf(parcel('TO_FIX', [missing('ESTIMATED', 'ALLOCATION_BASIS_MISSING')])), undefined);
-  equal(fixOf(parcel('TO_FIX', [missing('ESTIMATED', 'ALLOCATION_BASIS_MISSING'), missing('CONFIRMED', 'CURRENCY_MIXED')]))?.href, '#/settlement-parameters?tab=operating');
+  equal(fixOf(parcel('TO_FIX', [missing('ESTIMATED', 'ALLOCATION_BASIS_MISSING'), missing('CONFIRMED', 'CURRENCY_MIXED')]))?.href, '#/settlement-parameters?show=company&open=conversion');
   for (const reason of ['NOT_FINAL', 'SEGMENT_COST_PENDING', 'SUPPLIER_COST_UNAUDITED', 'SHARED_COST_NOT_ALLOCATED']) equal(fixOf(parcel('WAITING', [missing('ESTIMATED', reason, [{ segment: 'SYN-SEG-1', reason }])])), undefined, reason);
   const customs = (reason: string) => fixOf(parcel('TO_FIX', [missing('ESTIMATED', reason, [{ segment: '', reason, declaration: 'SYN-DU-1' }])]));
   equal(customs('CUSTOMS_HANDLER_UNSTATED')?.href, '#/customs-cases?q=SYN-DU-1');

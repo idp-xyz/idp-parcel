@@ -9,6 +9,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
+	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
 // attributionFormsDouble 是费用项目一册：按费用项目登形态。
@@ -169,5 +170,37 @@ func attributionCommand() application.JudgeChargeAttributionCommand {
 		FeeItem:        "BASE",
 		Account:        "ACCOUNT/syn-1",
 		SourceOccurred: time.Date(2026, 9, 30, 17, 59, 0, 0, time.UTC),
+	}
+}
+
+type arrangementRegisterDouble struct {
+	effect ports.CatalogueRegistrationEffect
+}
+
+func (double arrangementRegisterDouble) SaveStatementArrangement(
+	context.Context, domain.TenantID, domain.StatementArrangement, time.Time,
+) (ports.CatalogueRegistrationEffect, error) {
+	return double.effect, nil
+}
+
+// Covers: 对账安排照着的已不是最新一版时不收，说清是刚有人定了还是刚有人改过。
+func TestALateStatementArrangementIsRefusedInWords(t *testing.T) {
+	handler, err := application.NewRegisterStatementArrangementHandler(arrangementRegisterDouble{effect: ports.CatalogueConflict}, fixedClock{at: ledgerAt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	arrangement, err := domain.NewStatementArrangement(mustAccountValue(t, domain.NewSettlementAccountID, "SYN-ACCT"), "Asia/Shanghai", 1080)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for revision, want := range []string{"这个账户几点截单刚有人定了；没有动它，关上再打开看看", "这个账户几点截单刚有人改过；没有动它，关上再打开，照现在的改"} {
+		seen, err := domain.NewSeenRevision(revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stale *application.StaleRegistrationError
+		if _, err := handler.RegisterStatementArrangement(t.Context(), mustAccountValue(t, domain.NewTenantID, "SYN-T1"), arrangement.Seeing(seen)); !errors.As(err, &stale) || stale.Error() != want {
+			t.Fatalf("照着第 %d 版 err = %v", revision, err)
+		}
 	}
 }

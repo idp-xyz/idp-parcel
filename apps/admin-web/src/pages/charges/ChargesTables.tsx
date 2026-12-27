@@ -110,7 +110,7 @@ export function ChargesTable({ onAct, ticked, onTick, ...table }: ChargeTablePro
       empty={
         task
           ? { title: taskWords[task].none, text: '这一队都办完了。', action: { label: '看全部费用', onClick: onAll } }
-          : { title: '还没有客户费用', text: stalled ? `${stalled}去「结算参数 › 待处理」看停在哪一格。` : '货收进来以后，系统照价格表自动算出每一票该收多少，算出来的都列在这里。' }
+          : { title: '还没有客户费用', text: stalled ? `${stalled}去「结算参数」看停着的计费。` : '货收进来以后，系统照价格表自动算出每一票该收多少，算出来的都列在这里。' }
       }
       extra={
         <>

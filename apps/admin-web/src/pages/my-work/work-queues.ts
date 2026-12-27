@@ -388,7 +388,7 @@ export function ownPendingProposals<Row extends Proposal>(body: { proposals: Row
   return me === null ? [] : body.proposals.filter((proposal) => proposal.state === 'PENDING' && operatorKeyOf(proposal.proposedBy) === me);
 }
 
-/** 计费停摆：缺一项结算参数，费用算到一半停住。 */
+/** 停着的计费：缺了一样，费用或成本算到一半停住。 */
 export function billingStallTally(body: { rows: { register?: string; fields?: Record<string, string | undefined> }[] }): QueueTally {
   const stalls = body.rows.filter((row) => row.register === 'billing-stall');
   return { total: stalls.length, since: stalls.map((row) => row.fields?.stoppedAt) };

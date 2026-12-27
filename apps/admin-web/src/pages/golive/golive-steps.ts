@@ -1,6 +1,7 @@
 import type { QueueAnswer as TodoAnswer } from '../my-work/work-queues';
 import type { CataloguePage } from '../catalogue-query';
 import type { NetworkCatalogFamily, NetworkVersionRecord } from '../network/api';
+import { parametersHash } from '../settlement-parameters/settlement-parameters-address';
 import type { SettlementParameterRow } from '../settlement/parameters';
 import { approvalRulesHash } from '../operator-access/approval-address';
 import { checkGuidance } from './golive-guidance';
@@ -716,8 +717,10 @@ const settlementParameters = shared(async () => {
   );
 });
 
-function parameterCheck(label: string, verdict: (rows: SettlementParameterRow[]) => CheckVerdict): GoLiveCheck {
-  return { label, page: 'settlement-parameters', judge: async () => fromAll([await settlementParameters()] as const, ([rows]) => verdict(rows)) };
+const customersToFix = parametersHash({ task: 'account' });
+const companyRow = (open: string) => parametersHash({ show: 'company', open });
+function parameterCheck(label: string, hash: string, verdict: (rows: SettlementParameterRow[]) => CheckVerdict): GoLiveCheck {
+  return { label, page: 'settlement-parameters', hash, judge: async () => fromAll([await settlementParameters()] as const, ([rows]) => verdict(rows)) };
 }
 
 const customsCases = async () => {
@@ -773,6 +776,7 @@ const settlementPoliciesInForce = shared(async () => {
 const estimateCheck: GoLiveCheck = {
   label: '做接受前财务控制的客户，其应收结算账户都已采用受理前估价',
   page: 'settlement-parameters',
+  hash: customersToFix,
   judge: async () =>
     fromAll(await Promise.all([settlementParameters(), contractsInForce(), settlementPoliciesInForce()]), ([rows, contracts, policies]) =>
       estimateVerdict(rows, contracts, policies),
@@ -821,6 +825,7 @@ const feeItemTermsCheck: GoLiveCheck = {
 const operatingConversionCheck: GoLiveCheck = {
   label: '在用价卡涉及多种币种时，每种外币都已登记本位币换算',
   page: 'settlement-parameters',
+  hash: companyRow('conversion'),
   judge: async () =>
     fromAll(await Promise.all([settlementParameters(), inForceCardDocuments()]), ([rows, cards]) => operatingConversionVerdict(rows, cards)),
 };
@@ -849,6 +854,7 @@ const ledgerBookCheck: GoLiveCheck = {
 const supplierPayableCheck: GoLiveCheck = {
   label: '每家有协议的供应商都已登记应付账户、审核授权与升级上限',
   page: 'settlement-parameters',
+  hash: parametersHash({ task: 'supplier' }),
   judge: async () =>
     fromAll(await Promise.all([settlementParameters(), agreementsInUse()]), ([rows, agreements]) => supplierPayableVerdict(rows, agreements)),
 };
@@ -856,6 +862,7 @@ const supplierPayableCheck: GoLiveCheck = {
 const supplierCostTriggerCheck: GoLiveCheck = {
   label: '协议里要收费的每种情形都已登记供应商成本触发',
   page: 'settlement-parameters',
+  hash: parametersHash({ show: 'company' }),
   judge: async () =>
     fromAll(await Promise.all([settlementParameters(), agreementsInUse()]), ([rows, agreements]) => supplierCostTriggerVerdict(rows, agreements)),
 };
@@ -1361,22 +1368,23 @@ const steps: GoLiveStep[] = [
       check({
         label: '至少开立一个结算账户',
         page: 'settlement-parameters',
+        hash: customersToFix,
         load: async () => (await import('../settlement/api')).listSettlementParameters(),
         judge: (body) => {
           const accounts = body.rows.filter((row) => row.register === 'settlement-account').length;
           return { met: accounts > 0, fact: `已开立 ${accounts} 个` };
         },
       }),
-      parameterCheck('每个应收结算账户都已采用计费时点', billingMomentVerdict),
+      parameterCheck('每个应收结算账户都已采用计费时点', customersToFix, billingMomentVerdict),
       estimateCheck,
       prepaidBalanceCheck,
       feeItemMappingCheck,
       feeItemTermsCheck,
-      parameterCheck('结算时点「确认费用」与「截单出账」都已登记', settlementMomentVerdict),
-      parameterCheck('每个应收结算账户都已登记对账安排与对账周期', statementVerdict),
+      parameterCheck('结算时点「确认费用」与「截单出账」都已登记', parametersHash({ show: 'company' }), settlementMomentVerdict),
+      parameterCheck('每个应收结算账户都已登记对账安排与对账周期', customersToFix, statementVerdict),
       supplierPayableCheck,
       supplierCostTriggerCheck,
-      parameterCheck('经营口径已采用', (rows) => registeredRowsVerdict(rows, 'operating-basis-adoption')),
+      parameterCheck('经营口径已采用', companyRow('basis'), (rows) => registeredRowsVerdict(rows, 'operating-basis-adoption')),
       operatingConversionCheck,
       ledgerBookCheck,
     ],

@@ -17,7 +17,7 @@ export interface Hands {
   me: string | null;
   /** 操作者怎么叫：登了姓名的说姓名。 */
   nameOf: (operator: string) => string;
-  /** 登不登得了结算参数：审核人登在那里。 */
+  /** 登不登得了结算参数：审核人定在那里。 */
   registers: boolean;
 }
 
@@ -33,7 +33,7 @@ export function billTurn(row: Bill, hands: Hands): Turn<BillAct> {
     case 'AWAITING_AUDIT':
       return mayJudge(row, hands) ? gated(hands.may, supplierBillAuditDecision, audit) : others(row, hands, '审');
     case 'NO_AUDITOR':
-      return hands.registers ? { act: 'auditor', label: '登审核人', title: '去「结算参数 › 应付审核」登这家供应商的账单由谁审' } : { waits: '等登审核人', title: '这家供应商的账单由谁审还没登；要由能登结算参数的同事办' };
+      return hands.registers ? { act: 'auditor', label: '登审核人', title: '去「结算参数 › 供应商」定这家的账单由谁审' } : { waits: '等登审核人', title: '这家供应商的账单由谁审还没登；要由能登结算参数的同事办' };
     case 'DISPUTED':
       if (!mayJudge(row, hands)) return others(row, hands, '再审');
       return mayResolve(row, hands) ? resolve : waits(hands.may(supplierBillAuditDecision) ? supplierBillDisputeDecision : supplierBillAuditDecision);

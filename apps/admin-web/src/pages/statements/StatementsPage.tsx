@@ -5,7 +5,7 @@ import { useToast } from '@idpxyz/ui-theme-runtime';
 import { moduleInfoById } from '../../navigation';
 import { invalidateAnswers, useAnswer } from '../../query/answers';
 import { useAddressKeyword, type WorkbenchHeadParts } from '../../templates';
-import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
+import { hashQueryValue } from '../../templates/address-query';
 import { useAddressArrival, useOwnHash } from '../../templates/use-own-address-change';
 import { useTabViewRef, useTabViewState } from '../../templates/workspace-view-state';
 import { mayCallEntry, mayMakeDecision, seesNoCustomer } from '../operator-grants';
@@ -19,7 +19,7 @@ import { SupplyMenu, type SupplyMenuEntry, type SupplyMenuState } from '../party
 import { ListBar, TaskBar, useLeaveGuard, useSidePane, WorkspaceBody, WorkspaceHead, type WorkspaceView } from '../party/WorkspaceFrame';
 import { listSettlementStatements, registryConditions } from '../settlement/api';
 import { fundsHash } from '../settlement/funds-address';
-import { SETTLEMENT_PARAMETERS_TAB_PARAM } from '../settlement/parameters-address';
+import { parametersHash } from '../settlement-parameters/settlement-parameters-address';
 import { useFeeItemNames } from '../settlement/use-fee-item-names';
 import type { Settled } from '../shipment-request/shipment-draft';
 import { useSheetKeys } from '../shipment-request/use-sheet-keys';
@@ -41,8 +41,8 @@ const views: readonly WorkspaceView<StatementShow>[] = [
 const whole = (show: StatementShow): StatementPlace => ({ show, task: '', only: '' });
 /** 眼前看的是哪里、搜着什么；再进来时对得上，才算是回到原处。 */
 const lookAt = ({ show, task, only }: StatementPlace, search: string) => JSON.stringify([show, task, only, search]);
-/** 截单时点登在结算参数的这一签。 */
-const parametersHash = hashWithQueryValue('#/settlement-parameters', SETTLEMENT_PARAMETERS_TAB_PARAM, 'confirmation');
+/** 截单出账放不放行，全公司定一次。 */
+const cutHash = parametersHash({ show: 'company', open: 'cut' });
 
 type OpenForm = { kind: 'issue'; account: string } | { kind: 'void' | 'dispute'; statement: string } | { kind: 'resolve'; statement: string; dispute?: string };
 const doneTitles: Readonly<Record<OpenForm['kind'], string>> = { issue: '出好了', void: '作废好了', dispute: '登好了', resolve: '办好了' };
@@ -165,7 +165,7 @@ export function StatementsPage() {
     return show === 'statements' ? (
       <StatementSheet key={id} {...look} onAct={act} onResolve={({ statementNumber }, dispute) => openForm({ kind: 'resolve', statement: statementNumber, dispute })} onAgain={hands.may(statementPublicationDecision) ? (account) => openForm({ kind: 'issue', account }) : null} />
     ) : (
-      <AccountSheet key={id} {...look} onAct={(next, { account }) => (next === 'issue' ? openForm({ kind: 'issue', account }) : void (window.location.hash = parametersHash))} />
+      <AccountSheet key={id} {...look} onAct={(next, { account }) => (next === 'issue' ? openForm({ kind: 'issue', account }) : void (window.location.hash = cutHash))} />
     );
   };
   const side = form ? formOf(form) : picked ? sheetOf(picked) : null;
@@ -234,7 +234,7 @@ export function StatementsPage() {
         </TaskBar>
         <WorkspaceBody pane={pane} label={form ? '办理' : '详情'} refreshing={false} side={side}>
           {show === 'unbilled' ? (
-            <UnbilledTable key={`unbilled/${landing}`} {...table} onAct={(next, { account }) => (next === 'issue' ? openForm({ kind: 'issue', account }, account) : void (window.location.hash = parametersHash))} />
+            <UnbilledTable key={`unbilled/${landing}`} {...table} onAct={(next, { account }) => (next === 'issue' ? openForm({ kind: 'issue', account }, account) : void (window.location.hash = cutHash))} />
           ) : (
             <StatementsTable key={`statements/${task}/${landing}`} {...table} onAct={act} />
           )}

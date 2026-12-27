@@ -43,10 +43,11 @@ type statementArrangementDocument struct {
 	AccountID    string `json:"accountId"`
 	TimeZone     string `json:"timeZone"`
 	CutoffMinute *int   `json:"cutoffMinute"`
+	SeenRevision *int   `json:"seenRevision,omitempty"`
 }
 
 // StatementArrangementFromJSON 译装一版对账安排。不填默认时区或截单时刻：cutoffMinute 缺席与 0 是两回事，0 是
-// 午夜这一份登记（ADR-0168 决定二的写法），所以缺席当场拒。
+// 午夜这一份登记（ADR-0168 决定二的写法），所以缺席当场拒。seenRevision 是照着哪一版登的，见 domain.SeenRevision。
 func StatementArrangementFromJSON(raw []byte) (domain.TenantID, domain.StatementArrangement, error) {
 	var document statementArrangementDocument
 	if err := decodeStrict(raw, &document); err != nil {
@@ -67,5 +68,9 @@ func StatementArrangementFromJSON(raw []byte) (domain.TenantID, domain.Statement
 	if err != nil {
 		return domain.TenantID{}, domain.StatementArrangement{}, err
 	}
-	return tenant, arrangement, nil
+	seen, err := seenRevision(document.SeenRevision)
+	if err != nil {
+		return domain.TenantID{}, domain.StatementArrangement{}, err
+	}
+	return tenant, arrangement.Seeing(seen), nil
 }

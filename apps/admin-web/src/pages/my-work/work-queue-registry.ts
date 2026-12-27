@@ -5,7 +5,7 @@ import { claimsAtHash, claimsHash, stagesOfTask } from '../claims/claims-address
 import { casesHash, unadmittedObjectsHash } from '../customs/cases-address';
 import { exceptionsHash } from '../exceptions/exceptions-address';
 import { disputedStatementsHash } from '../statements/statements-address';
-import { settlementStallsHash } from '../settlement/parameters-address';
+import { settlementStallsHash } from '../settlement-parameters/settlement-parameters-address';
 import { billsHash, mineOnly, progressOfTask as progressOfBillTask, supplierBillsPage } from '../supplier-bills/supplier-bills-address';
 import { routeHash, routePage, type RouteTask } from '../network/route-address';
 import { nodeOpsHash, nodeOpsPage, type NodeOpsTask } from '../operations/node-ops-address';
@@ -520,9 +520,9 @@ export const workQueues: readonly WorkQueueSpec[] = [
   {
     key: 'billing-stalls',
     page: 'settlement-parameters',
-    part: '计费停摆',
+    part: '停着的计费',
     hash: settlementStallsHash,
-    waiting: '缺一项结算参数，费用算到一半停住了',
+    waiting: '缺了一样，费用或成本算到一半停住了',
     registryWrite: true,
     configuration: true,
     load: async () => readingOf(await (await import('../settlement/api')).listSettlementParameters(), billingStallTally),

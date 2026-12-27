@@ -13,7 +13,7 @@ export type StatementAct = 'resolve' | 'collect' | 'dispute' | 'void' | 'paper';
 export type AccountAct = 'issue' | 'moment';
 export interface Hands {
   may: May;
-  /** 登不登得了结算参数：截单时点登在那里。 */
+  /** 登不登得了结算参数：截单出账在那里放行。 */
   registers: boolean;
 }
 
@@ -45,5 +45,5 @@ export function statementAlso(row: Row, may: May, main?: StatementAct): NextAct<
 
 export function accountTurn({ autoCut }: Pick<UnbilledAccountRecord, 'autoCut'>, { may, registers }: Hands): Turn<AccountAct> {
   if (autoCut !== 'NO_MOMENT') return gated(may, statementPublicationDecision, { act: 'issue', label: '出单', title: '不等到点，现在就出一张' });
-  return registers ? { act: 'moment', label: '登时点', title: '截单时点还没登，到点与手工都出不了单。去「结算参数 › 确认与对账」登上' } : { waits: '等登结算参数', title: '截单时点还没登，出不了单；要由能登结算参数的同事办' };
+  return registers ? { act: 'moment', label: '去放行', title: '到期截单出账还没放行，到点与手工都出不了单。去「结算参数 › 全公司」放行' } : { waits: '等放行出账', title: '到期截单出账还没放行，出不了单；要由能登结算参数的同事办' };
 }

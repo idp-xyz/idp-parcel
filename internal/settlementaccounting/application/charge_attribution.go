@@ -179,7 +179,7 @@ func (handler *RegisterChargeAttributionHandler) RegisterChargeAttribution(
 }
 
 // RegisterStatementArrangementHandler 给一个结算账户的对账安排追加一版。落库时刻不是载荷的一格；新一版只作用于
-// 此后形成的归属日，已形成的不回改（ADR-0269 决定一）。
+// 此后形成的归属日，已形成的不回改（ADR-0269 决定一）。登记的人照着的已不是最新一版的不收。
 type RegisterStatementArrangementHandler struct {
 	arrangements ports.StatementArrangementRegister
 	clock        ports.Clock
@@ -203,5 +203,12 @@ func (handler *RegisterStatementArrangementHandler) RegisterStatementArrangement
 	if tenant.String() == "" {
 		return 0, fmt.Errorf("%w: tenant", domain.ErrBlankValue)
 	}
-	return handler.arrangements.SaveStatementArrangement(ctx, tenant, arrangement, handler.clock.Now())
+	effect, err := handler.arrangements.SaveStatementArrangement(ctx, tenant, arrangement, handler.clock.Now())
+	if err != nil || effect != ports.CatalogueConflict {
+		return effect, err
+	}
+	if arrangement.Seen().Unregistered() {
+		return 0, &StaleRegistrationError{cause: "这个账户几点截单刚有人定了；没有动它，关上再打开看看"}
+	}
+	return 0, &StaleRegistrationError{cause: "这个账户几点截单刚有人改过；没有动它，关上再打开，照现在的改"}
 }

@@ -14,7 +14,7 @@ import { useCustomerNames } from '../shipment-request/use-customer-names';
 import { useParcelNumbers } from '../shipment-request/use-parcel-numbers';
 import { operatingPage, progressCodes, reasonCodes, type OperatingPlace, type OperatingShow } from './operating-address';
 import { loadAllocations, loadParcels, type ParcelInHand } from './operating-books';
-import { fixOf, hasLeft, isLoss, lackOption, missingText, placeOf, progressWord, resultAt, sideText, silentBases, sourceName, standingOf, taskWords } from './operating-words';
+import { basisHash, fixOf, hasLeft, isLoss, lackOption, missingText, placeOf, progressWord, resultAt, sideText, silentBases, sourceName, standingOf, taskWords } from './operating-words';
 
 // 经营核算页的两张表：一件货赚了多少、算不出来的缺什么；一笔几件货一起的成本怎么分的。点一行开右栏。
 
@@ -125,7 +125,7 @@ export function ParcelsTable(table: OperatingTableProps) {
       noMatch={unadopted ? adopt : unfound(found, task ? '这一队里没有匹配的' : '没有匹配的货')}
       empty={
         unadopted
-          ? { title: adopt, text: '按预估算、按已确认算，还是两种都要，定了系统才开始算。在「结算参数 › 经营核算」里登「经营口径」。', action: { label: '去登经营口径', onClick: go('#/settlement-parameters?tab=operating') } }
+          ? { title: adopt, text: '按预估算、按已确认算，还是两种都要，定了系统才开始算。', action: { label: '去定按什么算', onClick: go(basisHash) } }
           : task
             ? { title: taskWords[task].none, text: '这一队都办完了。', action: { label: '看全部货', onClick: onAll } }
             : { title: '还没有算过毛利', text: '一件货有了客户费用或供应商成本，系统就开始算：收进来的减付出去的，算不出来的写明缺什么。' }

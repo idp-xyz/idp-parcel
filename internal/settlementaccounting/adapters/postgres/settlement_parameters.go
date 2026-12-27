@@ -61,7 +61,8 @@ const rowAsText = `(SELECT jsonb_object_agg(key, value #>> '{}') FROM jsonb_each
 
 // billingStallsSQL 列还停着的计费，判据同 stalledEvaluationsSQL 的各支（发生项的那几支带版本，运营续办点名一版发生项要它）：发起停办之后还没有请求，
 // 请求停下之后还没有续办出下一代。BUY 两支另排除发生项已失效的那一版：失效之后它不再是任何成本的来源，替代版本自有请求，
-// 旧版挂在待处理里只会让人去补一个补了也续不动的参数。
+// 旧版挂在待处理里只会让人去补一个补了也续不动的参数。BUY 两支另带这一版发生项是哪一段（或哪个报关批次）、哪家供应商、照哪份协议
+// 与哪几件货：只给一个发生项编号，看的人不知道该去改哪一处。发生项读不到就空着，这一行照列。
 const billingStallsSQL = `
 SELECT jsonb_build_object('source', 'SELL_INITIATION', 'subject', s.parcel_id, 'moment', s.billing_moment,
                           'account', s.settlement_account_id, 'cause', s.stop_cause, 'stoppedAt', s.stopped_at)
@@ -71,7 +72,8 @@ SELECT jsonb_build_object('source', 'SELL_INITIATION', 'subject', s.parcel_id, '
                     WHERE r.tenant_id = s.tenant_id AND r.parcel_id = s.parcel_id AND r.billing_moment = s.billing_moment)
 UNION ALL
 SELECT jsonb_build_object('source', 'BUY_INITIATION', 'subject', b.occurrence_id, 'occurrenceVersion', b.occurrence_version,
-                          'moment', b.occurrence_reason, 'cause', b.stop_cause, 'stoppedAt', b.stopped_at)
+                          'moment', b.occurrence_reason, 'cause', b.stop_cause, 'stoppedAt', b.stopped_at,
+                          'agreement', b.agreement_ref) || {buy_initiation}
   FROM settlement_accounting.buy_evaluation_initiation_stall b
  WHERE b.tenant_id = $1
    AND NOT EXISTS (SELECT 1 FROM settlement_accounting.evaluation_request r
@@ -89,7 +91,8 @@ SELECT jsonb_build_object('source', 'SELL_REQUEST', 'subject', q.parcel_id, 'mom
                     WHERE n.tenant_id = q.tenant_id AND n.previous_request_id = q.request_id)
 UNION ALL
 SELECT jsonb_build_object('source', 'BUY_REQUEST', 'subject', q.occurrence_id, 'occurrenceVersion', q.occurrence_version,
-                          'moment', q.occurrence_reason, 'cause', q.stop_cause, 'stoppedAt', q.stopped_at)
+                          'moment', q.occurrence_reason, 'cause', q.stop_cause, 'stoppedAt', q.stopped_at,
+                          'agreement', q.agreement_ref) || {buy_request}
   FROM settlement_accounting.evaluation_request q
  WHERE q.tenant_id = $1 AND q.stop_cause IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM settlement_accounting.evaluation_request n
@@ -98,11 +101,21 @@ SELECT jsonb_build_object('source', 'BUY_REQUEST', 'subject', q.occurrence_id, '
                     WHERE i.tenant_id = q.tenant_id AND i.occurrence_id = q.occurrence_id
                       AND i.invalidated_version = q.occurrence_version)`
 
+// stalledOccurrenceSQL 是一版发生项上给人认的几格，stall 是停着的那一行的别名。成员只带头一件与件数：一条干线上可以有上千件。
+func stalledOccurrenceSQL(stall string) string {
+	const onThisVersion = `x.tenant_id = {stall}.tenant_id AND x.occurrence_ref = {stall}.occurrence_id AND x.validity_version = {stall}.occurrence_version`
+	return strings.ReplaceAll(`COALESCE((SELECT jsonb_build_object('scope', x.scope_ref, 'supplier', x.provider_ref)
+                                      FROM `+chargeOccurrenceSource+` AS x WHERE `+onThisVersion+`), '{}'::jsonb)
+                          || (SELECT jsonb_build_object('parcel', min(x.object_ref), 'parcels', count(*))
+                                FROM `+chargeOccurrenceMemberSource+` AS x WHERE `+onThisVersion+`)`, "{stall}", stall)
+}
+
 // billingStallsVisibleTo 把 SELL 两支收窄到看得见的客户的包裹；BUY 两支是供应商一侧，不收窄。
 func billingStallsVisibleTo(tenant domain.TenantID, visible domain.CustomerVisibility) (string, []any) {
 	initiation, args := cutToVisible("", []any{tenant.String()}, visible, visibleParcelScope("s.parcel_id"))
 	request, _ := cutToVisible("", []any{tenant.String()}, visible, visibleParcelScope("q.parcel_id"))
-	return strings.NewReplacer("{sell_initiation}", initiation, "{sell_request}", request).Replace(billingStallsSQL), args
+	return strings.NewReplacer("{sell_initiation}", initiation, "{sell_request}", request,
+		"{buy_initiation}", stalledOccurrenceSQL("b"), "{buy_request}", stalledOccurrenceSQL("q")).Replace(billingStallsSQL), args
 }
 
 func (parameters *SettlementParameters) ListSettlementParameters(ctx context.Context, tenant domain.TenantID, visible domain.CustomerVisibility) ([]ports.SettlementParameterRow, error) {

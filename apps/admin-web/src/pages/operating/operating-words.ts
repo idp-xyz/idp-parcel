@@ -1,6 +1,5 @@
 // 经营核算页上怎么说（纯函数，node:test 直接跑）：毛利走到哪、缺的是哪一样、去哪里补、一项收入或成本怎么来的。
 
-import { hashWithQueryValue } from '../../templates/address-query';
 import { labelFor } from '../../vocabulary/status';
 import { chargesHash } from '../charges/charges-address';
 import { casesHash } from '../customs/cases-address';
@@ -22,7 +21,7 @@ import type {
 } from '../settlement/api';
 import { formatMoney } from '../settlement/money';
 import { feeItemLabel } from '../settlement/ops-refs';
-import { SETTLEMENT_PARAMETERS_TAB_PARAM, settlementStallsHash } from '../settlement/parameters-address';
+import { parametersHash, settlementStallsHash } from '../settlement-parameters/settlement-parameters-address';
 import { parcelNoOf } from '../shipment-request/ref-no';
 import { billsHash } from '../supplier-bills/supplier-bills-address';
 import { isReason, reasonCodes, type OperatingTask, type ReasonCode } from './operating-address';
@@ -50,10 +49,12 @@ interface Lack {
   /** 去哪里补。要知道是哪一段、哪一批才去得了的，没点名就没有。 */
   go?: (gap: Gap) => Going | undefined;
 }
-/** 本位币换算登在结算参数的这一签；几件货一起的怎么分，定在费用项目上。 */
-const operatingParametersHash = hashWithQueryValue('#/settlement-parameters', SETTLEMENT_PARAMETERS_TAB_PARAM, 'operating');
+/** 外币用哪条汇率折，在结算参数里全公司定一次；几件货一起的怎么分，定在费用项目上。 */
+const conversionHash = parametersHash({ show: 'company', open: 'conversion' });
+/** 毛利按预估算还是按已确认算，在这里定。 */
+export const basisHash = parametersHash({ show: 'company', open: 'basis' });
 const stalls = () => ({ label: '去看停在哪一步', href: settlementStallsHash });
-const parameters = (label: string) => () => ({ label, href: operatingParametersHash });
+const parameters = (label: string) => () => ({ label, href: conversionHash });
 const atSegment = (label: string) => (gap: Gap) => (gap?.segment ? { label, href: segmentHash(gap.segment) } : undefined);
 const customsUnitHash = (unit: string) => casesHash({ keyword: unit });
 
@@ -70,8 +71,8 @@ const lacks: Readonly<Record<ReasonCode, Lack>> = {
   SHARED_COST_UNCONFIGURED: { short: '没登怎么分摊', text: '有一笔几件货一起的成本，它的费用项目还没登按什么分摊', go: () => ({ label: '去定怎么分', href: '#/fee-items' }) },
   ALLOCATION_BASIS_MISSING: { short: '分摊缺重量或收入', text: '有一笔几件货一起的成本，同摊的货里有一件没有计费重量或收入，分不了' },
   ALLOCATION_MEMBERS_UNRESOLVED: { short: '同摊的货认不全', text: '有一笔几件货一起的成本，集运单元里有的货认不出是哪一件，分不了' },
-  CURRENCY_MIXED: { short: '没登本位币换算', text: '客户费用和成本不是一个币种，还没登折成哪种本位币', go: parameters('去登换算') },
-  CONVERSION_UNREGISTERED: { short: '有一种币没登换算', text: '有一种币还没登用哪条汇率折成本位币', go: parameters('去登换算') },
+  CURRENCY_MIXED: { short: '没定折成哪种币', text: '客户费用和成本不是一个币种，还没定折成哪种本位币', go: parameters('去定汇率') },
+  CONVERSION_UNREGISTERED: { short: '有一种币没定汇率', text: '有一种币还没定用哪条汇率折成本位币', go: parameters('去定汇率') },
   RATE_UNAVAILABLE: { short: '取不到那天的汇率', text: '那一天取不到在用的汇率：汇率没有复核过的版本，或者那一期没登', go: () => ({ label: '去看汇率', href: '#/reference-series' }) },
   SERVICE_FORM_UNOBSERVED: { short: '认不出走哪种服务', text: '认不出这件货走的是面单渠道还是网络运输，不知道该等哪几笔成本' },
   NOT_FINAL: { short: '货还没走完', text: '货还没签收、退回或终止，后面可能还有别的段要付钱，走完了才算' },

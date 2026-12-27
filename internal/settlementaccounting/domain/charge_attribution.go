@@ -166,6 +166,7 @@ type StatementArrangement struct {
 	timeZone     string
 	cutoffMinute int
 	location     *time.Location
+	seen         SeenRevision
 }
 
 func NewStatementArrangement(account SettlementAccountID, timeZone string, cutoffMinute int) (StatementArrangement, error) {
@@ -193,6 +194,14 @@ func (arrangement StatementArrangement) Account() SettlementAccountID { return a
 func (arrangement StatementArrangement) TimeZone() string { return arrangement.timeZone }
 
 func (arrangement StatementArrangement) CutoffMinute() int { return arrangement.cutoffMinute }
+
+// Seeing 带上登记的人照着哪一版改的，见 SeenRevision。它不是安排的一格，比两版同不同内容时不看。
+func (arrangement StatementArrangement) Seeing(seen SeenRevision) StatementArrangement {
+	arrangement.seen = seen
+	return arrangement
+}
+
+func (arrangement StatementArrangement) Seen() SeenRevision { return arrangement.seen }
 
 // SameArrangement 判两版是否同内容。登记时与最新一版同内容是重放，不另起一版。
 func (arrangement StatementArrangement) SameArrangement(other StatementArrangement) bool {

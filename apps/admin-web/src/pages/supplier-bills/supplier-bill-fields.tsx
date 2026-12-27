@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useAnswer } from '../../query/answers';
+import { itemChoices } from '../charge-codes/charge-codes-words';
 import { Do } from '../exceptions/parts';
 import type { PickerOption } from '../party/PublicationFormFields';
 import { currentRefdataNames } from '../refdata-names';
 import { listCurrencyEnablements } from '../reference-data/api';
 import { enableCurrenciesHint, enabledCodesFromAnswer, enabledCurrencyOptions } from '../reference-data/enabled-codes';
 import { listSettlementParameters } from '../settlement/api';
-import { feeItemOptions, noParameterReferences } from '../settlement/parameter-references';
+import { feeItemWithCode } from '../settlement/fee-item-names';
 import { PickOne } from '../shipment-request/sheet-parts';
 import type { SettlementParameterRow } from '../settlement/parameters';
 import { loadSupplierIds } from './supplier-bills-books';
@@ -56,4 +57,4 @@ export function useParameterRows(): readonly SettlementParameterRow[] | null {
   const { answer } = useAnswer(['settlement', 'parameters', 'all'], () => listSettlementParameters());
   return answer?.kind === 'outcome' ? answer.body.rows : null;
 }
-export const feeItemsOf = (rows: readonly SettlementParameterRow[] | null): PickerOption[] => feeItemOptions({ ...noParameterReferences, rows: [...(rows ?? [])] }).map(({ value, label }) => ({ value, label }));
+export const feeItemsOf = (rows: readonly SettlementParameterRow[] | null): PickerOption[] => itemChoices(rows ?? [], feeItemWithCode);

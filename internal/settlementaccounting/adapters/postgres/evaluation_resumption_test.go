@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
@@ -24,6 +25,7 @@ import (
 var resumptionAt = time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC)
 
 type resumptionFixture struct {
+	pool         *pgxpool.Pool
 	db           *bentopg.DB
 	sellRequests *adapter.SellEvaluationRequests
 	buyRequests  *adapter.EvaluationRequests
@@ -33,7 +35,8 @@ type resumptionFixture struct {
 
 func newResumptionFixture(t *testing.T) resumptionFixture {
 	t.Helper()
-	db, err := bentopg.NewDB(pgtest.Pool(t), bentopg.WithSchema(migrate.SchemaBento))
+	pool := pgtest.Pool(t)
+	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
 	if err != nil {
 		t.Fatalf("构造框架 DB：%v", err)
 	}
@@ -49,7 +52,7 @@ func newResumptionFixture(t *testing.T) resumptionFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return resumptionFixture{db: db, sellRequests: sell, buyRequests: buy, resumptions: resumptions, tenant: saTenant(t, "tenant-a")}
+	return resumptionFixture{pool: pool, db: db, sellRequests: sell, buyRequests: buy, resumptions: resumptions, tenant: saTenant(t, "tenant-a")}
 }
 
 func (fixture resumptionFixture) within(t *testing.T, fn func(context.Context) error) {
@@ -442,13 +445,32 @@ func TestAnInvalidatedOccurrenceVersionLeavesTheStalledQueue(t *testing.T) {
 		return listed
 	}
 	stallCount := func() int { return len(stalls()) }
+	// 请求那一支的发生项登在册上、两件货；发起停办那一支的读不到，那几格空着、照列。
+	for _, seed := range []string{
+		`INSERT INTO transport_fulfillment.transport_charge_occurrence
+			(tenant_id, occurrence_ref, validity_version, journey_ref, legal_entity_ref, provider_ref, agreement_ref,
+			 reason, fact_basis, scope_ref, quantity, unit_ref, occurred_at, recorded_at, condition_basis, registered_by)
+		 VALUES ('tenant-a', 'syn-occ-1', 'v1', 'SYN-JOURNEY-01', 'SYN-LE-01', 'SYN-SUPPLIER-01', 'syn-agreement-1', 'ACTUAL_FULFILLMENT',
+		         'FULFILLMENT-SEGMENT/SYN-SEG-LH', 'SYN-SEG-LH', 2, 'piece', now(), now(), 'AGREEMENT_DECLARED', 'SYN-REGISTRAR')`,
+		`INSERT INTO transport_fulfillment.transport_charge_occurrence_member (tenant_id, occurrence_ref, validity_version, object_ref)
+		 VALUES ('tenant-a', 'syn-occ-1', 'v1', 'SYN-PARCEL-02'), ('tenant-a', 'syn-occ-1', 'v1', 'SYN-PARCEL-01')`,
+	} {
+		if _, err := fixture.pool.Exec(t.Context(), seed); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if got := fixture.list(t, ports.StalledEvaluationQuery{Causes: domain.AllEvaluationStopCauses()}); len(got) != 2 {
 		t.Fatalf("失效之前的队列 = %+v，want 一份请求、一份发起停办", got)
 	}
 	// 发生项那两支带版本：运营续办点名一版发生项，页面从这一行取它。
 	versions := map[string]string{}
+	named := map[string]string{}
 	for _, row := range stalls() {
 		versions[row.Fields["source"]+" "+row.Fields["subject"]] = row.Fields["occurrenceVersion"]
+		named[row.Fields["source"]] = fmt.Sprint(row.Fields["agreement"], " ", row.Fields["supplier"], " ", row.Fields["scope"], " ", row.Fields["parcel"], " ", row.Fields["parcels"])
+	}
+	if named["BUY_REQUEST"] != "syn-agreement-1 SYN-SUPPLIER-01 SYN-SEG-LH SYN-PARCEL-01 2" || named["BUY_INITIATION"] != "SYN-AGR/v1    0" {
+		t.Fatalf("停着的成本认得出是哪一段、哪家、哪几件 = %q", named)
 	}
 	if len(versions) != 2 || versions["BUY_REQUEST syn-occ-1"] != "v1" || versions["BUY_INITIATION SYN-OCC-INV-2"] != "V1" {
 		t.Fatalf("失效之前停着的计费 = %v，want 两行各带发生项版本", versions)

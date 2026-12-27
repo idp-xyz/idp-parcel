@@ -33,7 +33,8 @@ var (
 // SaveStatementArrangement 追加一版。与最新一版同内容是重放；否则落下一版，旧版留在册上——已形成的归属日按
 // 它形成时那一版落日，不随换版回改（ADR-0269 决定一）。与更早某一版同内容也落新一版：换回去是一次真的
 // 换版，按「与某一版相同即重放」判，册上最新一版就不是登记人刚登的那一份。两拍并发追加同一版次，后到者
-// 撞主键，回滚到保存点后按提交后的册再判一次。账户不在册上由外键拒，译成 ErrCatalogueTargetMissing。
+// 撞主键，回滚到保存点后按提交后的册再判一次。账户不在册上由外键拒，译成 ErrCatalogueTargetMissing。登记的人照着的已不是
+// 最新一版的答冲突，不追加。
 func (repository *StatementArrangements) SaveStatementArrangement(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -69,6 +70,9 @@ func (repository *StatementArrangements) saveOnce(
 	}
 	if found && latest.SameArrangement(arrangement) {
 		return ports.CatalogueReplay, false, nil
+	}
+	if !arrangement.Seen().Allows(revision) {
+		return ports.CatalogueConflict, false, nil
 	}
 
 	if _, err := executor.Exec(ctx, "SAVEPOINT statement_arrangement"); err != nil {

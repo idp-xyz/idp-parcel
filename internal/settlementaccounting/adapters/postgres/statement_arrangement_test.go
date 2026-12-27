@@ -24,7 +24,7 @@ func TestStatementArrangementsRefuseToRunOutsideATransaction(t *testing.T) {
 }
 
 // Covers: ADR-0269 决定一——对账安排按（租户、结算账户）登记、可追加新一版、读最新一版；与最新一版同内容是重放；
-// 换回更早一版的内容也落新一版；没登记答 found=false；账户不在账户册上由外键拒、行不落。
+// 换回更早一版的内容也落新一版；照着的已不是最新一版答冲突、不追加；没登记答 found=false；账户不在账户册上由外键拒、行不落。
 func TestAStatementArrangementAppendsRevisionsAndReadsTheLatest(t *testing.T) {
 	db := catalogueDB(t)
 	arrangements, err := adapter.NewStatementArrangements(db)
@@ -45,6 +45,13 @@ func TestAStatementArrangementAppendsRevisionsAndReadsTheLatest(t *testing.T) {
 	}
 	shanghai := statementArrangementOf(t, "ACCT-ARR-1", "Asia/Shanghai", 18*60)
 	midnightUTC := statementArrangementOf(t, "ACCT-ARR-1", "UTC", 0)
+	seeing := func(revision int) domain.SeenRevision {
+		seen, err := domain.NewSeenRevision(revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return seen
+	}
 
 	if _, err := save(shanghai); !errors.Is(err, domain.ErrCatalogueTargetMissing) {
 		t.Fatalf("账户不在册上 err = %v", err)
@@ -64,6 +71,9 @@ func TestAStatementArrangementAppendsRevisionsAndReadsTheLatest(t *testing.T) {
 		{"replay of the latest", shanghai, ports.CatalogueReplay, shanghai},
 		{"a new revision", midnightUTC, ports.CatalogueRegistered, midnightUTC},
 		{"back to the earlier content is another revision", shanghai, ports.CatalogueRegistered, shanghai},
+		{"someone revised it since", midnightUTC.Seeing(seeing(1)), ports.CatalogueConflict, shanghai},
+		{"someone registered it first", midnightUTC.Seeing(seeing(0)), ports.CatalogueConflict, shanghai},
+		{"a replay asks for no revision", shanghai.Seeing(seeing(1)), ports.CatalogueReplay, shanghai},
 	} {
 		effect, err := save(step.arrangement)
 		if err != nil || effect != step.want {

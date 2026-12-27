@@ -737,7 +737,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   'settlement-parameters': {
     title: '结算参数',
-    summary: '计费时点、费用项目、确认与对账安排、供应商应付与审核：账务各页靠这些参数走得动。',
+    summary: '客户几时计费、几点截单、多久出一张对账单，供应商的应付记到哪、谁审账单，全公司的成本记哪项、毛利怎么算：定齐了账务才走得动。',
     owner: '结算与经营核算（settlement-accounting）',
     source: 'dox/contexts/settlement-accounting.md 结算参数的在线登记',
   },

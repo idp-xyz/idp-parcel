@@ -2,7 +2,7 @@
 import { lengthUnitLabels, weightUnitLabels } from '../../vocabulary/price-card';
 import { labelFor } from '../../vocabulary/status';
 import type { CatalogueConditions } from '../catalogue-query';
-import { settlementStallsHash } from '../settlement/parameters-address';
+import { settlementStallsHash } from '../settlement-parameters/settlement-parameters-address';
 import { parcelSearchLimit, type ParcelSearch } from '../shipment-request/parcel-numbers';
 import type { EvaluationFacts, PricingEvaluationContent } from './api';
 import { estimateHash } from './estimate-address';
@@ -63,7 +63,7 @@ export function repairOf(code: string, planId: string, shipment: string | undefi
   if (inParcel.includes(code) || lacksPostal(code, input)) return shipment ? { label: '看运单', href: `#/shipment-request-inquiry/${encodeURIComponent(shipment)}` } : null;
   return { label: '看价卡', href: priceCardHash(planId) };
 }
-/** 补好以后不会凭空重算：停着的计费在结算参数页续办。 */
+/** 停着的计费在结算参数页，缺什么、补上以后要不要续办都写在那里。 */
 export const resumeHash = settlementStallsHash;
 
 /**

@@ -298,10 +298,13 @@ export function AccountsForm({ row, accounts, feeItems, ...sheet }: BookForm & {
 
 // ── 外币汇率 ──
 
-function rateHint(series: ReferenceSeriesCoverageRecord | undefined, currency: string, bookCurrency: string): string | undefined {
+export function rateHint(series: ReferenceSeriesCoverageRecord | undefined, currency: string, bookCurrency: string): string | undefined {
   if (!series) return undefined;
   return series.currentPeriod ? `现在 1 ${currency || '外币'} 折 ${series.currentPeriod.value} ${bookCurrency}，对一下方向` : '现在没有管着今天的汇率，要先登一期并复核';
 }
+/** 编号里带着这种币的排在前面，多半就是它。 */
+export const seriesFor = (known: readonly ReferenceSeriesCoverageRecord[], currency: string): { value: string; label: string }[] =>
+  [...known].sort((a, b) => Number(!!currency && b.seriesId.includes(currency)) - Number(!!currency && a.seriesId.includes(currency)) || a.seriesId.localeCompare(b.seriesId)).map(({ seriesId }) => ({ value: seriesId, label: seriesId }));
 export function RatesForm({ row, onRepick, parameters, ...sheet }: BookForm & { parameters: readonly SettlementParameterRow[] }) {
   const { draft, touched, put } = useTouched(() => ({ rates: (row.book?.rates ?? []).map((rate): RateDraft => ({ ...rate })) }));
   const write = useBookWrite(sheet, touched.current);
@@ -311,8 +314,6 @@ export function RatesForm({ row, onRepick, parameters, ...sheet }: BookForm & { 
   const book = documentOf(row.book);
   const { rates } = draft;
   const known = (register.body?.series ?? []).filter(({ kind }) => kind === 'EXCHANGE_RATE');
-  // 编号里带着这种币的排在前面，多半就是它。
-  const seriesFor = (currency: string) => [...known].sort((a, b) => Number(!!currency && b.seriesId.includes(currency)) - Number(!!currency && a.seriesId.includes(currency)) || a.seriesId.localeCompare(b.seriesId)).map(({ seriesId }) => ({ value: seriesId, label: seriesId }));
   const edit = (next: RateDraft[]) => (write.edited(), put({ rates: next }));
   const offered = ratesFromOperating(parameters, { bookCurrency: book.bookCurrency, rates });
   return (
@@ -337,7 +338,7 @@ export function RatesForm({ row, onRepick, parameters, ...sheet }: BookForm & { 
           return (
             <div key={index} role="group" aria-label={`外币的第 ${index + 1} 行`} className={card} data-wrong={issue ? '' : undefined}>
               <PickOne label="外币" empty="选一种外币" options={currencies.options.filter(({ value }) => value !== book.bookCurrency)} value={rate.currency} onChange={(currency) => change({ currency })} />
-              <PickOne label="用哪条汇率" empty="选一条汇率" options={seriesFor(rate.currency)} value={rate.series} hint={rateHint(known.find(({ seriesId }) => seriesId === rate.series), rate.currency, book.bookCurrency)} onChange={(series) => change({ series })} />
+              <PickOne label="用哪条汇率" empty="选一条汇率" options={seriesFor(known, rate.currency)} value={rate.series} hint={rateHint(known.find(({ seriesId }) => seriesId === rate.series), rate.currency, book.bookCurrency)} onChange={(series) => change({ series })} />
               {issue ? <Wrong>{issue}</Wrong> : null}
               <Drop label={`去掉外币的第 ${index + 1} 行`} onClick={() => edit(rates.filter((_, at) => at !== index))} />
             </div>

@@ -6,7 +6,7 @@ import { primaryActionClass } from '../../components/primary-action';
 import { moduleInfoById } from '../../navigation';
 import { invalidateAnswers, useAnswer } from '../../query/answers';
 import { useAddressKeyword, type WorkbenchHeadParts } from '../../templates';
-import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
+import { hashQueryValue } from '../../templates/address-query';
 import { useAddressArrival, useOwnHash } from '../../templates/use-own-address-change';
 import { useTabViewRef, useTabViewState } from '../../templates/workspace-view-state';
 import { useActingOperator } from '../governance/use-acting-operator';
@@ -23,7 +23,7 @@ import { SupplyMenu, type SupplyMenuEntry, type SupplyMenuState } from '../party
 import { ListBar, TaskBar, useLeaveGuard, useSidePane, WorkspaceBody, WorkspaceHead, type WorkspaceView } from '../party/WorkspaceFrame';
 import { listAuditedPayables, listSettlementCharges, listSettlementStatements, registryConditions, type SupplierBillReceptionRecord } from '../settlement/api';
 import { fundsHash } from '../settlement/funds-address';
-import { SETTLEMENT_PARAMETERS_TAB_PARAM } from '../settlement/parameters-address';
+import { parametersHash, supplierRowKey } from '../settlement-parameters/settlement-parameters-address';
 import { payableLabel } from '../settlement/supplier-bills';
 import { useFeeItemNames } from '../settlement/use-fee-item-names';
 import type { Settled } from '../shipment-request/shipment-draft';
@@ -49,8 +49,8 @@ const views: readonly WorkspaceView<BillShow>[] = [
 const whole = (show: BillShow): BillPlace => ({ show, task: '', only: '' });
 /** 眼前看的是哪里、搜着什么；再进来时对得上，才算是回到原处。 */
 const lookAt = ({ show, task, only }: BillPlace, search: string) => JSON.stringify([show, task, only, search]);
-/** 审核人登在结算参数的这一签。 */
-const auditorHash = hashWithQueryValue('#/settlement-parameters', SETTLEMENT_PARAMETERS_TAB_PARAM, 'payable-audit');
+/** 审核人定在结算参数里这家供应商的那一行上。 */
+const auditorHash = ({ supplier, legalEntity }: SupplierBillReceptionRecord) => parametersHash({ show: 'suppliers', open: supplierRowKey(supplier, legalEntity) });
 
 type OpenForm = { kind: 'entry'; start: EntryStart } | { kind: 'audit'; mode: AuditMode; bill: string } | { kind: 'cost'; declaration: string } | { kind: 'withdraw'; version: string };
 const doneTitles: Readonly<Record<OpenForm['kind'], string>> = { entry: '登好了', audit: '定好了', cost: '登好了', withdraw: '撤下了' };
@@ -147,7 +147,7 @@ export function SupplierBillsPage() {
   const refreshed = () => invalidateAnswers(['settlement']);
   const act = (next: BillAct, bill: SupplierBillReceptionRecord) => {
     const key = billKey(bill);
-    if (next === 'auditor') return leave(() => void (window.location.hash = auditorHash));
+    if (next === 'auditor') return leave(() => void (window.location.hash = auditorHash(bill)));
     if (next === 'again' || next === 'more') return openForm({ kind: 'entry', start: { supplier: bill.supplier, ...(next === 'again' ? { again: key } : { adds: key }) } }, key);
     openForm({ kind: 'audit', mode: next, bill: key }, key);
   };

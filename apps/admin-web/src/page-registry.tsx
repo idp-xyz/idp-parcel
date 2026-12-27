@@ -40,6 +40,7 @@ const loadLedgerAccounts = domain(() => import('./pages/ledger-accounts'));
 const loadLedgerBooks = domain(() => import('./pages/ledger-books'));
 const loadFeeItems = domain(() => import('./pages/fee-items'));
 const loadChargeCodes = domain(() => import('./pages/charge-codes'));
+const loadSettlementParameters = domain(() => import('./pages/settlement-parameters'));
 const loadTracking = domain(() => import('./pages/tracking'));
 const loadVisibility = domain(() => import('./pages/visibility'));
 const loadExceptions = domain(() => import('./pages/exceptions'));
@@ -72,6 +73,7 @@ const domainLoaders = [
   loadLedgerBooks,
   loadFeeItems,
   loadChargeCodes,
+  loadSettlementParameters,
   loadTracking,
   loadVisibility,
   loadExceptions,
@@ -128,7 +130,7 @@ export const pageById: Record<string, ComponentType> = {
   'charge-codes': page(loadChargeCodes, (m) => m.ChargeCodesPage),
   'ledger-books': page(loadLedgerBooks, (m) => m.LedgerBooksPage),
   vouchers: page(loadVouchers, (m) => m.VouchersPage),
-  'settlement-parameters': page(loadSettlement, (m) => m.SettlementParametersPage),
+  'settlement-parameters': page(loadSettlementParameters, (m) => m.SettlementParametersPage),
   'stage-admission': page(loadGovernance, (m) => m.StageAdmissionPage),
   'golive-guide': page(loadGoLive, (m) => m.GoLiveGuidePage),
   'price-card-catalog': page(loadPricing, (m) => m.PriceCardCatalogPage),
