@@ -232,6 +232,10 @@ type channelSelectionDecisionBody struct {
 		Evaluation string `json:"evaluation"`
 		Outcome    string `json:"outcome"`
 		Exclusion  string `json:"exclusion"`
+		Cost       *struct {
+			Amount   string `json:"amount"`
+			Currency string `json:"currency"`
+		} `json:"cost"`
 	} `json:"candidates"`
 	Ruling *struct {
 		Candidate string `json:"candidate"`
@@ -262,7 +266,7 @@ func decodeInto(t *testing.T, response *httptest.ResponseRecorder, target any) {
 }
 
 // Covers: 并列冲突列表——视图词 tied 必备；每条决定整份透出（头部 + 逐候选四格、出局因由、评价引用有则带
-// 无则缺席）；读口收到的是（租户，不收窄，limit）。没有金额、没有评价内容：读面只透评价引用（票 23 红线）。
+// 无则缺席、当时比的成本，出局的不带）；读口收到的是（租户，不收窄，limit）。
 func TestTiedDecisionsListTransmitsEachDecisionWithItsCandidates(t *testing.T) {
 	reader := &channelSelectionReaderDouble{listed: []domain.ChannelSelectionDecision{
 		tiedDecision(t, "CSDN-2", selectionDecidedAtFixture.Add(time.Hour)),
@@ -314,11 +318,11 @@ func TestTiedDecisionsListTransmitsEachDecisionWithItsCandidates(t *testing.T) {
 		t.Fatal("没给对象参数却收窄了")
 	}
 
-	lowered := strings.ToLower(response.Body.String())
-	for _, forbidden := range []string{"amount", "currency", "price"} {
-		if strings.Contains(lowered, forbidden) {
-			t.Fatalf("读面透出了金额相关字段 %q：%s", forbidden, response.Body)
-		}
+	if cost := first.Candidates[0].Cost; cost == nil || cost.Amount != "10.00" || cost.Currency != "SYN" {
+		t.Fatalf("参选的候选应带当时比的成本：%+v", first.Candidates[0])
+	}
+	if first.Candidates[2].Cost != nil {
+		t.Fatalf("出局的候选没有成本可带：%+v", first.Candidates[2])
 	}
 }
 

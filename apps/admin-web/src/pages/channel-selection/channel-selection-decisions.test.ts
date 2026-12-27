@@ -2,6 +2,7 @@ import { deepEqual, equal, ok } from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   candidateOutcomeLabels,
+  costText,
   conclusionLabels,
   decisionTechnicalRows,
   exclusionAdvice,
@@ -86,4 +87,11 @@ test('技术详情逐家列计费编号，运单链接用委托标识整串', ()
   equal(rows.find((row) => row.label.endsWith('SYN-CHANNEL-A'))?.value, 'SYN-EVAL-A');
   equal(rows.find((row) => row.label.endsWith('SYN-CHANNEL-B'))?.value, '');
   equal(shipmentDetailHash('SHR-SYN/1'), '#/shipment-request-inquiry/SHR-SYN%2F1');
+});
+
+// Covers: 各家当时比的成本照币种的小数位写；用不了的、早先没记的不写，也不写成零。
+test('当时比的成本', () => {
+  equal(costText({ cost: { amount: '1234.5', currency: 'SYN' } }), '1234.5 SYN');
+  equal(costText({}), '');
+  equal(costText(undefined), '');
 });

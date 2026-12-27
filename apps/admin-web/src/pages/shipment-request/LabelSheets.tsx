@@ -8,7 +8,7 @@ import { useAnswer } from '../../query/answers';
 import type { ApiResult } from '../catalogue-api';
 import { catalogueViewState } from '../catalogue-view';
 import { findChannelSelectionDecision, listChannelSelectionDecisionsOfParcel, type ChannelSelectionDecisionRecord } from '../channel-selection/api';
-import { candidateOutcomeLabels, conclusionLabels, decisionTechnicalRows, exclusionWithAdvice, nextOfDecision, shipmentDetailHash, tieRulable, tieStandingWords, unselectedStandingWords, wordOf } from '../channel-selection/channel-selection-decisions';
+import { candidateOutcomeLabels, conclusionLabels, costText, decisionTechnicalRows, exclusionWithAdvice, nextOfDecision, shipmentDetailHash, tieRulable, tieStandingWords, unselectedStandingWords, wordOf } from '../channel-selection/channel-selection-decisions';
 import { Frame, Part, type SheetAction } from '../customs/CustomsSheets';
 import { formatInstant } from '../moment';
 import { operatorLabel, operatorOfEvidence } from '../operator-access/operator-names';
@@ -248,10 +248,12 @@ const documentWord = (role: string) => (role === 'LABEL' ? '打开面单' : role
 
 /** 为什么选的是这一家：当时比了哪几家，各怎样。 */
 function WhyThis({ decision, names, onOpen }: { decision: ChannelSelectionDecisionRecord; names: LabelNames; onOpen: (picked: LabelPicked) => void }) {
-  const beaten = decision.candidates.filter((each) => each.outcome === 'NOT_SELECTED').map((each) => names.channel(each.candidate));
+  const beaten = decision.candidates.filter((each) => each.outcome === 'NOT_SELECTED').map((each) => names.channel(each.candidate) + (each.cost ? `（${costText(each)}）` : ''));
+  const paid = costText(decision.candidates.find((each) => each.candidate === (decision.ruling?.candidate ?? decision.selectedCandidate)));
   const out = decision.candidates.filter((each) => each.outcome === 'EXCLUDED').length;
   return (
     <p>
+      {paid ? `${paid}，` : ''}
       {decision.ruling ? `几家一样便宜，人定的：${decision.ruling.basis}` : beaten.length ? `比 ${beaten.join('、')} 便宜` : '只有这一家走得通'}
       {out ? `；另有 ${out} 家用不了` : ''}。<Open label="看这一次比价" onClick={() => onOpen({ kind: 'decision', id: decision.decisionId })} />
     </p>
@@ -345,7 +347,8 @@ export function DecisionSheet({ id, names, may, onForm, onOpen, onClose, books }
   const detail = useAnswer(['shipment-request', 'one', shipment ?? ''], () => findShipmentRequestView(shipment ?? ''), { enabled: !!shipment });
   const prices = useMemo(() => {
     const sourcing = books.sourcings?.find((row) => row.scope === decision?.scope);
-    if (!decision?.parcel || !sourcing || detail.answer?.kind !== 'outcome') return '';
+    // 各家当时的价都记着，不用再照现在的价卡算一遍；早先没记的、用不了的还要算一遍才说得清。
+    if (!decision?.parcel || !sourcing || detail.answer?.kind !== 'outcome' || decision.candidates.every((each) => each.cost)) return '';
     const compared = new Set(decision.candidates.map((each) => each.candidate));
     return compareHash(routesOf(sourcing, books.books, new Date()).filter((route) => compared.has(route.candidate)), detail.answer.body.request, decision.parcel, decision.decidedAt);
   }, [decision, books.sourcings, books.books, detail.answer]);
@@ -387,7 +390,8 @@ export function DecisionSheet({ id, names, may, onForm, onOpen, onClose, books }
             <li key={each.candidate} className="space-y-1 px-3 py-2">
               <span className="flex items-start justify-between gap-2">
                 <span className="min-w-0 break-words text-idpxyz-textBright">{names.channel(each.candidate)}</span>
-                <span className="shrink-0">
+                <span className="flex shrink-0 items-center gap-2">
+                  {each.cost ? <span className="tabular-nums">{costText(each)}</span> : null}
                   <StatusPill label={wordOf(candidateOutcomeLabels, each.outcome)} tone={each.outcome === 'SELECTED' ? 'good' : each.outcome === 'TIED' ? 'warn' : 'muted'} />
                 </span>
               </span>

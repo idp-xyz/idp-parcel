@@ -909,7 +909,7 @@ type labelPriorLinkBody struct {
 
 // selectedLabelTransactionResponse 是择优建立口的响应：前置步停在哪一格、选中的候选、建立一步的答复。selectionDecision 只随
 // 并列与无人参选两格在场：这一次落下的那条决定的号与逐候选结果（出局的带因由），让答复本身说得出为什么没建成、该去哪条
-// 决定接着办；没有金额，同择优决定查阅面。
+// 决定接着办；逐候选几格与择优决定查阅面同形。
 type selectedLabelTransactionResponse struct {
 	Outcome           string                        `json:"outcome"`
 	Selected          string                        `json:"selectedCandidate,omitempty"`
@@ -931,20 +931,10 @@ func selectionDecisionSummaryOf(decision domain.ChannelSelectionDecision) *selec
 		DecisionID: decision.ID().String(),
 		Conclusion: decision.Conclusion().String(),
 		Mapping:    decision.Subject().Mapping().String(),
-		Candidates: make([]channelSelectionCandidateBody, 0, len(decision.Results())),
+		Candidates: channelSelectionCandidateBodiesOf(decision.Results()),
 	}
 	if parcel, recorded := decision.Parcel(); recorded {
 		body.Parcel = parcel.String()
-	}
-	for _, result := range decision.Results() {
-		candidate := channelSelectionCandidateBody{Candidate: result.Candidate().String(), Outcome: result.Outcome().String()}
-		if evaluation, present := result.Evaluation(); present {
-			candidate.Evaluation = evaluation.String()
-		}
-		if grade, excluded := result.Exclusion(); excluded {
-			candidate.Exclusion = grade.String()
-		}
-		body.Candidates = append(body.Candidates, candidate)
 	}
 	return body
 }

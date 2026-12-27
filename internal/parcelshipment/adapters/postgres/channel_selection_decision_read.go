@@ -252,7 +252,7 @@ func rehydrateChannelSelectionDecisions(
 		identifiers = append(identifiers, head.id)
 	}
 	candidateRows, err := querier.Query(ctx,
-		`SELECT decision_id, candidate_ref, evaluation_ref, outcome, exclusion
+		`SELECT decision_id, candidate_ref, evaluation_ref, outcome, exclusion, cost_amount, cost_currency
 		   FROM parcel_shipment.channel_selection_candidate
 		  WHERE tenant_id = $1
 		    AND decision_id = ANY($2)
@@ -266,7 +266,7 @@ func rehydrateChannelSelectionDecisions(
 	candidatesOf := make(map[string][]channelSelectionCandidateRow, len(heads))
 	for candidateRows.Next() {
 		var row channelSelectionCandidateRow
-		if err := candidateRows.Scan(&row.decision, &row.candidate, &row.evaluation, &row.outcome, &row.exclusion); err != nil {
+		if err := row.scan(candidateRows); err != nil {
 			return nil, fmt.Errorf("load channel selection candidates: %w", err)
 		}
 		candidatesOf[row.decision] = append(candidatesOf[row.decision], row)

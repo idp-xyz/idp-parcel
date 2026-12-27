@@ -33,6 +33,7 @@ func rehydrationSpecOf(t *testing.T, decision domain.ChannelSelectionDecision) d
 		if grade, excluded := result.Exclusion(); excluded {
 			row.Exclusion = grade
 		}
+		row.Amount, row.Currency, _ = result.Cost()
 		spec.Results = append(spec.Results, row)
 	}
 	return spec
@@ -104,6 +105,12 @@ func TestTheRehydrationGateRejectsEveryInconsistentDecisionRow(t *testing.T) {
 		"落选却带着因由": func(spec *domain.RehydrateChannelSelectionDecisionSpec) {
 			spec.Results[1].Exclusion = domain.ChannelCostPendingEvidence
 		},
+		"出局却带着成本": func(spec *domain.RehydrateChannelSelectionDecisionSpec) {
+			spec.Results[2].Amount, spec.Results[2].Currency = spec.Results[1].Amount, spec.Results[1].Currency
+		},
+		"成本只有金额没有币种": func(spec *domain.RehydrateChannelSelectionDecisionSpec) {
+			spec.Results[1].Currency = domain.ChannelCostCurrency{}
+		},
 		"结论说并列而结果里没有并列": func(spec *domain.RehydrateChannelSelectionDecisionSpec) {
 			spec.Conclusion = domain.ChannelSelectionConcludedTied
 		},
@@ -134,5 +141,28 @@ func TestTheRehydrationGateRejectsEveryInconsistentDecisionRow(t *testing.T) {
 				t.Fatalf("err = %v，want %v", err, domain.ErrInvalidRehydratedChannelSelectionDecision)
 			}
 		})
+	}
+}
+
+// Covers: 早先落下的决定没记成本，照样读得回，Cost 如实答没有。
+func TestADecisionRecordedBeforeCostsWereKeptStillRehydrates(t *testing.T) {
+	t.Parallel()
+
+	formed, err := domain.FormChannelSelectionDecision(selectionDecisionSpec(t, pricedCost(t, "cand-a", "10.00"), pricedCost(t, "cand-b", "12.00")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := rehydrationSpecOf(t, formed)
+	for index := range spec.Results {
+		spec.Results[index].Amount, spec.Results[index].Currency = domain.ChannelCostAmount{}, domain.ChannelCostCurrency{}
+	}
+	rebuilt, err := domain.RehydrateChannelSelectionDecision(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, result := range rebuilt.Results() {
+		if _, _, recorded := result.Cost(); recorded {
+			t.Fatalf("%s 凭空带上了成本", result.Candidate())
+		}
 	}
 }

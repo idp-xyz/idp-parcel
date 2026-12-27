@@ -17,8 +17,8 @@ import (
 // 留痕要求与逐票样本（留多久、给谁看）在登记册里待提供，那是实例半边；决定记录的**形状**由机制句
 // 推得出，现在就做。
 //
-// **只引用，不拷贝**：候选与评价都只记引用，不拷金额、不拷评价内容——金额留在 `parcel-pricing` 的
-// 评价上，本记录答的是「谁赢谁出局及为何」，不是「多少钱」。
+// 候选与评价只记引用，不拷评价内容；各候选当时比的成本金额与币种随结果留下——择优用的那份评价不落库，价卡此后又会
+// 调价，事后再算一遍得不出当时的数，「凭什么选它」就说不清。留下的金额只供查阅，不作计费与应付的依据。
 
 // ErrInvalidChannelSelectionDecision 说决定记录的形状立不起来：候选集为空、同一候选重复、时刻
 // 或引用缺席。它只关形状——择优本身的四种出口（选出、无人参选、并列、币种不齐）由比较器交出，
@@ -35,7 +35,7 @@ func NewChannelSelectionDecisionID(value string) (ChannelSelectionDecisionID, er
 }
 
 // ChannelCostEvaluationReference 指认一个候选的成本取值来自 `parcel-pricing` 的哪一份 `BUY` 评价。
-// 只引用：评价的金额、清单与解释都在那边，本上下文一列不复制。
+// 只引用：评价的清单与解释都在那边。
 type ChannelCostEvaluationReference struct{ requiredValue }
 
 func NewChannelCostEvaluationReference(value string) (ChannelCostEvaluationReference, error) {
@@ -143,12 +143,14 @@ func (conclusion ChannelSelectionConclusion) String() string {
 func (conclusion ChannelSelectionConclusion) valid() bool { return conclusion.String() != "" }
 
 // ChannelCandidateResult 是一个候选在这一次择优里的结果：候选引用、（有则）所用评价引用、四格之一、
-// 出局时的因由。
+// 出局时的因由，参选的另有当时比的成本。
 type ChannelCandidateResult struct {
 	candidate  ChannelCandidateID
 	evaluation ChannelCostEvaluationReference
 	outcome    ChannelCandidateOutcome
 	exclusion  ChannelCostUnavailability
+	amount     ChannelCostAmount
+	currency   ChannelCostCurrency
 }
 
 func (result ChannelCandidateResult) Candidate() ChannelCandidateID { return result.candidate }
@@ -168,13 +170,18 @@ func (result ChannelCandidateResult) Exclusion() (ChannelCostUnavailability, boo
 	return result.exclusion, true
 }
 
-// valid 是单条结果的形状：出局必带因由、非出局不得带因由。
+// Cost 交出当时比的成本，第三个返回值为 false 即没有：出局的没有成本，早先落下的决定没记。
+func (result ChannelCandidateResult) Cost() (ChannelCostAmount, ChannelCostCurrency, bool) {
+	return result.amount, result.currency, result.amount.valid()
+}
+
+// valid 是单条结果的形状：出局必带因由、不带成本，非出局不得带因由；成本的金额与币种同在同缺。
 func (result ChannelCandidateResult) valid() bool {
-	if !result.candidate.valid() || !result.outcome.valid() {
+	if !result.candidate.valid() || !result.outcome.valid() || result.amount.valid() != result.currency.valid() {
 		return false
 	}
 	if result.outcome == ChannelCandidateExcluded {
-		return result.exclusion.valid()
+		return result.exclusion.valid() && !result.amount.valid()
 	}
 	return result.exclusion == ChannelCostUnavailabilityInvalid
 }
@@ -240,7 +247,7 @@ func FormChannelSelectionDecision(spec ChannelSelectionDecisionSpec) (ChannelSel
 		if grade, unavailable := cost.Unavailability(); unavailable {
 			result.outcome, result.exclusion = ChannelCandidateExcluded, grade
 		} else {
-			result.outcome = ranking.outcomeOf(cost)
+			result.outcome, result.amount, result.currency = ranking.outcomeOf(cost), cost.amount, cost.currency
 		}
 		results = append(results, result)
 	}

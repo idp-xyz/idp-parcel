@@ -4,6 +4,7 @@ import type { ApiResult } from '../catalogue-api';
 import { findChannelSelectionDecision, type ChannelSelectionDecisionRecord } from '../channel-selection/api';
 import { Choice, FormFrame } from '../network/network-fields';
 import { inputClass, linkClass } from '../party/party-workspace-parts';
+import { costText } from '../channel-selection/channel-selection-decisions';
 import { Hint, Slot } from '../party/PublicationRun';
 import { countryLabel } from '../refdata-names';
 import { useRefdataNames } from '../use-refdata-names';
@@ -400,7 +401,7 @@ export function RuleTieForm({ decision: id, parcels: asked, names, connected, on
       {gone ? <Note>{decision?.parcel ? '这一件现在不用出面单了：刚有人出过，或者取消、定了别的去向。' : '这一次比价没记是哪一件，这里定不了；到「要出面单」里重新出一次。'}</Note> : null}
       {read.body && !gone ? (
         <>
-          <Pick label="用哪家" options={tied.map((each) => ({ value: each.candidate, first: names.channel(each.candidate) }))} chosen={candidate ? [candidate] : []} issue={write.tried && !candidate ? '选一家' : undefined} onChange={([next]) => setCandidate(next)} />
+          <Pick label="用哪家" options={tied.map((each) => ({ value: each.candidate, first: names.channel(each.candidate), second: costText(each) }))} chosen={candidate ? [candidate] : []} issue={write.tried && !candidate ? '选一家' : undefined} onChange={([next]) => setCandidate(next)} />
           {ticket && (peers.length > 1 || stopping.includes(peers[0])) ? <Pick label={peers.length > 1 ? '这几件重量尺寸一样，一起定' : '出这一件'} many options={peers.map((parcel) => ({ value: parcel, first: <span className="font-mono">{parcelNoOf(parcel)}</span>, second: [weightText(ticket.view, parcel), stopping.includes(parcel) ? stoppingWord : ''].filter(Boolean).join(' · '), numbers: [parcelNoOf(parcel)] }))} chosen={parcels} issue={write.tried && !parcels.length ? '至少勾一件' : undefined} onChange={setChosen} /> : null}
           <Line label="为什么定这家" value={basis} placeholder="如：这家收得早，赶得上今晚的班" issue={write.tried && !basis.trim() ? '写一句为什么' : undefined} hint="留在这一次比价上，以后查得到是谁、凭什么定的。" onChange={setBasis} />
         </>

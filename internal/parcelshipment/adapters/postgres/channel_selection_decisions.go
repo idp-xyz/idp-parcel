@@ -77,17 +77,21 @@ func (registry *ChannelSelectionDecisions) Append(
 	}
 
 	for position, result := range decision.Results() {
-		var evaluation, exclusion sql.NullString
+		var evaluation, exclusion, amount, currency sql.NullString
 		if reference, present := result.Evaluation(); present {
 			evaluation = sql.NullString{String: reference.String(), Valid: true}
 		}
 		if grade, excluded := result.Exclusion(); excluded {
 			exclusion = sql.NullString{String: grade.String(), Valid: true}
 		}
+		if value, unit, present := result.Cost(); present {
+			amount = sql.NullString{String: value.String(), Valid: true}
+			currency = sql.NullString{String: unit.String(), Valid: true}
+		}
 		if _, err := executor.Exec(ctx,
 			`INSERT INTO parcel_shipment.channel_selection_candidate
-				(tenant_id, decision_id, position, candidate_ref, evaluation_ref, outcome, exclusion)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+				(tenant_id, decision_id, position, candidate_ref, evaluation_ref, outcome, exclusion, cost_amount, cost_currency)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 			decision.Tenant().String(),
 			decision.ID().String(),
 			position+1,
@@ -95,6 +99,8 @@ func (registry *ChannelSelectionDecisions) Append(
 			evaluation,
 			result.Outcome().String(),
 			exclusion,
+			amount,
+			currency,
 		); err != nil {
 			return ports.ChannelSelectionDecisionAppendOutcomeInvalid, fmt.Errorf("append channel selection candidate: %w", err)
 		}
@@ -114,13 +120,19 @@ type channelSelectionDecisionRow struct {
 	conclusion    string
 }
 
-// channelSelectionCandidateRow 是子行读回的一行；评价引用与出局因由可空。
+// channelSelectionCandidateRow 是子行读回的一行；评价引用、出局因由与成本可空。
 type channelSelectionCandidateRow struct {
 	decision   string
 	candidate  string
 	evaluation sql.NullString
 	outcome    string
 	exclusion  sql.NullString
+	amount     sql.NullString
+	currency   sql.NullString
+}
+
+func (row *channelSelectionCandidateRow) scan(rows interface{ Scan(...any) error }) error {
+	return rows.Scan(&row.decision, &row.candidate, &row.evaluation, &row.outcome, &row.exclusion, &row.amount, &row.currency)
 }
 
 // ListBySubject 按（租户 + 被择优对象）取回全部决定，按决定时刻升序、同刻按标识升序。子行按
@@ -167,7 +179,7 @@ func (registry *ChannelSelectionDecisions) ListBySubject(
 	}
 
 	candidateRows, err := querier.Query(ctx,
-		`SELECT c.decision_id, c.candidate_ref, c.evaluation_ref, c.outcome, c.exclusion
+		`SELECT c.decision_id, c.candidate_ref, c.evaluation_ref, c.outcome, c.exclusion, c.cost_amount, c.cost_currency
 		   FROM parcel_shipment.channel_selection_candidate c
 		   JOIN parcel_shipment.channel_selection_decision d
 		     ON d.tenant_id = c.tenant_id AND d.decision_id = c.decision_id
@@ -183,7 +195,7 @@ func (registry *ChannelSelectionDecisions) ListBySubject(
 	candidatesOf := make(map[string][]channelSelectionCandidateRow, len(heads))
 	for candidateRows.Next() {
 		var row channelSelectionCandidateRow
-		if err := candidateRows.Scan(&row.decision, &row.candidate, &row.evaluation, &row.outcome, &row.exclusion); err != nil {
+		if err := row.scan(candidateRows); err != nil {
 			candidateRows.Close()
 			return nil, fmt.Errorf("list channel selection candidates: %w", err)
 		}
@@ -267,6 +279,16 @@ func rehydrateChannelSelectionDecision(
 				return domain.ChannelSelectionDecision{}, err
 			}
 			result.Exclusion = grade
+		}
+		if row.amount.Valid {
+			if result.Amount, err = domain.NewChannelCostAmount(row.amount.String); err != nil {
+				return domain.ChannelSelectionDecision{}, err
+			}
+		}
+		if row.currency.Valid {
+			if result.Currency, err = domain.NewChannelCostCurrency(row.currency.String); err != nil {
+				return domain.ChannelSelectionDecision{}, err
+			}
 		}
 		results = append(results, result)
 	}

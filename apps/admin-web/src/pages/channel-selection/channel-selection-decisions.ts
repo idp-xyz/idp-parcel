@@ -1,7 +1,9 @@
 // 一次比价怎么说：各家怎样、选出来没有、出局的是什么缘故、去哪里补、后来怎样了。面单页与别处的链接共用，纯函数。
 
 import type { TechnicalRow } from '../../components/TechnicalDetails';
-import type { ChannelSelectionDecisionRecord } from './api';
+import { currencyMinorScale } from '../refdata-names';
+import { decimalMoney } from '../shipment-request/major-unit-money';
+import type { ChannelSelectionCandidateRecord, ChannelSelectionDecisionRecord } from './api';
 
 /** 逐候选结果封闭四格（parcelshipment domain ChannelCandidateOutcome）。 */
 export const candidateOutcomeLabels: Record<string, string> = {
@@ -53,6 +55,10 @@ export function exclusionWithAdvice(exclusion: string | undefined): string {
 
 /** 词表没收录的词原样示出，不猜格：某天新增一格时宁可显示英文原名，也不让它冒充既有一格。 */
 export const wordOf = (table: Record<string, string>, code: string): string => table[code] ?? code;
+
+/** 这一家当时比的成本；用不了的、早先没记的答空串。 */
+export const costText = (candidate: Pick<ChannelSelectionCandidateRecord, 'cost'> | undefined): string =>
+  candidate?.cost ? decimalMoney(candidate.cost.amount, candidate.cost.currency, currencyMinorScale(candidate.cost.currency)) : '';
 
 /** 没选出的那一次后来怎样；已出面单的带出那一笔。 */
 export function unselectedStandingWords(decision: Pick<ChannelSelectionDecisionRecord, 'unselectedStanding' | 'establishedTransaction'>): string {

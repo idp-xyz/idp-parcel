@@ -205,8 +205,8 @@ func TestAChannelSelectionDecisionRefusesAMalformedShape(t *testing.T) {
 	}
 }
 
-// Covers: 裁决「每候选：渠道候选引用 + 所用 BUY 评价引用，不拷金额不拷评价内容」。评价引用随成本
-// 取值进来就随结果出去；没经评价的候选（没登记价卡）这一格如实缺席。
+// Covers: 逐候选留下所用 BUY 评价引用与当时比的成本，两样随成本取值进来就随结果出去；没经评价、没算出价的候选（没登记
+// 价卡）两格如实缺席，不以零顶上。
 func TestAChannelCandidateResultCarriesTheEvaluationReferenceItWasPricedFrom(t *testing.T) {
 	t.Parallel()
 
@@ -229,6 +229,12 @@ func TestAChannelCandidateResultCarriesTheEvaluationReferenceItWasPricedFrom(t *
 	}
 	if _, present := selectionResultOf(t, decision, "cand-uncarded").Evaluation(); present {
 		t.Fatal("没经评价的候选凭空带上了评价引用")
+	}
+	if amount, currency, recorded := selectionResultOf(t, decision, "cand-evaluated").Cost(); !recorded || amount.String() != "10.00" || currency.String() == "" {
+		t.Fatalf("当时比的成本 = %s %s/%v，want 10.00", amount, currency, recorded)
+	}
+	if _, _, recorded := selectionResultOf(t, decision, "cand-uncarded").Cost(); recorded {
+		t.Fatal("没算出价的候选带上了成本")
 	}
 	if _, err := pricedCost(t, "cand-x", "1.00").WithEvaluation(domain.ChannelCostEvaluationReference{}); !errors.Is(err, domain.ErrInvalidChannelCandidateCost) {
 		t.Fatalf("空评价引用 err = %v，want %v", err, domain.ErrInvalidChannelCandidateCost)

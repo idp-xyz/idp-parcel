@@ -10,18 +10,20 @@ import (
 var ErrInvalidRehydratedChannelSelectionDecision = errors.New("parcel shipment: rehydrated channel selection decision violates its invariants")
 
 // ChannelCandidateResultSpec 是一行逐候选结果。Evaluation 以零值表示缺席；Exclusion 只在
-// Outcome 为出局时有值——两者的成对关系由重建门核，不由行结构保证。
+// Outcome 为出局时有值，Amount 与 Currency 同在同缺——成对关系由重建门核，不由行结构保证。
 type ChannelCandidateResultSpec struct {
 	Candidate  ChannelCandidateID
 	Evaluation ChannelCostEvaluationReference
 	Outcome    ChannelCandidateOutcome
 	Exclusion  ChannelCostUnavailability
+	Amount     ChannelCostAmount
+	Currency   ChannelCostCurrency
 }
 
 // RehydrateChannelSelectionDecisionSpec 是从行数据重建一条决定记录所需的全部字段。
 //
 // FormChannelSelectionDecision 不能兼职重建：它从成本取值**重判**四格，而行里存的是当时判出
-// 的四格本身，金额早已不在（记录只引用不拷贝）——重建门以结果自证一致，不逆推形成过程
+// 的四格本身，成本还可能没记——重建门以结果自证一致，不逆推形成过程
 // （ADR-0028「重建只校验，不重算」）。
 type RehydrateChannelSelectionDecisionSpec struct {
 	ID      ChannelSelectionDecisionID
@@ -47,6 +49,8 @@ func RehydrateChannelSelectionDecision(spec RehydrateChannelSelectionDecisionSpe
 			evaluation: row.Evaluation,
 			outcome:    row.Outcome,
 			exclusion:  row.Exclusion,
+			amount:     row.Amount,
+			currency:   row.Currency,
 		})
 	}
 	decision := ChannelSelectionDecision{

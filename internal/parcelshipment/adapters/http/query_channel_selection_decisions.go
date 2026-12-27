@@ -21,8 +21,8 @@ import (
 // 它之后同一件包裹有没有更新的决定、有没有建成面单交易判出（domain.JudgeChannelTieStanding）。先前停在并列、之后
 // 另起一次裁掉的那条旧决定因此不再留在等人裁的清单上。
 //
-// 读面透出的是**引用与四格**：候选引用、评价引用、选中/落选/出局/并列、出局因由。没有金额、没有评价内容——
-// 金额要看去 parcel-pricing 的评价（票 23 红线，与决定记录本身「只引用不拷贝」同一条）。
+// 逐候选透出候选引用、评价引用、选中/落选/出局/并列、出局因由，与当时比的成本金额；没有评价内容。看得到成本的与看得到采购
+// 价卡的是同一种读授予，不因此多放出去。
 
 // ChannelSelectionDecisionQuery 是一次已授权的渠道择优决定查阅：读作用域与页大小，两样都由接入面按渠道契约裁决，
 // 不采信调用方自报。
@@ -429,16 +429,39 @@ func channelTieAftermathOf(
 }
 
 // channelSelectionCandidateBody 是逐候选一行：评价引用有则带（没登记价卡的候选没经过评价，如实缺席），出局因由
-// 只随 EXCLUDED 在场。
+// 只随 EXCLUDED 在场。cost 是当时比的成本，出局的与没记下成本的决定缺席。
 type channelSelectionCandidateBody struct {
-	Candidate  string `json:"candidate"`
-	Evaluation string `json:"evaluation,omitempty"`
-	Outcome    string `json:"outcome"`
-	Exclusion  string `json:"exclusion,omitempty"`
+	Candidate  string                    `json:"candidate"`
+	Evaluation string                    `json:"evaluation,omitempty"`
+	Outcome    string                    `json:"outcome"`
+	Exclusion  string                    `json:"exclusion,omitempty"`
+	Cost       *channelCandidateCostBody `json:"cost,omitempty"`
+}
+
+type channelCandidateCostBody struct {
+	Amount   string `json:"amount"`
+	Currency string `json:"currency"`
+}
+
+func channelSelectionCandidateBodiesOf(results []domain.ChannelCandidateResult) []channelSelectionCandidateBody {
+	bodies := make([]channelSelectionCandidateBody, 0, len(results))
+	for _, result := range results {
+		body := channelSelectionCandidateBody{Candidate: result.Candidate().String(), Outcome: result.Outcome().String()}
+		if evaluation, present := result.Evaluation(); present {
+			body.Evaluation = evaluation.String()
+		}
+		if grade, excluded := result.Exclusion(); excluded {
+			body.Exclusion = grade.String()
+		}
+		if amount, currency, recorded := result.Cost(); recorded {
+			body.Cost = &channelCandidateCostBody{Amount: amount.String(), Currency: currency.String()}
+		}
+		bodies = append(bodies, body)
+	}
+	return bodies
 }
 
 func channelSelectionDecisionBodyOf(decision domain.ChannelSelectionDecision, after channelTieAftermath) (channelSelectionDecisionBody, error) {
-	results := decision.Results()
 	body := channelSelectionDecisionBody{
 		DecisionID:    decision.ID().String(),
 		Scope:         decision.Subject().Scope().String(),
@@ -447,7 +470,7 @@ func channelSelectionDecisionBodyOf(decision domain.ChannelSelectionDecision, af
 		Rule:          decision.Rule().String(),
 		DecidedAt:     decision.DecidedAt().UTC().Format(time.RFC3339Nano),
 		Conclusion:    decision.Conclusion().String(),
-		Candidates:    make([]channelSelectionCandidateBody, 0, len(results)),
+		Candidates:    channelSelectionCandidateBodiesOf(decision.Results()),
 	}
 	if selected, chosen := decision.Selected(); chosen {
 		body.SelectedCandidate = selected.String()
@@ -477,19 +500,6 @@ func channelSelectionDecisionBodyOf(decision domain.ChannelSelectionDecision, af
 			Candidate: ruling.Candidate().String(), Basis: ruling.Basis(), RuledBy: ruling.RuledBy(),
 			RuledAt: ruling.RuledAt().UTC().Format(time.RFC3339Nano),
 		}
-	}
-	for _, result := range results {
-		candidate := channelSelectionCandidateBody{
-			Candidate: result.Candidate().String(),
-			Outcome:   result.Outcome().String(),
-		}
-		if evaluation, present := result.Evaluation(); present {
-			candidate.Evaluation = evaluation.String()
-		}
-		if grade, excluded := result.Exclusion(); excluded {
-			candidate.Exclusion = grade.String()
-		}
-		body.Candidates = append(body.Candidates, candidate)
 	}
 	return body, nil
 }

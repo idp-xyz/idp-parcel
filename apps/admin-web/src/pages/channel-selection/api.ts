@@ -14,13 +14,14 @@ export type { ApiResult } from '../catalogue-api';
 
 /**
  * 逐候选一行：候选引用、所用 BUY 评价引用（没登记价卡的候选没经过评价，缺席）、四格之一、出局因由
- * （只随 EXCLUDED 在场）。**没有金额**：金额留在 parcel-pricing 的评价上，读面只透评价引用（票 23 红线）。
+ * （只随 EXCLUDED 在场）、当时比的成本（出局的没有；早先的比价没记，也缺席）。
  */
 export interface ChannelSelectionCandidateRecord {
   candidate: string;
   evaluation?: string;
   outcome: string;
   exclusion?: string;
+  cost?: { amount: string; currency: string };
 }
 
 /**
