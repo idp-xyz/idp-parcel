@@ -75,13 +75,14 @@ test('多一个没有路径的口岸不耽误这一侧', () => {
   deepEqual([none.standing, none.problems[0].say], ['blocked', '口岸「PX名」还没有申报路径']);
 });
 
-// Covers: 出口定成不用立清关单，货到离境仍判不出来——不说设好了；进口侧没有这回事。
-test('出口不用立清关单不算设好了', () => {
+// Covers: 出口定成不用立清关单，货离境也不用等，算设好了；另一个没写管哪些国家的辖区要立单时，离境照样等它。
+test('出口不用立清关单算设好了', () => {
   const records = { ports: [port('PC', 'CN')], paths: [path('W', 'PC', 'EXPORT')], rules: [rule('JCN', 'EXPORT', 'P1', false)], coverages: [coverage('JCN', ['CN'])] };
   const cn = side(bookOf(records), 'CN EXPORT');
-  deepEqual([cn.standing, cn.problems.map((p) => [p.kind, p.fix?.form])], ['short', [['case', 'case']]]);
-  // 另有一种要立的，货归得进那种单，就不再提。
-  equal(side(bookOf({ ...records, rules: [...records.rules, rule('JCN', 'EXPORT', 'P2')] }), 'CN EXPORT').problems.some((p) => p.kind === 'case'), false);
+  deepEqual([cn.standing, cn.problems], ['ready', []]);
+  const held = side(bookOf({ ...records, rules: [...records.rules, rule('JANY', 'EXPORT', 'P2')] }), 'CN EXPORT');
+  deepEqual(held.problems.map((p) => [p.kind, p.fix?.form]), [['country', 'coverage']]);
+  match(held.problems[0].say, /离境也要等它的清关单/);
 });
 
 // Covers: 一个辖区管几国的进口，货在成员国之间转运那一步也归这张单管。

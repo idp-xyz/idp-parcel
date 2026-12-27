@@ -39,6 +39,10 @@ func TestRequiredCaseRulesListOnlyTheRulesThatRequireACase(t *testing.T) {
 		!rules[0].Judgment.Required || rules[0].Judgment.Basis != "SYN-BASIS-SERVICE-TERMS" {
 		t.Fatalf("只列本租户答要建案的两条，出口在前：%+v", rules)
 	}
+	all, err := view.ListCaseRequirementRules(t.Context(), viewValue(t, domain.NewTenantID, "SYN-TENANT-01"))
+	if err != nil || len(all) != 3 || all[1].Jurisdiction.String() != "SYN-JUR-CN" || all[1].Direction != domain.ImportManifest || all[1].Judgment.Required {
+		t.Fatalf("全部规则里答不要求的那条也在、标着不要求：%+v %v", all, err)
+	}
 	declared, err := view.AnyCaseRequiredRule(t.Context(), viewValue(t, domain.NewTenantID, "SYN-TENANT-03"))
 	if err != nil || declared {
 		t.Fatalf("没登规则的租户 = %v / %v", declared, err)

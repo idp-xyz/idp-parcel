@@ -116,8 +116,9 @@ export function CustomsTree({
         const { procedure } = row;
         const name = <Line icon={FileCheck2} first={procedure.procedure} second={procedure.jurisdiction || undefined} />;
         if (!procedure.required) {
-          const stops = row.side.problems.some((problem) => problem.at === 'procedure:' + procedure.key && problem.kind === 'case');
-          return { ...base, kind: 'agreement', name, words: <Words text={procedure.direction === 'IMPORT' ? '不用立清关单，各步都不用等' : '不用立清关单'} warn={stops ? '货到离境还是会停住' : undefined} /> };
+          // 出口这一国另有要立的，说不准一件货归哪一种，离境照样等。
+          const waits = procedure.direction === 'EXPORT' && row.side.procedures.some((entry) => entry.required);
+          return { ...base, kind: 'agreement', name, words: <Words text={waits ? '不用立清关单' : '不用立清关单，各步都不用等'} /> };
         }
         if (procedure.loose) return { ...base, kind: 'agreement', name, words: <Words text="" warn="登了放行规则，还没定要不要立清关单" /> };
         return { ...base, kind: 'agreement', spaced: true, name, cell: steps(procedure.steps) };

@@ -205,9 +205,7 @@ export function CaseForm({ country = '', direction = 'EXPORT', book, countries, 
           />
         </span>
         {draft.required === 'no' && draft.direction === 'EXPORT' ? (
-          <span role="status" className="mt-1 block type-caption leading-5 text-[color:var(--ds-status-warning-fg)]">
-            没有清关单的货，出境时到「离境」那一步还是会停住。不用报关也要让它走，就选「要立」，下面各步都定「不用等」
-          </span>
+          <Hint>货离境也不用等。这个国家另有一种方式定了要立的，没有清关单的货还是会停在离境</Hint>
         ) : null}
       </Slot>
       <Slot label="依据" must issue={see.basis}>

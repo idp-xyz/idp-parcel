@@ -149,10 +149,11 @@ type JudgeActionAdmissionDeps struct {
 	// CaseRequirements 答租户登没登过要建案的规则，起讫两端都没登区域、租户也一条区域都没登时才问（领域的
 	// TenantCaseRequired）。生产上接建案要求规则册那一只读口。
 	CaseRequirements ports.CaseRequirementDeclarationView
-	// RequiredRules 列答要建案的规则：网点在包裹收件国时，拿那一国的进口规则判要不要等进口单（领域的 ImportCaseRequirement）。
-	// 生产上与 CaseRequirements 接同一本册。
-	RequiredRules ports.RequiredCaseRuleView
-	Scopes        ports.ObjectCustomsScopeView
+	// CaseRules 列登过的建案要求规则：网点在包裹收件国时，拿那一国的进口规则判要不要等进口单（领域的 ImportCaseRequirement）；网点
+	// 在寄件国而这一步要离境时，拿那一国的出口规则判是不是声明了不用立（领域的 ExportCaseExemption）。生产上与 CaseRequirements 接
+	// 同一本册。
+	CaseRules ports.CaseRequirementRuleView
+	Scopes    ports.ObjectCustomsScopeView
 	// Coverages 答各辖区在动作时点生效的覆盖：对象在案时拿它与这一步所在网点的区域对，辖区外的清关单不读门禁
 	// （领域的 ObjectCustomsScope.LocalizeTo）。
 	Coverages ports.JurisdictionCoverageInForce
@@ -188,7 +189,7 @@ func NewJudgeActionAdmissionHandler(deps JudgeActionAdmissionDeps) (*JudgeAction
 		{"object customs scope view", deps.Scopes == nil},
 		{"jurisdiction coverage view", deps.Coverages == nil},
 		{"parcel country view", deps.ParcelCountries == nil},
-		{"required case rule view", deps.RequiredRules == nil},
+		{"case requirement rule view", deps.CaseRules == nil},
 		{"restriction scope view", deps.Restrictions == nil},
 		{"internal restriction scope view", deps.InternalRestrictions == nil},
 		{"gate condition view", deps.Conditions == nil},
@@ -266,7 +267,8 @@ func (handler *JudgeActionAdmissionHandler) Handle(
 		return admissionUnreadable(ObjectScopeViewUnavailable), nil
 	}
 	// 这一步所在网点的区域当得成国家码时，才问这件包裹从哪国寄、往哪国收：在案的据此把辖区外的单挪开（LocalizeTo），网点在收件
-	// 国的再问那一国的进口要不要建案（ImportCaseRequirement）。区域当不成国家码时一口都不读——多读一口只多一处读不动，没用这套
+	// 国的再问那一国的进口要不要建案（ImportCaseRequirement），从寄件国离境而手上没有这一侧的单的，再问那一国的出口是不是声明了
+	// 不用立（ExportCaseExemption）。区域当不成国家码时一口都不读——多读一口只多一处读不动，没用这套
 	// 登法的租户不该被它挡住。
 	at, found := domain.NodeZoneReading{}, false
 	for _, reading := range zones {
@@ -284,7 +286,7 @@ func (handler *JudgeActionAdmissionHandler) Handle(
 			at.Zone, at.Registered = entry.Zone, true
 		}
 	}
-	importRequired := domain.ImportCaseRequirement{}
+	importRequired, exportExempt := domain.ImportCaseRequirement{}, domain.ExportCaseExemption{}
 	if country, known := at.ZoneCountry(); known {
 		parcel, parcelKnown, err := handler.deps.ParcelCountries.LoadParcelCountries(ctx, command.TenantID, command.Object)
 		if err != nil {
@@ -292,7 +294,8 @@ func (handler *JudgeActionAdmissionHandler) Handle(
 		}
 		inBooks := len(scope.Units) > 0 || len(scope.CasesWithoutUnit) > 0
 		importing := parcelKnown && parcel.Delivery == country && parcel.Sender != country
-		if inBooks || importing {
+		exporting := parcelKnown && parcel.Sender == country && parcel.Delivery != country && applicability.CrossZone() == domain.CrossZoneCrossing
+		if inBooks || importing || exporting {
 			coverages, err := handler.deps.Coverages.JurisdictionCoveragesInForce(ctx, command.TenantID, command.At)
 			if err != nil {
 				return admissionUnreadable(JurisdictionCoverageViewUnavailable), nil
@@ -300,12 +303,17 @@ func (handler *JudgeActionAdmissionHandler) Handle(
 			if inBooks {
 				scope = scope.LocalizeTo(at, coverages, parcel, parcelKnown)
 			}
-			if importing {
-				rules, err := handler.deps.RequiredRules.ListRequiredCaseRules(ctx, command.TenantID)
+			exporting = exporting && len(scope.Units) == 0 && len(scope.CasesWithoutUnit) == 0
+			if importing || exporting {
+				rules, err := handler.deps.CaseRules.ListCaseRequirementRules(ctx, command.TenantID)
 				if err != nil {
 					return admissionUnreadable(CaseRequirementDeclarationUnavailable), nil
 				}
-				importRequired = importCaseRequirement(country, rules, coverages)
+				if importing {
+					importRequired = importCaseRequirement(country, rules, coverages)
+				} else {
+					exportExempt = exportCaseExemption(country, rules, coverages)
+				}
 			}
 		}
 	}
@@ -391,6 +399,7 @@ func (handler *JudgeActionAdmissionHandler) Handle(
 		TenantCaseRequired:   tenantCaseRequired,
 		Scope:                scope,
 		ImportCaseRequired:   importRequired,
+		ExportCaseExempt:     exportExempt,
 		Restrictions:         restrictions,
 		InternalRestrictions: internalRestrictions,
 		Gates:                gates,
@@ -511,7 +520,7 @@ func importCaseRequirement(
 ) domain.ImportCaseRequirement {
 	required := domain.ImportCaseRequirement{Country: country}
 	for _, rule := range rules {
-		if rule.Direction != domain.ImportManifest {
+		if rule.Direction != domain.ImportManifest || !rule.Judgment.Required {
 			continue
 		}
 		if coverage, registered := coverages[rule.Jurisdiction.String()]; registered && !coverage.Covers(country) {
@@ -522,4 +531,30 @@ func importCaseRequirement(
 		}
 	}
 	return required
+}
+
+// exportCaseExemption 判某国出口一侧是不是声明了不用立清关单：覆盖到这一国的辖区登了答不要求的出口规则，又没有一条管得到这一国
+// 的出口规则答要建案。没登覆盖的辖区说不准管不管这一国，两头都往等单那边算：它答要建案的照算，它答不要求的不算声明。
+func exportCaseExemption(
+	country string,
+	rules []ports.CaseRequirementRuleEntry,
+	coverages map[string]domain.JurisdictionCoverage,
+) domain.ExportCaseExemption {
+	exempt := domain.ExportCaseExemption{Country: country}
+	for _, rule := range rules {
+		if rule.Direction != domain.ExportManifest {
+			continue
+		}
+		coverage, registered := coverages[rule.Jurisdiction.String()]
+		if registered && !coverage.Covers(country) {
+			continue
+		}
+		if rule.Judgment.Required {
+			return domain.ExportCaseExemption{}
+		}
+		if registered && !slices.Contains(exempt.Jurisdictions, rule.Jurisdiction) {
+			exempt.Jurisdictions = append(exempt.Jurisdictions, rule.Jurisdiction)
+		}
+	}
+	return exempt
 }

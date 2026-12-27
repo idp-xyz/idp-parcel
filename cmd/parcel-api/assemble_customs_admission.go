@@ -167,7 +167,7 @@ func buildCustomsAdmissionOrchestration(db *bentopg.DB) (customsAdmissionOrchest
 	judge, err := customsapp.NewJudgeActionAdmissionHandler(customsapp.JudgeActionAdmissionDeps{
 		Zones:                zoneView,
 		CaseRequirements:     caseRequirements,
-		RequiredRules:        caseRequirements,
+		CaseRules:            caseRequirements,
 		Scopes:               scopes,
 		Coverages:            coverages,
 		ParcelCountries:      parcelCountries,

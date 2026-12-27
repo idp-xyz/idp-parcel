@@ -147,7 +147,7 @@ func departureGateCustomsView(db *bentopg.DB, clock systemClock) (*tfcustoms.Dep
 	judge, err := ccapplication.NewJudgeActionAdmissionHandler(ccapplication.JudgeActionAdmissionDeps{
 		Zones:                zoneView,
 		CaseRequirements:     caseRequirements,
-		RequiredRules:        caseRequirements,
+		CaseRules:            caseRequirements,
 		Scopes:               scopes,
 		Coverages:            coverages,
 		ParcelCountries:      parcelCountries,

@@ -47,6 +47,12 @@ type RequiredCaseRuleView interface {
 	ListRequiredCaseRules(ctx context.Context, tenant domain.TenantID) ([]CaseRequirementRuleEntry, error)
 }
 
+// CaseRequirementRuleView 列租户建案要求规则册上的全部规则，答要建案的与答不要求的都在：准入判断要分得开「声明了不用立清关单」
+// 与「还没登」。
+type CaseRequirementRuleView interface {
+	ListCaseRequirementRules(ctx context.Context, tenant domain.TenantID) ([]CaseRequirementRuleEntry, error)
+}
+
 // ParcelCaseDirectionView 答一批包裹各在哪些方向上已经在某张关务案件里。不在任何案件里的包裹不出现在答案里。
 type ParcelCaseDirectionView interface {
 	CaseDirectionsOfParcels(

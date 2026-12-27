@@ -129,8 +129,8 @@ func (double *admissionStoreDouble) FindActionAdmissionJudgedAt(
 	return judgedAt, ok, nil
 }
 
-// caseRequiredDouble 是建案要求规则册的两问：「租户登没登过要建案的规则」（required 即答案，asked 数它被问了几次）与「答要
-// 建案的规则有哪些」（rules 即答案，rulesErr 是它读不动，rulesAsked 数次数）。
+// caseRequiredDouble 是建案要求规则册的两问：「租户登没登过要建案的规则」（required 即答案，asked 数它被问了几次）与「登过
+// 的规则有哪些」（rules 即答案，rulesErr 是它读不动，rulesAsked 数次数）。
 type caseRequiredDouble struct {
 	required   bool
 	err        error
@@ -145,7 +145,7 @@ func (double *caseRequiredDouble) AnyCaseRequiredRule(context.Context, domain.Te
 	return double.required, double.err
 }
 
-func (double *caseRequiredDouble) ListRequiredCaseRules(context.Context, domain.TenantID) ([]ports.CaseRequirementRuleEntry, error) {
+func (double *caseRequiredDouble) ListCaseRequirementRules(context.Context, domain.TenantID) ([]ports.CaseRequirementRuleEntry, error) {
 	double.rulesAsked++
 	return double.rules, double.rulesErr
 }
@@ -201,7 +201,7 @@ func (fixture *admissionFixture) handler(t *testing.T) *application.JudgeActionA
 	handler, err := application.NewJudgeActionAdmissionHandler(application.JudgeActionAdmissionDeps{
 		Zones:                fixture.zones,
 		CaseRequirements:     fixture.caseRequired,
-		RequiredRules:        fixture.caseRequired,
+		CaseRules:            fixture.caseRequired,
 		Scopes:               fixture.scopes,
 		Coverages:            fixture.coverages,
 		ParcelCountries:      fixture.parcels,

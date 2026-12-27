@@ -312,6 +312,7 @@ func TestAParcelInTheImportCountryWaitsForItsImportCase(t *testing.T) {
 		Jurisdiction: mustValue(t, domain.NewRegulatoryJurisdictionReference, "SYN-JUR-US"),
 		Direction:    domain.ImportManifest,
 		Procedure:    mustValue(t, domain.NewCustomsProcedureReference, "SYN-PROC-US-ENTRY-11"),
+		Judgment:     ports.CaseRequirementJudgment{Required: true, Basis: "SYN-BASIS-SERVICE-TERMS"},
 	}
 	exportUnit := domain.UnitScope{
 		Scope:        mustValue(t, domain.NewDecisionScopeReference, "SYN-UNIT-CN-EXPORT-01"),
@@ -356,6 +357,7 @@ func TestTheImportCaseIsAskedOnlyInTheDeliveryCountry(t *testing.T) {
 	usImport := ports.CaseRequirementRuleEntry{
 		Jurisdiction: mustValue(t, domain.NewRegulatoryJurisdictionReference, "SYN-JUR-US"),
 		Direction:    domain.ImportManifest,
+		Judgment:     ports.CaseRequirementJudgment{Required: true, Basis: "SYN-BASIS-SERVICE-TERMS"},
 	}
 	fixture := importFixture(t)
 	fixture.scopes.scope.Units = nil
@@ -382,5 +384,91 @@ func TestTheImportCaseIsAskedOnlyInTheDeliveryCountry(t *testing.T) {
 	if err != nil || result.Outcome() != application.ActionAdmissionUnreadable ||
 		result.UnreadableReason() != application.CaseRequirementDeclarationUnavailable {
 		t.Fatalf("规则册读不动 = %s / %s，err = %v", result.Outcome(), result.UnreadableReason(), err)
+	}
+}
+
+// 寄件国的出口声明了不用立清关单：离境那一道不受门禁，指名国家与辖区；手上另有一张收件国的进口单也一样。声明说不准或另有要立的，
+// 照旧等立案；限制照样挡得住；手上有这一侧的单就照那张单读。
+func TestAnExportDeclaredCaseFreeLeavesTheCountry(t *testing.T) {
+	rule := func(jurisdiction string, direction domain.ManifestDirection, required bool) ports.CaseRequirementRuleEntry {
+		return ports.CaseRequirementRuleEntry{
+			Jurisdiction: mustValue(t, domain.NewRegulatoryJurisdictionReference, jurisdiction),
+			Direction:    direction,
+			Judgment:     ports.CaseRequirementJudgment{Required: required, Basis: "SYN-BASIS-SERVICE-TERMS"},
+		}
+	}
+	leaving := func(t *testing.T, adjust func(*admissionFixture)) domain.ActionAdmissionJudgement {
+		t.Helper()
+		fixture := importFixture(t)
+		fixture.scopes.scope.Units = nil
+		fixture.coverages.countries["SYN-JUR-CN"] = []string{"CN"}
+		fixture.caseRequired.rules = []ports.CaseRequirementRuleEntry{rule("SYN-JUR-CN", domain.ExportManifest, false)}
+		adjust(fixture)
+		result, err := fixture.handler(t).Handle(t.Context(), admissionCommand(t, "SYN-NODE-SZX-GATE", "SYN-NODE-LAX-HUB"))
+		if err != nil {
+			t.Fatalf("判：%v", err)
+		}
+		judgement, _ := judged(t, result)
+		return judgement
+	}
+
+	importUnit := importFixture(t).scopes.scope.Units
+	for name, adjust := range map[string]func(*admissionFixture){
+		"一张单都没有": func(*admissionFixture) {},
+		"先立了进口单": func(fixture *admissionFixture) { fixture.scopes.scope.Units = importUnit },
+		"别国的出口要立": func(fixture *admissionFixture) {
+			fixture.coverages.countries["SYN-JUR-SG"] = []string{"SG"}
+			fixture.caseRequired.rules = append(fixture.caseRequired.rules, rule("SYN-JUR-SG", domain.ExportManifest, true))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			judgement := leaving(t, adjust)
+			if judgement.Answer() != domain.AdmissionNotGuarded {
+				t.Fatalf("声明了不用立，离境 = %s %+v", judgement.Answer(), judgement.Findings())
+			}
+			if !slices.ContainsFunc(judgement.Findings(), func(finding domain.ActionAdmissionFinding) bool {
+				return finding.Action == domain.CrossCustomsMovement && slices.ContainsFunc(finding.Bases, func(basis domain.AdmissionBasis) bool {
+					return basis.Cause == domain.CauseExportCaseNotRequired && slices.Equal(basis.Sources, []string{"CN", "SYN-JUR-CN"})
+				})
+			}) {
+				t.Fatalf("要指名国家与辖区：%+v", judgement.Findings())
+			}
+		})
+	}
+
+	for name, adjust := range map[string]func(*admissionFixture){
+		"没登规则": func(fixture *admissionFixture) { fixture.caseRequired.rules = nil },
+		"另有要立的": func(fixture *admissionFixture) {
+			fixture.caseRequired.rules = append(fixture.caseRequired.rules, rule("SYN-JUR-CN", domain.ExportManifest, true))
+		},
+		"辖区没登覆盖": func(fixture *admissionFixture) { delete(fixture.coverages.countries, "SYN-JUR-CN") },
+		"要立的那一条辖区没登覆盖": func(fixture *admissionFixture) {
+			fixture.caseRequired.rules = append(fixture.caseRequired.rules, rule("SYN-JUR-ANY", domain.ExportManifest, true))
+		},
+		"只声明了进口": func(fixture *admissionFixture) {
+			fixture.caseRequired.rules = []ports.CaseRequirementRuleEntry{rule("SYN-JUR-CN", domain.ImportManifest, false)}
+		},
+		"寄件国读不出": func(fixture *admissionFixture) { fixture.parcels.found = false },
+		"从别国转出去": func(fixture *admissionFixture) { fixture.parcels.countries.Sender = "SG" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			judgement := leaving(t, adjust)
+			basis := onlyCause(t, judgement, domain.CrossCustomsMovement)
+			if judgement.Answer() != domain.AdmissionUndecided || basis.Cause != domain.CauseCustomsScopeUnresolved {
+				t.Fatalf("说不准就照旧等立案 = %s %+v", judgement.Answer(), judgement.Findings())
+			}
+		})
+	}
+
+	cased := leaving(t, func(fixture *admissionFixture) {
+		fixture.scopes.scope.Units = []domain.UnitScope{{
+			Scope:        mustValue(t, domain.NewDecisionScopeReference, "SYN-UNIT-CN-EXPORT-01"),
+			Procedure:    mustValue(t, domain.NewCustomsProcedureReference, "SYN-PROC-CN-EXPORT"),
+			Jurisdiction: mustValue(t, domain.NewRegulatoryJurisdictionReference, "SYN-JUR-CN"),
+			Direction:    domain.ExportManifest,
+		}}
+	})
+	if cased.Answer() != domain.AdmissionBlocked {
+		t.Fatalf("手上有出口单就照它的门禁读 = %s %+v", cased.Answer(), cased.Findings())
 	}
 }

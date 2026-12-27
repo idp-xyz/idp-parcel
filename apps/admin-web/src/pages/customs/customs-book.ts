@@ -331,22 +331,18 @@ function problemsOf(side: SideEntry, sides: ReadonlyMap<string, SideEntry>, stuc
     found.unshift({ kind: 'path', say: later ? '口岸和申报路径都还没到起用的日子' : `还没有${direction === 'EXPORT' ? '出口' : '进口'}的口岸和申报路径`, fix: { form: 'port', country, direction } });
   }
   const filed = side.procedures.filter((entry) => !entry.loose);
-  // 没写管哪些国家的辖区，服务端把它的规则列给这个方向的每一国：这一侧说不准照不照它。进口的还更重——货进了哪一国都要等它那张单。
+  // 没写管哪些国家的辖区，服务端把它的规则列给这个方向的每一国：这一侧说不准照不照它。它要立单的还更重——货进了哪一国都要等它那张单，出口定了不用立的，离境也照样等。
   const lost = sides.get(sideKey('', direction));
   const adrift = nowhere ? [] : (lost?.procedures ?? []).filter((entry) => !entry.loose);
   const uncovered = (code: string) => {
     const next = lost?.jurisdictions.find((area) => area.code === code)?.next;
     return `辖区 ${code} ${next ? `管哪些国家要到 ${dayText(next.appliesFrom)} 才算` : '没写管哪些国家'}`;
   };
-  const holding = direction === 'IMPORT' && !filed.some((entry) => entry.required) ? adrift.find((entry) => entry.required) : undefined;
-  if (side.used && holding) found.push({ kind: 'country', say: `${uncovered(holding.jurisdiction)}，货进来也要等它的清关单`, fix: { form: 'coverage', jurisdiction: holding.jurisdiction } });
+  const holding = (direction === 'IMPORT' || filed.length) && !filed.some((entry) => entry.required) ? adrift.find((entry) => entry.required) : undefined;
+  if (side.used && holding) found.push({ kind: 'country', say: `${uncovered(holding.jurisdiction)}，货${direction === 'IMPORT' ? '进来' : '离境'}也要等它的清关单`, fix: { form: 'coverage', jurisdiction: holding.jurisdiction } });
   else if (side.used && !filed.length) {
     if (adrift.length) found.push({ kind: 'country', say: `${uncovered(adrift[0].jurisdiction)}，说不准这里照不照它的规则`, fix: { form: 'coverage', jurisdiction: adrift[0].jurisdiction } });
     else found.push({ kind: 'case', say: '还没定要不要立清关单', fix: { form: 'case', country, direction } });
-  }
-  // 不在任何清关单里的货过关务边界一律判不出来，登了「不用立」也一样。
-  if (side.used && direction === 'EXPORT' && filed.length && filed.every((entry) => !entry.required)) {
-    found.push({ kind: 'case', say: '定的是不用立清关单，没有清关单的货到离境那一步还是会停住', at: 'procedure:' + filed[0].key, fix: { form: 'case', country, direction } });
   }
   for (const entry of side.procedures) {
     const area = side.jurisdictions.find((one) => one.code === entry.jurisdiction);

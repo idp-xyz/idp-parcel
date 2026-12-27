@@ -757,6 +757,7 @@ export const scopedStatusVocabulary: Record<string, Record<string, StatusEntry>>
     GATE_NOT_APPLICABLE: muted('这一步不用检查'),
     OUTSIDE_CUSTOMS_BOOKS: muted('不在关务范围内'),
     OUTSIDE_CASE_JURISDICTION: muted('这一步不在这张清关单的辖区里'),
+    EXPORT_CASE_NOT_REQUIRED: muted('出口定了不用立清关单'),
     RELEASED_IN_FULL: muted('海关已全部放行'),
     CUSTOMS_SCOPE_UNRESOLVED: muted('申报范围未定'),
     DECLARATION_UNIT_NOT_FORMED: muted('报关批次未形成'),

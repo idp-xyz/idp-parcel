@@ -80,6 +80,8 @@ const (
 	CauseOutsideCustomsBooks
 	// CauseOutsideCaseJurisdiction 是这张清关单的辖区覆盖不到这一步所在的网点（见 ObjectCustomsScope.LocalizeTo）。
 	CauseOutsideCaseJurisdiction
+	// CauseExportCaseNotRequired 是寄件国的出口声明了不用立清关单（见 ExportCaseExemption）：离境那一道没有单可等。
+	CauseExportCaseNotRequired
 
 	// 放行
 	CauseReleasedInFull
@@ -124,7 +126,7 @@ const (
 // Answer 是这种依据所属的那一格。
 func (cause AdmissionCause) Answer() AdmissionAnswer {
 	switch cause {
-	case CauseGateNotApplicable, CauseOutsideCustomsBooks, CauseOutsideCaseJurisdiction:
+	case CauseGateNotApplicable, CauseOutsideCustomsBooks, CauseOutsideCaseJurisdiction, CauseExportCaseNotRequired:
 		return AdmissionNotGuarded
 	case CauseReleasedInFull:
 		return AdmissionAdmitted
@@ -154,6 +156,8 @@ func (cause AdmissionCause) String() string {
 		return "OUTSIDE_CUSTOMS_BOOKS"
 	case CauseOutsideCaseJurisdiction:
 		return "OUTSIDE_CASE_JURISDICTION"
+	case CauseExportCaseNotRequired:
+		return "EXPORT_CASE_NOT_REQUIRED"
 	case CauseReleasedInFull:
 		return "RELEASED_IN_FULL"
 	case CauseCustomsScopeUnresolved:
@@ -264,9 +268,18 @@ func (countries ParcelCountries) ownCountry(direction ManifestDirection) string 
 // ImportCaseRequirement 是这一步所在之处要立进口清关单的声明：网点在包裹的收件国（不是寄件国），那一国的进口有答要建案的
 // 规则——哪些规则管得到这一国，与待建清关单同一个收窄法（辖区登了覆盖的要覆盖到）。Jurisdictions 为空即不要求。
 //
-// 只看进口一侧：出口国境内的段（揽收、干线到口岸）不等出口申报，离境那一道跨区已经要这一侧有案可依；货一进进口国就在海关
+// 只看进口一侧：出口国境内的段（揽收、干线到口岸）不等出口申报，离境那一道跨区自会要这一侧有案可依或声明不用立；货一进进口国就在海关
 // 监管之下，没有进口申报就没有放行，在那一国的每一步都该停下等单。
 type ImportCaseRequirement struct {
+	Country       string
+	Jurisdictions []RegulatoryJurisdictionReference
+}
+
+// ExportCaseExemption 是寄件国一侧声明了出口不用立清关单：网点在包裹的寄件国（不是收件国），覆盖到这一国的辖区登了答不要求的
+// 出口规则，而且没有一条管得到这一国的出口规则答要建案。Jurisdictions 是声明了不要求的那几个辖区，为空即没有这份声明。
+//
+// 这是租户带依据登过的答案，不是缺配置：没登规则、规则的辖区没登覆盖（说不准管不管这一国）都不算声明，离境照旧等立案。
+type ExportCaseExemption struct {
 	Country       string
 	Jurisdictions []RegulatoryJurisdictionReference
 }
@@ -316,7 +329,7 @@ type ObjectCustomsScope struct {
 }
 
 // inBooks 是对象在这一步所在之处有案可依：只数辖区里的单元与案件。只在别国辖区里有案的对象，跨区移动照「不在册」答未决——
-// 过关务边界要有这一侧的案可依；进口单立了、出口单还没立的包裹不能因为有一张外国的单就出境。
+// 过关务边界要有这一侧的案可依，或这一侧声明了不用立（ExportCaseExemption）；进口单立了、出口单还没立的包裹不能因为有一张外国的单就出境。
 func (scope ObjectCustomsScope) inBooks() bool {
 	return len(scope.Units) > 0 || len(scope.CasesWithoutUnit) > 0
 }
@@ -458,7 +471,9 @@ type ActionAdmissionInput struct {
 	Scope              ObjectCustomsScope
 	// ImportCaseRequired 是这一步所在之处要不要立进口清关单（见 ImportCaseRequirement）；零值即不要求。
 	ImportCaseRequired ImportCaseRequirement
-	Restrictions       []RegulatoryRestriction
+	// ExportCaseExempt 是寄件国的出口声明了不用立清关单（见 ExportCaseExemption）；零值即没有声明。
+	ExportCaseExempt ExportCaseExemption
+	Restrictions     []RegulatoryRestriction
 	// InternalRestrictions 是内部合规限制册上的限制（另一本册，不与 Restrictions 混用，ADR-0334）。空册不产生依据，
 	// 也不是「无内部限制」的结论。
 	InternalRestrictions []InternalRestriction
@@ -518,8 +533,8 @@ func (judgement ActionAdmissionJudgement) AsRecordedAt(judgedAt time.Time) Actio
 // 每个动作的折法：
 //   - 限制：对象自身与各当前单元上，动作时点有效且约束本动作的限制（监管限制或内部合规限制）一律阻断——外部放行不自动解除
 //     限制；内部合规限制的覆盖项在动作时点待确认或冲突时答未决并指名那条限制，册上没有记录不产生依据（ADR-0334）。
-//   - 范围：对象不在任何案件与单元里时，跨区移动答未决（跨关务边界必须有案可依，等立案），其余受门禁动作
-//     答不受门禁（本上下文没有任何东西约束它）；已在案却未成单元的程序答未决。
+//   - 范围：对象不在任何案件与单元里时，跨区移动答未决（跨关务边界必须有案可依，等立案），除非寄件国的出口声明了不用立清关单，
+//     那时答不受门禁并指名国家与辖区；其余受门禁动作答不受门禁（本上下文没有任何东西约束它）；已在案却未成单元的程序答未决。
 //   - 门禁 × 放行，逐单元：门禁未形成按停点归未配置或未决；不适用即不受门禁；满足时看动作时点前生效的放行
 //     ——全部放行才放行，只有部分或附条件放行答未决（说不出本件放没放、条件成没成），一份都没有答阻断；
 //     未满足、部分满足、冲突答阻断，但已有全部放行时答未决——内部判断与外部决定不一致要处置，不能用内部
@@ -798,7 +813,14 @@ func (input ActionAdmissionInput) allBases(action GuardedAction) ([]AdmissionBas
 		return nil, err
 	}
 	if !input.Scope.inBooks() {
+		exempt := input.ExportCaseExempt
 		switch {
+		case action == CrossCustomsMovement && len(exempt.Jurisdictions) > 0:
+			sources := []string{exempt.Country}
+			for _, jurisdiction := range exempt.Jurisdictions {
+				sources = append(sources, jurisdiction.String())
+			}
+			bases = append(bases, newBasis(CauseExportCaseNotRequired, DecisionScopeReference{}, CustomsProcedureReference{}, sources...))
 		case action == CrossCustomsMovement:
 			bases = append(bases, newBasis(CauseCustomsScopeUnresolved, DecisionScopeReference{}, CustomsProcedureReference{}))
 		case len(input.Scope.Elsewhere) == 0:

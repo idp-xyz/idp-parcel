@@ -80,7 +80,7 @@ func newAdmissionDB(t *testing.T) *admissionDB {
 	handler, err := application.NewJudgeActionAdmissionHandler(application.JudgeActionAdmissionDeps{
 		Zones:                zoneView,
 		CaseRequirements:     caseRequirements,
-		RequiredRules:        caseRequirements,
+		CaseRules:            caseRequirements,
 		Scopes:               scopes,
 		Coverages:            coverages,
 		ParcelCountries:      chinaToSingapore{},
