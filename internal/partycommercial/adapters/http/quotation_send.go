@@ -37,6 +37,7 @@ type quotationSendDocument struct {
 	ValidFrom           *string         `json:"validFrom"`
 	ValidUntil          *string         `json:"validUntil"`
 	Terms               string          `json:"terms"`
+	Route               string          `json:"route"`
 }
 
 func (intake *OperatorRegistryIntake) IntakeQuotationSend(ctx context.Context, request *http.Request, now time.Time) (application.SendQuotationCommand, error) {
@@ -91,7 +92,7 @@ func (intake *OperatorRegistryIntake) IntakeQuotationSend(ctx context.Context, r
 		Tenant: operator.Tenant, Sender: operator.Operator.Reference(), SentAt: now.UTC(),
 		Lane: lane, PlanID: document.PlanID, PlanVersion: document.PlanVersion, ContentDigest: document.ContentDigest,
 		Counterparty: counterparty, LegalEntity: legalEntity,
-		StartsAt: startsAt, EndsAt: endsAt, Terms: document.Terms,
+		StartsAt: startsAt, EndsAt: endsAt, Terms: document.Terms, Route: document.Route,
 	}, nil
 }
 
@@ -415,6 +416,7 @@ type quotationSendBody struct {
 	ValidFrom        string `json:"validFrom"`
 	ValidUntil       string `json:"validUntil"`
 	Terms            string `json:"terms"`
+	Route            string `json:"route,omitempty"`
 	Sender           string `json:"sender"`
 	SentAt           string `json:"sentAt"`
 	Method           string `json:"method"`
@@ -429,7 +431,7 @@ func quotationSendBodyOf(send domain.QuotationSend) quotationSendBody {
 		CounterpartyID: send.Counterparty().String(), CounterpartyName: send.CounterpartyName().String(),
 		LegalEntityID: send.LegalEntity().String(), LegalEntityName: send.LegalEntityName().String(),
 		ValidFrom: rfc3339(send.Validity().StartsAt()), ValidUntil: rfc3339(send.Validity().EndsAt()),
-		Terms: send.Terms().Text(), Sender: send.Sender().String(), SentAt: rfc3339(send.SentAt()),
+		Terms: send.Terms().Text(), Route: send.Route().Text(), Sender: send.Sender().String(), SentAt: rfc3339(send.SentAt()),
 		Method: send.Method().String(), DeliveryRecorded: false,
 	}
 }

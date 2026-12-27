@@ -46,6 +46,12 @@ func TestQuotationTermsTrimToEmptyAndRejectControls(t *testing.T) {
 	if err != nil || kept.Text() != "运费不含燃油" {
 		t.Fatalf("条款 = %q, %v", kept.Text(), err)
 	}
+	if route, err := domain.NewQuotationRoute(" 深圳 → 洛杉矶 "); err != nil || route.Text() != "深圳 → 洛杉矶" {
+		t.Fatalf("线路 = %q %v", route.Text(), err)
+	}
+	if _, err := domain.NewQuotationRoute("深圳\n洛杉矶"); !errors.Is(err, domain.ErrQuotationNotAccepted) {
+		t.Fatalf("带换行的线路 = %v", err)
+	}
 	if _, err := domain.NewQuotationTerms("运费\u0000不含"); !errors.Is(err, domain.ErrQuotationNotAccepted) {
 		t.Fatalf("控制字符 = %v，想要未受理", err)
 	}

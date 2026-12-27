@@ -96,6 +96,8 @@ type SendQuotationCommand struct {
 	StartsAt      time.Time
 	EndsAt        time.Time
 	Terms         string
+	// Route 是报价单上印给客户看的线路，空即不印。
+	Route string
 }
 
 // SendQuotationResult 是发出的答案。Workbook 只在 SENT 与重放时在场，供当次下载。
@@ -150,6 +152,9 @@ func (handler *SendQuotationHandler) Handle(ctx context.Context, command SendQuo
 	}
 	if _, err := domain.NewQuotationTerms(command.Terms); err != nil {
 		return refused(QuotationSendNotAccepted, "条款未受理：非空条款不含控制字符"), nil
+	}
+	if _, err := domain.NewQuotationRoute(command.Route); err != nil {
+		return refused(QuotationSendNotAccepted, "线路未受理：不含控制字符"), nil
 	}
 
 	fact, err := handler.prices.ReadQuotedPrice(ctx, ports.QuotedPriceQuery{
@@ -247,7 +252,7 @@ func (handler *SendQuotationHandler) Handle(ctx context.Context, command SendQuo
 		Canonicalization: fact.Canonicalization, ContentDigest: fact.ContentDigest,
 		Counterparty: command.Counterparty, CounterpartyName: counterparty.Party().Name(),
 		LegalEntity: command.LegalEntity, LegalEntityName: namedParty.Party().Name(),
-		StartsAt: command.StartsAt, EndsAt: command.EndsAt, Terms: command.Terms,
+		StartsAt: command.StartsAt, EndsAt: command.EndsAt, Terms: command.Terms, Route: command.Route,
 		Sender: command.Sender, SentAt: command.SentAt, Method: domain.QuotationSendByWorkbookExport,
 	})
 	if err != nil {

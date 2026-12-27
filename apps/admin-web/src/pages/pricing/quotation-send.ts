@@ -14,6 +14,8 @@ export interface QuotationSendDraft {
   /** 从哪天起、最后一天（含），按显示时区的日历。 */
   from: string;
   to: string;
+  /** 报价单上印的线路，可以空着。 */
+  route: string;
   terms: string;
 }
 
@@ -26,6 +28,7 @@ export interface QuotationSendPayload {
   legalEntityId: string;
   validFrom: string;
   validUntil: string;
+  route: string;
   terms: string;
 }
 
@@ -62,8 +65,15 @@ export function quotationSendPayload(draft: QuotationSendDraft, card: QuotableCa
     legalEntityId: draft.legalEntity,
     validFrom: dayStart(draft.from, timeZone),
     validUntil: dayEnd(draft.to, timeZone),
+    route: draft.route.trim(),
     terms: oneLine(draft.terms),
   };
+}
+
+/** 早先报价上写过的线路，新写的在前；`latest` 是这张价卡（不论哪一版）最近一次报的那条。选了价卡先照它填上，都没写过就空着。 */
+export function routesOf(items: readonly QuotationListItem[], planId: string): { known: string[]; latest: string } {
+  const written = items.filter(({ route }) => route).sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
+  return { known: [...new Set(written.map(({ route }) => route!))], latest: written.find((item) => item.planId === planId)?.route ?? '' };
 }
 
 /** 上一次没等到答复的那一条其实记上了没有：发出口每送一次都多记一条，不先认一下，再按一次客户就有了两条。 */
@@ -75,6 +85,7 @@ export function alreadySent(payload: QuotationSendPayload, items: readonly Quota
     item.legalEntityId === payload.legalEntityId &&
     Date.parse(item.validFrom) === Date.parse(payload.validFrom) &&
     Date.parse(item.validUntil) === Date.parse(payload.validUntil) &&
+    (item.route ?? '') === payload.route &&
     item.terms === payload.terms;
   return items.find((item) => !known.has(item.quotationId) && same(item));
 }
@@ -95,6 +106,6 @@ export const quotationSendOutcomeLabels: Record<string, string> = {
   LEGAL_ENTITY_NOT_REGISTERED: '没找到报价公司，没有发出。',
   LEGAL_ENTITY_NOT_YET_EFFECTIVE: '报价公司的资料还没生效，没有发出。',
   LEGAL_ENTITY_DEACTIVATED: '报价公司已停用，没有发出。',
-  NOT_ACCEPTED: '有效期或条款没填对，没有发出。',
+  NOT_ACCEPTED: '有效期、线路或条款没填对，没有发出。',
   NOT_REPRESENTABLE: '这份价格有内容放不进给客户的报价单，没有发出。',
 };

@@ -14,7 +14,8 @@ import { useSheetForm } from '../party/WorkspaceFrame';
 import { listQuotationSends, sendQuotation } from './quotation-api';
 import { quotationHash } from './quotation-address';
 import { quotationReadingLabels, quotationValidityText } from './quotation-reading';
-import { alreadySent, lastOfDays, quotationSendIssues, quotationSendOutcomeLabels, quotationSendPayload, type QuotationSendDraft } from './quotation-send';
+import { Known } from '../shipment-request/sheet-parts';
+import { alreadySent, lastOfDays, quotationSendIssues, quotationSendOutcomeLabels, quotationSendPayload, routesOf, type QuotationSendDraft } from './quotation-send';
 import { canQuote, type QuotableCard, type QuoteCustomer } from './quote-book';
 import { todayIn } from './rate-lines';
 import { writeIssue } from './RateForm';
@@ -33,7 +34,7 @@ export function quotingCompany(book: Book | null, customer: string): string {
 
 /** 把一张售价卡报给一家客户。报出去的就记下了，不能改；填错了作废再报一条。 */
 export function QuoteForm({
-  initial,
+  initial: asked,
   book,
   customers,
   cards,
@@ -52,12 +53,17 @@ export function QuoteForm({
   onDone: (quotationId: string) => void;
 }) {
   const { addToast } = useToast();
+  const sentBefore = useMemo(() => customers.flatMap(({ quotes }) => quotes.map(({ item }) => item)), [customers]);
+  const routeFor = (key: string) => routesOf(sentBefore, cards.find((c) => c.key === key)?.planId ?? '');
+  const [initial] = useState(() => (asked.route || !asked.card ? asked : { ...asked, route: routeFor(asked.card).latest }));
   const [draft, setDraft] = useState(initial);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [alarm, setAlarm] = useState('');
   /** 公司是人自己选的：换客户时留着。 */
   const chosen = useRef(false);
+  /** 线路是人自己写的：换价卡时留着。 */
+  const routed = useRef(asked.route !== '');
   /** 上一次送出去没等到答复，送之前册上已经有的那几条。 */
   const unsure = useRef<ReadonlySet<string> | null>(null);
   const { form, live, point, finish } = useSheetForm(registrationGroup('quotation-send'), { unsaved: JSON.stringify(draft) !== JSON.stringify(initial), running: busy, onDirty });
@@ -132,7 +138,7 @@ export function QuoteForm({
               ) : null}
             </Slot>
             <Slot label="报哪张价" must issue={shown.card}>
-              <select className={inputClass} value={draft.card} data-wrong={shown.card ? '' : undefined} onChange={(e) => patch({ card: e.target.value })}>
+              <select className={inputClass} value={draft.card} data-wrong={shown.card ? '' : undefined} onChange={(e) => patch({ card: e.target.value, ...(routed.current ? {} : { route: routeFor(e.target.value).latest }) })}>
                 <option value="">未选</option>
                 {cards.map((c) => (
                   <option key={c.key} value={c.key}>
@@ -193,6 +199,18 @@ export function QuoteForm({
                 })}
               </span>
             </div>
+            <Known
+              label="线路"
+              must={false}
+              value={draft.route}
+              known={routesOf(sentBefore, '').known}
+              placeholder="如 深圳 → 洛杉矶"
+              hint="印在报价单上给客户看；空着就不印。业务范围名称是内部用的，不会印上去"
+              onChange={(route) => {
+                routed.current = true;
+                patch({ route });
+              }}
+            />
             <Slot label="附加条款">
               <textarea rows={2} className={inputClass.replace('h-8 ', 'py-1.5 leading-5 ')} value={draft.terms} placeholder="如 含税；月结 30 天" onChange={(e) => patch({ terms: e.target.value })} />
               {draft.terms.trim().includes('\n') ? <Hint>换行会合成一行</Hint> : <Hint>印在报价单上，客户看得到</Hint>}

@@ -31,7 +31,7 @@ var _ ports.QuotationSendStore = (*QuotationSends)(nil)
 
 const quotationSendColumns = `quotation_id, price_lane, plan_id, plan_version, canonicalization_version, content_digest,
 	counterparty_party_id, counterparty_name, legal_entity_id, legal_entity_name,
-	valid_from, valid_until, terms, sent_by, sent_at, method`
+	valid_from, valid_until, terms, route, sent_by, sent_at, method`
 
 func (repository *QuotationSends) AppendQuotationSend(ctx context.Context, send domain.QuotationSend) (ports.QuotationAppendOutcome, error) {
 	executor, err := repository.db.RequireExecutor(ctx)
@@ -47,12 +47,12 @@ func (repository *QuotationSends) AppendQuotationSend(ctx context.Context, send 
 		`INSERT INTO party_commercial.quotation_send (
 		    tenant_id, quotation_id, price_lane, plan_id, plan_version, canonicalization_version, content_digest,
 		    counterparty_party_id, counterparty_name, legal_entity_id, legal_entity_name,
-		    valid_from, valid_until, terms, sent_by, sent_at, method)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+		    valid_from, valid_until, terms, route, sent_by, sent_at, method)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
 		send.Tenant().String(), send.ID().String(), send.Lane().String(), send.PlanID(), send.PlanVersion(),
 		send.Canonicalization(), send.ContentDigest(), send.Counterparty().String(), send.CounterpartyName().String(),
 		send.LegalEntity().String(), send.LegalEntityName().String(), send.Validity().StartsAt(), send.Validity().EndsAt(),
-		send.Terms().Text(), send.Sender().String(), send.SentAt(), send.Method().String(),
+		send.Terms().Text(), send.Route().Text(), send.Sender().String(), send.SentAt(), send.Method().String(),
 	)
 	if err == nil {
 		return ports.QuotationAppended, nil
@@ -94,7 +94,7 @@ const quotationSendListed = `WITH withdrawn AS (
      ), quoted AS (
         SELECT send.quotation_id, send.price_lane, send.plan_id, send.plan_version, send.canonicalization_version, send.content_digest,
                send.counterparty_party_id, send.counterparty_name, send.legal_entity_id, send.legal_entity_name,
-               send.valid_from, send.valid_until, send.terms, send.sent_by, send.sent_at, send.method,
+               send.valid_from, send.valid_until, send.terms, send.route, send.sent_by, send.sent_at, send.method,
                reply.decision, reply.replied_at, reply.evidence_index, reply.rejection_reason, reply.recorded_by, reply.recorded_at,
                void.reason AS void_reason, void.voided_by, void.voided_at,
                send.price_lane = 'APPROVED_DRAFT'
@@ -229,12 +229,12 @@ func scanQuotationSend(tenant domain.TenantID, scanner quotationScanner, trailin
 		id, lane, planID, planVersion, canonicalization, digest          string
 		counterpartyID, counterpartyName, legalEntityID, legalEntityName string
 		validFrom, validUntil, sentAt                                    time.Time
-		terms, sentBy, method                                            string
+		terms, route, sentBy, method                                     string
 	)
 	if err := scanner.Scan(append([]any{
 		&id, &lane, &planID, &planVersion, &canonicalization, &digest,
 		&counterpartyID, &counterpartyName, &legalEntityID, &legalEntityName,
-		&validFrom, &validUntil, &terms, &sentBy, &sentAt, &method,
+		&validFrom, &validUntil, &terms, &route, &sentBy, &sentAt, &method,
 	}, trailing...)...); err != nil {
 		return domain.QuotationSend{}, err
 	}
@@ -273,7 +273,7 @@ func scanQuotationSend(tenant domain.TenantID, scanner quotationScanner, trailin
 		Canonicalization: canonicalization, ContentDigest: digest,
 		Counterparty: counterparty, CounterpartyName: counterpartyLabel,
 		LegalEntity: legalEntity, LegalEntityName: legalEntityLabel,
-		StartsAt: validFrom, EndsAt: validUntil, Terms: terms,
+		StartsAt: validFrom, EndsAt: validUntil, Terms: terms, Route: route,
 		Sender: sender, SentAt: sentAt, Method: sendMethod,
 	})
 }

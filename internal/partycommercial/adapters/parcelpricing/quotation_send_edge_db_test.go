@@ -19,6 +19,7 @@ func TestConcurrentDifferentSendsLeaveOneAndAnswerConflict(t *testing.T) {
 	firstCommand := quoteCommand(t, desk.tenant, desk.party, desk.entity, desk.sentAt, domain.QuotationPriceFromApprovedDraft, plan, plan.ContentDigest())
 	firstCommand.ID = id
 	firstCommand.Terms = "甲条款"
+	firstCommand.Route = "SYN 甲 → 乙"
 	secondCommand := firstCommand
 	secondCommand.Terms = "乙条款"
 
@@ -51,7 +52,7 @@ func TestConcurrentDifferentSendsLeaveOneAndAnswerConflict(t *testing.T) {
 		t.Fatalf("发出行数 = %d，想要 1", quotationRows(t, desk.sends, desk.tenant))
 	}
 	stored, found, err := desk.sends.GetQuotationSend(t.Context(), desk.tenant, id)
-	if err != nil || !found || stored.Terms().Text() != "甲条款" {
+	if err != nil || !found || stored.Terms().Text() != "甲条款" || stored.Route().Text() != "SYN 甲 → 乙" {
 		t.Fatalf("留下的不是先手：found %v terms %q err %v", found, stored.Terms().Text(), err)
 	}
 

@@ -20,7 +20,9 @@ import (
 func TestApprovedSellDraftSendsAndASecondExportDoesNotAppend(t *testing.T) {
 	book := newQuotationBook(t)
 	sentAt := time.Date(2026, 11, 23, 4, 0, 0, 0, time.UTC)
-	result, err := book.sender.Handle(context.Background(), book.command(t, sentAt, "digest-sell", "  另加条款 "))
+	command := book.command(t, sentAt, "digest-sell", "  另加条款 ")
+	command.Route = " 深圳 → 洛杉矶 "
+	result, err := book.sender.Handle(context.Background(), command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,6 +34,9 @@ func TestApprovedSellDraftSendsAndASecondExportDoesNotAppend(t *testing.T) {
 	}
 	if result.Send.Terms().Text() != "另加条款" || !strings.HasPrefix(result.Send.ID().String(), "QTS-") {
 		t.Fatalf("条款或报价号：%q %s", result.Send.Terms().Text(), result.Send.ID())
+	}
+	if !bytesContain(result.Workbook, "深圳 → 洛杉矶") {
+		t.Fatal("发出的文件应当印上线路")
 	}
 	if !bytesContain(result.Workbook, "另加条款") || !bytesContain(result.Workbook, "41.50") {
 		t.Fatal("发出的文件应当带条款和价格金额")

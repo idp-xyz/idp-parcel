@@ -120,6 +120,7 @@ export function QuoteSheet({
               <DetailRow label="计价范围">{line.scope ? scopeName(line.scope) : '没有读到'}</DetailRow>
               <DetailRow label="有效期">{quotationValidityText(item.validFrom, item.validUntil)}</DetailRow>
               <DetailRow label="报价公司">{item.legalEntityName}</DetailRow>
+              {item.route ? <DetailRow label="线路">{item.route}</DetailRow> : null}
               <DetailRow label="附加条款">{item.terms || '没有'}</DetailRow>
               <DetailRow label="发出">
                 {person(item.sender)}，{formatInstant(item.sentAt, { precision: 'minute' })}

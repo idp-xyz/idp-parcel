@@ -127,14 +127,32 @@ type QuotationTerms struct {
 }
 
 func NewQuotationTerms(text string) (QuotationTerms, error) {
-	trimmed := strings.TrimSpace(text)
-	if trimmed != "" && strings.IndexFunc(trimmed, unicode.IsControl) >= 0 {
-		return QuotationTerms{}, ErrQuotationNotAccepted
-	}
-	return QuotationTerms{text: trimmed}, nil
+	plain, err := quotationText(text)
+	return QuotationTerms{text: plain}, err
 }
 
 func (terms QuotationTerms) Text() string { return terms.text }
+
+// QuotationRoute 是报价单上印给客户看的线路，发出的人写，如「深圳 → 洛杉矶」。可以为空，报价单上就不印；
+// 不从价卡的计价范围推导，那是内部的划分，不给客户看。写法的限制同条款。
+type QuotationRoute struct {
+	text string
+}
+
+func NewQuotationRoute(text string) (QuotationRoute, error) {
+	plain, err := quotationText(text)
+	return QuotationRoute{text: plain}, err
+}
+
+func (route QuotationRoute) Text() string { return route.text }
+
+func quotationText(text string) (string, error) {
+	trimmed := strings.TrimSpace(text)
+	if strings.IndexFunc(trimmed, unicode.IsControl) >= 0 {
+		return "", ErrQuotationNotAccepted
+	}
+	return trimmed, nil
+}
 
 // QuotationSendSpec 是立一条发出记录要的全部事实。发出人与时刻由调用方交服务端已经取定的值，
 // 不在这里读时钟或信封。
@@ -153,6 +171,7 @@ type QuotationSendSpec struct {
 	StartsAt         time.Time
 	EndsAt           time.Time
 	Terms            string
+	Route            string
 	Sender           OperatorSubjectReference
 	SentAt           time.Time
 	Method           QuotationSendMethod
@@ -173,6 +192,7 @@ type QuotationSend struct {
 	legalEntityName  PartyName
 	validity         QuotationValidity
 	terms            QuotationTerms
+	route            QuotationRoute
 	sender           OperatorSubjectReference
 	sentAt           time.Time
 	method           QuotationSendMethod
@@ -184,6 +204,10 @@ func NewQuotationSend(spec QuotationSendSpec) (QuotationSend, error) {
 		return QuotationSend{}, err
 	}
 	terms, err := NewQuotationTerms(spec.Terms)
+	if err != nil {
+		return QuotationSend{}, err
+	}
+	route, err := NewQuotationRoute(spec.Route)
 	if err != nil {
 		return QuotationSend{}, err
 	}
@@ -201,6 +225,7 @@ func NewQuotationSend(spec QuotationSendSpec) (QuotationSend, error) {
 		legalEntityName:  spec.LegalEntityName,
 		validity:         validity,
 		terms:            terms,
+		route:            route,
 		sender:           spec.Sender,
 		sentAt:           quotationClock(spec.SentAt),
 		method:           spec.Method,
@@ -235,6 +260,7 @@ func (send QuotationSend) LegalEntity() LegalEntityReference { return send.legal
 func (send QuotationSend) LegalEntityName() PartyName        { return send.legalEntityName }
 func (send QuotationSend) Validity() QuotationValidity       { return send.validity }
 func (send QuotationSend) Terms() QuotationTerms             { return send.terms }
+func (send QuotationSend) Route() QuotationRoute             { return send.route }
 func (send QuotationSend) Sender() OperatorSubjectReference  { return send.sender }
 func (send QuotationSend) SentAt() time.Time                 { return send.sentAt }
 func (send QuotationSend) Method() QuotationSendMethod       { return send.method }
@@ -250,6 +276,6 @@ func (send QuotationSend) SameFact(other QuotationSend) bool {
 		send.counterparty == other.counterparty && send.counterpartyName == other.counterpartyName &&
 		send.legalEntity == other.legalEntity && send.legalEntityName == other.legalEntityName &&
 		send.validity.startsAt.Equal(other.validity.startsAt) && send.validity.endsAt.Equal(other.validity.endsAt) &&
-		send.terms == other.terms && send.sender == other.sender && send.sentAt.Equal(other.sentAt) &&
+		send.terms == other.terms && send.route == other.route && send.sender == other.sender && send.sentAt.Equal(other.sentAt) &&
 		send.method == other.method
 }

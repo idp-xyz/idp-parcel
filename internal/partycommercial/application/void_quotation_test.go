@@ -69,7 +69,7 @@ func TestAVoidedQuotationWorkbookSaysSo(t *testing.T) {
 	book := newReplyBook(t)
 	sent := book.sendOne(t)
 	before, err := book.exporter.Handle(context.Background(), book.tenant, sent.Send.ID(), time.UTC)
-	if err != nil || before.Outcome != application.QuotationExportReady || bytesContain(before.Body, "已作废") {
+	if err != nil || before.Outcome != application.QuotationExportReady || bytesContain(before.Body, "已作废") || bytesContain(before.Body, "线路") {
 		t.Fatalf("作废前 = %s %v", before.Outcome, err)
 	}
 	if _, err := book.voider(t).Handle(context.Background(), book.voidCommand(t, sent, "底价算错")); err != nil {

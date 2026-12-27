@@ -145,16 +145,16 @@ export function QuotationSendsPage() {
     leave(() => {
       setCompose({
         key: (serial.current += 1),
-        initial: { customer: '', card: cards.length === 1 ? cards[0].key : '', legalEntity: quotingCompany(data.parties, more.customer ?? ''), from: start, to: lastOfDays(start, defaultDays), terms: '', ...more },
+        initial: { customer: '', card: cards.length === 1 ? cards[0].key : '', legalEntity: quotingCompany(data.parties, more.customer ?? ''), from: start, to: lastOfDays(start, defaultDays), route: '', terms: '', ...more },
       });
     });
   };
   const mayAgain = (l: QuoteLine) => mayWrite && cards.length > 0 && canQuote(book?.customers.find((c) => c.id === l.item.counterpartyPartyId));
-  /** 再报一次：客户、公司、条款照旧；价格取同一张价卡最新能报的那一版，没有就留给人选。 */
+  /** 再报一次：客户、公司、线路、条款照旧；价格取同一张价卡最新能报的那一版，没有就留给人选。 */
   const again = ({ item }: QuoteLine) => {
     const own = cards.filter((c) => c.planId === item.planId);
     const card = own.find((c) => c.key === cardRef(item)) && item.reading !== 'REJECTED' ? cardRef(item) : (own[own.length - 1]?.key ?? '');
-    quote({ customer: item.counterpartyPartyId, legalEntity: item.legalEntityId, terms: item.terms, card });
+    quote({ customer: item.counterpartyPartyId, legalEntity: item.legalEntityId, route: item.route ?? '', terms: item.terms, card });
   };
   const sent = (quotationId: string) => {
     settle();

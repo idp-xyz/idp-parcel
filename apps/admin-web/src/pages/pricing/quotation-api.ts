@@ -33,6 +33,8 @@ export interface QuotationSendBody {
   validFrom: string;
   validUntil: string;
   terms: string;
+  /** 报价单上印的线路；没写时缺席。 */
+  route?: string;
   sender: string;
   sentAt: string;
   method: string;

@@ -115,6 +115,12 @@ function Paper({ ref, item, view, grid, products }: { ref: React.Ref<HTMLElement
             </dd>
           </>
         ) : null}
+        {item.route ? (
+          <>
+            <dt>线路</dt>
+            <dd>{item.route}</dd>
+          </>
+        ) : null}
         {products.length ? (
           <>
             <dt>适用产品</dt>

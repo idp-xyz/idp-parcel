@@ -328,7 +328,7 @@ export function shownQuotes(book: QuoteBook, filter: { phrase: string; task: Quo
     const quotes = customer.quotes.filter((line) => {
       if (filter.task ? line.task !== filter.task : line.past && !filter.past) return false;
       const { item } = line;
-      const text = `${item.planId} ${item.planVersion}\n${item.quotationId}\n${line.scope}\n${item.legalEntityName}\n${item.terms}\n${said(line)}`.toLowerCase();
+      const text = `${item.planId} ${item.planVersion}\n${item.quotationId}\n${line.scope}\n${item.legalEntityName}\n${item.route ?? ''}\n${item.terms}\n${said(line)}`.toLowerCase();
       return rest.every((w) => text.includes(w));
     });
     return quotes.length || (!filter.task && !rest.length) ? [{ customer, quotes }] : [];

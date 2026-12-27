@@ -49,8 +49,11 @@ func quotationCover(send domain.QuotationSend, voidedAt time.Time, zone *time.Lo
 		{"客户", send.CounterpartyName().String()},
 		{"报价公司", send.LegalEntityName().String()},
 		{"有效期", quotationValidityText(send.Validity().StartsAt(), send.Validity().EndsAt(), zone)},
-		{"附加条款", terms},
 	}
+	if route := send.Route().Text(); route != "" {
+		rows = append(rows, []string{"线路", route})
+	}
+	rows = append(rows, []string{"附加条款", terms})
 	if !voidedAt.IsZero() {
 		rows = append([][]string{{"状态", "已作废（" + voidedAt.In(zone).Format("2006-01-02 15:04") + zoneNote(zone) + "），不作为报价依据"}}, rows...)
 	}
