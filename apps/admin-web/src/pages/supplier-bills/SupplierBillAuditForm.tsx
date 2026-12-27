@@ -26,6 +26,7 @@ import { costChange, lineDiff, lineMatched, lineName } from './supplier-bills-wo
 // 审一张供应商账单、再审争着的几段、先把不认的挂起来。对上的一次通过；对不上的逐行给几种现成的办法，金额替人算好。
 
 export type AuditMode = 'audit' | 'resolve' | 'dispute';
+const approving = { icon: ScanSearch, title: '再批', intro: '只列超过升级金额的行，付了就形成应付，定了不能改', none: '这张账单各行都定过了。' };
 const looks = {
   audit: { icon: ScanSearch, title: '审核账单', intro: '通过的形成应付，定了不能改', none: '这张账单各行都定过了。' },
   resolve: { icon: Scale, title: '再审争议', intro: '和供应商核实完了，定争着的钱付还是不付', none: '这张账单上没有争着的了。' },
@@ -58,9 +59,9 @@ interface Draft {
 }
 function AuditBody({ inHand: { bill, sheet: { escalationCeiling }, lines }, mode, hands, names, ...sheet }: Omit<AuditProps, 'bill'> & { inHand: BillInHand }) {
   const { currency } = bill;
-  const { icon, title, intro, none } = looks[mode];
   // 登录的是谁打开以后才认出来：能定什么跟着变，要审的是哪几行按打开时的账单定下。
   const judge = mode !== 'dispute' && hands.may(supplierBillAuditDecision) ? judgeOf(bill, hands.me) : null;
+  const { icon, title, intro, none } = mode === 'audit' && judge === 'approver' ? approving : looks[mode];
   const disputes = hands.may(supplierBillDisputeDecision);
   const powersFor = ({ line }: AuditItem) => powersOn(line, judge, disputes);
   const [every] = useState(() => (mode === 'resolve' ? itemsToResolve(lines) : itemsToAudit(lines)));

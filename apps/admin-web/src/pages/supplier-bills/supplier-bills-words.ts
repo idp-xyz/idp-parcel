@@ -11,7 +11,7 @@ import { lotText } from '../statements/statements-words';
 import { billProgressCodes, manualProgressCodes, type BillTask } from './supplier-bills-address';
 
 export const taskWords: Readonly<Record<BillTask, { text: string; unit: string; why: string; none: string }>> = {
-  audit: { text: '要审', unit: '张', why: '逐行核完，通过的形成应付；付不付只由登记的审核人定', none: '没有要审的账单' },
+  audit: { text: '要审', unit: '张', why: '逐行核完，通过的形成应付；付不付由登记的审核人定，超过升级金额的由再批的人定', none: '没有要审的账单' },
   auditor: { text: '没登审核人', unit: '张', why: '这几家的账单由谁审还没登，登好才审得了', none: '没有缺审核人的账单' },
   dispute: { text: '争议要再审', unit: '张', why: '和供应商核实以后，定争着的钱付还是不付', none: '没有要再审的争议' },
   unpaid: { text: '没付清', unit: '笔', why: '审过该付、钱还没付够的；付了到「收付款核销」核上', none: '没有没付清的应付' },

@@ -84,7 +84,7 @@ const turnOf = (row: SupplierBillReceptionRecord, by: Hands) => {
   const turn = billTurn(row, by);
   return turn && ('act' in turn ? turn.act : turn.waits);
 };
-test('付不付只由登记的审核人定：是我就给键，是别人就说等谁；没登审核人的，登得了的去登', () => {
+test('付不付由登记的审核人定：是我就给键，是别人就说等谁；没登审核人的，登得了的去登', () => {
   equal(turnOf(bill(), hands(all)), 'audit');
   equal(turnOf(bill({ auditor: 'https://syn.example/dex#other' }), hands(all)), '等 别人 审');
   ok(String(turnOf(bill(), hands(none))).startsWith('等'));
