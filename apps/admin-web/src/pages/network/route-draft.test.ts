@@ -31,8 +31,11 @@ test('能一起定的是能选的几条完全一样的，同一票的在前', ()
 test('并列的取打平的几条，改路的只取走得了的几条', () => {
   const tie = { ...key, declaredParcelId: 'P1', shipmentRequestId: 'S1', candidates: [], tied: [{ candidate: 'A@1', amountMinor: 1230, currency: 'CNY' }, { candidate: 'B@1', amountMinor: 1230, currency: 'CNY' }], acceptedAt: '', settledAt: '', state: 'PENDING' } satisfies InitialRouteTieRecord;
   deepEqual([choiceOfTie(tie).candidates, choiceOfTie(tie).cost], [['A@1', 'B@1'], { amount: '1230', currency: 'CNY' }]);
-  const suggestion = { ...key, correlationId: 'R1', declaredParcelId: 'P1', shipmentRequestId: 'S1', blockers: [], candidates: [{ id: 'A@1', outcome: 'QUALIFIED' }, { id: 'B@1', outcome: 'ELIMINATED', reason: 'X' }], suggestedAt: '', recordedAt: '', state: 'PENDING' } satisfies RerouteSuggestionRecord;
+  const suggestion = { ...key, correlationId: 'R1', declaredParcelId: 'P1', shipmentRequestId: 'S1', blockers: ['LOWEST_COST_TIED/A@1'], candidates: [{ id: 'A@1', outcome: 'QUALIFIED' }, { id: 'B@1', outcome: 'ELIMINATED', reason: 'X' }], suggestedAt: '', recordedAt: '', state: 'PENDING' } satisfies RerouteSuggestionRecord;
   deepEqual([choiceOfSuggestion(suggestion).candidates, choiceOfSuggestion(suggestion).suggestion], [['A@1'], 'R1']);
+  // 头一次定只在一样便宜的几条里选，更贵的走得了也不摆。
+  const three = { ...suggestion, blockers: ['LOWEST_COST_TIED/A@1', 'LOWEST_COST_TIED/C@1'], candidates: ['A@1', 'C@1', 'D@1'].map((id) => ({ id, outcome: 'QUALIFIED' })) };
+  deepEqual([choiceOfSuggestion(three).candidates, choiceOfSuggestion({ ...three, reviewedPlan: 'V1' }).candidates], [['A@1', 'C@1'], ['A@1', 'C@1', 'D@1']]);
   deepEqual([choiceOfSuggestion(suggestion).first, choiceOfSuggestion({ ...suggestion, reviewedPlan: 'V1' }).first], [true, false]);
 });
 

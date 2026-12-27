@@ -24,6 +24,7 @@ export interface Hands {
 type Bill = Pick<SupplierBillReceptionRecord, 'supplierBillNumber' | 'progress' | 'auditor' | 'escalationApprover' | 'waitsFor' | 'replacedBy' | 'undecidedAmount' | 'openDisputeAmount' | 'auditAuthorityConfiguredNow'>;
 const audit: NextAct<BillAct> = { act: 'audit', label: '审核', title: '逐行核：对上的一次通过，对不上的定付多少' };
 const approve: NextAct<BillAct> = { act: 'audit', label: '再批', title: '超过升级金额的几行由你定付还是不付' };
+const refuse: NextAct<BillAct> = { act: 'audit', label: '拒绝', title: '剩下的几行超过了升级金额，你付不了；不认的可以直接拒绝' };
 const resolve: NextAct<BillAct> = { act: 'resolve', label: '再审争议', title: '和供应商核实完了，定争着的钱付还是不付' };
 const mayJudge = ({ auditor, escalationApprover }: Bill, { me }: Hands) => !!me && (auditor === me || escalationApprover === me);
 const myTurn = ({ waitsFor = [] }: Bill, { me }: Hands) => !!me && waitsFor.includes(me);
@@ -57,6 +58,7 @@ export function billAlso(row: Bill, hands: Hands, main?: BillAct): NextAct<BillA
     // 更正版是照账单号接上去的；早先没记下账单号的接不上。
     may(supplierBillReceptionDecision) && !!row.supplierBillNumber && { act: 'again', label: '登更正版', title: '供应商改了重发的，照同一个号登成新的一版；审过的结果跟着各行走' },
     row.openDisputeAmount !== '0' && mayResolve(row, hands) && resolve,
+    progressOf(row) === 'AWAITING_AUDIT' && !!hands.me && row.auditor === hands.me && !myTurn(row, hands) && may(supplierBillAuditDecision) && refuse,
     row.undecidedAmount !== '0' && main !== 'audit' && may(supplierBillDisputeDecision) && { act: 'dispute', label: '挂争议', title: '不认的几行先挂起来，等和供应商核实' },
   ];
   return acts.flatMap((each) => (each && each.act !== main ? [each] : []));

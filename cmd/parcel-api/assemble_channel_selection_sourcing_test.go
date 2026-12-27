@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -183,6 +184,8 @@ func TestATiedSelectionIsEstablishedThroughATieRuling(t *testing.T) {
 	establish := shipmenthttp.NewEstablishSelectedLabelTransactionEndpoint(intakesFor(operation), tied.Operator, now)
 	if got := selectionPost(t, establish, http.MethodPost, `{"transaction":"SYN-LT-TIE-1","parcels":["SYN-PARCEL-TIE-1"],"scope":"SYN-SCOPE-TIE","mapping":"SYN-MAPPING-TIE"}`, http.StatusOK); got["outcome"] != "SELECTION_TIED" {
 		t.Fatalf("并列时择优建立 = %v", got)
+	} else if shown, err := json.Marshal(got["selectionDecision"]); err != nil || bytes.Contains(shown, []byte(`"cost"`)) {
+		t.Fatalf("出面单的答复带了采购成本：%s，%v", shown, err)
 	}
 
 	selectionPost(t, shipmenthttp.NewRuleLabelChannelTieEndpoint(intakesFor(operation), tied.Operator, now), http.MethodPost,

@@ -40,7 +40,8 @@ export const choiceOfSuggestion = (row: RerouteSuggestionRecord): RouteChoice =>
   parcel: row.declaredParcelId,
   shipment: row.shipmentRequestId,
   customer: row.customerAccountId,
-  candidates: row.candidates.filter((candidate) => candidate.outcome === 'QUALIFIED').map((candidate) => candidate.id),
+  // 一直没有路的是头一次定，只在一样便宜的几条里选；改路的，走得了的都能选。
+  candidates: row.candidates.filter(({ id, outcome }) => outcome === 'QUALIFIED' && (row.reviewedPlan || row.blockers.includes('LOWEST_COST_TIED/' + id))).map(({ id }) => id),
   since: row.suggestedAt,
   suggestion: row.correlationId,
   first: !row.reviewedPlan,

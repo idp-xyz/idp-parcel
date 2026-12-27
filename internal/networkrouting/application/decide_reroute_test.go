@@ -618,6 +618,32 @@ func TestAChoiceOnAFormerNoRouteFormsTheFirstPlan(t *testing.T) {
 	}
 }
 
+// Covers: 头一次定只在一样便宜的那几条里择——合格而更贵的一条不收，与裁初始路由的并列同一条规则。
+func TestAChoiceOnAFormerNoRouteStaysWithinTheTie(t *testing.T) {
+	base := newReassessFixture(t)
+	priorNoRoute(t, base)
+	evidence := tiedEvidence(t)
+	evidence.ServiceAreas = coveringAreas(t, "candidate-1", "candidate-2", "candidate-3")
+	evidence.CandidateCosts = append(evidence.CandidateCosts, pricedCandidateCost(t, "candidate-3", 9900, "CNY"))
+	evidence.Paths = append(evidence.Paths, ports.CandidatePath{
+		Candidate: value(t, domain.NewCandidateID, "candidate-3"),
+		Legs:      evidence.Paths[0].Legs,
+	})
+	base.evidence.byParcel["parcel-1"] = evidence
+	tied, _ := handleOK(t, base, reassessCommand(t, "node-origin")).Record()
+	fixture := wireDecide(t, base, tied.Correlation)
+
+	if dearer := fixture.decideOK(t, fixture.command(t, "candidate-3")); dearer.Outcome() != application.RerouteCandidateNotSuggested {
+		t.Fatalf("outcome = %q, want CANDIDATE_NOT_SUGGESTED", dearer.Outcome())
+	}
+	if fixture.decisions.saves != 0 {
+		t.Fatalf("落了 %d 份决定, want 0", fixture.decisions.saves)
+	}
+	if within := fixture.decideOK(t, fixture.command(t, "candidate-1")); within.Outcome() != application.RerouteDecided {
+		t.Fatalf("outcome = %q/%q, want REROUTE_DECIDED", within.Outcome(), within.UndecidedReason())
+	}
+}
+
 // Covers: 建议说没有路而路由历史里却有一份当前有效计划——两处对不上，响亮报错，不在它旁边再立一份。
 func TestAChoiceIsLoudWhenAPlanIsAlreadyInForce(t *testing.T) {
 	base := newReassessFixture(t)

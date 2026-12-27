@@ -113,6 +113,9 @@ test('超过升级金额的行等再批的人：轮到我再批就给键；审�
   equal(label(both, hands(all, { me: 'x#y', nameOf: names })), '等 审核甲、经理乙 审');
   const rest = bill({ escalationApprover: chief, waitsFor: [chief] });
   equal(label(rest, hands(all, { nameOf: names })), '等 经理乙 再批');
+  // 只剩超过的几行时，审核人付不了，不认的照样能拒；不是审核人的没有这一枚。
+  deepEqual(billAlso(rest, hands(all)).map(({ act }) => act), ['more', 'again', 'audit', 'dispute']);
+  deepEqual(billAlso(rest, hands(all, { me: 'x#y' })).map(({ act }) => act), ['more', 'again', 'dispute']);
   equal(label({ ...rest, undecidedAmount: '0', openDisputeAmount: '300' }, hands(all, { me: chief })), '再审争议');
   // 再批的人也能再审争议，哪怕这会儿先轮到审核人。
   deepEqual(billAlso(bill({ escalationApprover: chief, openDisputeAmount: '1' }), hands(all, { me: chief })).map(({ act }) => act), ['more', 'again', 'resolve', 'dispute']);

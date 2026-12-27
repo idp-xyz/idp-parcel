@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
@@ -216,7 +217,7 @@ func (handler *DecideRerouteHandler) Decide(
 	if overtaken {
 		return DecideRerouteResult{outcome: RerouteSuggestionSuperseded}, nil
 	}
-	if !suggestedAndQualified(record.Suggestion, command.Candidate) {
+	if !suggestedAndQualified(record.Suggestion, command.Candidate) || (record.ReviewedPlan.String() == "" && !tiedForLowest(record.Suggestion, command.Candidate)) {
 		return DecideRerouteResult{outcome: RerouteCandidateNotSuggested}, nil
 	}
 
@@ -391,6 +392,12 @@ func suggestedAndQualified(suggestion domain.RerouteSuggestion, candidate domain
 		}
 	}
 	return false
+}
+
+// tiedForLowest 答所择候选是不是建议点名并列的一家。原先就无当前有效路由的包裹是头一次定，与裁初始路由的并列同一条规则：只在
+// 并列的几家里择一，更贵的合格候选不收。
+func tiedForLowest(suggestion domain.RerouteSuggestion, candidate domain.CandidateID) bool {
+	return slices.Contains(suggestion.Blockers(), domain.LowestCostTieBlockers([]domain.CandidateID{candidate})[0])
 }
 
 // refusalOf 按此刻的评估答所择候选成不成立；不成立时交回具名的那一格与依据（ADR-0284 决定二）。被有效硬限制淘汰与别的层次的

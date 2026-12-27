@@ -926,12 +926,16 @@ type selectionDecisionSummaryBody struct {
 	Candidates []channelSelectionCandidateBody `json:"candidates"`
 }
 
+// selectionDecisionSummaryOf 不带各候选当时的成本：出面单是运营决定，持有它不等于看得到采购价；成本到择优决定的读口上看。
 func selectionDecisionSummaryOf(decision domain.ChannelSelectionDecision) *selectionDecisionSummaryBody {
 	body := &selectionDecisionSummaryBody{
 		DecisionID: decision.ID().String(),
 		Conclusion: decision.Conclusion().String(),
 		Mapping:    decision.Subject().Mapping().String(),
 		Candidates: channelSelectionCandidateBodiesOf(decision.Results()),
+	}
+	for index := range body.Candidates {
+		body.Candidates[index].Cost = nil
 	}
 	if parcel, recorded := decision.Parcel(); recorded {
 		body.Parcel = parcel.String()
